@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Approval cards from every agent that draws one, captured on demo-box2 on 2026-11-13 (paths
+ * Approval cards from every agent that draws one, captured on devbox2 on 2026-11-13 (paths
  * shortened). Copilot, Kiro and Vibe were run in throwaway folders and every card was rejected;
  * Codex's and Antigravity's came from the live panes. pi, Oh My Pi, vanilla OpenCode and Hermes ran
  * the same command without asking, so they draw no card. Claude's and Grok's are in GrokQuestionTest

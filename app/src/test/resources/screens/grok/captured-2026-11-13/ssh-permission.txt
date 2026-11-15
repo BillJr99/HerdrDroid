@@ -1,6 +1,6 @@
-   ◆ Check SSH to demo-box in batch mode… 58s                                     2m46s ⇣61.9k [↓][stop]
+   ◆ Check SSH to devbox in batch mode… 58s                                     2m46s ⇣61.9k [↓][stop]
   ┃
-  ┃  ›  Check SSH to demo-box in batch mode
+  ┃  ›  Check SSH to devbox in batch mode
   ┃  │ ssh -o BatchMode=yes -o ConnectTimeout=5 user@192.0.2.26 true; echo "EXIT:$?"
   ┃  ← → narrow scope
   ┃

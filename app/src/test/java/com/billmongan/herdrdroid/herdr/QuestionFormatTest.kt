@@ -152,9 +152,9 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
 
     @Test fun grokCard() {
         val grok = """
-   ◆ Check SSH to demo-box in batch mode… 58s                                     2m46s ⇣61.9k [↓][stop]
+   ◆ Check SSH to devbox in batch mode… 58s                                     2m46s ⇣61.9k [↓][stop]
   ┃
-  ┃  ›  Check SSH to demo-box in batch mode
+  ┃  ›  Check SSH to devbox in batch mode
   ┃  │ ssh -o BatchMode=yes -o ConnectTimeout=5 user@192.0.2.26 true; echo "EXIT:${'$'}?"
   ┃  ← → narrow scope
   ┃
@@ -165,7 +165,7 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
   1/3:select  │  Tab:next option  │  Ctrl+o:always-approve  │  Ctrl+c:cancel  │  Esc:scrollback
 """.trimIndent()
         val parts = detectPrompt(grok, blocked = true)!!.shownParts()
-        assertEquals("Check SSH to demo-box in batch mode", parts.heading)
+        assertEquals("Check SSH to devbox in batch mode", parts.heading)
         assertEquals("ssh -o BatchMode=yes -o ConnectTimeout=5 user@192.0.2.26 true; echo \"EXIT:\$?\"", parts.command)
         assertTrue(parts.details.isEmpty())
         clean(parts)

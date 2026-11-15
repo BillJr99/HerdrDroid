@@ -70,9 +70,9 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
 """.trimIndent()
 
     private val grok = """
-   ◆ Check SSH to demo-box in batch mode… 58s                                     2m46s ⇣61.9k [↓][stop]
+   ◆ Check SSH to devbox in batch mode… 58s                                     2m46s ⇣61.9k [↓][stop]
   ┃
-  ┃  ›  Check SSH to demo-box in batch mode
+  ┃  ›  Check SSH to devbox in batch mode
   ┃  │ ssh -o BatchMode=yes -o ConnectTimeout=5 user@192.0.2.26 true; echo "EXIT:${'$'}?"
   ┃  ← → narrow scope
   ┃
@@ -158,7 +158,7 @@ esc to cancel
         val cases = listOf(
             Triple(claudeBash, "Claude", "Do you want to proceed?"),
             Triple(codex, "Codex", "Would you like to run the following command?"),
-            Triple(grok, "Grok", "Check SSH to demo-box in batch mode"),
+            Triple(grok, "Grok", "Check SSH to devbox in batch mode"),
             Triple(copilot, "Copilot", "Do you want to run this command?"),
             Triple(antigravity, "Antigravity", "Run this command?"),
             Triple(kiro, "Kiro", "Shell requires approval"),
