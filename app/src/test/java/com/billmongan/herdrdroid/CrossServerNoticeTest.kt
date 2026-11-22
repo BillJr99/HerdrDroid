@@ -11,6 +11,21 @@ import org.junit.runner.RunWith
 class CrossServerNoticeTest {
     private val others = listOf("Hermes on server1", "OpenCode · opencode-college on server1", "Claude on server1")
 
+    /** Grok's RC review 4: a server with no name is "server N" to agents, never its account, host or port. */
+    @Test fun agentFacingServerLabelsCarryNoAccountHostOrPort() {
+        val named = com.billmongan.herdrdroid.store.Server(id = "a", name = "server1", host = "192.0.2.19", port = 2222, user = "user", herdrPath = "herdr")
+        val blank = com.billmongan.herdrdroid.store.Server(id = "b", name = "  ", host = "192.0.2.26", port = 2222, user = "user", herdrPath = "herdr")
+        val all = listOf(named, blank)
+        assertEquals("server1", com.billmongan.herdrdroid.store.agentServerLabel(named, all))
+        assertEquals("server 2", com.billmongan.herdrdroid.store.agentServerLabel(blank, all))
+        assertEquals("another server", com.billmongan.herdrdroid.store.agentServerLabel(blank, listOf(named)))
+        for (label in all.map { com.billmongan.herdrdroid.store.agentServerLabel(it, all) }) {
+            assertFalse(label, label.contains("user") || label.contains("10.0.0") || label.contains("2222") || label.contains("@"))
+        }
+        // The phone user's own label is unchanged.
+        assertEquals("user@192.0.2.26", blank.label)
+    }
+
     @Test fun noticeHasTheInstructionsTheAgentsAndTheApprovalLine() {
         val text = checkNotNull(CrossServerNotice.text(others))
         assertTrue(text.startsWith("HerdrDroid notice, for information only."))
