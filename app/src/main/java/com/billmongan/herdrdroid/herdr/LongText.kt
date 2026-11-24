@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid.herdr
 
 /**
  * 2.2.7 (Bill: "make sure larger pastes become file attachments automatically at the appropriate
- * size so we never actually truncate anything. do this transparently"). Measured on server1:
+ * size so we never actually truncate anything. do this transparently"). Measured on a Linux server:
  * `herdr pane send-text` delivers 125 KB intact; the ceiling is Linux's per-argument limit
  * (MAX_ARG_STRLEN, 128 KiB) on the SSH command, which holds the shell-quoted text (a ' becomes
  * four characters). So a message whose quoted form is up to [SINGLE_MAX_BYTES] goes as one
