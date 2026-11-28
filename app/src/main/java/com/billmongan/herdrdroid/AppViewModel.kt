@@ -2255,6 +2255,17 @@ class AppViewModel internal constructor(
         return count.takeIf { it > 0 }
     }
 
+    private fun visibleWarningReview(target: CardTarget, texts: List<String>): PaneWarningReview {
+        val hidden = warningDismissals[target.server to target.pane.id]
+            ?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()
+        val details = texts.filterNot { it in hidden }.map { text ->
+            val guide = paneWarningGuidance(target.pane.agent, text)
+            PaneWarningDetail(text, false, guide?.label, guide?.instruction,
+                canSubmitAction = paneWarningCommand(target.pane.agent, text) != null)
+        }
+        return PaneWarningReview(target.pane.id, details, issue = "No new warnings.".takeIf { details.isEmpty() })
+    }
+
     fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId) { target, allowed ->
         target.client.readPaneWarnings(target.pane, target.connection, allowed)
     }
@@ -2265,16 +2276,8 @@ class AppViewModel internal constructor(
         val key = target.server to paneId
         if (hasVisiblePaneWarnings(target.pane.agent)) {
             val reading = warningReading(target.pane, target.server)
-            val hidden = warningDismissals[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()
-            val details = reading?.texts.orEmpty().filterNot { it in hidden }.map { text ->
-                val guide = paneWarningGuidance(target.pane.agent, text)
-                PaneWarningDetail(text, false, guide?.label, guide?.instruction,
-                    canSubmitAction = paneWarningCommand(target.pane.agent, text) != null)
-            }
             warningRestart = null
-            warningReview = ReviewedWarnings(target, PaneWarningReview(
-                paneId, details, issue = "No new warnings.".takeIf { details.isEmpty() },
-            ))
+            warningReview = ReviewedWarnings(target, visibleWarningReview(target, reading?.texts.orEmpty()))
             return
         }
         val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true))
@@ -2461,6 +2464,17 @@ class AppViewModel internal constructor(
                     }
                 }.toMap()
                 warningBatch = WarningBatch(server, client, connection, readings)
+                val open = warningReview
+                if (open != null && warningPanelRead?.isActive != true && open.target.server == server &&
+                    open.target.isCurrent(client)) {
+                    val reading = readings[open.target.pane.id]
+                    if (reading?.texts != null && reading.pane.sameCardOccupant(open.target.pane)) {
+                        val revised = visibleWarningReview(open.target, reading.texts)
+                        if (revised.warnings != open.review.warnings) {
+                            warningReview = if (revised.warnings.isEmpty()) null else open.copy(review = revised)
+                        }
+                    }
+                }
             }
         }
     }
