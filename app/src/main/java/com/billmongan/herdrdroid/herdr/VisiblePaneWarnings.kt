@@ -22,7 +22,7 @@ internal fun visiblePaneWarnings(agent: String?, viewport: String): List<String>
     if (!hasVisiblePaneWarnings(agent)) return emptyList()
     val plain = stripAnsi(viewport).replace(' ', ' ')
     val rows = plain.lines()
-    if (agent == "vibe") return vibeFooterUsage(rows.lastOrNull { it.isNotBlank() }.orEmpty())
+    if (agent == "vibe") return vibeFooterUsage(rows.lastOrNull { it.isNotBlank() }.orEmpty().replace('▇', '█'))
         .filter { it.usedPercent >= 95 }.map { "Vibe usage: ${it.usedPercent.toString().removeSuffix(".0")}%." }
     val warnings = linkedSetOf<String>()
     for ((index, raw) in rows.withIndex()) {
