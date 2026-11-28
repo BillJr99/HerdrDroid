@@ -3715,7 +3715,9 @@ class AppViewModel internal constructor(
             }
             return false
         }
-        if (paneVisit != visit || herdr !== client || transcriptCursor != cursor || (screen as? Screen.Agent)?.paneId != paneId) return false
+        if (paneVisit != visit || herdr !== client || transcriptCursor != cursor ||
+            (screen as? Screen.Agent)?.paneId != paneId ||
+            p.agent == "hermes" && pane(paneId)?.sessionId != p.sessionId) return false
         applyTranscript(paneId, r)
         return r.ok
     }
@@ -3736,7 +3738,10 @@ class AppViewModel internal constructor(
             h.followTranscript(p, transcriptCursor, transcriptScript, 120) { r ->
                 withContext(Dispatchers.Main) {
                     // Switched away: end this stream now rather than let it run on for minutes.
-                    if (herdr !== h || paneVisit != visit || transcriptPane != paneId || (screen as? Screen.Agent)?.paneId != paneId) throw kotlinx.coroutines.CancellationException("switched agents")
+                    if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
+                        (screen as? Screen.Agent)?.paneId != paneId ||
+                        p.agent == "hermes" && pane(paneId)?.sessionId != p.sessionId)
+                        throw kotlinx.coroutines.CancellationException("switched agents or sessions")
                     got = true
                     applyTranscript(paneId, r)
                 }
@@ -9018,7 +9023,29 @@ class AppViewModel internal constructor(
         val p = pane(paneId) ?: return Result.failure(IllegalStateException("That pane is gone."))
         val agent = p.agent ?: return Result.failure(IllegalStateException("No agent in this pane."))
         val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
+        if (agent == "hermes") {
+            val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
+            return hermesStoredSessions(p, target)
+        }
         return runCatching { h.sessions(agent, p.cwd, transcriptScript) }
+    }
+
+    private fun hermesSessionTargetCurrent(p: Pane, target: MenuTarget): Boolean =
+        link == Link.CONNECTED && current?.id == target.server && herdr === target.h &&
+            target.h.connectionIdentity === target.connection && pane(p.id)?.let {
+                it.sameCardOccupant(p) && it.cwd == p.cwd
+            } == true
+
+    private suspend fun hermesStoredSessions(p: Pane, target: MenuTarget): Result<List<PastSession>> = try {
+        check(hermesSessionTargetCurrent(p, target)) { "The Hermes pane changed. Reopen Sessions." }
+        val list = target.h.sessions("hermes", p.cwd, transcriptScript, target.connection, timeoutSeconds = 8)
+        check(hermesSessionTargetCurrent(p, target)) { "The Hermes pane changed. Reopen Sessions." }
+        Result.success(list.filter { it.db != null &&
+            com.billmongan.herdrdroid.herdr.SessionControls.hermesId(it.ref) != null })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /** One past session's conversation, read without touching the live one. */
@@ -9066,6 +9093,8 @@ class AppViewModel internal constructor(
         val spec = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent)
         if (spec?.herdrTracks == false) return false
         if (liveSession(paneId)?.herdrStale == true) return true
+        // Hermes may report only on its next turn. Sending /resume isn't evidence of stale inventory.
+        if (spec?.agent == "hermes") return false
         val (was, at) = sessionAsked[ck(paneId)] ?: return false
         return p.sessionId == was && System.currentTimeMillis() - at < 30 * 60_000L
     }
@@ -9376,6 +9405,28 @@ class AppViewModel internal constructor(
         else spec.picker?.let { sessionCommand(paneId, p, "Session picker", it, onPicker) }
     }
 
+    /** Recheck the same native list before a title-bar choice may send /resume. */
+    internal suspend fun resumeHermesSession(paneId: String, selected: PastSession): Result<Unit> {
+        val p = paneIdle(paneId, "Switch sessions")
+            ?: return Result.failure(IllegalStateException("The Hermes pane isn't ready to switch sessions."))
+        if (p.agent != "hermes") return Result.failure(IllegalStateException("The Hermes pane changed. Reopen Sessions."))
+        val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
+        return controlling(paneId, "Switch sessions…") {
+            val rows = hermesStoredSessions(p, target).getOrElse { return@controlling Result.failure(it) }
+            val row = rows.singleOrNull { it.ref == selected.ref && it.db == selected.db }
+                ?: return@controlling Result.failure(IllegalStateException("That session is no longer available. The list has been refreshed."))
+            val command = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent)?.resume(row)
+                ?: return@controlling Result.failure(IllegalStateException("Hermes can't resume that session by ID."))
+            val refused = menuCommand(paneId, target, command)
+            if (refused != null) return@controlling Result.failure(IllegalStateException("Couldn't switch sessions: $refused."))
+            viewModelScope.launch {
+                readPane(paneId)
+                rebindSoon(paneId)
+            }
+            Result.success(Unit)
+        }
+    }
+
     /** Opens the agent's own session picker (2.2.0); [onSent] starts reading it as a menu. */
     fun openSessionPicker(paneId: String, onSent: () -> Unit) {
         val p = paneIdle(paneId, "Open the session picker") ?: return
@@ -9406,6 +9457,7 @@ class AppViewModel internal constructor(
             for (wait in listOf(1_500L, 3_000L, 6_000L)) {
                 kotlinx.coroutines.delay(wait)
                 if ((screen as? Screen.Agent)?.paneId != paneId) return@launch
+                if (pane(paneId)?.agent == "hermes") refreshPanes()
                 readTranscript(paneId)
             }
         }
