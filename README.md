@@ -725,7 +725,7 @@ To keep a new test class safe:
 
 ### 2.2.12
 
-- **Hermes conversations.** Open **Gateway conversations** from **Sessions**, or choose a conversation from the Hermes title menu. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
+- **Hermes conversations.** Choose a conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
 
 ### 2.2.11
 
