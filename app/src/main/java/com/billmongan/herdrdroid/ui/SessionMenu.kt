@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.HermesSessionGone
 import com.billmongan.herdrdroid.herdr.PastSession
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
@@ -37,7 +38,7 @@ internal class SessionMenuModel {
     suspend fun refresh(clearPick: Boolean = true, load: suspend () -> Result<List<PastSession>>) {
         val attempt = ++listSequence
         val result = load()
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         if (attempt != listSequence) return
         result.onSuccess {
             sessions = it
