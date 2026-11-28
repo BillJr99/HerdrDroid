@@ -1872,7 +1872,17 @@ internal fun PromptCard(
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
                         else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c)
                     }
+                    val recoveredTyped = p.recoveredClaudeAsk && typed
+                    val pick = {
+                        when {
+                            recoveredTyped -> onShowTerminal?.invoke()
+                            typed -> onTypedChoice(c)
+                            else -> onChoice(c)
+                        }
+                        Unit
+                    }
                     val caution = when {
+                        recoveredTyped -> "Open Terminal to enter a custom answer."
                         p.kiroStartupMigration && c.label == com.billmongan.herdrdroid.herdr.KIRO_SKIP_STARTUP_REMINDER ->
                             "Kiro will stop showing this startup reminder."
                         com.billmongan.herdrdroid.herdr.grantsStandingPermission(c.label) ->
@@ -1921,8 +1931,8 @@ internal fun PromptCard(
                     )
                     if (first) {
                         Button(
-                            enabled = !sending,
-                            onClick = { if (typed) onTypedChoice(c) else onChoice(c) },
+                            enabled = !sending && (!recoveredTyped || onShowTerminal != null),
+                            onClick = pick,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                             contentPadding = pad,
@@ -1930,8 +1940,8 @@ internal fun PromptCard(
                         ) { body() }
                     } else {
                         OutlinedButton(
-                            enabled = !sending,
-                            onClick = { if (typed) onTypedChoice(c) else onChoice(c) },
+                            enabled = !sending && (!recoveredTyped || onShowTerminal != null),
+                            onClick = pick,
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = pad,
                             modifier = rowModifier,
