@@ -750,6 +750,28 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun oldSocketEventsCannotReplaceTheCurrentPromptOrCloseTheNewView() = runBlocking {
+        val gateway = FakeGateway().apply { prompts.put(approval("existing", "printf sample")) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val obsolete = checkNotNull(gateway.connectionIdentity)
+            chat.reconnect()
+            val current = checkNotNull(gateway.connectionIdentity)
+            assertNotSame(obsolete, current)
+            gateway.event("approval.request", approval("obsolete", "printf stale"), 11, sourceConnection = obsolete)
+            gateway.frames.emit(HermesSocketFrame(obsolete).put("method", "_closed"))
+            assertEquals(HermesPhase.CHAT, chat.phase)
+            assertEquals(listOf("existing"), chat.externalPrompts.map { it.target.promptId })
+            gateway.event("approval.request", approval("current", "printf live"), 11, sourceConnection = current)
+            assertEquals(listOf("existing", "current"), chat.externalPrompts.map { it.target.promptId })
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
         override var open = false
         override var connectionIdentity: Any? = null
@@ -774,9 +796,10 @@ class HermesExactReply2212Test {
 
         suspend fun event(
             type: String, payload: JSONObject, sequence: Int, sessionId: String = "telegram-example",
-            admissionId: String? = null, epoch: String = "epoch",
+            admissionId: String? = null, epoch: String = "epoch", sourceConnection: Any? = null,
         ) {
-            frames.emit(JSONObject().put("method", "event").put("params", JSONObject().put("type", type)
+            val frame = if (sourceConnection == null) JSONObject() else HermesSocketFrame(sourceConnection)
+            frames.emit(frame.put("method", "event").put("params", JSONObject().put("type", type)
                 .put("session_id", sessionId).put("replay_epoch", epoch).put("seq", sequence)
                 .put("admission_id", admissionId).put("payload", payload)))
             yield()
