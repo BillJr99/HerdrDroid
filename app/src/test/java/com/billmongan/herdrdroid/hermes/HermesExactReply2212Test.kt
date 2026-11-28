@@ -298,6 +298,49 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun multiSelectWireMatchesHermesCleanAnswerForChoicesAndLiteralTypedText() = runBlocking {
+        val first = "Green (Recommended)"
+        val second = "Blue, teal"
+        val typed = """["not","separate choices"]"""
+        val cases = listOf(
+            listOf(first, second) to listOf("Green", second),
+            listOf(typed) to listOf(typed),
+            listOf("Plain typed text") to listOf("Plain typed text"),
+        )
+        for ((answers, decoded) in cases) {
+            val gateway = FakeGateway().apply {
+                prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
+                    .put("execution_generation", 7).put("question", "Choose or type")
+                    .put("choices", JSONArray(listOf(first, second))).put("multi_select", true))
+            }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val chat = HermesChat(gateway, scope)
+                chat.start()
+                chat.open(session("telegram-example"))
+                val prompt = chat.externalPrompts.single()
+                val value = encodeHermesClarification(prompt.multiSelect, answers)
+                chat.nativePromptAnswer(prompt.target, value)
+                val received = gateway.only("clarify.respond").getString("answer")
+                val array = JSONArray(received)
+                assertEquals(answers, (0 until array.length()).map(array::getString))
+                assertEquals(decoded, hermesCleanMultiAnswer(received))
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    // Port of tools/clarify_tool.py's _clean_answer for the string payloads sent on the socket.
+    private fun hermesCleanMultiAnswer(raw: String): List<String> {
+        val array = runCatching { JSONArray(raw) }.getOrNull()
+        val values = if (array == null) listOf(raw) else (0 until array.length()).map(array::getString)
+        return values.map(String::trim).filter(String::isNotEmpty).map {
+            val marker = "(Recommended)"
+            if (it.endsWith(marker, ignoreCase = true)) it.dropLast(marker.length).trim() else it
+        }
+    }
+
     @Test fun unknownNativeAnswerIsNeverRetriedAndOldSelectionCannotRespond() = runBlocking {
         val gateway = FakeGateway().apply {
             prompts.put(approval("p", "printf 'ok'"))
@@ -354,7 +397,8 @@ class HermesExactReply2212Test {
         val gateway = FakeGateway().apply {
             prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
                 .put("execution_generation", 7).put("question", "Choose an option")
-                .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩", "prefix...tail")))
+                .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩", "prefix...tail",
+                    "Uncertain » label", "Uncertain ⟩ label", "Escaped \\N label")))
                 .put("multi_select", true))
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

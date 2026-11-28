@@ -76,13 +76,19 @@ internal fun JSONObject.nativeNonnegativeLong(name: String): Long? =
 
 // The gateway's labels are display text. These shapes can be substitutions rather than real labels.
 private val HERMES_PROJECTED_LABEL_MARKER = Regex(
-    """«redacted|\.\.\.|…|\[REDACTED|\*{3}|⟨|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[abfnrtv])|[\p{C}\p{Zl}\p{Zp}]""",
+    """«|»|\.\.\.|…|\[REDACTED|\*{3}|⟨|⟩|\\[xuUNabfnrtv]|[\p{C}\p{Zl}\p{Zp}]""",
     RegexOption.IGNORE_CASE,
 )
 
 private fun hermesClarifyLabelIsUnchanged(text: String): Boolean =
     !HERMES_PROJECTED_LABEL_MARKER.containsMatchIn(text)
 
+/** A typed answer is one element even when the user's text itself looks like a JSON array. */
+internal fun encodeHermesClarification(multiSelect: Boolean, answers: List<String>): String = when {
+    answers.isEmpty() -> ""
+    multiSelect -> JSONArray(answers).toString()
+    else -> answers.single()
+}
 
 internal fun HermesNativePrompt.canSendClarification(text: String): Boolean {
     if (text.trim() in hiddenChoices) return false
