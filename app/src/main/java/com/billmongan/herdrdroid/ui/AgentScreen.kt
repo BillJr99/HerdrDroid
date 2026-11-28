@@ -234,7 +234,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         vm.resetTranscript(paneId)
         var tick = 0
         var streamFailures = 0
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false) {
             val followStarted = vm.transcriptClock()
             var followed = false
             if (!liveNow && vm.inFront && vm.hasTranscriptReader(paneId)) {
