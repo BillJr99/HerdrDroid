@@ -182,6 +182,14 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
                 }
             } catch (e: BoardFailure) {
                 if (e.code == "store_changed") throw e
+                if (e.code == "frozen") {
+                    // This refusal did not post the note. Keep an earlier ambiguous attempt pinned.
+                    if (edit.kind == BoardEditKind.Note && !edit.attempted) update(server) { state ->
+                        if (state.storeId != initial.storeId) state
+                        else state.copy(edits = state.edits.map { if (it.token == token) it.copy(attempted = false) else it })
+                    }
+                    return
+                }
                 val hardConflict = e.code in setOf("incarnation_required", "incarnation_mismatch") ||
                     (e.code == "conflict" && e.current != null &&
                         e.current.incarnation != (edit.incarnation ?: e.base?.incarnation ?: "legacy"))
