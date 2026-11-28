@@ -118,6 +118,17 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(change["removed"], ["sample"])
         self.assertEqual([card["id"] for card in change["cards"]], ["dependency"])
 
+    def test_removed_id_stays_reserved(self):
+        self.create(status="done")
+        self.call("remove", by="editor", id="sample", receipt="a" * 64)
+        rejected = self.call("create", ok=False, by="editor", card={"id": "sample", "title": "Sample"})
+        self.assertEqual(rejected["error"]["code"], "already_exists")
+        replacement = self.call("create", by="editor", title="Sample")
+        self.assertNotEqual(replacement["card"]["id"], "sample")
+        rejected = self.call("note", ok=False, by="editor", id="sample", text="An older queued note")
+        self.assertEqual(rejected["error"]["code"], "not_found")
+        self.assertEqual(self.call("get", id=replacement["card"]["id"])["card"]["notes"], [])
+
     def test_changes_and_wait(self):
         base = self.create()
         self.assertTrue(self.call("changes", since_rev="f" * 40)["resync"])
