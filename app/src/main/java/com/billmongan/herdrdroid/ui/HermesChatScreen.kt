@@ -233,7 +233,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
         submission?.let { pending ->
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(pending.state.label, modifier = Modifier.weight(1f), color = Palette.Muted, fontSize = 12.5.sp)
-                if (waitingToRetry && target != null)
+                if (waitingToRetry && target != null && chat.canRetrySubmission(target, pending.id))
                     TextButton(onClick = { chat.retrySubmission(target, pending.id) }) { Text("Retry") }
                 if (!submitting && target != null)
                     TextButton(onClick = { chat.dismissSubmission(target, pending.id) }) { Text("Dismiss") }
