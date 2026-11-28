@@ -38,19 +38,23 @@ internal data class BoardCard(val data: JSONObject) {
     val notes: List<JSONObject> get() = data.objects("notes")
 }
 
-internal data class BoardSnapshot(val rev: String, val cards: List<BoardCard>)
+internal data class BoardSnapshot(val rev: String?, val cards: List<BoardCard>)
 internal data class BoardChanges(
-    val rev: String, val cards: List<BoardCard>, val removed: List<String>,
+    val rev: String?, val cards: List<BoardCard>, val removed: List<String>,
     val resync: Boolean, val unchanged: Boolean,
 )
 internal data class BoardDetail(val card: BoardCard, val dependents: List<BoardCard>, val history: List<JSONObject>)
 internal class BoardFailure(val code: String, message: String, val current: BoardCard?, val base: BoardCard?) : Exception(message)
 
 internal class BoardEndpoint(private val transport: BoardTransport) {
+    private var storeId: String? = null
     suspend fun info(): String {
         val result = request(BoardCommand.Info, JSONObject())
         check(result.opt("interface_version") == 1) { "Unsupported Board plugin version." }
-        return result.getString("store_id").also { check(it.isNotBlank()) }
+        return result.getString("store_id").also {
+            check(it.isNotBlank())
+            storeId = it
+        }
     }
 
     suspend fun snapshot(): BoardSnapshot {
@@ -63,25 +67,30 @@ internal class BoardEndpoint(private val transport: BoardTransport) {
             do {
                 val body = JSONObject().put("limit", 250)
                 cursor?.let { body.put("cursor", it) }
-                val reply = request(BoardCommand.List, body)
-                val pageRev = reply.getString("rev")
-                if (rev != null && rev != pageRev) break
+                val reply = try {
+                    request(BoardCommand.List, body)
+                } catch (failure: BoardFailure) {
+                    if (failure.code != "stale_cursor") throw failure
+                    return@repeat
+                }
+                val pageRev = reply.revision()
+                if (cursor != null && rev != pageRev) return@repeat
                 rev = pageRev
                 for (item in reply.objects("cards").map(::BoardCard)) cards[item.id] = item
                 cursor = reply.string("next_cursor")?.takeIf(String::isNotBlank)
                 if (cursor != null) check(seen.size < 200 && seen.add(cursor)) { "Invalid Board page cursor." }
             } while (cursor != null)
-            if (cursor == null) return BoardSnapshot(checkNotNull(rev), cards.values.toList())
+            if (cursor == null) return BoardSnapshot(rev, cards.values.toList())
         }
         error("The board changed while it was being read. Try again.")
     }
 
-    suspend fun changes(sinceRev: String, wait: Boolean = false): BoardChanges {
-        val body = JSONObject().put("since_rev", sinceRev)
+    suspend fun changes(sinceRev: String?, wait: Boolean = false): BoardChanges {
+        val body = JSONObject().put("since_rev", sinceRev ?: JSONObject.NULL)
         if (wait) body.put("timeout_s", 25)
         val reply = request(if (wait) BoardCommand.Wait else BoardCommand.Changes, body)
         return BoardChanges(
-            reply.getString("rev"), reply.objects("cards").map(::BoardCard), reply.strings("removed"),
+            reply.revision(), reply.objects("cards").map(::BoardCard), reply.strings("removed"),
             reply.optBoolean("resync"), reply.optBoolean("unchanged"),
         )
     }
@@ -102,8 +111,16 @@ internal class BoardEndpoint(private val transport: BoardTransport) {
         write(BoardCommand.Note, JSONObject().put("id", id).put("text", body)
             .put("by", "Phone").put("mutation_id", token))
 
-    private suspend fun write(command: BoardCommand, body: JSONObject): BoardCard =
-        BoardCard(request(command, body).getJSONObject("card"))
+    private suspend fun write(command: BoardCommand, body: JSONObject): BoardCard {
+        storeId?.let { body.put("expected_store_id", it) }
+        return BoardCard(request(command, body).getJSONObject("card"))
+    }
+
+    private fun JSONObject.revision(): String? {
+        val value = get("rev")
+        if (value == JSONObject.NULL) return null
+        return (value as? String)?.takeIf(String::isNotBlank) ?: error("Invalid Board revision.")
+    }
 
     private suspend fun request(command: BoardCommand, body: JSONObject): JSONObject {
         val reply = transport.request(command, body)
