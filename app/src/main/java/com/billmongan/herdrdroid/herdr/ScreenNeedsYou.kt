@@ -25,7 +25,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
                 lower.any { it.trim() == "◆ Waiting for plan approval" } &&
                 lower.any { it.contains("a approve") && it.contains("s request changes") } ->
                 "a plan approval is open"
-            GROK_BUILD.matches(last) && lower.filter(String::isNotBlank).takeLast(3).let { tail ->
+            GROK_BUILD.matches(last) && rows.filter(String::isNotBlank).takeLast(3).let { tail ->
                 tail.size == 3 && GROK_TRUST_YES.matches(tail[0].trim()) && GROK_TRUST_NO.matches(tail[1].trim())
             } &&
                 rows.any { it.trim() == "Do you trust the contents of this directory?" } ->
