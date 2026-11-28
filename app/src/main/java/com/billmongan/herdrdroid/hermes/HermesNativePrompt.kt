@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.hermes
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class HermesNativePromptKind { APPROVAL, CLARIFY }
@@ -14,6 +15,7 @@ internal data class HermesNativePromptTarget(
     val executionGeneration: Long,
     val selection: Int,
     val connection: Any,
+    val attachmentProof: Any,
 )
 
 internal data class HermesNativePrompt(
@@ -24,6 +26,7 @@ internal data class HermesNativePrompt(
     val description: String?,
     val choices: List<String>,
     val multiSelect: Boolean,
+    val hiddenChoices: Set<String> = emptySet(),
 )
 
 internal fun parseHermesNativePrompt(
@@ -38,7 +41,10 @@ internal fun parseHermesNativePrompt(
     val description = (data.opt("description") as? String)?.takeIf(String::isNotBlank)
     if (kind == HermesNativePromptKind.CLARIFY) {
         val question = (data.opt("question") as? String)?.takeIf(String::isNotBlank) ?: return null
-        return HermesNativePrompt(target, kind, question, null, null, choices, data.opt("multi_select") == true)
+        val safeChoices = choices.filter(::hermesClarifyLabelIsUnchanged)
+        val hidden = (choices - safeChoices.toSet()).map(String::trim).toSet()
+        val note = if (hidden.isEmpty()) null else "Use the original conversation to pick a choice with text hidden by Hermes."
+        return HermesNativePrompt(target, kind, question, null, note, safeChoices, data.opt("multi_select") == true, hidden)
     }
     // The native gateway projects the full command with sensitive values redacted.
     // An edit or explicitly clipped command needs its original approval surface.
@@ -67,3 +73,20 @@ internal fun JSONObject.nativeNonnegativeLong(name: String): Long? =
         is Int -> value.toLong()
         else -> null
     }?.takeIf { it >= 0 }
+
+// The gateway's labels are display text. These shapes can be substitutions rather than real labels.
+private val HERMES_PROJECTED_LABEL_MARKER = Regex(
+    """«redacted|\[REDACTED|\*{3}|⟨|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[abfnrtv])|[\p{C}\p{Zl}\p{Zp}]""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun hermesClarifyLabelIsUnchanged(text: String): Boolean =
+    !HERMES_PROJECTED_LABEL_MARKER.containsMatchIn(text)
+
+
+internal fun HermesNativePrompt.canSendClarification(text: String): Boolean {
+    if (text.trim() in hiddenChoices) return false
+    if (hiddenChoices.isEmpty() || !multiSelect || !text.trimStart().startsWith('[')) return true
+    val array = runCatching { JSONArray(text) }.getOrNull() ?: return true
+    return (0 until array.length()).none { (array.opt(it) as? String)?.trim()?.let(hiddenChoices::contains) == true }
+}

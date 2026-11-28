@@ -216,11 +216,14 @@ class HermesChat internal constructor(
     private var externalStopped = false
     private var pendingPicker = false
     private var selection = 0
-    private data class ExternalAttachment(val sessionId: String, val subscriptionId: String, val connection: Any)
+    private data class ExternalAttachment(
+        val sessionId: String, val subscriptionId: String, val connection: Any, val proof: Any = Any(),
+    )
     internal data class ReplyTarget(val sessionId: String, val selection: Int, val connection: Any, val external: Boolean)
     private var externalAttachment by mutableStateOf<ExternalAttachment?>(null)
     private var attachAttempt: Job? = null
     private var pendingNativeFrames: MutableList<JSONObject>? = null
+    private var nativePromptRefresh: Job? = null
     private var nativePromptEpoch: String? = null
     private var nativePromptSequence = -1L
     private var nativePromptGeneration = -1L
@@ -415,14 +418,16 @@ class HermesChat internal constructor(
         attachExternal(session)
     }
 
-    private fun attachExternal(session: HermesSession) {
+    private fun attachExternal(session: HermesSession, replacing: ExternalAttachment? = null) {
         if (session.source.trim().lowercase() in setOf("api_server", "webhook", "msgraph_webhook")) return
         val connection = gw.connectionIdentity ?: return
-        if (externalAttachment != null || attachAttempt?.isActive == true) return
+        if (externalAttachment !== replacing || attachAttempt?.isActive == true) return
         val selected = selection
         attachAttempt = scope.launch {
             attachmentLane.withLock {
-                if (selection != selected || external !== session || gw.connectionIdentity !== connection) return@withLock
+                if (selection != selected || external !== session || gw.connectionIdentity !== connection ||
+                    externalAttachment !== replacing
+                ) return@withLock
                 val frames = mutableListOf<JSONObject>()
                 pendingNativeFrames = frames
                 val snapshot = try {
@@ -451,13 +456,23 @@ class HermesChat internal constructor(
                     frames.size < MAX_PENDING_NATIVE_FRAMES
                 ) {
                     val prompts = snapshot.optJSONArray("prompts") ?: JSONArray()
-                    showNativePrompts((0 until prompts.length()).mapNotNull { i ->
+                    val freshPrompts = (0 until prompts.length()).mapNotNull { i ->
                         val data = prompts.optJSONObject(i) ?: return@mapNotNull null
                         val kind = data.optString("kind").nativePromptKind() ?: return@mapNotNull null
                         nativePrompt(attached, data, kind)?.takeIf {
                             it.target.executionGeneration == nativePromptGeneration
                         }
-                    }.distinctBy { it.target.promptId })
+                    }.distinctBy { it.target.promptId }
+                    if (replacing != null) {
+                        for (prompt in freshPrompts) {
+                            when (nativePromptStatus(prompt.target.copy(attachmentProof = replacing.proof))) {
+                                HermesNativePromptStatus.SENDING, HermesNativePromptStatus.NOT_CONFIRMED ->
+                                    recordNativePromptStatus(prompt.target, HermesNativePromptStatus.NOT_CONFIRMED)
+                                else -> Unit
+                            }
+                        }
+                    }
+                    showNativePrompts(freshPrompts)
                     frames.forEach(::onNativePromptFrame)
                 } else {
                     invalidateNativePrompts()
@@ -481,7 +496,7 @@ class HermesChat internal constructor(
         val id = (data.opt("prompt_id") as? String)?.takeIf(String::isNotBlank) ?: return null
         val generation = data.nativeNonnegativeLong("execution_generation")?.takeIf { it > 0 } ?: return null
         return parseHermesNativePrompt(
-            data, kind, HermesNativePromptTarget(attachment.sessionId, id, generation, selection, attachment.connection),
+            data, kind, HermesNativePromptTarget(attachment.sessionId, id, generation, selection, attachment.connection, attachment.proof),
         )
     }
 
@@ -491,20 +506,19 @@ class HermesChat internal constructor(
         val kind = type.substringBefore('.').nativePromptKind()
         val control = kind != null && type.substringAfter('.') in setOf("request", "settled")
         val gap = type == "session.replay_gap"
-        val attachment = externalAttachment
-        if (attachment == null) {
-            if (control || gap) pendingNativeFrames?.let { frames ->
-                if (frames.size < MAX_PENDING_NATIVE_FRAMES) frames.add(frame)
-            }
+        pendingNativeFrames?.let { frames ->
+            if ((control || gap) && frames.size < MAX_PENDING_NATIVE_FRAMES) frames.add(frame)
             return
         }
+        val attachment = externalAttachment ?: return
         if (gw.connectionIdentity !== attachment.connection || attachment.sessionId != frame.opt("session_id")) return
-        val epoch = nativePromptEpoch ?: return
+        val epoch = nativePromptEpoch
         val sequence = frame.nativeNonnegativeLong("seq")
-        if (gap || (control && frame.opt("replay_epoch") != epoch)) {
-            invalidateNativePrompts()
+        if (gap || (epoch != null && control && frame.opt("replay_epoch") != epoch)) {
+            recoverNativePrompts(attachment)
             return
         }
+        if (epoch == null) return
         if (sequence == null || sequence <= nativePromptSequence || frame.opt("replay_epoch") != epoch) return
         nativePromptSequence = sequence
         val payload = frame.optJSONObject("payload")
@@ -532,6 +546,20 @@ class HermesChat internal constructor(
         }
     }
 
+    private fun recoverNativePrompts(attachment: ExternalAttachment) {
+        invalidateNativePrompts()
+        val selected = external ?: return
+        if (nativePromptRefresh?.isActive == true) return
+        nativePromptRefresh = scope.launch {
+            // Let the failed subscription operation unwind before asking for a fresh watermark.
+            // Coalesce repeated gap notifications from the same attachment.
+            delay(500)
+            if (external === selected && externalAttachment === attachment && gw.connectionIdentity === attachment.connection) {
+                attachExternal(selected, replacing = attachment)
+            }
+        }
+    }
+
     private fun recordNativePromptStatus(target: HermesNativePromptTarget, status: HermesNativePromptStatus) {
         if (nativePromptStatuses.size >= MAX_PENDING_NATIVE_FRAMES && target !in nativePromptStatuses) {
             nativePromptStatuses.keys.firstOrNull { it != target && externalPrompts.none { prompt -> prompt.target == it } }
@@ -548,7 +576,7 @@ class HermesChat internal constructor(
         ) return
         val approval = prompt.kind == HermesNativePromptKind.APPROVAL
         if (approval && (value !in prompt.choices || (value in HERMES_BROAD_APPROVAL_CHOICES && !confirmed))) return
-        if (value.length > 16_384) return
+        if (value.length > 16_384 || (!approval && !prompt.canSendClarification(value))) return
         recordNativePromptStatus(target, HermesNativePromptStatus.SENDING)
         scope.launch {
             if (!nativePromptTargetCurrent(target)) return@launch
@@ -596,6 +624,7 @@ class HermesChat internal constructor(
         phase == HermesPhase.CHAT && replyTarget?.let { it.external &&
             it.selection == target.selection && it.connection === target.connection &&
             it.sessionId == target.sessionId } == true && nativePromptEpoch != null &&
+            externalAttachment?.proof === target.attachmentProof &&
             nativePromptGeneration == target.executionGeneration
 
     private suspend fun detachExternal(attachment: ExternalAttachment) {
@@ -616,6 +645,8 @@ class HermesChat internal constructor(
         val attachment = externalAttachment
         externalAttachment = null
         pendingNativeFrames = null
+        nativePromptRefresh?.cancel()
+        nativePromptRefresh = null
         invalidateNativePrompts()
         nativePromptStatuses.clear()
         latestNativePromptStatus = null
