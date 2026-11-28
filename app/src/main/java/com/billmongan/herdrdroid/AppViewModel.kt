@@ -6321,7 +6321,10 @@ class AppViewModel internal constructor(
                     (parsed == null || parsed.terminalReview || parsed.topOffScreen)) {
                     val recovered = recoverClippedCard(client, pane, connection, raw, agent, blocked, version, ::stillCurrent)
                     if (!stillCurrent()) return null
-                    if (recovered != null) return com.billmongan.herdrdroid.questions.QuestionRead(recovered.forCard(), null)
+                    if (recovered != null) {
+                        return com.billmongan.herdrdroid.questions.QuestionRead(recovered.forCard(),
+                            target.takeUnless { recovered.terminalReview || recovered.historyReviewOnly })
+                    }
                 }
                 parsed = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
                 reviewPreview = if (agent.equals("claude", true))
