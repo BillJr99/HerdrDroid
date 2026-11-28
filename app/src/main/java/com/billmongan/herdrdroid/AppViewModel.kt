@@ -75,7 +75,7 @@ import com.billmongan.herdrdroid.herdr.paneWarningCount
 import com.billmongan.herdrdroid.herdr.hasVisiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.visiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.paneWarningGuidance
-import com.billmongan.herdrdroid.herdr.canSubmitWarningLogin
+import com.billmongan.herdrdroid.herdr.paneWarningCommand
 import com.billmongan.herdrdroid.herdr.DeliveryUncertain
 import com.billmongan.herdrdroid.herdr.footerModel
 import com.billmongan.herdrdroid.herdr.Status
@@ -2209,7 +2209,7 @@ class AppViewModel internal constructor(
 
     data class PaneWarningDetail(
         val text: String, val canDiagnose: Boolean, val actionLabel: String? = null, val actionGuidance: String? = null,
-        val canSubmitLogin: Boolean = false,
+        val canSubmitAction: Boolean = false,
     )
     data class PaneWarningReview(
         val paneId: String,
@@ -2269,7 +2269,7 @@ class AppViewModel internal constructor(
             val details = reading?.texts.orEmpty().filterNot { it in hidden }.map { text ->
                 val guide = paneWarningGuidance(target.pane.agent, text)
                 PaneWarningDetail(text, false, guide?.label, guide?.instruction,
-                    canSubmitLogin = canSubmitWarningLogin(target.pane.agent, text))
+                    canSubmitAction = paneWarningCommand(target.pane.agent, text) != null)
             }
             warningRestart = null
             warningReview = ReviewedWarnings(target, PaneWarningReview(
@@ -2323,18 +2323,18 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun runPaneWarningLogin(paneId: String, warning: String, onSubmitted: () -> Unit) =
-        runPaneWarningLogin(paneId, warning, onSubmitted) { target, allowed ->
-            target.client.submitWarningLogin(target.pane, warning, target.connection, allowed)
+    fun runPaneWarningAction(paneId: String, warning: String, onSubmitted: () -> Unit) =
+        runPaneWarningAction(paneId, warning, onSubmitted) { target, allowed ->
+            target.client.submitWarningCommand(target.pane, warning, target.connection, allowed)
         }
 
-    internal fun runPaneWarningLogin(
+    internal fun runPaneWarningAction(
         paneId: String, warning: String, onSubmitted: () -> Unit = {},
         submit: suspend (CardTarget, () -> Boolean) -> Boolean,
     ) {
         val reviewed = warningReview ?: return
         val target = reviewed.target
-        if (target.pane.id != paneId || reviewed.review.warnings.none { it.text == warning && it.canSubmitLogin }) return
+        if (target.pane.id != paneId || reviewed.review.warnings.none { it.text == warning && it.canSubmitAction }) return
         val key = target.server to paneId
         fun allowed() = foreground && warningReview === reviewed && target.isCurrent(target.client) &&
             terminalLaneClear(target.server, paneId) && !writeGate.isClosing(key)
@@ -2356,12 +2356,13 @@ class AppViewModel internal constructor(
                         onSubmitted()
                     }
                 } else {
-                    report("The warning or composer could not be verified. Run /login in Terminal when ready.")
+                    val guidance = paneWarningGuidance(target.pane.agent, warning)?.instruction.orEmpty()
+                    report("The warning or composer could not be verified. $guidance".trimEnd())
                 }
             } catch (c: CancellationException) {
                 throw c
             } catch (_: DeliveryUncertain) {
-                report("The login command may have gone through. Check Terminal before trying again.")
+                report("The warning command may have gone through. Check Terminal before trying again.")
             } catch (_: Exception) {
                 report("The pane could not be checked. Open Terminal to review the warning.")
             } finally {

@@ -25,11 +25,14 @@ class VisiblePaneWarnings2212Test {
         val screen = capture2212("claude-warnings-134")
         val warning = visiblePaneWarnings("claude", screen).first()
         val pane = Pane("p1", "tab", "workspace", "claude", Status.IDLE, "", "/work/fixture", scrollOffset = 0)
-        assertTrue(warningLoginAllowed(pane, screen, warning))
-        assertTrue(!warningLoginAllowed(pane.copy(status = Status.WORKING), screen, warning))
-        assertTrue(!warningLoginAllowed(pane, screen.replace("❯", "❯ keep this draft"), warning))
-        assertTrue(!warningLoginAllowed(pane, screen.replace("2 days", "1 day"), warning))
-        assertTrue(!warningLoginAllowed(pane.copy(scrollOffset = 1), screen, warning))
+        assertEquals("/login", checkedWarningCommand(pane, screen, warning))
+        val hook = visiblePaneWarnings("claude", screen)[1]
+        assertEquals("/hooks", checkedWarningCommand(pane, screen, hook))
+        assertNull(checkedWarningCommand(pane, screen.replace("❯", "❯ keep this draft"), hook))
+        assertNull(checkedWarningCommand(pane.copy(status = Status.WORKING), screen, warning))
+        assertNull(checkedWarningCommand(pane, screen.replace("❯", "❯ keep this draft"), warning))
+        assertNull(checkedWarningCommand(pane, screen.replace("2 days", "1 day"), warning))
+        assertNull(checkedWarningCommand(pane.copy(scrollOffset = 1), screen, warning))
     }
 
     @Test fun exhaustedMuseKeepsItsResetTimeAtBothWidths() {
@@ -39,6 +42,11 @@ class VisiblePaneWarnings2212Test {
             assertEquals(1, paneWarningCount("muse", screen))
             assertTrue(message.contains("resets 12:59 PM"))
             assertEquals("Check usage", paneWarningGuidance("muse", message)?.label)
+            val pane = Pane("p1", "tab", "workspace", "muse", Status.DONE, "", "/work/fixture", scrollOffset = 0)
+            assertEquals("/usage", checkedWarningCommand(pane, screen, message))
+            assertNull(checkedWarningCommand(pane, screen.replace("❯", "❯ unfinished text"), message))
+            assertNull(checkedWarningCommand(pane, screen.replace("12:59", "1:59"), message))
+            assertNull(checkedWarningCommand(pane.copy(status = Status.NEEDS_YOU), screen, message))
         }
     }
 
@@ -66,6 +74,8 @@ class VisiblePaneWarnings2212Test {
         assertTrue(paneWarningGuidance("opencode", visiblePaneWarnings("opencode", openCode).single())
             ?.instruction.orEmpty().contains("/update"))
         assertEquals(1, paneWarningCount("omp", omp))
+        assertNull(paneWarningCommand("opencode", openCode.trim()))
+        assertNull(paneWarningCommand("omp", omp.trim()))
         assertTrue(paneWarningGuidance("omp", visiblePaneWarnings("omp", omp).single())
             ?.instruction.orEmpty().contains("F5"))
         assertNull(paneWarningCount("hermes", omp))
