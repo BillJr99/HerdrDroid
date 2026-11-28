@@ -59,10 +59,12 @@ prompt of that kind.
   what the choice does.
 - **Answered elsewhere.** `already_resolved` and `stale_generation` mean someone already answered,
   in Telegram or another client. The pane says so and removes the prompt.
-- **Exact targets.** Each prompt gets a number when it is shown, and the number is bound to the
-  prompt's exact session, `prompt_id`, `execution_generation`, attachment and socket. Numbers are
-  never reused for another prompt: `/approve 1` after #1 settled is refused, even if another prompt
-  is pending. Before an answer is sent, the pane re-proves the binding three times: after any typed
+- **Exact targets.** Each prompt gets a number when it is shown. The number is bound to the prompt's
+  exact session, `prompt_id`, `execution_generation`, attachment, socket and a digest of what was
+  shown: command, description, choices and question. Numbers grow for the whole pane session and
+  are never reused, not even after a reconnect or a refresh. A number from before one is refused.
+  If a prompt's body changes under the same id, its old number is retired and it gets a new one.
+  `/approve 1` after #1 settled is refused, even when another prompt is pending. Before an answer is sent, the pane re-proves the binding three times: after any typed
   confirmation, before the mark and after the mark. It also re-asks `plugin.herdr-bridge.status`
   and requires `marked: true`. It never reconnects on this path: a replaced socket refuses. The
   answer is accepted only when Hermes replies with the same `prompt_id` and an explicit
@@ -70,18 +72,25 @@ prompt of that kind.
 - **Attach checks.** `session.resume` must return exactly the chosen session id and a subscription.
   Otherwise the pane plainly detaches what Hermes returned and opens nothing. The same rule applies
   when reattaching after a reconnect.
-- **Event continuity.** Events that arrive while a snapshot is being fetched are buffered. Only those
+- **Event continuity.** Prompt state changes only on sequenced control frames that name exactly
+  the attached session and whose payload kind matches the frame. Events that arrive while a
+  snapshot is being fetched are buffered. Only those
   past the snapshot's watermark are applied, in order. A replay gap or a changed `replay_epoch`
   pauses all prompt actions until `/pending` resyncs from a fresh snapshot.
-- **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when Hermes altered
-  that choice for display: redaction markers, masked values, or escaped hidden characters. In that
-  case, type the answer or use Telegram.
+- **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when the label could
+  have been altered by Hermes's display projection (`_redact_approval_command`): a secret mask, a
+  `head...tail` mask, an escaped hidden character, or a `⟨…⟩` whitespace or blank-line marker. In
+  that case, type the answer or use Telegram. The live check runs Hermes's own projection over
+  altered labels to confirm this.
 - **Transcript.** Only Hermes's display projection (`display_messages`) is shown, never the raw
   `messages`.
 - **Connection.** Only a loopback `ws://` address is accepted, because the ticket travels in a
   header. CR, LF and NUL are refused in the address and in every header value. A replaced
   connection closes the old one. An unmark that could not be delivered is retried on the next
   connection, and the plugin expires marks after 15 seconds anyway.
+- **Receipts.** "Sent" is shown only after `prompt.submit` returns a valid admission and
+  `prompt.receipt` returns that same admission. A valid admission has an id, a known status and,
+  when the receipt names one, this exact session. Anything less keeps the reply as unconfirmed.
 - **Replies.** A reply whose receipt was lost is retried with the same `submission_id`, but only
   into the session it was written for. Leaving or switching sessions drops it, with a notice.
 - **Log.** Every outside answer is appended to `answers.log` in `HERDR_PLUGIN_STATE_DIR` (mode
@@ -91,7 +100,8 @@ prompt of that kind.
   lost is resent with the same `submission_id`.
 - **Messages typed in Telegram.** The event stream carries no user text for a turn someone else
   started, so on `message.start` of such a turn the pane reads the newest user row with
-  `session.transcript` and shows it.
+  `session.transcript` and shows it. The result is used only if it names exactly that session and
+  the socket, subscription and attachment have not changed since the read began.
 - **Server requests.** Requests the gateway sends to clients (sudo, secret, batch clarify) are
   declined at once. Those prompts stay with their own surfaces.
 
