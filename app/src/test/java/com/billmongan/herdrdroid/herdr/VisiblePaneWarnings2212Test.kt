@@ -115,6 +115,13 @@ class NeedsYou2212Test {
         assertTrue(hasOpenCodeClippedForm(capture2212("opencode-question-tab1-60x21")))
     }
 
+    @Test fun paddedGrokTrustFrameKeepsBothChoicesInScope() {
+        val screen = capture2212("grok-trust-134")
+        val rows = screen.trimEnd().lines()
+        assertTrue(rows.lastIndex - rows.indexOfLast { it.contains("Yes, proceed") } > 21)
+        assertEquals("a folder trust dialog is open", extraScreenNeedsYouReason(screen, "grok"))
+    }
+
     @Test fun oldGrokAndKiroDialogsAboveNewOutputDoNotPromoteThePane() {
         for (width in listOf("134", "60")) {
             val grokPlan = capture2212("grok-plan-approval-$width") + "\nNew conversation output"
