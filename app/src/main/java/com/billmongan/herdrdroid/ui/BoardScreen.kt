@@ -85,7 +85,7 @@ internal fun BoardScreen(
     onDetail: suspend (String, String) -> BoardDetail?,
     onCreate: (String, JSONObject) -> Unit,
     onEdit: (String, BoardCard, JSONObject) -> Unit,
-    onNote: (String, String, String) -> Unit,
+    onNote: (String, BoardCard, String) -> Unit,
     onResolve: (String, String, Boolean) -> Unit,
     handleBack: Boolean = true,
 ) {
@@ -103,14 +103,14 @@ internal fun BoardScreen(
     val selectedBoard = active?.let { state[it.server] }
     val cached = active?.let { selectedBoard?.cards?.get(it.id) }
     val online = active?.let { target -> servers.firstOrNull { it.id == target.server }?.online } == true
-    var detail by remember(active) { mutableStateOf<BoardDetail?>(null) }
-    LaunchedEffect(active, cached?.rev, online) {
+    var detail by remember(active, cached?.incarnation) { mutableStateOf<BoardDetail?>(null) }
+    LaunchedEffect(active, cached?.rev, cached?.incarnation, online) {
         if (active != null && online) {
             val refreshed = onDetail(active.server, active.id)
             if (refreshed != null || cached == null) detail = refreshed
         }
     }
-    val card = detail?.card?.takeIf { cached == null || it.rev == cached.rev } ?: cached
+    val card = detail?.card?.takeIf { cached == null || it.rev == cached.rev && it.incarnation == cached.incarnation } ?: cached
     fun back() {
         if (navigation.isEmpty()) onBack() else navigation = navigation.dropLast(1)
     }
@@ -154,7 +154,7 @@ internal fun BoardScreen(
                     if (destination != active) navigation = navigation + destination
                 },
                 onEdit = { editor = BoardEditor(active.server, selectedBoard?.storeId, it) },
-                onNote = { onNote(active.server, active.id, it) },
+                onNote = { original, text -> onNote(active.server, original, text) },
                 onResolve = { token, keep -> onResolve(active.server, token, keep) },
             )
         } else {
@@ -229,9 +229,9 @@ internal fun BoardScreen(
 @Composable
 private fun BoardCardDetail(
     card: BoardCard?, detail: BoardDetail?, board: BoardServer?, online: Boolean, id: String,
-    onOpen: (String) -> Unit, onEdit: (BoardCard) -> Unit, onNote: (String) -> Unit, onResolve: (String, Boolean) -> Unit,
+    onOpen: (String) -> Unit, onEdit: (BoardCard) -> Unit, onNote: (BoardCard, String) -> Unit, onResolve: (String, Boolean) -> Unit,
 ) {
-    var addingNote by remember(id, board?.storeId, board?.replaced) { mutableStateOf(false) }
+    var noteFor by remember(id, board?.storeId, board?.replaced) { mutableStateOf<BoardCard?>(null) }
     val replaced = board?.replaced == true
     LazyColumn(Modifier.fillMaxSize()) {
         items(board?.edits.orEmpty().filter { it.id == id }, key = { it.token }) { edit ->
@@ -252,7 +252,7 @@ private fun BoardCardDetail(
                 links.forEach { BoardText(it) }
                 Row {
                     TextButton(onClick = { onEdit(card) }, enabled = card.rev != null && !replaced) { Text("Edit card") }
-                    TextButton(onClick = { addingNote = true }, enabled = !replaced) { Text("Add note") }
+                    TextButton(onClick = { noteFor = card }, enabled = !replaced) { Text("Add note") }
                 }
             }
             item { BoardText("Dependencies", bold = true) }
@@ -283,13 +283,14 @@ private fun BoardCardDetail(
             if (detail == null) item { BoardText("Connect to read the full history.") }
         }
     }
-    if (addingNote && !replaced) {
-        var text by remember(id) { mutableStateOf("") }
+    val original = noteFor
+    if (original != null && !replaced) {
+        var text by remember(original) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { addingNote = false }, title = { Text("Add note") },
+            onDismissRequest = { noteFor = null }, title = { Text("Add note") },
             text = { OutlinedTextField(text, { text = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(onClick = { onNote(text); addingNote = false }, enabled = text.isNotBlank()) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { addingNote = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { onNote(original, text); noteFor = null }, enabled = text.isNotBlank()) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { noteFor = null }) { Text("Cancel") } },
         )
     }
 }
@@ -299,6 +300,7 @@ private fun PendingBoardEdit(edit: BoardEdit, discardOnly: Boolean = false, onRe
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val heading = when {
             discardOnly -> "Change for the original board"
+            edit.hardConflict -> "Change for an earlier card"
             edit.conflict -> "Conflicting edit"
             else -> edit.issue ?: "Queued change"
         }
@@ -314,7 +316,7 @@ private fun PendingBoardEdit(edit: BoardEdit, discardOnly: Boolean = false, onRe
             }
             Row {
                 TextButton(onClick = { onResolve(false) }) { Text("Discard change") }
-                if (!discardOnly && (!edit.conflict || edit.current?.rev != null))
+                if (!discardOnly && !edit.hardConflict && (!edit.conflict || edit.current?.rev != null))
                     TextButton(onClick = { onResolve(true) }) { Text(if (edit.conflict) "Keep phone change" else "Retry change") }
             }
         } else {
