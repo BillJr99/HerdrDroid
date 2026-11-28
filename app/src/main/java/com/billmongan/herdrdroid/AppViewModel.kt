@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.board.BoardEndpoint
+import com.billmongan.herdrdroid.board.BoardFailure
 import com.billmongan.herdrdroid.board.BoardStore
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.board.BoardDetail
@@ -5254,6 +5255,14 @@ class AppViewModel internal constructor(
         }
     }
 
+    private fun boardOperationFailed(server: String, endpoint: BoardEndpoint, failure: Exception, message: String) {
+        val source = boardConnections[server]?.takeIf { it.endpoint === endpoint } ?: return
+        if (failure is BoardFailure && failure.code == "store_changed") {
+            boardConnections[server] = source.copy(endpoint = null)
+            boardErrors[server] = "The server's board has changed. The saved board and pending edits were kept on this device."
+        } else boardErrors[server] = message
+    }
+
     internal fun refreshBoards(ids: List<String>) {
         for (id in ids) viewModelScope.launch { refreshBoard(id) }
     }
@@ -5278,11 +5287,11 @@ class AppViewModel internal constructor(
                     } else if (readyBoardEndpoint(server) === endpoint && !delta.unchanged) boardStore.changes(server, delta)
                     if (readyBoardEndpoint(server) === endpoint) boardSyncTimes[server] = System.currentTimeMillis()
                 }
-                boardErrors.remove(server)
+                if (readyBoardEndpoint(server) === endpoint) boardErrors.remove(server)
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Exception) {
-                boardErrors[server] = "Could not refresh. Showing the saved board."
+            } catch (e: Exception) {
+                boardOperationFailed(server, endpoint, e, "Could not refresh. Showing the saved board.")
             } finally {
                 boardRefreshing.remove(server)
             }
@@ -5311,12 +5320,13 @@ class AppViewModel internal constructor(
                         boardSyncTimes[server] = System.currentTimeMillis()
                     }
                 }
-                boardErrors.remove(server)
+                if (readyBoardEndpoint(server) === endpoint) boardErrors.remove(server)
                 if (delta.unchanged) delay(250)
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Exception) {
-                boardErrors[server] = "Could not follow changes. Showing the saved board."
+            } catch (e: Exception) {
+                boardOperationFailed(server, endpoint, e, "Could not follow changes. Showing the saved board.")
+                if (readyBoardEndpoint(server) !== endpoint) return
                 delay(5_000)
             }
         }
@@ -5328,7 +5338,9 @@ class AppViewModel internal constructor(
             endpoint.get(id).takeIf { readyBoardEndpoint(server) === endpoint }
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is BoardFailure && e.code == "store_changed")
+                boardOperationFailed(server, endpoint, e, "Could not read the card.")
             null
         }
     }

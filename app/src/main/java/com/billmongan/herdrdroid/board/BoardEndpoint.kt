@@ -111,10 +111,8 @@ internal class BoardEndpoint(private val transport: BoardTransport) {
         write(BoardCommand.Note, JSONObject().put("id", id).put("text", body)
             .put("by", "Phone").put("mutation_id", token))
 
-    private suspend fun write(command: BoardCommand, body: JSONObject): BoardCard {
-        storeId?.let { body.put("expected_store_id", it) }
-        return BoardCard(request(command, body).getJSONObject("card"))
-    }
+    private suspend fun write(command: BoardCommand, body: JSONObject): BoardCard =
+        BoardCard(request(command, body).getJSONObject("card"))
 
     private fun JSONObject.revision(): String? {
         val value = get("rev")
@@ -123,6 +121,7 @@ internal class BoardEndpoint(private val transport: BoardTransport) {
     }
 
     private suspend fun request(command: BoardCommand, body: JSONObject): JSONObject {
+        storeId?.let { body.put("expected_store_id", it) }
         val reply = transport.request(command, body)
         if (reply.opt("ok") == true) return reply
         val error = reply.getJSONObject("error")
