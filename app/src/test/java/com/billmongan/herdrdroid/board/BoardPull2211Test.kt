@@ -114,6 +114,26 @@ class BoardPull2211Test {
     }
 
     @Test
+    fun retryAfterATimedOutManualExportStagesNewEditsBeforeExportingAgain() {
+        export(existing)
+        assertTrue(store.startSync(first, 1))
+        val staleExport = request()
+        assertTrue(store.markSent(first, staleExport.id, 1))
+        assertTrue(store.markNoAnswer(first, staleExport.id))
+        val phone = BoardCard("new-phone", "Draw a circle")
+        assertTrue(store.saveCard(null, phone, first))
+        assertTrue(store.saveCard(first, existing.copy(next = "Find pencils")))
+
+        assertTrue(store.retry(first))
+        val freshApply = request()
+        assertEquals(BoardRequestKind.APPLY, freshApply.kind)
+        assertEquals(phone.id, freshApply.changes.filterIsInstance<BoardChange.Create>().single().clientId)
+        assertEquals(mapOf("next" to "Find pencils"), freshApply.changes.filterIsInstance<BoardChange.Update>().single().set)
+        assertFalse(store.receive(first, BoardReply(staleExport.id, "Board", time, emptyList(), emptyList(), emptyList())))
+        assertEquals(BoardSyncProgress.QUEUED, board().syncProgress)
+    }
+
+    @Test
     fun settlingATimedOutApplyStagesPhoneCardsAddedBeforeTheNewPull() {
         val firstPhone = BoardCard("draft-a", "Draw a circle")
         assertTrue(store.saveCard(null, firstPhone, first))

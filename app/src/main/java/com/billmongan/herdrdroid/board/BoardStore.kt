@@ -182,20 +182,7 @@ class BoardStore internal constructor(
     fun startSync(serverId: String, @Suppress("UNUSED_PARAMETER") now: Long): Boolean = mutate { state ->
         val board = state.servers[serverId] ?: ServerBoard()
         if (board.manualRound && !board.noAnswer) return@mutate state
-        val requested = board.copy(manualRound = true, manualFinished = false, exportWanted = false)
-        val started = when {
-            // An uncertain write must keep its ID and payload. The fresh round starts after its reply.
-            board.noAnswer && board.request?.kind == BoardRequestKind.APPLY ->
-                requested.copy(requestSentAt = null, noAnswer = false, issue = board.refusal, manualRequestId = null)
-            // A read-only export can be replaced, so this pull applies newer edits before exporting.
-            board.noAnswer -> state.beginManualSync(serverId, requested.copy(
-                requestSentAt = null, noAnswer = false, issue = board.refusal,
-                attempted = false, previouslyAttempted = false, previousExportAt = null,
-            ))
-            board.request != null && board.attempted -> requested
-            else -> state.beginManualSync(serverId, requested)
-        }
-        state.copy(servers = state.servers + (serverId to started))
+        state.requestManualSync(serverId, board)
     }
 
     fun resolveDuplicate(serverId: String, phoneId: String, remoteId: String?): Boolean =
@@ -342,13 +329,16 @@ class BoardStore internal constructor(
             if (board.request?.id != requestId) board else board.copy(noAnswer = true, issue = reason)
         }
 
-    fun retry(serverId: String): Boolean = server(serverId) { board ->
-        if (board.request != null && board.noAnswer) {
-            // A response may have been lost after an apply. Reuse the ID and exact payload.
+    fun retry(serverId: String): Boolean = mutate { state ->
+        val board = state.servers[serverId] ?: return@mutate state
+        if (board.manualRound && board.noAnswer) return@mutate state.requestManualSync(serverId, board)
+        val retried = if (board.request != null && board.noAnswer) {
+            // An automatic request can be checked for a late reply before resending.
             board.copy(requestSentAt = null, noAnswer = false, issue = board.refusal)
         } else if (board.request == null && board.issue != null) {
             board.copy(issue = null, refusal = null).withPendingApply()
         } else board
+        state.copy(servers = state.servers + (serverId to retried))
     }
 
     fun receive(serverId: String, reply: BoardReply, now: Long = System.currentTimeMillis()): Boolean = mutate { state ->
@@ -380,6 +370,23 @@ class BoardStore internal constructor(
         val observed = if (request.kind == BoardRequestKind.EXPORT) updated.copy(lastSyncedAt = now) else updated
         remaining.copy(servers = state.servers + (serverId to observed))
     }
+}
+
+private fun BoardState.requestManualSync(serverId: String, board: ServerBoard): BoardState {
+    val requested = board.copy(manualRound = true, manualFinished = false, exportWanted = false)
+    val started = when {
+        // An uncertain write must keep its ID and payload. The fresh round starts after its reply.
+        board.noAnswer && board.request?.kind == BoardRequestKind.APPLY ->
+            requested.copy(requestSentAt = null, noAnswer = false, issue = board.refusal, manualRequestId = null)
+        // A read-only export can be replaced so newer edits go first.
+        board.noAnswer -> beginManualSync(serverId, requested.copy(
+            requestSentAt = null, noAnswer = false, issue = board.refusal,
+            attempted = false, previouslyAttempted = false, previousExportAt = null,
+        ))
+        board.request != null && board.attempted -> requested
+        else -> beginManualSync(serverId, requested)
+    }
+    return copy(servers = servers + (serverId to started))
 }
 
 private fun BoardState.beginManualSync(serverId: String, board: ServerBoard): ServerBoard {
