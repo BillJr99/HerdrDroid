@@ -123,6 +123,8 @@ fun SessionsDialog(
     switchNote: String?,
     herdrOutOfDate: Boolean,
     idle: Boolean,
+    /** A resume is rechecking the list. The dialog says so, instead of saying the agent is busy. */
+    checking: Boolean = false,
     onNew: () -> Unit,
     onPick: (PastSession) -> Unit,
     onPicker: (() -> Unit)?,
@@ -137,7 +139,8 @@ fun SessionsDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (herdrOutOfDate) Text("herdr out of date: herdr hasn't heard of the session the terminal is in yet. The chat follows the terminal.",
                     color = Palette.OrangeInk, fontSize = 12.5.sp)
-                if (!idle) Text("$agentName is busy. Sessions can be changed once it's idle.", color = Palette.OrangeInk, fontSize = 14.sp)
+                if (checking) Text("Checking session…", color = Palette.OrangeInk, fontSize = 14.sp)
+                else if (!idle) Text("$agentName is busy. Sessions can be changed once it's idle.", color = Palette.OrangeInk, fontSize = 14.sp)
                 Button(onClick = { onDismiss(); onNew() }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("＋ New session") }
                 when {
                     problem != null -> Text(problem, color = Palette.OrangeInk, fontSize = 13.sp)
