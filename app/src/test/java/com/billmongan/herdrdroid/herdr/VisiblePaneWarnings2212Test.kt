@@ -90,6 +90,7 @@ class VisiblePaneWarnings2212Test {
             val screen = capture2212("vibe-startup-captured-$width")
             if (width == "134") assertTrue(screen.contains("Mistral Vibe v3.1.5"))
             assertTrue(screen.contains("Vibe Pro plan"))
+            assertEquals(99.0, vibeFooterUsage(screen).single().usedPercent, 0.0)
             assertEquals(listOf("Vibe usage: 99%."), visiblePaneWarnings("vibe", screen))
             assertEquals(1, paneWarningCount("vibe", screen.replace("99%", "95%")))
             assertNull(paneWarningCount("vibe", screen.replace("99%", "94%")))
