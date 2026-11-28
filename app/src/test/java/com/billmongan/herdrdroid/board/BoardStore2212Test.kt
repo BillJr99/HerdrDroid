@@ -222,6 +222,26 @@ class BoardStore2212Test {
         assertTrue(restored.state.value.getValue("one").available)
     }
 
+    @Test fun invalidatedEndpointAcknowledgesInFlightEditAndLeavesLaterEditsQueued() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "store-one")
+        val first = store.queueCreate("one", JSONObject().put("title", "First"))
+        val second = store.queueCreate("one", JSONObject().put("title", "Second"))
+        var available = true
+        val requests = mutableListOf<String>()
+        val endpoint = BoardEndpoint { _, body ->
+            requests += body.getString("client_id")
+            available = false
+            accepted(card("First"))
+        }
+
+        store.flush("one", endpoint) { available }
+        store.flush("one", endpoint) { available }
+
+        assertEquals(listOf(first), requests)
+        assertEquals(second, store.state.value.getValue("one").edits.single().token)
+    }
+
     private fun accepted(card: JSONObject) = JSONObject().put("ok", true).put("rev", liveRev).put("card", card)
 
     private fun card(title: String, rev: String = liveRev) = JSONObject()

@@ -129,13 +129,15 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
         return edits.map { edit -> perCard[edit.id]?.next() ?: edit }
     }
 
-    suspend fun flush(server: String, endpoint: BoardEndpoint) {
+    suspend fun flush(server: String, endpoint: BoardEndpoint, canContinue: () -> Boolean = { true }) {
+        if (!canContinue()) return
         update(server) { it.copy(edits = orderForReplay(it.edits)) }
         val initial = mutable.value[server] ?: return
         for (token in initial.edits.map(BoardEdit::token)) {
             val board = mutable.value[server]?.takeIf { it.storeId == initial.storeId } ?: return
             val edit = board.edits.firstOrNull { it.token == token && it.issue == null } ?: continue
             if (edit.id != null && board.edits.takeWhile { it.token != token }.any { it.id == edit.id }) continue
+            if (!canContinue()) return
             try {
                 if (edit.kind == BoardEditKind.Note && !edit.attempted) {
                     update(server) {
