@@ -126,6 +126,8 @@ fun SessionsDialog(
     onNew: () -> Unit,
     onPick: (PastSession) -> Unit,
     onPicker: (() -> Unit)?,
+    dismissOnPick: Boolean = true,
+    onGateway: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -144,10 +146,14 @@ fun SessionsDialog(
                 }
                 sessions.orEmpty().take(30).forEach { s ->
                     val when_ = if (s.whenSec > 0) ageText((System.currentTimeMillis() / 1000 - s.whenSec).coerceAtLeast(0)) + " ago" else null
-                    ControlRow(s.title ?: "(no title)", when_, isCurrent(s), idle && canSwitch) { onDismiss(); onPick(s) }
+                    ControlRow(s.title ?: "(no title)", when_, isCurrent(s), idle && canSwitch) {
+                        if (dismissOnPick) onDismiss()
+                        onPick(s)
+                    }
                 }
                 switchNote?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
                 onPicker?.let { open -> TextButton(onClick = { onDismiss(); open() }, enabled = idle) { Text("Open $agentName's own session picker") } }
+                onGateway?.let { open -> TextButton(onClick = open) { Text("Gateway conversations…") } }
             }
         },
         confirmButton = {},
