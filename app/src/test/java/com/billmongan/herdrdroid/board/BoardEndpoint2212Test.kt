@@ -189,6 +189,43 @@ class BoardEndpoint2212Test {
         assertEquals(listOf("new"), snapshot.cards.map { it.id })
     }
 
+    @Test fun replacementOnTheSameConnectionCannotPopulateTheCachedBoard() = runBlocking {
+        val expected = "original-store"
+        val endpoint = BoardEndpoint { command, body ->
+            if (command == BoardCommand.Info) {
+                assertFalse(body.has("expected_store_id"))
+                response(revision).put("store_id", expected).put("interface_version", 1)
+            } else {
+                assertEquals(expected, body.getString("expected_store_id"))
+                JSONObject().put("ok", false).put("rev", nextRevision).put("error",
+                    JSONObject().put("code", "store_changed").put("message", "The Board store changed."))
+            }
+        }
+
+        val store = BoardStore()
+        store.connected("one", endpoint.info())
+        val cached = BoardCard(card("original", "Saved board", "doing"))
+        store.snapshot("one", BoardSnapshot(revision, listOf(cached)))
+        val edit = store.queueNote("one", cached.id, "Offline note")
+        val operations = listOf<suspend () -> Unit>(
+            { store.snapshot("one", endpoint.snapshot()) },
+            { store.changes("one", endpoint.changes(revision)) },
+            { store.changes("one", endpoint.changes(revision, wait = true)) },
+            { endpoint.get(cached.id) },
+            { store.flush("one", endpoint) },
+        )
+        operations.forEach { operation ->
+            val failure = runCatching { operation() }.exceptionOrNull() as BoardFailure
+            assertEquals("store_changed", failure.code)
+        }
+        val saved = store.state.value.getValue("one")
+        assertEquals(expected, saved.storeId)
+        assertEquals(revision, saved.rev)
+        assertEquals(listOf(cached.id), saved.cards.keys.toList())
+        assertEquals(edit, saved.edits.single().token)
+        assertNull(saved.edits.single().issue)
+    }
+
     private fun response(rev: String) = JSONObject().put("ok", true).put("rev", rev)
 
     private fun card(id: String, title: String, status: String) = JSONObject()
