@@ -359,6 +359,66 @@ class HermesExactReply2212Test {
             chat.nativePromptAnswer(target, "deny")
             assertEquals("other-example", gateway.only("approval.respond").getString("session_id"))
             assertEquals(HermesNativePromptStatus.NOT_CONFIRMED, chat.nativePromptStatus(target))
+            assertEquals(listOf("plugin.herdr-bridge.mark", "approval.respond", "plugin.herdr-bridge.unmark"), gateway.answerMethods)
+            val mark = gateway.only("plugin.herdr-bridge.mark")
+            val unmark = gateway.only("plugin.herdr-bridge.unmark")
+            assertEquals(setOf("session_id", "token"), unmark.keys().asSequence().toSet())
+            assertEquals("other-example", unmark.getString("session_id"))
+            assertEquals(mark.getString("token"), unmark.getString("token"))
+            assertSame(target.connection, gateway.pinnedRequests.single { it.first == "plugin.herdr-bridge.unmark" }.second)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun anUnconfirmedClarificationCleansItsMarkerAfterTimeoutOrMalformedResult() = runBlocking {
+        val failedAnswers: List<suspend () -> JSONObject> = listOf(
+            { withTimeout(1) { delay(100); JSONObject() } },
+            { JSONObject().put("status", "resolved").put("prompt_id", "wrong-prompt") },
+            { throw IllegalStateException("Unexpected gateway failure") },
+        )
+        for (response in failedAnswers) {
+            val gateway = FakeGateway().apply {
+                prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
+                    .put("execution_generation", 7).put("question", "Choose or type").put("choices", JSONArray()))
+                answerResponse = response
+            }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val chat = HermesChat(gateway, scope)
+                chat.start()
+                chat.open(session("telegram-example"))
+                val target = chat.externalPrompts.single().target
+                chat.nativePromptAnswer(target, "One answer")
+                withTimeout(3_000) {
+                    while (chat.nativePromptStatus(target) == HermesNativePromptStatus.SENDING) delay(10)
+                }
+                assertEquals(HermesNativePromptStatus.NOT_CONFIRMED, chat.nativePromptStatus(target))
+                chat.nativePromptAnswer(target, "Never repeated")
+                assertEquals(listOf("plugin.herdr-bridge.mark", "clarify.respond", "plugin.herdr-bridge.unmark"), gateway.answerMethods)
+                assertEquals(gateway.only("plugin.herdr-bridge.mark").getString("token"),
+                    gateway.only("plugin.herdr-bridge.unmark").getString("token"))
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test fun uncertainNativeResponseDoesNotUnmarkThroughAReplacementSocket() = runBlocking {
+        val reply = CompletableDeferred<JSONObject>()
+        val gateway = FakeGateway().apply {
+            prompts.put(approval("pending", "printf sample"))
+            answerResponse = { reply.await() }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            chat.nativePromptAnswer(chat.externalPrompts.single().target, "deny")
+            chat.reconnect()
+            reply.complete(JSONObject())
+            yield()
             assertEquals(listOf("plugin.herdr-bridge.mark", "approval.respond"), gateway.answerMethods)
         } finally {
             scope.cancel()
@@ -947,6 +1007,7 @@ class HermesExactReply2212Test {
         val submits get() = requests.filter { it.first == "prompt.submit" }.map { it.second }
         val prompts = JSONArray()
         var answerFailure: HermesError? = null
+        var answerResponse: (suspend () -> JSONObject)? = null
         var bridgePresent = true
         var bridgeStatus: (suspend () -> JSONObject)? = null
         var bridgeMark: (suspend () -> JSONObject)? = null
@@ -1026,7 +1087,7 @@ class HermesExactReply2212Test {
                 "plugin.herdr-bridge.unmark" -> JSONObject().put("removed", true)
                 "approval.respond", "clarify.respond" -> {
                     answerFailure?.let { throw it }
-                    JSONObject().put("status", "resolved").put("prompt_id", params.getString("prompt_id"))
+                    answerResponse?.invoke() ?: JSONObject().put("status", "resolved").put("prompt_id", params.getString("prompt_id"))
                 }
                 "session.list" -> {
                     val feed = params.getString("scope")

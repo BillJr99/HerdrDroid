@@ -91,7 +91,8 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
     } catch (_: Exception) {
         HermesNativePromptStatus.NOT_CONFIRMED
     }
-    if (result == HermesNativePromptStatus.REFUSED || result == HermesNativePromptStatus.ANSWERED_ELSEWHERE) {
+    if (result != HermesNativePromptStatus.ANSWERED) {
+        // A missing receipt cannot prove the answer landed. Clear only this attempt's marker.
         unmarkHermesNativePrompt(target.connection, cleanup)
     }
     return result
