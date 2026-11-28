@@ -292,13 +292,13 @@ class Board:
             requested_id = fields.get("id")
             if requested_id is not None:
                 ident = card_id(requested_id)
-                if self.card(ident) is not None:
-                    raise Failure("already_exists", "A card with this ID already exists.")
+                if self.rev and self.path_revision(self.path(ident)):
+                    raise Failure("already_exists", "This card ID is already in use or reserved by history.")
             else:
                 title = string(fields.get("title"))
                 base = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")[:68] or "card"
                 ident = base
-                while self.card(ident) is not None:
+                while self.rev and self.path_revision(self.path(ident)):
                     ident = f"{base}-{uuid.uuid4().hex[:8]}"
             card = apply_fields(default_card(ident, now()), {key: val for key, val in fields.items() if key != "id"})
         else:
