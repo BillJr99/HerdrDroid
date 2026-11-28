@@ -47,6 +47,12 @@ internal interface HermesGatewayPort {
     val frames: SharedFlow<JSONObject>
     suspend fun connect()
     suspend fun request(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): JSONObject
+    suspend fun requestOnConnection(
+        connection: Any, method: String, params: JSONObject, timeoutMs: Long = 30_000,
+    ): JSONObject {
+        if (connectionIdentity !== connection) throw HermesError("The connection to Hermes closed.")
+        return request(method, params, timeoutMs)
+    }
     fun respond(id: Any, result: JSONObject)
     fun decline(id: Any, method: String)
     fun close()
@@ -154,6 +160,20 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
     /** Sends one JSON-RPC request and returns its result, or throws with Hermes's own message. */
     override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
         val socket = ws ?: throw HermesError("Not connected to Hermes.")
+        return requestOnSocket(socket, method, params, timeoutMs)
+    }
+
+    override suspend fun requestOnConnection(
+        connection: Any, method: String, params: JSONObject, timeoutMs: Long,
+    ): JSONObject {
+        val socket = ws?.takeIf { open && it === connection }
+            ?: throw HermesError("The connection to Hermes closed.")
+        return requestOnSocket(socket, method, params, timeoutMs)
+    }
+
+    private suspend fun requestOnSocket(
+        socket: WebSocket, method: String, params: JSONObject, timeoutMs: Long,
+    ): JSONObject {
         val id = ids.getAndIncrement()
         val d = CompletableDeferred<JSONObject>()
         waiting[id.toString()] = d

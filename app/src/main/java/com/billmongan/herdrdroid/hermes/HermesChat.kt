@@ -183,7 +183,6 @@ class HermesChat internal constructor(
     private val gw: HermesGatewayPort,
     private val scope: CoroutineScope,
     private val pollDelayMs: Long = 5_000L,
-    private val nativePromptCapability: suspend (HermesGatewayPort) -> Boolean = { false },
 ) {
     constructor(ssh: HerdrSsh, scope: CoroutineScope) : this(HermesGateway(ssh), scope)
 
@@ -225,6 +224,7 @@ class HermesChat internal constructor(
     private var attachAttempt: Job? = null
     private var pendingNativeFrames: MutableList<JSONObject>? = null
     private var nativePromptRefresh: Job? = null
+    private val nativeAnswerLane = Mutex()
     private var probedPromptConnection: Any? = null
     private var enabledPromptConnection by mutableStateOf<Any?>(null)
     private var nativePromptCapabilityJob: Job? = null
@@ -330,7 +330,9 @@ class HermesChat internal constructor(
         probedPromptConnection = connection
         nativePromptCapabilityJob = scope.launch {
             val available = try {
-                nativePromptCapability(gw)
+                gw.hasHermesBridge(connection)
+            } catch (_: TimeoutCancellationException) {
+                false
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
@@ -619,35 +621,12 @@ class HermesChat internal constructor(
         if (value.length > 16_384 || (!approval && !prompt.canSendClarification(value))) return
         recordNativePromptStatus(target, HermesNativePromptStatus.SENDING)
         scope.launch {
-            if (!nativePromptTargetCurrent(target)) return@launch
-            if (prompt !in externalPrompts) {
-                recordNativePromptStatus(target, HermesNativePromptStatus.ANSWERED_ELSEWHERE)
-                return@launch
-            }
-            val params = JSONObject().put("session_id", target.sessionId)
-                .put("execution_generation", target.executionGeneration).put("prompt_id", target.promptId)
-                .put(if (approval) "choice" else "answer", value)
-            val result = try {
-                val reply = gw.request(if (approval) "approval.respond" else "clarify.respond", params)
-                if (reply.opt("prompt_id") != target.promptId) HermesNativePromptStatus.NOT_CONFIRMED
-                else when (reply.opt("status")) {
-                    "resolved" -> HermesNativePromptStatus.ANSWERED
-                    "already_resolved" -> HermesNativePromptStatus.ANSWERED_ELSEWHERE
-                    else -> HermesNativePromptStatus.NOT_CONFIRMED
+            val result = nativeAnswerLane.withLock {
+                if (!nativePromptTargetCurrent(target)) return@launch
+                if (prompt !in externalPrompts) HermesNativePromptStatus.ANSWERED_ELSEWHERE
+                else gw.answerHermesNativePrompt(prompt, value) {
+                    nativePromptTargetCurrent(target) && prompt in externalPrompts
                 }
-            } catch (_: TimeoutCancellationException) {
-                HermesNativePromptStatus.NOT_CONFIRMED
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: HermesError) {
-                when {
-                    e.errorKind in setOf("already_resolved", "stale_generation") ||
-                        e.message in setOf("already_resolved", "stale_generation") -> HermesNativePromptStatus.ANSWERED_ELSEWHERE
-                    e.code != null || e.errorKind != null -> HermesNativePromptStatus.REFUSED
-                    else -> HermesNativePromptStatus.NOT_CONFIRMED
-                }
-            } catch (_: Exception) {
-                HermesNativePromptStatus.NOT_CONFIRMED
             }
             if (result == HermesNativePromptStatus.ANSWERED) {
                 onNativePromptAnswered?.invoke(prompt, if (approval) value else "clarify")
