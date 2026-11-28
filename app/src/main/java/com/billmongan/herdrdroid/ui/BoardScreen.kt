@@ -307,6 +307,7 @@ private fun PendingBoardEdit(edit: BoardEdit, discardOnly: Boolean = false, onRe
         BoardText(heading, bold = true)
         if (edit.issue != null || discardOnly) {
             if (discardOnly) BoardText("Discard this change or reconnect to the original board.")
+            else if (edit.hardConflict) BoardText("This card was recreated on the server.")
             else if (edit.conflict && edit.issue != null) BoardText(edit.issue)
             for (key in edit.fields.keys().asSequence().sorted()) {
                 val label = fieldLabel(key)

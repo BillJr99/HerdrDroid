@@ -236,6 +236,7 @@ class BoardScreen2212UiTest {
                 onResolve = { _, _, keep -> resolved += keep })
         }
         rule.onNodeWithText("Change for an earlier card").assertExists()
+        rule.onNodeWithText("This card was recreated on the server.").assertExists()
         rule.onNodeWithText("Phone Text: Draft note").assertExists()
         rule.onNodeWithText("Keep phone change").assertDoesNotExist()
         rule.onNodeWithText("Retry change").assertDoesNotExist()
