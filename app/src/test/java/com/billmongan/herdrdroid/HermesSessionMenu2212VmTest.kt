@@ -97,7 +97,7 @@ class HermesSessionMenu2212VmTest {
         assertFalse(vm.hermesUnconfirmed("p1"))
     }
 
-    @Test fun anUnacknowledgedResumeExpiresAndKeysStayWithThePane() = fixture {
+    @Test fun anExpiredResumeKeepsKeysOffUntilTheChatIsRebound() = fixture {
         allowSend = true
         rows = listOf("session-a", "session-b", "session-c")
         vm.hermesResumeClock = { 10_000L }
@@ -120,15 +120,17 @@ class HermesSessionMenu2212VmTest {
         assertTrue(vm.notice.orEmpty().contains("has not confirmed"))
         assertTrue(commands.none { it.contains("send-keys") || it.contains("hello from the phone") || it.contains("session-c") })
         vm.hermesResumeClock = { 10_000L + vm.hermesResumeWaitMs }
+        // The clock alone does not point the chat at herdr's session while this one is still showing.
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertEquals("session-b", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        vm.sendKeys("p1", "enter")
         assertNull(vm.hermesPendingSession("p1"))
         assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        assertFalse(vm.hermesUnconfirmed("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
         assertTrue(commands.none { it.contains("hello from the phone") || it.contains("queued while unconfirmed") })
         assertTrue(vm.composerDraft("p1").contains("hello from the phone"))
-        vm.sendKeys("p1", "enter")
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+        assertTrue(commands.none { it.contains("send-keys") })
     }
 
     @Test fun aRecycledPaneDoesNotInheritTheResume() = fixture {

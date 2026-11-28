@@ -13,14 +13,19 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.TextItem
+import java.time.Duration
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,8 +34,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /**
- * A Hermes log read follows the session the open chat is showing. Herdr catching up to that
- * session keeps the read. A read started on the previous session is dropped once /resume moves it.
+ * A Hermes log read follows the session the open chat is showing, and it is bound to the pane,
+ * occupant, and connection it started on. Herdr catching up to that session keeps the read. A read
+ * started on the previous session, or on a pane or connection that was replaced, is dropped.
  */
 @RunWith(RobolectricTestRunner::class)
 class HermesLogRead2212VmTest {
@@ -82,6 +88,82 @@ class HermesLogRead2212VmTest {
         assertEquals(listOf("Kept"), texts())
     }
 
+    @Test fun aSameSessionReadAfterTheOccupantIsReplacedIsDropped() = fixture {
+        during = { setPanes("session-a", terminalId = "terminal-b") }
+        assertFalse(vm.readTranscript("p1"))
+        assertEquals("terminal-b", vm.pane("p1")?.terminalId)
+        assertEquals(emptyList<String>(), texts())
+        assertTrue(commands.single().contains("session-a"))
+    }
+
+    @Test fun aSameSessionStreamAfterTheOccupantIsReplacedIsDropped() = fixture {
+        lines = listOf("Kept", "Stale")
+        during = { setPanes("session-a", terminalId = "terminal-b") }
+        assertFalse(vm.followTranscript("p1"))
+        assertEquals("terminal-b", vm.pane("p1")?.terminalId)
+        assertEquals(listOf("Kept"), texts())
+        assertTrue(commands.single().contains("session-a"))
+    }
+
+    @Test fun aSameSessionReadAfterReconnectIsDropped() = fixture {
+        during = { connection = Any() }
+        assertFalse(vm.readTranscript("p1"))
+        assertEquals(emptyList<String>(), texts())
+        assertTrue(commands.single().contains("session-a"))
+    }
+
+    @Test fun aSameSessionStreamAfterReconnectIsDropped() = fixture {
+        lines = listOf("Kept", "Stale")
+        during = { connection = Any() }
+        assertFalse(vm.followTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        assertTrue(commands.single().contains("session-a"))
+    }
+
+    @Test fun anExpiredResumeHidesTheChatAndBlocksKeysUntilTheFallbackRead() = fixture {
+        var now = 10_000L
+        vm.hermesResumeClock = { now }
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        now = 10_000L + vm.hermesResumeWaitMs
+        assertEquals(listOf("Kept"), texts())
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        lines = listOf("Rebound")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val read = async { vm.readTranscript("p1") }
+                held.await()
+                assertEquals(emptyList<String>(), texts())
+                assertNull(vm.hermesPendingSession("p1"))
+                assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                assertTrue(commands.last().contains("session-a"))
+                assertTrue(commands.any { it.contains("session-b") })
+                vm.sendKeys("p1", "enter")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+                assertTrue(commands.none { it.contains("send-keys") })
+                release.complete(Unit)
+                assertTrue(read.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(listOf("Rebound"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
     @Test fun aFollowThatNeverEndsIsCutOff() = fixture {
         blockFollow = true
         vm.transcriptFollowBoundMs = 1_000L
@@ -101,11 +183,13 @@ class HermesLogRead2212VmTest {
 
     private class Fixture : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
-        override val connection = Any()
+        override var connection: Any = Any()
         val commands = mutableListOf<String>()
         var lines = listOf("Kept")
         var during: () -> Unit = {}
         var blockFollow = false
+        var holdRead: CompletableDeferred<Unit>? = null
+        var releaseRead: CompletableDeferred<Unit>? = null
         private var ranDuring = false
 
         init {
@@ -121,9 +205,9 @@ class HermesLogRead2212VmTest {
             vm.transcriptFollowBoundMs = 3_000L
         }
 
-        fun setPanes(sessionId: String) {
+        fun setPanes(sessionId: String, terminalId: String = "terminal-a") {
             state("panes", listOf(Pane("p1", "tab", "w1", "hermes", Status.IDLE, "", "/demo",
-                sessionId = sessionId, scrollOffset = 0, terminalId = "terminal-a")))
+                sessionId = sessionId, scrollOffset = 0, terminalId = terminalId)))
         }
 
         fun setWait(requested: String, reported: String) {
@@ -138,13 +222,21 @@ class HermesLogRead2212VmTest {
 
         fun texts() = vm.transcriptItems.filterIsInstance<TextItem>().map { it.text }
 
-        override suspend fun bulk(command: String) = error("Unexpected pane command")
+        override suspend fun bulk(command: String) = ExecResult(0, "", "")
 
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) =
-            error("Unexpected pane command")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            commands += command
+            return ExecResult(0, "", "")
+        }
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             note(command)
+            val hold = holdRead
+            val release = releaseRead
+            if (hold != null && release != null) {
+                hold.complete(Unit)
+                release.await()
+            }
             return ExecResult(0, readJson(lines.single()), "")
         }
 
