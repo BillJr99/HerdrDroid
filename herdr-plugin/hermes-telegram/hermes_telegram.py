@@ -34,6 +34,7 @@ import sys
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -267,6 +268,40 @@ class AnswerLog:
 # ---------------------------------------------------------------------------------------------
 # The pane
 # ---------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Target:
+    """One prompt as the user saw it: the identity every answer to it is bound to.
+
+    Captured when the prompt is displayed and never recomputed. An answer is sent only while the
+    same connection, attachment, session, prompt id and execution generation are all still current.
+    """
+    number: int
+    kind: str
+    session_id: str
+    prompt_id: str
+    generation: int
+    attach_epoch: int
+    conn_id: int
+    choices: tuple
+    whole: bool
+
+
+# Projected text that is not what the agent asked: Hermes's redaction markers and masks, and the
+# escaped hidden characters of its display sanitizer. A clarify choice carrying one may not be sent
+# back as if it were the real choice.
+_ALTERED = re.compile(r"\*{3}|«redacted|\[REDACTED|\S\.\.\.\S|\\u[0-9a-fA-F]{4}|<U\+[0-9A-Fa-f]{4,}>|\\x[0-9a-fA-F]{2}")
+
+
+def choice_sendable(label) -> bool:
+    """A clarify choice may be sent by number only when the pane showed it verbatim and Hermes did
+    not alter it for display."""
+    return isinstance(label, str) and bool(label.strip()) and clean(label) == label and not _ALTERED.search(label)
+
+
+def _positive_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 class App:
     def __init__(self, connect, out=print, ask=input, isatty=None, state_dir=None, sleep=time.sleep):
         """``connect(on_event, on_close)`` returns a Connection-like object (``request``, ``close``,
@@ -282,11 +317,22 @@ class App:
         self.session_id = None
         self.title = ""
         self.subscription_id = None
-        self.generation = 0
         self.replay_epoch = None
         self.last_seq = 0
         self.prompts: dict = {}  # prompt_id -> payload, in arrival order
-        self.unsent: dict = {}  # submission_id -> text (kept for a retry after a reconnect)
+        # Attachment identity: bumped on every snapshot adoption, detach and invalidation, so a
+        # Target from before can never be answered after.
+        self.attach_epoch = 0
+        self.shown: dict = {}  # display number -> Target (this attachment epoch only)
+        self.number_of: dict = {}  # prompt_id -> display number (this attachment epoch only)
+        self.next_number = 1
+        self.needs_resync = False
+        # While a snapshot is being fetched, live events of that session wait here (same socket),
+        # then those past the snapshot's watermark are applied in order.
+        self.recovering = False
+        self.pending_sid = None
+        self.buffer: list = []
+        self.unsent: dict = {}  # submission_id -> (session_id, text): a reply whose receipt was lost
         self.streaming = False
         self.mine: set = set()  # admission ids of replies sent from this pane
         self.last_user_row = 0  # newest user transcript row shown
@@ -294,18 +340,24 @@ class App:
         self.closing = False
 
     # ---- connection -------------------------------------------------------------------------
-    def connect(self):
-        self.conn = self._connect(self.on_event, self.on_close)
-        self.bridge = None
+    def _bridge_status(self, conn):
         try:
-            status = self.conn.request(BRIDGE_STATUS, {})
-            if isinstance(status, dict) and status.get("outside_answers"):
-                self.bridge = status
+            status = conn.request(BRIDGE_STATUS, {})
         except GatewayError:
+            return None
+        return status if isinstance(status, dict) and status.get("outside_answers") is True else None
+
+    def connect(self):
+        conn = self._connect(self.on_event, self.on_close)
+        with self.lock:
+            self.conn = conn
             self.bridge = None
-        return self.conn
+        self.bridge = self._bridge_status(conn)
+        return conn
 
     def ensure(self):
+        """The live connection, reconnecting (and reattaching) when it dropped. Never used on the
+        approve or answer path: a replaced socket there refuses instead."""
         if self.conn is not None and self.conn.alive:
             return self.conn
         self.reconnect()
@@ -360,6 +412,29 @@ class App:
                      f"{busy}  {name}" + (f"  - {last}" if last and last != name else ""))
         return rows
 
+    def _begin_recovery(self, sid):
+        with self.lock:
+            self.recovering, self.pending_sid, self.buffer = True, sid, []
+            self._new_epoch()
+
+    def _abort_recovery(self):
+        with self.lock:
+            self.recovering, self.pending_sid, self.buffer = False, None, []
+
+    def _checked_snapshot(self, conn, sid, snap):
+        """The snapshot only when it is for exactly ``sid`` with a subscription; otherwise hand back
+        what it attached (plain detach) and return None."""
+        got = snap.get("session_id") if isinstance(snap, dict) else None
+        sub = snap.get("subscription_id") if isinstance(snap, dict) else None
+        if got == sid and isinstance(sub, str) and sub:
+            return snap
+        if isinstance(got, str) and got and isinstance(sub, str) and sub:
+            try:
+                conn.request("session.detach", detach_params(got, sub))
+            except GatewayError:
+                pass
+        return None
+
     def open(self, index: int):
         if not self.listing:
             self.list_sessions()
@@ -370,63 +445,129 @@ class App:
         if self.session_id:
             self.back()
         sid = row.get("session_id") or row.get("id")
-        snap = self.ensure().request("session.resume", {"session_id": sid, "display_projection": True}, timeout=60)
+        conn = self.ensure()
+        self._begin_recovery(sid)
+        try:
+            snap = conn.request("session.resume", {"session_id": sid, "display_projection": True}, timeout=60)
+        except GatewayError:
+            self._abort_recovery()
+            raise
+        snap = self._checked_snapshot(conn, sid, snap)
+        if snap is None:
+            self._abort_recovery()
+            self.out("! Hermes attached a different conversation than the one chosen; it was detached "
+                     "and nothing was opened. /list again.")
+            return
         with self.lock:
-            self.session_id = snap.get("session_id") or sid
+            self.session_id = sid
             self.title = clean(row.get("title") or row.get("preview") or "Untitled")[:50]
             self._adopt(snap)
-        self.out(f"--- attached: [{clean(row.get('source'))}] {self.title} ---")
-        rows = snap.get("display_messages") or snap.get("messages") or []
-        for m in rows[-40:]:
-            self._print_message(m)
-        self.last_user_row = max([int(m.get("row_id") or 0) for m in rows if isinstance(m, dict)
-                                  and m.get("role") == "user"] + [0])
-        if snap.get("running"):
-            self.out("(a turn is running)")
+            self.out(f"--- attached: [{clean(row.get('source'))}] {self.title} ---")
+            rows = snap.get("display_messages")
+            if not isinstance(rows, list):
+                # Never fall back to raw ``messages``: the projection is what filters model-only rows.
+                self.out("(this Hermes sends no display transcript; showing live events only)")
+                rows = []
+            for m in rows[-40:]:
+                self._print_message(m)
+            self.last_user_row = max([int(m.get("row_id") or 0) for m in rows if isinstance(m, dict)
+                                      and m.get("role") == "user"] + [0])
+            if snap.get("running"):
+                self.out("(a turn is running)")
+            self._finish_recovery()
         self.show_pending()
 
+    def _new_epoch(self):
+        self.attach_epoch += 1
+        self.shown, self.number_of, self.next_number = {}, {}, 1
+
     def _adopt(self, snap):
+        """Adopt a checked snapshot (lock held)."""
         self.subscription_id = snap.get("subscription_id")
-        self.generation = int(snap.get("execution_generation") or 0)
         self.replay_epoch = snap.get("replay_epoch")
         self.last_seq = int(snap.get("last_sequence") or 0)
-        self.prompts = {p["prompt_id"]: p for p in snap.get("prompts") or [] if isinstance(p, dict) and p.get("prompt_id")}
+        self.prompts = {p["prompt_id"]: p for p in snap.get("prompts") or []
+                        if isinstance(p, dict) and isinstance(p.get("prompt_id"), str) and p.get("prompt_id")}
+        self.needs_resync = False
+        self._new_epoch()
 
-    def _reattach(self):
-        """After a reconnect: resubscribe (``session.resume`` without the transcript), then replay what
-        was missed with ``session.events.since`` from the old cursor."""
+    def _finish_recovery(self):
+        """Apply the buffered live events past the snapshot watermark (lock held)."""
+        buffered, self.buffer = self.buffer, []
+        self.recovering, self.pending_sid = False, None
+        for ev in sorted(buffered, key=lambda e: e.get("seq") if isinstance(e.get("seq"), int) else 0):
+            self._apply_event(ev)
+
+    def _drop_unsent(self, sid, why):
+        lost = [k for k, (s, _t) in self.unsent.items() if s == sid]
+        for k in lost:
+            self.unsent.pop(k, None)
+        if lost:
+            self.out(f"! {len(lost)} reply(ies) to that chat were not confirmed and will not be resent "
+                     f"({why}); check the chat before sending again")
+
+    def _clear_attachment(self):
+        with self.lock:
+            self.session_id, self.subscription_id, self.prompts = None, None, {}
+            self.needs_resync = False
+            self._new_epoch()
+
+    def _reattach(self, conn=None):
+        """Resubscribe after a reconnect (or to resync): ``session.resume`` without the transcript,
+        checked for the exact session; missed transcript events are shown from
+        ``session.events.since``; prompt state comes only from the snapshot."""
+        conn = conn or self.conn
+        sid = self.session_id
         old_epoch, old_seq = self.replay_epoch, self.last_seq
-        snap = self.conn.request("session.resume", {"session_id": self.session_id, "omit_messages": True}, timeout=60)
+        self._begin_recovery(sid)
+        try:
+            snap = conn.request("session.resume", {"session_id": sid, "omit_messages": True}, timeout=60)
+        except GatewayError as exc:
+            self._abort_recovery()
+            with self.lock:
+                self.needs_resync = True
+            self.out(f"! could not reattach ({clean(exc.reason)}); prompt actions are paused, /pending retries")
+            return False
+        snap = self._checked_snapshot(conn, sid, snap)
+        if snap is None:
+            self._abort_recovery()
+            self._drop_unsent(sid, "the session could not be reattached")
+            self._clear_attachment()
+            self.out("! Hermes reattached a different conversation; it was detached. /list and /open again.")
+            return False
         since = None
         try:
-            params = {"session_id": self.session_id, "last_sequence": old_seq}
+            params = {"session_id": sid, "last_sequence": old_seq}
             if old_epoch is not None:
                 params["replay_epoch"] = old_epoch
-            since = self.conn.request("session.events.since", params)
+            since = conn.request("session.events.since", params)
         except GatewayError:
             since = None
         with self.lock:
-            prompts_before = set(self.prompts)
             self._adopt(snap)
-        if since and not since.get("snapshot_required"):
-            self.last_seq = old_seq
-            for ev in since.get("events") or []:
-                self.on_event(ev, replay=True)
-            self.last_seq = max(self.last_seq, int(snap.get("last_sequence") or 0))
-        else:
-            self.out("(history moved on while disconnected; /back and /open again for the full transcript)")
-        self.out(f"--- reattached: {self.title} ---")
-        if set(self.prompts) - prompts_before:
+            watermark = self.last_seq
+            same_epoch = isinstance(since, dict) and since.get("replay_epoch", self.replay_epoch) == self.replay_epoch
+            if isinstance(since, dict) and not since.get("snapshot_required") and same_epoch:
+                for ev in since.get("events") or []:
+                    seq = ev.get("seq") if isinstance(ev, dict) else None
+                    if isinstance(seq, int) and old_seq < seq <= watermark and ev.get("session_id") in (None, sid):
+                        self._display_only(ev)
+            else:
+                self.out("(history moved on while disconnected; /back and /open again for the full transcript)")
+            self.out(f"--- reattached: {self.title} ---")
+            self._finish_recovery()
+        if self.prompts:
             self.show_pending()
         self._retry_unsent()
+        return True
 
     def back(self):
         if not self.session_id:
             self.out("Not attached.")
             return
         sid, sub = self.session_id, self.subscription_id
-        with self.lock:
-            self.session_id, self.subscription_id, self.prompts = None, None, {}
+        self._drop_unsent(sid, "you left the session")
+        self._clear_attachment()
         if sub and self.conn is not None and self.conn.alive:
             try:
                 self.conn.request("session.detach", detach_params(sid, sub))
@@ -439,56 +580,80 @@ class App:
         if not isinstance(params, dict):
             return
         with self.lock:
-            if params.get("session_id") not in (None, self.session_id) or not self.session_id:
+            sid = params.get("session_id")
+            if self.recovering:
+                if self.pending_sid and sid in (None, self.pending_sid):
+                    self.buffer.append(params)
                 return
-            seq = params.get("seq")
-            if isinstance(seq, int):
-                if seq <= self.last_seq:
-                    return  # already shown (a replay overlapping the live stream)
-                self.last_seq = seq
-            if params.get("replay_epoch"):
-                self.replay_epoch = params["replay_epoch"]
-            gen = params.get("execution_generation")
-            if isinstance(gen, int):
-                self.generation = gen
-            kind = params.get("type")
-            payload = params.get("payload") if isinstance(params.get("payload"), dict) else {}
-            if kind in ("approval.request", "clarify.request"):
-                if payload.get("prompt_id"):
-                    self.prompts[payload["prompt_id"]] = payload
-                    self._end_stream()
-                    self._show_prompt(list(self.prompts).index(payload["prompt_id"]) + 1, payload)
-            elif kind in ("approval.settled", "clarify.settled"):
-                if self.prompts.pop(payload.get("prompt_id"), None) is not None:
-                    self._end_stream()
-                    self.out("(a pending prompt was settled)")
-            elif kind == "message.start":
+            if not self.session_id or sid not in (None, self.session_id):
+                return
+            self._apply_event(params)
+
+    def _invalidate(self, why):
+        """Lock held: the event stream is not continuous any more; no prompt action until a resync."""
+        if not self.needs_resync:
+            self._end_stream()
+            self.out(f"({why}; prompt actions are paused: /pending refreshes them)")
+        self.needs_resync = True
+        self._new_epoch()
+
+    def _apply_event(self, params):
+        """Lock held."""
+        epoch = params.get("replay_epoch")
+        if epoch and self.replay_epoch and epoch != self.replay_epoch:
+            self._invalidate("the event stream restarted")
+            return
+        seq = params.get("seq")
+        if isinstance(seq, int):
+            if seq <= self.last_seq:
+                return  # already shown (a replay overlapping the live stream)
+            self.last_seq = seq
+        kind = params.get("type")
+        payload = params.get("payload") if isinstance(params.get("payload"), dict) else {}
+        if kind in ("approval.request", "clarify.request"):
+            pid = payload.get("prompt_id")
+            if isinstance(pid, str) and pid:
+                self.prompts[pid] = payload
                 self._end_stream()
-                if params.get("admission_id") not in self.mine and not replay:
-                    # A turn someone else started (a Telegram message): the event stream carries no
-                    # user text, so read the newest user row off the transcript, off this thread.
-                    threading.Thread(target=self._show_incoming_user, args=(self.session_id,),
-                                     daemon=True).start()
-            elif kind == "message.delta":
+                if not self.needs_resync:
+                    self._show_prompt(payload)
+        elif kind in ("approval.settled", "clarify.settled"):
+            if self.prompts.pop(payload.get("prompt_id"), None) is not None:
+                self._end_stream()
+                self.out("(a pending prompt was settled)")
+        elif kind == "session.replay_gap":
+            self._invalidate("missed events")
+        elif kind == "message.start":
+            self._end_stream()
+            if params.get("admission_id") not in self.mine:
+                # A turn someone else started (a Telegram message): the event stream carries no
+                # user text, so read the newest user row off the transcript, off this thread.
+                threading.Thread(target=self._show_incoming_user, args=(self.session_id,),
+                                 daemon=True).start()
+        else:
+            self._display_only(params)
+
+    def _display_only(self, params):
+        """Lock held: transcript output only; never touches prompt state or the cursor."""
+        kind = params.get("type")
+        payload = params.get("payload") if isinstance(params.get("payload"), dict) else {}
+        if kind == "message.delta":
+            text = clean(payload.get("text"))
+            if text:
+                if not self.streaming:
+                    self.out("hermes> ", end="")
+                    self.streaming = True
+                self.out(text, end="")
+        elif kind == "message.complete":
+            if self.streaming:
+                self._end_stream()
+            elif not payload.get("already_streamed"):
                 text = clean(payload.get("text"))
                 if text:
-                    if not self.streaming:
-                        self.out("hermes> ", end="")
-                        self.streaming = True
-                    self.out(text, end="")
-            elif kind == "message.complete":
-                if self.streaming:
-                    self._end_stream()
-                elif not payload.get("already_streamed"):
-                    text = clean(payload.get("text"))
-                    if text:
-                        self.out(f"hermes> {text}")
-            elif kind == "tool.start":
-                self._end_stream()
-                self.out(f"  [tool] {clean(payload.get('name'))[:60]}")
-            elif kind == "session.replay_gap":
-                self._end_stream()
-                self.out("(missed events; /back and /open again to refresh)")
+                    self.out(f"hermes> {text}")
+        elif kind == "tool.start":
+            self._end_stream()
+            self.out(f"  [tool] {clean(payload.get('name'))[:60]}")
 
     def _show_incoming_user(self, sid):
         conn = self.conn
@@ -498,8 +663,10 @@ class App:
             result = conn.request("session.transcript", {"session_id": sid, "order": "latest", "limit": 6}) or {}
         except GatewayError:
             return
+        if not isinstance(result, dict) or result.get("session_id", sid) != sid:
+            return
         rows = [r for r in result.get("rows") or [] if isinstance(r, dict) and r.get("role") == "user"
-                and r.get("display_kind") != "hidden"]
+                and r.get("display_kind") not in ("hidden", "model_only")]
         rows.sort(key=lambda r: int(r.get("row_id") or 0))
         with self.lock:
             if sid != self.session_id:
@@ -519,7 +686,7 @@ class App:
             self.streaming = False
 
     def _print_message(self, m):
-        if not isinstance(m, dict) or m.get("display_kind") == "hidden":
+        if not isinstance(m, dict) or m.get("display_kind") in ("hidden", "model_only"):
             return
         role = m.get("role")
         if role not in ("user", "assistant"):
@@ -543,11 +710,30 @@ class App:
         command = payload.get("command")
         return isinstance(command, str) and 0 < len(command) <= MAX_COMMAND_SHOWN
 
-    def _show_prompt(self, n, p):
-        if p.get("kind") == "approval":
+    def _target_for(self, p):
+        """Lock held: the Target for payload ``p`` in this attachment epoch (numbered once)."""
+        pid = p["prompt_id"]
+        number = self.number_of.get(pid)
+        if number is not None and self.shown[number].generation == p.get("execution_generation"):
+            return self.shown[number]
+        number = self.next_number
+        self.next_number += 1
+        gen = p.get("execution_generation")
+        choices = tuple(c for c in (p.get("choices") or []) if isinstance(c, str))
+        t = Target(number, "approval" if p.get("kind") == "approval" else "clarify", self.session_id, pid,
+                   gen if _positive_int(gen) else 0, self.attach_epoch, id(self.conn), choices,
+                   self.command_whole(p))
+        self.shown[number], self.number_of[pid] = t, number
+        return t
+
+    def _show_prompt(self, p):
+        with self.lock:
+            t = self._target_for(p)
+        n = t.number
+        if t.kind == "approval":
             self.out(f"== approval #{n} ==")
             command = clean(p.get("command"))
-            if self.command_whole(p):
+            if t.whole:
                 self.out("command (redacted by Hermes, shown in full):")
                 for line in command.split("\n"):
                     self.out(f"  | {line}")
@@ -555,138 +741,206 @@ class App:
                 self.out(f"command: (too long or empty to show in full; deny only)  {command[:400]}")
             if p.get("description"):
                 self.out(f"reason: {clean(p.get('description'))}")
-            choices = self.allowed_choices(p)
-            self.out("choices: " + ", ".join(choices) + "   (/approve [N] CHOICE, /deny [N])")
+            self.out("choices: " + ", ".join(self.allowed_choices(t)) + f"   (/approve {n} CHOICE, /deny {n})")
         else:
             self.out(f"== question #{n} ==")
             self.out(clean(p.get("question")))
-            for i, c in enumerate(p.get("choices") or [], 1):
-                self.out(f"  #{i} {clean(c)}")
-            self.out("(/answer [N] TEXT or #K, /skip [N])")
+            for i, c in enumerate(t.choices, 1):
+                note = "" if choice_sendable(c) else "   (altered for display: type your answer, or use Telegram)"
+                self.out(f"  #{i} {clean(c)}{note}")
+            self.out(f"(/answer {n} TEXT or #K, /skip {n})")
+        if not t.generation:
+            self.out("(this prompt carries no execution generation; it can only be answered in Telegram)")
         ok, why = self.can_answer()
         if not ok:
             self.out(f"({why})")
 
-    def allowed_choices(self, p) -> list:
-        offered = [c for c in (p.get("choices") or []) if c in ("once", "session", "always", "deny")]
-        if not self.command_whole(p):
+    @staticmethod
+    def allowed_choices(t) -> list:
+        offered = [c for c in t.choices if c in ("once", "session", "always", "deny")]
+        if not t.whole:
             return ["deny"]
         return offered or ["deny"]
 
     def show_pending(self):
-        if not self.prompts:
+        if self.needs_resync and self.session_id and self.conn is not None and self.conn.alive:
+            self._reattach(self.conn)
+            return
+        with self.lock:
+            prompts = list(self.prompts.values())
+        if not prompts:
             self.out("No pending approvals or questions.")
             return
-        for n, p in enumerate(list(self.prompts.values()), 1):
-            self._show_prompt(n, p)
+        for p in prompts:
+            self._show_prompt(p)
 
-    def _pick(self, kind, index):
-        items = [p for p in self.prompts.values()]
-        if index is None:
-            match = [p for p in items if p.get("kind") == kind]
-            return match[0] if match else None
-        if 1 <= index <= len(items) and items[index - 1].get("kind") == kind:
-            return items[index - 1]
-        return None
+    def _pick(self, kind, number):
+        """The Target the user named: by its displayed number, or the oldest displayed pending one of
+        that kind. Never re-indexed: a settled prompt's number is not given to another prompt."""
+        with self.lock:
+            if self.needs_resync:
+                self.out("Prompt actions are paused until /pending refreshes them.")
+                return None
+            if number is None:
+                live = [t for _n, t in sorted(self.shown.items()) if t.kind == kind and t.prompt_id in self.prompts]
+                if not live:
+                    self.out(f"No pending {'approval' if kind == 'approval' else 'question'}; /pending.")
+                    return None
+                return live[0]
+            t = self.shown.get(number)
+            if t is None or t.kind != kind:
+                self.out(f"No {'approval' if kind == 'approval' else 'question'} #{number} in this view; /pending.")
+                return None
+            if t.prompt_id not in self.prompts:
+                self.out(f"#{number} was already settled; nothing was sent. /pending shows what is left.")
+                return None
+            return t
 
-    def _respond(self, kind, payload, choice, params):
-        """Mark with herdr-bridge, answer with the canonical verb, unmark if it did not land."""
+    def _valid(self, t, conn) -> bool:
+        with self.lock:
+            p = self.prompts.get(t.prompt_id)
+            return (not self.needs_resync and not self.recovering and conn is not None and conn.alive
+                    and self.conn is conn and id(conn) == t.conn_id and t.attach_epoch == self.attach_epoch
+                    and self.session_id == t.session_id and p is not None
+                    and p.get("execution_generation") == t.generation and _positive_int(t.generation))
+
+    def _unmark(self, conn, token, session_id):
+        try:
+            conn.request(BRIDGE_UNMARK, {"session_id": session_id, "token": token})
+        except GatewayError:
+            pass
+
+    def _respond(self, t, choice, params):
+        """Answer exactly ``t``: re-prove the attachment and the plugin, mark, recheck, answer."""
+        kind = t.kind
         method = "approval.respond" if kind == "approval" else "clarify.respond"
-        conn = self.ensure()
-        mark = {"session_id": self.session_id, "kind": kind, "choice": choice, "surface": SURFACE}
-        try:
-            conn.request(BRIDGE_MARK, mark)
-        except GatewayError as exc:
-            self.out(f"! herdr-bridge refused the mark ({clean(exc.reason)}); nothing was answered")
+        conn = self.conn
+        changed = "the prompt or the connection changed since it was shown; nothing was sent. /pending"
+        if not self._valid(t, conn):
+            self.out(changed)
+            return "changed"
+        if self._bridge_status(conn) is None:
+            self.bridge = None
+            self.out("the herdr-bridge plugin no longer answers on this gateway; nothing was sent")
             return "refused"
-        gen = payload.get("execution_generation", self.generation)
+        token = uuid.uuid4().hex
+        mark = {"session_id": t.session_id, "kind": kind, "choice": choice, "surface": SURFACE, "token": token,
+                "prompt_id": t.prompt_id, "execution_generation": t.generation}
         try:
-            result = conn.request(method, {"session_id": self.session_id, "execution_generation": gen,
-                                           "prompt_id": payload["prompt_id"], **params}) or {}
-            status = result.get("status") or "resolved"
+            marked = conn.request(BRIDGE_MARK, mark)
+        except GatewayError as exc:
+            self._unmark(conn, token, t.session_id)
+            self.out(f"! herdr-bridge did not take the mark ({clean(exc.reason)}); nothing was answered")
+            return "refused"
+        if not (isinstance(marked, dict) and marked.get("marked") is True):
+            self._unmark(conn, token, t.session_id)
+            self.out("! herdr-bridge did not confirm the mark; nothing was answered")
+            return "refused"
+        if not self._valid(t, conn):
+            self._unmark(conn, token, t.session_id)
+            self.out(changed)
+            return "changed"
+        try:
+            result = conn.request(method, {"session_id": t.session_id, "execution_generation": t.generation,
+                                           "prompt_id": t.prompt_id, **params})
+            if (isinstance(result, dict) and result.get("prompt_id") == t.prompt_id
+                    and result.get("status") in ("resolved", "already_resolved")):
+                status = result["status"]
+            else:
+                status = "unconfirmed"
         except GatewayError as exc:
             status = exc.reason
         if status != "resolved":
-            try:
-                conn.request(BRIDGE_UNMARK, mark)
-            except GatewayError:
-                pass
+            self._unmark(conn, token, t.session_id)
         with self.lock:
-            if status in ("resolved", "already_resolved", "stale_generation"):
-                self.prompts.pop(payload["prompt_id"], None)
+            p = self.prompts.get(t.prompt_id)
+            if status in ("resolved", "already_resolved", "stale_generation") and p is not None \
+                    and p.get("execution_generation") == t.generation:
+                self.prompts.pop(t.prompt_id, None)
         self.answers.write(kind=kind, choice=choice, status=status)
         if status == "resolved":
             self.out(f"{kind} answered: {choice}")
         elif status in ("already_resolved", "stale_generation"):
             self.out(f"(already answered elsewhere; nothing was sent: {status})")
+        elif status == "unconfirmed":
+            self.out(f"! Hermes did not confirm this {kind} answer; check the chat. It is not retried.")
         else:
             self.out(f"! {kind} not answered: {clean(status)}")
         return status
 
-    def approve(self, index, choice):
+    def _gate(self):
         ok, why = self.can_answer()
         if not ok:
             self.out(why)
+        return ok
+
+    def approve(self, number, choice):
+        if not self._gate():
             return "refused"
-        p = self._pick("approval", index)
-        if p is None:
-            self.out("No such pending approval; /pending.")
+        t = self._pick("approval", number)
+        if t is None:
             return "none"
-        if choice not in self.allowed_choices(p):
-            self.out(f"'{choice}' is not offered for this approval"
-                     + ("" if self.command_whole(p) else " (the whole command is not shown: deny only)"))
+        if choice not in self.allowed_choices(t):
+            self.out(f"'{choice}' is not offered for approval #{t.number}"
+                     + ("" if t.whole else " (the whole command is not shown: deny only)"))
             return "refused"
+        if not t.generation:
+            self.out(f"approval #{t.number} carries no execution generation; answer it in Telegram")
+            return "refused"
+        phrase = None
         if choice == "session":
-            phrase, what = CONFIRM_SESSION, ("This approves this kind of command for the rest of this "
-                                             "Telegram session, without asking again.")
+            phrase, what = CONFIRM_SESSION, (f"This approves approval #{t.number}'s kind of command for the rest "
+                                             "of this Telegram session, without asking again.")
         elif choice == "always":
-            phrase, what = CONFIRM_ALWAYS, ("This adds this kind of command to Hermes's permanent allowlist: "
-                                            "it will run without asking in every session, from now on.")
-        else:
-            phrase = None
+            phrase, what = CONFIRM_ALWAYS, (f"This adds approval #{t.number}'s kind of command to Hermes's permanent "
+                                            "allowlist: it will run without asking in every session, from now on.")
         if phrase:
             self.out(what)
             typed = self.ask(f"Type '{phrase}' to confirm: ")
             if (typed or "").strip().lower() != phrase:
                 self.out("Not confirmed; nothing was sent.")
                 return "unconfirmed"
-        return self._respond("approval", p, choice, {"choice": choice})
+        return self._respond(t, choice, {"choice": choice})
 
-    def deny(self, index):
-        ok, why = self.can_answer()
-        if not ok:
-            self.out(why)
+    def deny(self, number):
+        if not self._gate():
             return "refused"
-        p = self._pick("approval", index)
-        if p is None:
-            self.out("No such pending approval; /pending.")
+        t = self._pick("approval", number)
+        if t is None:
             return "none"
-        return self._respond("approval", p, "deny", {"choice": "deny"})
+        if not t.generation:
+            self.out(f"approval #{t.number} carries no execution generation; answer it in Telegram")
+            return "refused"
+        return self._respond(t, "deny", {"choice": "deny"})
 
-    def answer(self, index, text, skip=False):
-        ok, why = self.can_answer()
-        if not ok:
-            self.out(why)
+    def answer(self, number, text, skip=False):
+        if not self._gate():
             return "refused"
-        p = self._pick("clarify", index)
-        if p is None:
-            self.out("No such pending question; /pending.")
+        t = self._pick("clarify", number)
+        if t is None:
             return "none"
+        if not t.generation:
+            self.out(f"question #{t.number} carries no execution generation; answer it in Telegram")
+            return "refused"
         if skip:
-            return self._respond("clarify", p, "skip", {"answer": ""})
+            return self._respond(t, "skip", {"answer": ""})
         text = (text or "").strip()
         m = re.fullmatch(r"#(\d+)", text)
-        choices = p.get("choices") or []
         if m:
             k = int(m.group(1))
-            if not 1 <= k <= len(choices):
+            if not 1 <= k <= len(t.choices):
                 self.out("No such choice.")
                 return "none"
-            text = str(choices[k - 1])
+            label = t.choices[k - 1]
+            if not choice_sendable(label):
+                self.out(f"Choice #{k} was altered for display (redacted or hidden characters), so it cannot be "
+                         "sent by number. Type your answer, or answer in Telegram.")
+                return "refused"
+            text = label
         if not text:
             self.out("Empty answer; use /skip to skip.")
             return "none"
-        return self._respond("clarify", p, "answer", {"answer": text})
+        return self._respond(t, "answer", {"answer": text})
 
     # ---- replies ----------------------------------------------------------------------------
     def reply(self, text):
@@ -694,13 +948,21 @@ class App:
             self.out("Not attached; /list then /open N.")
             return None
         submission = str(uuid.uuid4())
-        self.unsent[submission] = text
-        return self._submit(submission, text)
+        self.unsent[submission] = (self.session_id, text)
+        return self._submit(submission)
 
-    def _submit(self, submission, text, conn=None):
+    def _submit(self, submission, conn=None):
+        entry = self.unsent.get(submission)
+        if entry is None:
+            return None
+        sid, text = entry
         conn = conn or self.ensure()
+        if self.session_id != sid:
+            self.unsent.pop(submission, None)
+            self.out("! that reply belonged to another session; it was not sent here")
+            return "wrong_session"
         try:
-            receipt = conn.request("prompt.submit", {"session_id": self.session_id, "text": text,
+            receipt = conn.request("prompt.submit", {"session_id": sid, "text": text,
                                                      "submission_id": submission}, timeout=60) or {}
         except GatewayError as exc:
             if exc.reason == "admission_conflict":
@@ -708,18 +970,18 @@ class App:
                 self.out("(already sent)")
                 return "duplicate"
             if exc.reason in ("connection_lost", "timeout"):
-                self.out("! not confirmed yet; it is retried with the same id after the reconnect")
+                self.out("! not confirmed yet; it is retried with the same id when this session is reattached")
                 return "pending"
             self.unsent.pop(submission, None)
             self.out(f"! not sent: {clean(exc.reason)}")
             return exc.reason
         self.unsent.pop(submission, None)
-        status = receipt.get("status")
-        if receipt.get("admission_id"):
-            self.mine.add(receipt["admission_id"])
+        status = receipt.get("status") if isinstance(receipt, dict) else None
+        admission = receipt.get("admission_id") if isinstance(receipt, dict) else None
+        if admission:
+            self.mine.add(admission)
             try:
-                again = conn.request("prompt.receipt", {"session_id": self.session_id,
-                                                        "admission_id": receipt["admission_id"]}) or {}
+                again = conn.request("prompt.receipt", {"session_id": sid, "admission_id": admission}) or {}
                 status = again.get("status") or status
             except GatewayError:
                 pass
@@ -727,12 +989,15 @@ class App:
         return status
 
     def _retry_unsent(self):
-        """Resend replies whose receipt was lost, on the new connection, with their original
-        ``submission_id`` (the owner deduplicates on it)."""
-        for submission, text in list(self.unsent.items()):
+        """Resend, on the new connection and with their original ``submission_id`` (the owner
+        deduplicates on it), only the replies written for the session now attached."""
+        for submission, (sid, _text) in list(self.unsent.items()):
             if self.conn is None or not self.conn.alive:
                 return
-            self._submit(submission, text, conn=self.conn)
+            if sid != self.session_id:
+                self.unsent.pop(submission, None)
+                continue
+            self._submit(submission, conn=self.conn)
 
     # ---- command loop -----------------------------------------------------------------------
     def handle(self, line: str):

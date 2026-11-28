@@ -38,6 +38,16 @@ outside `approval.respond` therefore look the same to a plugin. The mark is how 
 its own card when it is tapped.
 
 A mark lasts 120 seconds and is used once. It matches on the session, the kind and the choice.
+Clients send a unique `token` with each mark and remove exactly that mark (`unmark` with the
+`token`) when their answer did not land, or when the mark call's outcome is unknown.
+
+Attribution is best effort. The hook names neither the prompt nor the actor, so in two cases a mark
+can be used up by the wrong answer:
+
+- a Telegram answer with the same choice lands first;
+- a second prompt of the same kind is pending in the same session (clarify marks match any choice).
+
+The answer itself is never affected, only which note the chat shows.
 
 ## Presence check (the gate)
 

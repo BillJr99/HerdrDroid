@@ -192,6 +192,7 @@ class AttachTests(Harness):
         since = {"events": [{"type": "message.complete", "session_id": SID, "seq": 8,
                              "payload": {"text": "missed reply"}}], "snapshot_required": False}
         self.conn.responses["session.events.since"] = since
+        self.conn.responses["session.resume"] = dict(self.conn.responses["session.resume"], last_sequence=8)
         self.conn.alive = False
         app.ensure()
         self.assertIn(("session.resume", {"session_id": SID, "omit_messages": True}), self.conn.calls)
@@ -262,7 +263,7 @@ class ApprovalTests(Harness):
         conn = FakeConn()
         conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[approval(command="")])
         app = self.attached(conn=conn)
-        self.assertEqual(app.allowed_choices(next(iter(app.prompts.values()))), ["deny"])
+        self.assertEqual(app.allowed_choices(app.shown[1]), ["deny"])
 
     def test_choice_not_offered_is_refused(self):
         conn = FakeConn()
@@ -294,6 +295,230 @@ class ApprovalTests(Harness):
         app.on_event({"type": "approval.settled", "session_id": SID, "seq": 9,
                       "payload": {"prompt_id": "p2", "execution_generation": 4}})
         self.assertNotIn("p2", app.prompts)
+
+
+class ReviewFixTests(Harness):
+    """The blocking review: identity binding, stable numbers, mark checks, replies, projection."""
+
+    def two_prompts(self, **kw):
+        conn = FakeConn(kw.pop("responses", None))
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"],
+                                                prompts=[approval("p1"), approval("p2")])
+        conn.responses["approval.respond"] = lambda params: {"status": "resolved", "prompt_id": params["prompt_id"]}
+        return self.attached(conn=conn, **kw)
+
+    def respond_ids(self):
+        return [p["prompt_id"] for m, p in self.conn.calls if m == "approval.respond"]
+
+    def test_open_refuses_a_different_returned_session_and_detaches_it(self):
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], session_id="someone-else")
+        app = self.make(conn=conn)
+        app.list_sessions()
+        app.open(1)
+        self.assertIsNone(app.session_id)
+        self.assertIn(("session.detach", {"session_id": "someone-else", "subscription_id": SUB}), conn.calls)
+        self.assertIn("different conversation", self.text())
+        self.assertEqual(app.prompts, {})
+
+    def test_open_refuses_a_snapshot_without_subscription(self):
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], subscription_id=None)
+        app = self.make(conn=conn)
+        app.list_sessions()
+        app.open(1)
+        self.assertIsNone(app.session_id)
+
+    def test_reattach_refuses_a_different_returned_session(self):
+        app = self.attached()
+        self.conn.responses["session.resume"] = dict(self.conn.responses["session.resume"], session_id="other")
+        self.conn.alive = False
+        app.ensure()
+        self.assertIsNone(app.session_id)
+        self.assertEqual(app.prompts, {})
+        self.assertEqual(app.approve(1, "once"), "none")
+        self.assertNotIn("approval.respond", self.conn.methods())
+
+    def test_numbers_never_shift_onto_another_prompt(self):
+        app = self.two_prompts()
+        app.on_event({"type": "approval.settled", "session_id": SID, "seq": 8,
+                      "payload": {"prompt_id": "p1", "execution_generation": 3}})
+        self.assertEqual(app.approve(1, "once"), "none")  # #1 settled: refused, not given to p2
+        self.assertIn("already settled", self.text())
+        self.assertEqual(self.respond_ids(), [])
+        self.assertEqual(app.approve(2, "once"), "resolved")
+        self.assertEqual(self.respond_ids(), ["p2"])
+
+    def test_default_pick_is_oldest_still_pending(self):
+        app = self.two_prompts()
+        app.on_event({"type": "approval.settled", "session_id": SID, "seq": 8,
+                      "payload": {"prompt_id": "p1", "execution_generation": 3}})
+        self.assertEqual(app.deny(None), "resolved")
+        self.assertEqual(self.respond_ids(), ["p2"])
+
+    def test_generation_change_after_display_refuses(self):
+        app = self.attached()
+        app.prompts["p1"] = approval("p1", gen=4)  # same prompt id, new execution
+        self.assertEqual(app.approve(1, "once"), "changed")
+        self.assertNotIn("approval.respond", self.conn.methods())
+        self.assertNotIn(ht.BRIDGE_MARK, self.conn.methods())
+
+    def test_socket_replaced_during_confirmation_refuses(self):
+        app = self.attached()
+        new = FakeConn()
+
+        def ask(prompt):
+            app.conn = new  # a reconnect landed while the user typed the phrase
+            return ht.CONFIRM_ALWAYS
+        app.ask = ask
+        self.assertEqual(app.approve(1, "always"), "changed")
+        self.assertNotIn("approval.respond", self.conn.methods() + new.methods())
+
+    def test_prompt_settles_during_mark_refuses_and_unmarks(self):
+        app = self.attached()
+
+        def mark(params):
+            app.on_event({"type": "approval.settled", "session_id": SID, "seq": 20,
+                          "payload": {"prompt_id": "p1", "execution_generation": 3}})
+            return {"marked": True}
+        self.conn.responses[ht.BRIDGE_MARK] = mark
+        self.assertEqual(app.approve(1, "once"), "changed")
+        self.assertNotIn("approval.respond", self.conn.methods())
+        unmarks = [p for m, p in self.conn.calls if m == ht.BRIDGE_UNMARK]
+        marks = [p for m, p in self.conn.calls if m == ht.BRIDGE_MARK]
+        self.assertEqual(unmarks[0]["token"], marks[0]["token"])
+
+    def test_mark_not_confirmed_refuses(self):
+        for reply in ({"marked": False}, {}, None, "yes"):
+            conn = FakeConn({ht.BRIDGE_MARK: reply})
+            app = self.attached(conn=conn)
+            self.assertEqual(app.approve(1, "once"), "refused")
+            self.assertNotIn("approval.respond", conn.methods())
+            self.assertIn(ht.BRIDGE_UNMARK, conn.methods())
+
+    def test_mark_error_unmarks_by_token(self):
+        conn = FakeConn({ht.BRIDGE_MARK: GatewayError("timeout", "timed out")})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(1, "once"), "refused")
+        unmark = [p for m, p in conn.calls if m == ht.BRIDGE_UNMARK][0]
+        self.assertRegex(unmark["token"], r"^[0-9a-f]{32}$")
+
+    def test_status_reproved_before_answer(self):
+        app = self.attached()
+        self.conn.responses[ht.BRIDGE_STATUS] = GatewayError("unknown_method", "gone", -32601)
+        self.assertEqual(app.approve(1, "once"), "refused")
+        self.assertNotIn(ht.BRIDGE_MARK, self.conn.methods())
+        self.assertIsNone(app.bridge)
+
+    def test_missing_status_or_foreign_prompt_id_is_unconfirmed(self):
+        for reply in ({}, {"prompt_id": "p1"}, {"status": "resolved", "prompt_id": "pX"}, {"status": "weird", "prompt_id": "p1"}):
+            conn = FakeConn({"approval.respond": reply})
+            app = self.attached(conn=conn)
+            self.assertEqual(app.approve(1, "once"), "unconfirmed")
+            self.assertIn(ht.BRIDGE_UNMARK, conn.methods())
+            self.assertIn("p1", app.prompts)
+
+    def test_no_generation_cannot_be_answered(self):
+        conn = FakeConn()
+        p = approval()
+        p.pop("execution_generation")
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[p])
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(1, "once"), "refused")
+        self.assertNotIn(ht.BRIDGE_MARK, conn.methods())
+
+    def test_answer_uses_frozen_identity_not_app_state(self):
+        app = self.attached()
+        sent = []
+        self.conn.responses["approval.respond"] = lambda params: sent.append(dict(params)) or {
+            "status": "resolved", "prompt_id": "p1"}
+        app.approve(1, "deny")
+        self.assertEqual(sent, [{"session_id": SID, "execution_generation": 3, "prompt_id": "p1", "choice": "deny"}])
+
+    def test_altered_clarify_choice_not_sent_by_number(self):
+        conn = FakeConn()
+        q = clarify()
+        q["choices"] = ["sk-p...7890", "use ***", "plain"]
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[q])
+        app = self.attached(conn=conn)
+        self.assertEqual(app.answer(1, "#1"), "refused")
+        self.assertEqual(app.answer(1, "#2"), "refused")
+        self.assertNotIn("clarify.respond", conn.methods())
+        self.assertIn("altered for display", self.text())
+        self.assertEqual(app.answer(1, "#3"), "resolved")
+        self.assertEqual([p["answer"] for m, p in conn.calls if m == "clarify.respond"], ["plain"])
+
+    def test_choice_sendable(self):
+        self.assertTrue(ht.choice_sendable("main (Recommended)"))
+        for bad in ("a***", "«redacted:x»", "[REDACTED", "x\u200by", "ab<U+200B>", "", "a\x1b"):
+            self.assertFalse(ht.choice_sendable(bad), bad)
+
+    def test_unconfirmed_reply_never_replayed_into_another_session(self):
+        conn = FakeConn()
+        conn.responses["prompt.submit"] = GatewayError("timeout", "timed out")
+        app = self.attached(conn=conn)
+        self.assertEqual(app.reply("for session A only"), "pending")
+        conn.responses["prompt.submit"] = {"admission_id": "a9", "status": "queued"}
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], session_id="tg-old")
+        app.open(2)  # the other chat
+        self.assertIn("will not be resent", self.text())
+        conn.alive = False
+        app.ensure()
+        submits = [p for m, p in conn.calls if m == "prompt.submit"]
+        self.assertEqual(len(submits), 1)  # only the original attempt, into A
+        self.assertEqual(submits[0]["session_id"], SID)
+        self.assertEqual(app.unsent, {})
+
+    def test_missing_projection_never_shows_raw_messages(self):
+        conn = FakeConn()
+        snap = dict(conn.responses["session.resume"])
+        snap.pop("display_messages")
+        snap["messages"] = [{"role": "user", "content": "raw secret-ish row"}]
+        conn.responses["session.resume"] = snap
+        self.attached(conn=conn)
+        self.assertNotIn("raw secret-ish row", self.text())
+        self.assertIn("no display transcript", self.text())
+
+    def test_empty_projection_is_empty(self):
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], display_messages=[],
+                                                messages=[{"role": "user", "content": "model only row"}])
+        self.attached(conn=conn)
+        self.assertNotIn("model only row", self.text())
+        self.assertNotIn("no display transcript", self.text())
+
+    def test_events_during_snapshot_fetch_are_buffered_and_ordered(self):
+        conn = FakeConn()
+        app = self.make(conn=conn)
+        app.list_sessions()
+        base = dict(conn.responses["session.resume"], prompts=[])
+
+        def resume(params):
+            app.on_event({"type": "message.complete", "session_id": SID, "seq": 9, "payload": {"text": "after"}})
+            app.on_event({"type": "message.complete", "session_id": SID, "seq": 6, "payload": {"text": "before"}})
+            app.on_event({"type": "approval.request", "session_id": SID, "seq": 10, "payload": approval("p7", gen=3)})
+            return base
+        conn.responses["session.resume"] = resume
+        app.open(1)
+        self.assertIn("hermes> after", self.lines)
+        self.assertNotIn("hermes> before", self.lines)  # at or below the snapshot watermark (7)
+        self.assertIn("p7", app.prompts)
+        self.assertEqual(app.last_seq, 10)
+
+    def test_epoch_change_or_gap_pauses_actions_until_resync(self):
+        app = self.attached()
+        app.on_event({"type": "message.complete", "session_id": SID, "seq": 8, "replay_epoch": "e2",
+                      "payload": {"text": "x"}})
+        self.assertTrue(app.needs_resync)
+        self.assertEqual(app.approve(1, "once"), "none")
+        self.assertNotIn("approval.respond", self.conn.methods())
+        app.handle("/pending")  # resyncs on the same socket
+        self.assertFalse(app.needs_resync)
+        self.assertEqual(app.approve(1, "once"), "resolved")
+        app2 = self.attached()
+        app2.on_event({"type": "session.replay_gap", "session_id": SID, "seq": 9, "payload": {}})
+        self.assertTrue(app2.needs_resync)
+        self.assertEqual(app2.deny(None), "none")
 
 
 class ClarifyTests(Harness):

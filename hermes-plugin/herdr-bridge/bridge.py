@@ -11,10 +11,18 @@ The hook payload carries no actor (``tools/approval_gateway_wait.py`` builds it 
 the pattern keys, the session key and the surface only), so the mark is the only way a plugin can
 tell an outside answer from a Telegram tap. A Telegram tap leaves no mark, so it never gets a note.
 
+Attribution is best effort. The hook names neither the prompt nor who answered it, so a mark is
+matched on session, kind and choice (any choice for a clarify question). A Telegram answer with the
+same choice landing first, or a second prompt of the same kind in the same session, can consume a
+mark meant for another prompt. The answer itself is never affected: only which chat note appears.
+Clients pass a unique ``token`` with each mark so they can remove exactly that mark when their
+answer did not land.
+
 Notes never contain the command, its description, secrets or any id: only the fixed phrases below.
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -58,6 +66,7 @@ class Mark:
     choice: str
     surface: str
     created: float
+    token: str = ""
 
 
 class MarkStore:
@@ -73,8 +82,8 @@ class MarkStore:
         now = self._clock()
         self._marks = [m for m in self._marks if now - m.created <= self._ttl][-MAX_MARKS:]
 
-    def add(self, session_id: str, kind: str, choice: str, surface: str) -> Mark:
-        mark = Mark(session_id, kind, choice, surface, self._clock())
+    def add(self, session_id: str, kind: str, choice: str, surface: str, token: str = "") -> Mark:
+        mark = Mark(session_id, kind, choice, surface, self._clock(), token)
         with self._lock:
             self._prune()
             self._marks.append(mark)
@@ -86,6 +95,18 @@ class MarkStore:
             for i in range(len(self._marks) - 1, -1, -1):
                 m = self._marks[i]
                 if (m.session_id, m.kind, m.choice) == (session_id, kind, choice):
+                    del self._marks[i]
+                    return True
+        return False
+
+    def remove_token(self, token: str) -> bool:
+        """Drop the mark a client made with ``token`` (its answer did not land, or the mark call's
+        own outcome was unknown)."""
+        if not token:
+            return False
+        with self._lock:
+            for i, m in enumerate(self._marks):
+                if m.token == token:
                     del self._marks[i]
                     return True
         return False
@@ -144,12 +165,27 @@ class Bridge:
             raise RpcError("kind must be approval or clarify")
         return kind, choice, str((params or {}).get("surface") or "")
 
+    @staticmethod
+    def _token(params) -> str:
+        token = (params or {}).get("token")
+        if token is None:
+            return ""
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9A-Za-z_-]{8,64}", token):
+            raise RpcError("token must be 8-64 characters of [0-9A-Za-z_-]")
+        return token
+
     def rpc_mark(self, params, *, session_id=None, **_kw) -> dict:
         kind, choice, surface = self._mark_args(params, session_id)
-        self.store.add(session_id, kind, choice, surface)
-        return {"marked": True, "ttl_s": MARK_TTL_S}
+        token = self._token(params)
+        if token:
+            self.store.remove_token(token)  # a retried mark replaces its own earlier copy
+        self.store.add(session_id, kind, choice, surface, token)
+        return {"marked": True, "ttl_s": MARK_TTL_S, "token": token or None}
 
     def rpc_unmark(self, params, *, session_id=None, **_kw) -> dict:
+        token = self._token(params)
+        if token:
+            return {"removed": self.store.remove_token(token)}
         kind, choice, _surface = self._mark_args(params, session_id)
         return {"removed": self.store.remove(session_id, kind, choice)}
 
