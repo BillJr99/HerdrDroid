@@ -56,15 +56,24 @@ internal fun paneWarningGuidance(agent: String?, text: String): WarningGuidance?
     else -> null
 }
 
-internal fun canSubmitWarningLogin(agent: String?, text: String): Boolean =
-    agent == "claude" && CLAUDE_LOGIN.matches(text)
+/** An allowlist of commands whose effects start in the current harness session. */
+internal fun paneWarningCommand(agent: String?, text: String): String? = when {
+    agent == "claude" && CLAUDE_LOGIN.matches(text) -> "/login"
+    agent == "claude" && CLAUDE_HOOK.matches(text.lineSequence().first()) -> "/hooks"
+    agent == "muse" && MUSE_USAGE.matches(text) -> "/usage"
+    else -> null
+}
 
-internal fun warningLoginAllowed(pane: Pane, viewport: String, warning: String): Boolean =
-    pane.scrollOffset == 0 && pane.status in setOf(Status.IDLE, Status.DONE) &&
-        canSubmitWarningLogin(pane.agent, warning) && warning in visiblePaneWarnings(pane.agent, viewport) &&
-        inputLineOf(viewport, pane.agent) == "" && composerDraftOf(viewport, pane.agent) == null &&
-        !composerFooterSaysWorking(viewport) && infoPanelOn("claude", viewport) == null &&
-        dismissibleUsageFrame("claude", viewport) == null && detectPrompt(viewport, blocked = false, agent = "claude") == null
+internal fun checkedWarningCommand(pane: Pane, viewport: String, warning: String): String? {
+    val agent = pane.agent ?: return null
+    val command = paneWarningCommand(agent, warning) ?: return null
+    if (pane.scrollOffset != 0 || pane.status !in setOf(Status.IDLE, Status.DONE) ||
+        warning !in visiblePaneWarnings(agent, viewport) || inputLineOf(viewport, agent) != "" ||
+        composerDraftOf(viewport, agent) != null || composerFooterSaysWorking(viewport) ||
+        infoPanelOn(agent, viewport) != null || dismissibleUsageFrame(agent, viewport) != null ||
+        detectPrompt(viewport, blocked = false, agent = agent) != null) return null
+    return command
+}
 
 private val VISIBLE_WARNING_AGENTS = setOf("claude", "muse", "vibe", "hermes", "omp")
 private val CLAUDE_LOGIN = Regex("""⚠ Your login expires in \d+ (?:day|hour)s? · run /login to renew""")

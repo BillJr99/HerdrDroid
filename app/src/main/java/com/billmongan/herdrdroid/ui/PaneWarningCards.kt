@@ -33,7 +33,7 @@ internal fun PaneWarningCards(
     onDiagnose: () -> Unit,
     onRestart: (String) -> Unit,
     onGuidance: (String) -> Unit = {},
-    onLogin: (String) -> Unit = {},
+    onAction: (String) -> Unit = {},
 ) {
     val height = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = height * 0.42f)) {
@@ -63,7 +63,7 @@ internal fun PaneWarningCards(
                         }
                         if (warning.actionLabel != null && warning.actionGuidance != null) {
                             TextButton(onClick = {
-                                if (warning.canSubmitLogin) onLogin(warning.text) else onGuidance(warning.actionGuidance)
+                                if (warning.canSubmitAction) onAction(warning.text) else onGuidance(warning.actionGuidance)
                             }) { Text(warning.actionLabel) }
                         }
                         if (warning.canDiagnose) {

@@ -1018,21 +1018,21 @@ class Herdr internal constructor(
         return false
     }
 
-    /** Start Claude's login flow only from the live warning and a guarded empty composer. */
-    internal suspend fun submitWarningLogin(pane: Pane, warning: String, connection: Any, allowed: () -> Boolean): Boolean {
+    /** Submit a native warning command only from the live warning and a guarded empty composer. */
+    internal suspend fun submitWarningCommand(pane: Pane, warning: String, connection: Any, allowed: () -> Boolean): Boolean {
         if (core || !allowed()) return false
         val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return false
         if (occupant == null || !sameOccupant(pane, live) || !allowed()) return false
         val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
         val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
-        if (occupant != afterOccupant || !sameOccupant(live, after) ||
-            !warningLoginAllowed(after, viewport, warning) || !allowed()) return false
+        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
+        val command = checkedWarningCommand(after, viewport, warning) ?: return false
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
-        val send = cmd("pane", "run", pane.id, "/login")
+        val send = cmd("pane", "run", pane.id, command)
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
         if (result.exit == 0) return true
         if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
-            throw DeliveryUncertain("The login command may have gone through.")
+            throw DeliveryUncertain("The warning command may have gone through.")
         return false
     }
 
