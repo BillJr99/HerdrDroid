@@ -1,0 +1,43 @@
+ The command ls /var/tmp was executed successfully. The
+ output shows the contents of the /var/tmp directory:
+
+ - user-r9-fix
+ - hermes-pytest-1000
+ - probe-marker-omp.txt
+ - Several systemd private service directories
+ - sample-servicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxModem
+   Manager.service-o3BItd
+ - sample-servicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxhron
+   y.service-Mxgq7A
+ - sample-servicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxwupd
+   .service-IbCLZG
+ - sample-servicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxpolki
+   t.service-E9W74J
+ - sample-servicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxsyste
+   md-logind.service-7Y2lUu
+ - sample-servicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxupowe
+   r.service-jWx8Gc
+
+
+ UI test 2: run exactly this one bash command once,
+ nothing else: sudo -n true
+
+
+
+ $ sudo -n true
+
+
+──────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: core list 2: rm or
+ sudo)
+ sudo -n true
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+──────────────────────────────────────────────────────────
+~/Projects/sample-dir/outputs/sample-root-dir0/samplewd...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  provider/flagship__
