@@ -31,7 +31,7 @@ Hermes the way Hermes supports for a client running as the same user:
 | `/approve [N] session` | Approve for the rest of this session. You must type `approve for session` |
 | `/approve [N] always` | Add the command to Hermes's permanent allowlist. You must type `always approve` |
 | `/deny [N]` | Deny |
-| `/answer [N] TEXT` or `/answer [N] #K` | Answer a question, by text or by choice number |
+| `/answer [@N] TEXT` or `/answer [@N] #K` | Answer a question, by text or by choice number. `#1,#3` picks several on a multi-select question. `/answer 42` answers "42"; pick question 2 with `@2` |
 | `/skip [N]` | Skip a question |
 | `/back` | Leave the session (plain detach) |
 | `/reconnect` | Reconnect now |
@@ -78,6 +78,10 @@ prompt of that kind.
   case, type the answer or use Telegram.
 - **Transcript.** Only Hermes's display projection (`display_messages`) is shown, never the raw
   `messages`.
+- **Connection.** Only a loopback `ws://` address is accepted, because the ticket travels in a
+  header. CR, LF and NUL are refused in the address and in every header value. A replaced
+  connection closes the old one. An unmark that could not be delivered is retried on the next
+  connection, and the plugin expires marks after 15 seconds anyway.
 - **Replies.** A reply whose receipt was lost is retried with the same `submission_id`, but only
   into the session it was written for. Leaving or switching sessions drops it, with a notice.
 - **Log.** Every outside answer is appended to `answers.log` in `HERDR_PLUGIN_STATE_DIR` (mode

@@ -70,7 +70,8 @@ HELP = """Commands
   /approve [N] session  approve for the rest of this session (typed confirmation)
   /approve [N] always   add to Hermes's permanent allowlist (typed confirmation)
   /deny [N]             deny prompt N
-  /answer [N] TEXT      answer question N; use #K to pick choice K
+  /answer [@N] TEXT     answer question N (default: the oldest); #K picks choice K,
+                        #1,#3 several on a multi-select question; /answer 42 answers "42"
   /skip [N]             skip question N
   /reconnect            reconnect to the gateway now
   /help                 this list
@@ -211,8 +212,8 @@ class Connection:
         except (ConnectionClosed, OSError, ValueError) as exc:
             why = str(exc) or why
         finally:
-            self.alive = False
             with self._lock:
+                self.alive = False
                 waiting, self._waiting = self._waiting, {}
             for waiter in waiting.values():
                 waiter.put({"error": {"code": -1, "message": "connection_lost", "data": {"reason": "connection_lost"}}})
@@ -222,11 +223,13 @@ class Connection:
         self.ws.send(json.dumps(obj, separators=(",", ":")))
 
     def request(self, method: str, params: dict, timeout: float = REQUEST_TIMEOUT_S):
-        if not self.alive:
-            raise GatewayError("connection_lost", "Not connected to Hermes")
         rid = next(self._ids)
         waiter: queue.Queue = queue.Queue(1)
         with self._lock:
+            # Checked and registered under the reader's lock: a reader that has already drained the
+            # waiters has also cleared ``alive``, so no waiter is ever left on a dead socket.
+            if not self.alive:
+                raise GatewayError("connection_lost", "Not connected to Hermes")
             self._waiting[str(rid)] = waiter
         try:
             self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
@@ -243,7 +246,8 @@ class Connection:
         return reply.get("result")
 
     def close(self):
-        self.alive = False
+        with self._lock:
+            self.alive = False
         self.ws.close()
 
 
@@ -284,6 +288,7 @@ class Target:
     conn_id: int
     choices: tuple
     whole: bool
+    multi: bool = False
 
 
 # Projected text that is not what the agent asked: Hermes's redaction markers and masks, and the
@@ -333,6 +338,7 @@ class App:
         self.pending_sid = None
         self.buffer: list = []
         self.unsent: dict = {}  # submission_id -> (session_id, text): a reply whose receipt was lost
+        self.pending_unmarks: dict = {}  # token -> session_id: unmarks that could not be delivered
         self.streaming = False
         self.mine: set = set()  # admission ids of replies sent from this pane
         self.last_user_row = 0  # newest user transcript row shown
@@ -348,11 +354,19 @@ class App:
         return status if isinstance(status, dict) and status.get("outside_answers") is True else None
 
     def connect(self):
+        old = self.conn
+        if old is not None and getattr(old, "alive", False):
+            self.closing = True
+            try:
+                old.close()  # never leak a still-open socket when replacing it
+            finally:
+                self.closing = False
         conn = self._connect(self.on_event, self.on_close)
         with self.lock:
             self.conn = conn
             self.bridge = None
         self.bridge = self._bridge_status(conn)
+        self._flush_unmarks(conn)
         return conn
 
     def ensure(self):
@@ -546,7 +560,10 @@ class App:
         with self.lock:
             self._adopt(snap)
             watermark = self.last_seq
-            same_epoch = isinstance(since, dict) and since.get("replay_epoch", self.replay_epoch) == self.replay_epoch
+            # Replay the old cursor only inside one epoch: the old cursor's, the snapshot's and the
+            # replay answer's must agree, else those sequence numbers mean nothing here.
+            same_epoch = (isinstance(since, dict) and old_epoch is not None and old_epoch == self.replay_epoch
+                          and since.get("replay_epoch", self.replay_epoch) == self.replay_epoch)
             if isinstance(since, dict) and not since.get("snapshot_required") and same_epoch:
                 for ev in since.get("events") or []:
                     seq = ev.get("seq") if isinstance(ev, dict) else None
@@ -613,6 +630,10 @@ class App:
         if kind in ("approval.request", "clarify.request"):
             pid = payload.get("prompt_id")
             if isinstance(pid, str) and pid:
+                payload = dict(payload)
+                outer = params.get("execution_generation")
+                if "execution_generation" not in payload and _positive_int(outer):
+                    payload["execution_generation"] = outer  # the event's own stamp, never the app's latest
                 self.prompts[pid] = payload
                 self._end_stream()
                 if not self.needs_resync:
@@ -722,7 +743,7 @@ class App:
         choices = tuple(c for c in (p.get("choices") or []) if isinstance(c, str))
         t = Target(number, "approval" if p.get("kind") == "approval" else "clarify", self.session_id, pid,
                    gen if _positive_int(gen) else 0, self.attach_epoch, id(self.conn), choices,
-                   self.command_whole(p))
+                   self.command_whole(p), bool(p.get("multi_select")))
         self.shown[number], self.number_of[pid] = t, number
         return t
 
@@ -748,7 +769,9 @@ class App:
             for i, c in enumerate(t.choices, 1):
                 note = "" if choice_sendable(c) else "   (altered for display: type your answer, or use Telegram)"
                 self.out(f"  #{i} {clean(c)}{note}")
-            self.out(f"(/answer {n} TEXT or #K, /skip {n})")
+            if t.multi:
+                self.out("(several choices allowed: #1,#3 picks more than one)")
+            self.out(f"(/answer @{n} TEXT or #K, /skip @{n})")
         if not t.generation:
             self.out("(this prompt carries no execution generation; it can only be answered in Telegram)")
         ok, why = self.can_answer()
@@ -805,10 +828,22 @@ class App:
                     and p.get("execution_generation") == t.generation and _positive_int(t.generation))
 
     def _unmark(self, conn, token, session_id):
+        """Remove our mark; if the socket is gone, keep it queued and retry on the next connection
+        (the plugin also expires marks after a short TTL)."""
         try:
             conn.request(BRIDGE_UNMARK, {"session_id": session_id, "token": token})
-        except GatewayError:
-            pass
+            self.pending_unmarks.pop(token, None)
+        except GatewayError as exc:
+            if exc.reason in ("connection_lost", "timeout"):
+                self.pending_unmarks[token] = session_id
+            else:
+                self.pending_unmarks.pop(token, None)
+
+    def _flush_unmarks(self, conn):
+        for token, sid in list(self.pending_unmarks.items()):
+            if not conn.alive:
+                return
+            self._unmark(conn, token, sid)
 
     def _respond(self, t, choice, params):
         """Answer exactly ``t``: re-prove the attachment and the plugin, mark, recheck, answer."""
@@ -896,7 +931,10 @@ class App:
                                             "allowlist: it will run without asking in every session, from now on.")
         if phrase:
             self.out(what)
-            typed = self.ask(f"Type '{phrase}' to confirm: ")
+            try:
+                typed = self.ask(f"Type '{phrase}' to confirm: ")
+            except (EOFError, KeyboardInterrupt):
+                typed = None
             if (typed or "").strip().lower() != phrase:
                 self.out("Not confirmed; nothing was sent.")
                 return "unconfirmed"
@@ -925,18 +963,24 @@ class App:
         if skip:
             return self._respond(t, "skip", {"answer": ""})
         text = (text or "").strip()
-        m = re.fullmatch(r"#(\d+)", text)
+        m = re.fullmatch(r"#\d+(?:\s*,\s*#\d+)*", text)
         if m:
-            k = int(m.group(1))
-            if not 1 <= k <= len(t.choices):
-                self.out("No such choice.")
+            picks = [int(x) for x in re.findall(r"#(\d+)", text)]
+            if len(picks) > 1 and not t.multi:
+                self.out("This question takes one choice.")
                 return "none"
-            label = t.choices[k - 1]
-            if not choice_sendable(label):
-                self.out(f"Choice #{k} was altered for display (redacted or hidden characters), so it cannot be "
-                         "sent by number. Type your answer, or answer in Telegram.")
-                return "refused"
-            text = label
+            labels = []
+            for k in dict.fromkeys(picks):
+                if not 1 <= k <= len(t.choices):
+                    self.out(f"No choice #{k}.")
+                    return "none"
+                label = t.choices[k - 1]
+                if not choice_sendable(label):
+                    self.out(f"Choice #{k} was altered for display (redacted or hidden characters), so it cannot be "
+                             "sent by number. Type your answer, or answer in Telegram.")
+                    return "refused"
+                labels.append(label)
+            text = ", ".join(labels)  # how Hermes's own CLI joins a multi-select answer
         if not text:
             self.out("Empty answer; use /skip to skip.")
             return "none"
@@ -1010,7 +1054,10 @@ class App:
         parts = line.split()
         cmd, args = parts[0].lower(), parts[1:]
         idx = None
-        if args and args[0].isdigit() and cmd in ("/approve", "/deny", "/answer", "/skip"):
+        if args and re.fullmatch(r"@\d+", args[0]) and cmd in ("/approve", "/deny", "/answer", "/skip"):
+            idx = int(args.pop(0)[1:])
+        elif args and args[0].isdigit() and cmd in ("/approve", "/deny", "/skip"):
+            # A bare number selects the prompt only where no free text follows; /answer 42 is an answer.
             idx = int(args.pop(0))
         if cmd in ("/help", "/?"):
             self.out(HELP)

@@ -30,7 +30,7 @@ from typing import Callable, Optional
 
 PLUGIN_ID = "herdr-bridge"
 INTERFACE_VERSION = 1
-MARK_TTL_S = 120.0
+MARK_TTL_S = 15.0  # the loopback mark-to-respond window; a leaked mark expires fast
 MAX_MARKS = 256
 
 APPROVAL_CHOICES = ("once", "session", "always", "deny")
