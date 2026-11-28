@@ -152,13 +152,33 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(len(self.call("history")["history"]), 9)
         self.assertEqual(self.call("changes", since_rev=base["rev"])["removed"], [])
 
-    def test_stale_store_identity_refuses_even_an_idempotent_create(self):
+    def test_stale_store_identity_refuses_reads_and_writes(self):
         actual = self.call("info")["store_id"]
         arguments = dict(by="editor", client_id="queued-1", title="First")
         mismatch = self.call("create", ok=False, **arguments, expected_store_id="0" * 32)
         self.assertEqual(mismatch["error"]["code"], "store_changed")
         self.assertFalse(self.call("list")["cards"])
         self.assertTrue(self.call("create", **arguments, expected_store_id=actual)["ok"])
+        for command, request in [
+            ("info", {}), ("list", {}), ("get", {"id": "first"}), ("changes", {}),
+            ("history", {}), ("locate", {}),
+        ]:
+            with self.subTest(command=command):
+                response = self.call(command, ok=False, expected_store_id="0" * 32, **request)
+                self.assertEqual(response["error"]["code"], "store_changed")
+
+    def test_wait_rechecks_store_identity_while_waiting(self):
+        base = self.create()
+        actual = self.call("info")["store_id"]
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            waiting = pool.submit(self.call, "wait", ok=False, expected_store_id=actual,
+                                  since_rev=base["rev"], timeout_s=3)
+            time.sleep(0.35)
+            pending = self.root / "replacement-board-id"
+            pending.write_text("c" * 32 + "\n")
+            pending.replace(self.root / ".board-id")
+            response = waiting.result(timeout=5)
+        self.assertEqual(response["error"]["code"], "store_changed")
 
     def test_rejects_invalid_card_id_before_touching_card_files(self):
         error = self.call("create", ok=False, by="editor", card={"id": "../../escape", "title": "Sample"})
