@@ -1837,7 +1837,7 @@ internal fun PromptCard(
                         KeyButton("Enter") { onKey("enter") }
                     }
                 }
-                if (p.hermesClarify) Text("Use Terminal to type a custom answer or cancel.",
+                if (p.hermesClarify && !p.hermesTypedClarify) Text("Choose Other to open the answer field.",
                     color = Palette.Muted, fontSize = 12.5.sp)
                 if (p.multi) Text("Several can be picked. Tapping a checkbox only turns that choice on or off.",
                     color = Palette.Muted, fontSize = 12.5.sp)
@@ -1974,7 +1974,10 @@ internal fun PromptCard(
                     KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
                 }
             }
-            if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            if (p.hermesTypedClarify) {
+                TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
+                KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
+            } else if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +

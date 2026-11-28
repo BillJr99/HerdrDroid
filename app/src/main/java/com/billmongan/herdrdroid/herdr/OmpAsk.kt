@@ -71,7 +71,7 @@ object OmpAsk {
      * under the box (a lone path, other text with a gauge in it) makes the box history.
      */
     private val DIALOG_ROW = Regex("""^⎋ \S.*$""")
-    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > .* > 📁 \S+ ▶─[─0-9%K╎┃]*$""")
+    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ ▶─[─0-9%K╎┃]*$""")
     private val OMP_CORNER = Regex("""^╰─$""")
     // pi's token row, with its optional ↑/↓/R/CH stats first: "↑2.5M ↓94k R10M CH0.0% 36.4%/128k (auto) …".
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
@@ -208,6 +208,20 @@ object OmpAsk {
 
     /** The card for the dialog on [plain], or null when there is none (or it isn't all on screen). */
     fun prompt(plain: String): Prompt? {
+        val screen = plain.lines()
+        val start = screen.indexOfLast { HEADER.matches(it) }
+        if (start >= 0) {
+            val end = (start + 1 until screen.size).firstOrNull { screen[it].trimStart().startsWith("╰") }
+            if (end != null && onlyStatusRows(screen.drop(end + 1))) {
+                val box = screen.subList(start + 1, end)
+                val rail = Regex("""[█│] ?│\s*$""")
+                if (box.count { rail.containsMatchIn(it) } >= 2 && box.any { it.trimEnd().endsWith("█ │") }) {
+                    val title = "This Ask list is scrolled. Open Terminal to see all choices."
+                    val rows = box.map { it.replace(rail, "").trim().removePrefix("│").trim() }.filter(String::isNotBlank)
+                    return Prompt(title, emptyList(), region = rows, terminalReview = true)
+                }
+            }
+        }
         val d = parse(plain) ?: return null
         // The open question, when the highlight is on one of its options (only then can its keys be worked out).
         val current = d.questions.firstOrNull { it.expanded && it.cursor != null }

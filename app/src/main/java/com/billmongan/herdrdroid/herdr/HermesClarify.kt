@@ -103,8 +103,12 @@ internal fun hermesClarifyFrame(plain: String): HermesClarifyFrame? {
  * the composer or toggle a box rather than answer.
  */
 private val CLASSIC_CHOICE_HINT = Regex("""^↑/↓ to select, Enter to lock, Tab next question(?:\s+\([0-9]+s\))?$""")
+private val CLASSIC_NARROW_CHOICE_HINT = Regex("""^↑/↓ to select, Enter to lock, Tab next question(?:\s+\([0-9]+(?:s\)?)?)?$""")
 private val CLASSIC_TYPING_HINT = Regex("""^type your answer and press Enter(?:\s+\([0-9]+s\))?$""")
+private val CLASSIC_EMPTY_EDITOR = Regex("""^✎\s+(?:[❯›]\s+)?type your answer here and press Enter$""")
 private val CLASSIC_INPUT = Regex("""^[?✎]\s*[❯›](?:\s.*)?$""")
+private val CLASSIC_EDIT_STATUS = Regex("""^── [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ❓ .+$""")
+private val CLASSIC_NARROW_FOOTER = Regex("""^☤ .+ · .+$""")
 /** The only input row under which a digit picks a choice: the waiting "? ❯", with nothing typed. */
 private val CLASSIC_CHOOSING = Regex("""^\?\s*[❯›]$""")
 private val CLASSIC_TOP = Regex("""^╭─ (.+ needs your input) ─+╮$""")
@@ -115,15 +119,28 @@ private const val CLASSIC_OTHER = "Other (type your answer)"
 private const val CLASSIC_OTHER_TYPING = "Other (type below)"
 private const val CLASSIC_GUIDANCE = "Type your answer in the prompt below, then press Enter."
 
+private fun classicNarrowInput(lines: List<String>, last: Int): Boolean =
+    last >= 2 && CLASSIC_NARROW_FOOTER.matches(lines[last].trim()) &&
+        (CLASSIC_EMPTY_EDITOR.matches(lines[last - 1].trim()) || lines[last - 1].trim() == "?") &&
+        CLASSIC_EDIT_STATUS.matches(lines[last - 2].trim())
+
 /**
  * Hermes's classic clarify panel at the bottom of [plain] (the screen already cut at the composer by
  * [hermesWaitingScreen], so only its input row is under the hint), or null when it isn't there.
  */
 internal fun hermesClassicClarify(plain: String): Prompt? {
     val lines = plain.lines().takeLast(80).map { it.trimEnd() }
-    val input = lines.indexOfLast { it.isNotBlank() }
-    if (input < 2 || !CLASSIC_INPUT.matches(lines[input].trim())) return null
-    val hint = (input - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+    val last = lines.indexOfLast { it.isNotBlank() }
+    val narrow = classicNarrowInput(lines, last)
+    val input = if (narrow) last - 1 else last
+    val inputRow = lines.getOrNull(input)?.trim() ?: return null
+    val emptyEditor = CLASSIC_EMPTY_EDITOR.matches(inputRow)
+    val narrowChoosing = narrow && inputRow == "?"
+    if (input < 2 || !CLASSIC_INPUT.matches(inputRow) && !emptyEditor && !narrowChoosing) return null
+    val hint = (input - 1 downTo 0).firstOrNull {
+        lines[it].isNotBlank() && !((emptyEditor || narrowChoosing) &&
+            it == input - 1 && CLASSIC_EDIT_STATUS.matches(lines[it].trim()))
+    } ?: return null
     val hintRow = lines[hint].trim()
     // Review 3 (Codex): the input row, not the hint alone, decides. The editing marker "✎", or any text in
     // the input row, means the composer takes text (a frame drawn mid-change can pair it with the older
@@ -131,8 +148,9 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     // Review 4 (Codex): Hermes's own hint sentence must sit right above the input row, whatever the input
     // row shows; any other row there (a stale panel above other output) is no card at all.
     val typingHint = CLASSIC_TYPING_HINT.matches(hintRow)
-    if (!typingHint && !CLASSIC_CHOICE_HINT.matches(hintRow)) return null
-    val typing = typingHint || !CLASSIC_CHOOSING.matches(lines[input].trim())
+    if (!typingHint && !CLASSIC_CHOICE_HINT.matches(hintRow) &&
+        !(narrowChoosing && CLASSIC_NARROW_CHOICE_HINT.matches(hintRow))) return null
+    val typing = typingHint || !narrowChoosing && !CLASSIC_CHOOSING.matches(inputRow)
     val bottom = (hint - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
     if (!lines[bottom].trim().let { it.startsWith("╰") && it.endsWith("╯") && it.drop(1).dropLast(1).all { c -> c == '─' } }) return null
     val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
@@ -161,17 +179,33 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     val question = active?.text?.joinToString(" ")
     // A clipped panel (the body scrolled to keep the choices in view) can't prove which question is live.
     if (active == null || questions.size != count || question.isNullOrBlank()) return terminalClarify(question)
-    if (typing || active.rows.isEmpty()) return terminalClarify(question)
+    if (typing) {
+        if (!typingHint || !emptyEditor) return terminalClarify(question)
+        return Prompt(question, emptyList(), region = listOf(question), hermesClarify = true, hermesTypedClarify = true,
+            approvalIdentity = body.joinToString("\n"))
+    }
+    if (active.rows.isEmpty()) return terminalClarify(question)
 
     // The choices: a strict run 1, 2, 3 … ending in Other, each on one row (a wrapped one refuses).
-    val options = active.rows.map { CLASSIC_CHOICE.matchEntire(it) ?: return terminalClarify(question) }
+    val options = mutableListOf<MatchResult>()
+    val labels = mutableListOf<String>()
+    for (row in active.rows) {
+        val option = CLASSIC_CHOICE.matchEntire(row)
+        if (option != null) {
+            options += option
+            labels += option.groupValues[4]
+        } else if (options.isNotEmpty() && row.takeWhile(Char::isWhitespace).length >= 6 && row.isNotBlank()) {
+            labels[labels.lastIndex] += " " + row.trim()
+        } else return terminalClarify(question)
+    }
     if (options.size !in 2..10 || options.withIndex().any { (i, m) -> m.groupValues[3] != "${(i + 1) % 10}" }) return terminalClarify(question)
     if (options.any { it.groupValues[2].isNotEmpty() }) return terminalClarify(question) // multi-select checkboxes
-    if (options.last().groupValues[4] != CLASSIC_OTHER || options.dropLast(1).any { it.groupValues[4] in setOf(CLASSIC_OTHER, CLASSIC_OTHER_TYPING) }) {
+    if (labels.last() != CLASSIC_OTHER || labels.dropLast(1).any { it in setOf(CLASSIC_OTHER, CLASSIC_OTHER_TYPING) }) {
         return terminalClarify(question)
     }
     val focus = options.singleOrNull { it.groupValues[1] == "❯" } ?: return terminalClarify(question)
-    val choices = options.dropLast(1).map { Choice(it.groupValues[4], it.groupValues[3], pressEnter = false) }
+    val choices = options.mapIndexed { i, option -> Choice(if (i == labels.lastIndex) "Other" else labels[i],
+        option.groupValues[3], pressEnter = false) }
     return Prompt(question, choices, selected = focus.groupValues[3], numberKeys = true, hermesClarify = true)
 }
 

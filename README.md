@@ -696,6 +696,8 @@ To keep a new test class safe:
 
 ### 2.2.12
 
+- **Question cards.** OpenCode's getting-started sidebar stays out of its question and permission cards. Styled multi-question forms can switch tabs, confirm or toggle an answer, and submit the reviewed choices. Hermes shows Other consistently and lets you answer from an empty native text editor. A clipped Oh My Pi list sends no choice until all options are visible. The pane list also detects a live pi approval while the harness reports that it is working.
+- **Long approvals.** A recovered approval can accept an answer only when the live screen still shows all the native choices and a clear highlight. The app reads the history again before sending and checks the live screen on the server. Unverified previews still open in Terminal.
 - **Board plugin.** Browse and edit each server's git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
 - **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
 
