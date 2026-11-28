@@ -5270,8 +5270,8 @@ class AppViewModel internal constructor(
             try {
                 boardStore.flush(server, endpoint)
                 if (read && screen == Screen.Board && inFront && !locked) {
-                    val since = boardStore.state.value[server]?.rev
-                    val delta = since?.let { endpoint.changes(it) }
+                    val cached = boardStore.state.value[server]
+                    val delta = cached?.takeIf { it.loaded }?.let { endpoint.changes(it.rev) }
                     if (delta == null || delta.resync) {
                         val snapshot = endpoint.snapshot()
                         if (readyBoardEndpoint(server) === endpoint) boardStore.snapshot(server, snapshot)
@@ -5294,12 +5294,13 @@ class AppViewModel internal constructor(
         refreshBoard(server)
         while (screen == Screen.Board && readyBoardEndpoint(server) === endpoint) {
             try {
-                val since = boardStore.state.value[server]?.rev
-                if (since == null) {
+                val cached = boardStore.state.value[server]
+                if (cached?.loaded != true) {
                     delay(5_000)
                     refreshBoard(server)
                     continue
                 }
+                val since = cached.rev
                 val delta = endpoint.changes(since, wait = true)
                 if (readyBoardEndpoint(server) !== endpoint || screen != Screen.Board) return
                 if (delta.resync) refreshBoard(server)

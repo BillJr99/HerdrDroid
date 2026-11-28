@@ -35,13 +35,14 @@ internal data class BoardServer(
     val rev: String? = null,
     val cards: Map<String, BoardCard> = emptyMap(),
     val edits: List<BoardEdit> = emptyList(),
+    val loaded: Boolean = false,
 ) {
     fun json() = JSONObject().put("store", storeId).put("rev", rev)
-        .put("cards", JSONArray(cards.values.map { it.data })).put("edits", JSONArray(edits.map { it.json() }))
+        .put("loaded", loaded).put("cards", JSONArray(cards.values.map { it.data })).put("edits", JSONArray(edits.map { it.json() }))
 
     companion object {
         fun parse(o: JSONObject) = BoardServer(o.getString("store"), o.string("rev"),
-            o.objects("cards").map(::BoardCard).associateBy(BoardCard::id), o.objects("edits").map(BoardEdit::parse))
+            o.objects("cards").map(::BoardCard).associateBy(BoardCard::id), o.objects("edits").map(BoardEdit::parse), o.optBoolean("loaded"))
     }
 }
 
@@ -67,7 +68,7 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
     }
 
     fun snapshot(server: String, snapshot: BoardSnapshot) = update(server) {
-        it.copy(rev = snapshot.rev, cards = snapshot.cards.associateBy(BoardCard::id))
+        it.copy(rev = snapshot.rev, loaded = true, cards = snapshot.cards.associateBy(BoardCard::id))
     }
 
     fun changes(server: String, delta: BoardChanges) = update(server) {
@@ -111,11 +112,12 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
                     })
                 }
             } catch (e: BoardFailure) {
+                if (e.code == "store_changed") throw e
                 update(server) {
                     if (it.storeId != initial.storeId) it
                     else it.copy(edits = it.edits.map { item ->
                         if (item.token == token) item.copy(issue = e.message, current = e.current, base = e.base,
-                            conflict = e.code == "conflict" || e.code == "unknown_id") else item
+                            conflict = e.code in setOf("conflict", "unknown_id", "not_found")) else item
                     })
                 }
             }
