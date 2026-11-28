@@ -57,9 +57,12 @@ object OmpAsk {
     const val TERMINAL_SUBMIT = "Submit these answers in the terminal: one of them is typed text, or can't be checked in full from here."
 
     private val HEADER = Regex("""^\s*╭─+\s*Ask\s*·\s*(\d+)\s+of\s+(\d+)\s+answered\s*─*╮\s*$""")
-    private val QUESTION = Regex("""^(✓\s+)?(\d+)\.\s+(.+)$""")
+    private val QUESTION = Regex("""^([✓○]\s+)?(?:Q(\d+):|(\d+)\.)\s+(.+)$""")
     private val OPTION = Regex("""^(❯\s+)?([◉○])\s+(.+)$""")
     private val SUBMIT_ROW = Regex("""^(❯\s+)?Submit$""")
+
+    private fun MatchResult.questionNumber(): Int? =
+        groupValues[2].ifEmpty { groupValues[3] }.toIntOrNull()
 
     private fun clean(s: String) = s.replace(Regex("""\s{2,}"""), " ").trim()
 
@@ -108,7 +111,7 @@ object OmpAsk {
         var onSubmit = false
         var submitSeen = false
         // The question being read: its text, and what follows it.
-        var num = 0; var text = StringBuilder(); var answered = false
+        var num = 0; var text = StringBuilder(); var answered = false; var foldedPending = false
         var options = mutableListOf<String>(); var chosen: String? = null; var cursor: Int? = null; var chosenAt: Int? = null
         var radios = false; var folded = false; var open = false
         fun close() {
@@ -140,7 +143,7 @@ object OmpAsk {
             }
             lastBlank = t.isEmpty()
             // An unclosed fence ends at the first question, which is never code.
-            if (fence != null && !row.startsWith(" ") && QUESTION.matchEntire(t)?.groupValues?.get(2) == "1") { lead += fence.toString(); fence = null }
+            if (fence != null && !row.startsWith(" ") && QUESTION.matchEntire(t)?.questionNumber() == 1) { lead += fence.toString(); fence = null }
             if (questions.isEmpty() && !open && (fence != null || isFenceRow(t))) {
                 val f = fence
                 if (f == null) {
@@ -160,11 +163,14 @@ object OmpAsk {
             val submit = SUBMIT_ROW.matchEntire(t)
             if (submit != null) { close(); submitSeen = true; onSubmit = submit.groupValues[1].isNotEmpty(); continue }
             val q = if (!row.startsWith(" ")) QUESTION.matchEntire(t) else null
-            val number = q?.let { it.groupValues[2].toIntOrNull() ?: return null }
-            if (q != null && number == (if (open) num else questions.lastOrNull()?.number ?: 0) + 1) {
+            val number = q?.let { it.questionNumber() ?: return null }
+            if (q != null && number != null && number == (if (open) num else questions.lastOrNull()?.number ?: 0) + 1) {
                 close()
                 if (para.isNotEmpty()) { lead += clean(para.toString()); para = StringBuilder() }
-                num = q.groupValues[2].toInt(); text = StringBuilder(q.groupValues[3]); answered = q.groupValues[1].isNotEmpty()
+                num = number
+                text = StringBuilder(q.groupValues[4])
+                answered = q.groupValues[1].startsWith("✓")
+                foldedPending = q.groupValues[1].startsWith("○")
                 options = mutableListOf(); chosen = null; cursor = null; chosenAt = null; radios = false; folded = false; open = true
                 continue
             }
@@ -183,8 +189,9 @@ object OmpAsk {
                 continue
             }
             val parts = t.split(Regex("""\s{3,}"""))
-            if (answered && !radios && options.isEmpty() && (parts.size >= 2 || t.startsWith("✓ ") || t.contains('…'))) {
-                // A folded answered question: its shortened options on one line, the chosen one marked.
+            if ((answered || foldedPending) && !radios && options.isEmpty() &&
+                (parts.size >= 2 || t.startsWith("✓ ") || t.contains('…'))) {
+                // A folded question shows its shortened options on one line and marks a chosen option.
                 parts.forEach { p ->
                     val c = p.removePrefix("✓").trim()
                     if (p.startsWith("✓")) { chosen = c; chosenAt = options.size }
