@@ -7,6 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.UUID
 
 private const val BRIDGE_STATUS = "plugin.herdr-bridge.status"
 private const val BRIDGE_MARK = "plugin.herdr-bridge.mark"
@@ -15,7 +16,8 @@ private const val BRIDGE_TIMEOUT_MS = 5_000L
 
 internal suspend fun HermesGatewayPort.hasHermesBridge(connection: Any): Boolean {
     val status = requestOnConnection(connection, BRIDGE_STATUS, JSONObject(), BRIDGE_TIMEOUT_MS)
-    return status.opt("outside_answers") == true
+    return status.opt("plugin") == "herdr-bridge" &&
+        status.nativeNonnegativeLong("interface") == 1L && status.opt("outside_answers") == true
 }
 
 internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
@@ -25,16 +27,23 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
 ): HermesNativePromptStatus {
     val target = prompt.target
     val approval = prompt.kind == HermesNativePromptKind.APPROVAL
+    val token = UUID.randomUUID().toString()
+    val cleanup = JSONObject().put("session_id", target.sessionId).put("token", token)
     val mark = JSONObject().put("session_id", target.sessionId)
         .put("kind", if (approval) "approval" else "clarify")
         .put("choice", if (approval) value else if (value.isBlank()) "skip" else "answer")
-        .put("surface", "herdrdroid")
+        .put("surface", "herdrdroid").put("token", token)
     val marked = try {
-        requestOnConnection(target.connection, BRIDGE_MARK, mark, BRIDGE_TIMEOUT_MS).opt("marked")
+        val reply = requestOnConnection(target.connection, BRIDGE_MARK, mark, BRIDGE_TIMEOUT_MS)
+        when {
+            reply.opt("marked") == true && reply.opt("token") == token -> true
+            reply.opt("marked") == false -> false
+            else -> null
+        }
     } catch (_: TimeoutCancellationException) {
         null
     } catch (c: CancellationException) {
-        removeUnsentMark(target.connection, mark)
+        removeUnsentMark(target.connection, cleanup)
         throw c
     } catch (e: HermesError) {
         if (e.code != null || e.errorKind != null) false else null
@@ -42,17 +51,17 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
         null
     }
     if (marked != true) {
-        if (marked != false) unmarkHermesNativePrompt(target.connection, mark)
+        if (marked != false) unmarkHermesNativePrompt(target.connection, cleanup)
         return HermesNativePromptStatus.REFUSED
     }
     try {
         currentCoroutineContext().ensureActive()
     } catch (c: CancellationException) {
-        removeUnsentMark(target.connection, mark)
+        removeUnsentMark(target.connection, cleanup)
         throw c
     }
     if (!current()) {
-        removeUnsentMark(target.connection, mark)
+        removeUnsentMark(target.connection, cleanup)
         return HermesNativePromptStatus.ANSWERED_ELSEWHERE
     }
     val params = JSONObject().put("session_id", target.sessionId)
@@ -82,7 +91,7 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
         HermesNativePromptStatus.NOT_CONFIRMED
     }
     if (result == HermesNativePromptStatus.REFUSED || result == HermesNativePromptStatus.ANSWERED_ELSEWHERE) {
-        unmarkHermesNativePrompt(target.connection, mark)
+        unmarkHermesNativePrompt(target.connection, cleanup)
     }
     return result
 }
