@@ -165,7 +165,7 @@ class PaneQuestionContextTest {
                 )
                 field(vm, "hermes").set(vm, chat)
             }
-            rule.setContent { HermesLiveChat(vm) }
+            rule.setContent { HermesLiveChat(vm, onReturnToPane = {}) }
             rule.onNodeWithText("HERMES WANTS TO RUN").assertIsDisplayed()
             rule.onNodeWithText("Allow once").assertIsDisplayed()
             rule.onAllNodesWithText(reply.text).assertCountEquals(1)
