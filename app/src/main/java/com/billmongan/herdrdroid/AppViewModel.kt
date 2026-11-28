@@ -2944,7 +2944,7 @@ class AppViewModel internal constructor(
             val recentNativeReview = nativeReview(recent)
             val liveNativeReview = liveCard?.let(::nativeReview) == true
             val livePrompt = liveCandidate?.takeIf {
-                verifyOpenCode || verifyVibeRelease || it.codexQuestion || liveNativeReview ||
+                verifyOpenCode || verifyVibeRelease || it.codexQuestion || it.hermesTypedClarify || liveNativeReview ||
                     (it.choices.isNotEmpty() && !it.terminalReview && (!requireCodexApprovalIdentity || it.approvalIdentity != null)) ||
                     ((requireCodexApprovalIdentity || verifyHermesUsage || agent.equals("claude", true)) && it.terminalReview)
             }
@@ -6204,7 +6204,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** Scrollback is display-only and may supplement only a still-live, pinned viewport. */
+    /** Scrollback may supplement only a still-live, pinned viewport. */
     private suspend fun recoverClippedCard(
         client: Herdr, pane: Pane, connection: Any, viewport: String, agent: String?,
         blocked: Boolean, version: String?, current: () -> Boolean,
@@ -6222,7 +6222,9 @@ class AppViewModel internal constructor(
         val last = client.cardPane(pane.id, connection) ?: return null
         if (!current() || !last.sameCardOccupant(first)) return null
         return if (rebuilt != viewport) detectPrompt(rebuilt, blocked, agent, version)
-            ?.takeIf { it.historyReviewOnly && it.terminalReview }
+            ?.takeIf { it.historyReviewOnly && it.terminalReview ||
+                it.recoveredClippedApproval && client.backend == Backend.TUI && foreground &&
+                first.scrollOffset == 0 && last.scrollOffset == 0 }
         else clippedDialogReview(viewport, agent)
     }
 
@@ -6452,7 +6454,7 @@ class AppViewModel internal constructor(
         if (!isCurrent(h) || !pane.sameCardOccupant(currentPane)) return null
         // The last read here; the keys then go with a check of this same read on the computer
         // ([Herdr.sendCardInput]), which types nothing if the pane or its screen changed since.
-        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk) && currentPane.scrollOffset != 0) return null
+        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval) && currentPane.scrollOffset != 0) return null
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
         val raw = h.readStyledViewport(pane.id, connection)
         val text = (if (isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease) raw
@@ -6465,10 +6467,20 @@ class AppViewModel internal constructor(
             val recovered = recoverClaudeAsk(h, raw, blocked) ?: return null
             if (!foreground || occupant == null) return null
             detectPrompt(recovered, blocked, currentPane.agent, versionOf(pane.id))
+        } else if (shown.recoveredClippedApproval) {
+            if (occupant == null || !foreground) return null
+            val blocked = currentPane.status == Status.NEEDS_YOU
+            val recovered = com.billmongan.herdrdroid.herdr.completeClippedDialog(raw, blocked, currentPane.agent, versionOf(pane.id)) { n ->
+                if (isCurrent(h)) h.readCardHistory(pane.id, n, connection) else null
+            }
+            if (recovered == raw || !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
+            detectPrompt(recovered, blocked, currentPane.agent, versionOf(pane.id))?.takeIf { it.recoveredClippedApproval }
         } else detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionOf(pane.id))
         // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it,
-            com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
+            if (shown.recoveredClippedApproval || shown.openCodeForm)
+                com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, currentPane.agent)
+            else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let { it to guard }
     }
 
@@ -6476,11 +6488,12 @@ class AppViewModel internal constructor(
         /** 2.2.8: told why nothing was sent (the Questions view shows it on the entry). */
         feedback: ((String) -> Unit)? = null,
     ) {
-        if (prompt.guardedShortcutApproval) return
+        if (prompt.guardedShortcutApproval || prompt.hermesClarify && key != "ctrl+c") return
         // OpenCode's question dialog (2.1.2): Esc dismisses it; no other key goes in from the card.
         if (prompt.openCodeQuestionFrame != null && key != "esc") { flash("Not sent. Refresh the question or open the terminal to answer."); feedback?.invoke("Not sent. Refresh the question or open the terminal to answer."); return }
         var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
         answerCardInput(target, prompt, label, guarded = prompt.openCodeQuestionFrame != null, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+            if (fresh.hermesTypedClarify && guard == null) return@answerCardInput false
             sendCheckedCardInput(h, t.server, t.pane.id, fresh, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf(key)), guard, t.connection,
                 remembered = false)
             true
@@ -6603,6 +6616,9 @@ class AppViewModel internal constructor(
                         if (occupant == null || !foreground || h.backend != Backend.TUI) return@read null
                         target.recoverClaudeAsk(h, raw, blocked) ?:
                             plain.takeUnless { com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(it) } ?: return@read null
+                    } else if (isOpenCode(target.pane.agent) && shown.openCodeForm) {
+                        if (occupant == null || !foreground || h.backend != Backend.TUI) return@read null
+                        raw
                     } else plain
                     // Each pill key goes under the check of the live viewport read.
                     pillGuard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it, com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent)) }
@@ -6638,7 +6654,8 @@ class AppViewModel internal constructor(
         send: suspend (Herdr, CardTarget, Prompt) -> Boolean,
     ) {
         val refused = "Not sent. Refresh the question or open the terminal to answer."
-        if (target == null || shown.terminalReview || shown.hermesClarify || (shown.openCodeQuestionFrame != null && !guarded)) { flash(refused); feedback?.invoke(refused); return }
+        if (target == null || shown.terminalReview || shown.hermesClarify && !shown.hermesTypedClarify ||
+            (shown.openCodeQuestionFrame != null && !guarded)) { flash(refused); feedback?.invoke(refused); return }
         val id = target.pane.id
         answerOnce(id, feedback) { h ->
             val checked = target.freshAnswerGuarded(h, shown)
@@ -6820,7 +6837,7 @@ class AppViewModel internal constructor(
                 report("Not sent. Open Terminal to verify the approval.")
                 return@answerOnce
             }
-            if (fresh.hermesClarify && (keys == null || voiceAllowed != null)) {
+            if (fresh.hermesClarify && (keys == null || guard == null || voiceAllowed != null)) {
                 report("Not sent. Open Chat to choose an answer.")
                 return@answerOnce
             }
@@ -6836,6 +6853,10 @@ class AppViewModel internal constructor(
             }
             if (fresh.openCodePermission && (keys == null || confirmed && guard == null)) {
                 report("Not sent. Open Terminal to verify the selected permission button.")
+                return@answerOnce
+            }
+            if (fresh.openCodeForm && (keys == null || guard == null || voiceAllowed != null)) {
+                report("Not sent. Open Terminal to verify the highlighted choice.")
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
@@ -6958,6 +6979,18 @@ class AppViewModel internal constructor(
         delivered: () -> Unit,
     ) {
         if (prompt.guardedShortcutApproval) return
+        if (prompt.hermesTypedClarify) {
+            if (choice != null || text.isBlank() || text.any(Char::isISOControl)) return
+            var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+            answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+                val liveGuard = guard ?: return@answerCardInput false
+                if (!fresh.hermesTypedClarify) return@answerCardInput false
+                sendCheckedCardInput(h, t.server, t.pane.id, fresh,
+                    com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = true), liveGuard, t.connection, remembered = false)
+                true
+            }
+            return
+        }
         // OpenCode's question (2.1.2): only its own answer row takes text, opened by that row's digit.
         if (prompt.openCodeQuestionFrame != null) {
             if (prompt.openCodeCustom == null || choice?.keys != prompt.openCodeCustom) { flash("Not sent. Refresh the question or open the terminal to answer."); feedback?.invoke("Not sent. Refresh the question or open the terminal to answer."); return }

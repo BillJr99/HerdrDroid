@@ -1723,6 +1723,8 @@ data class Prompt(
     internal val claudeCheckboxAction: Choice? = null,
     /** Native Hermes clarify choices are available only from a guarded Chat card. */
     internal val hermesClarify: Boolean = false,
+    internal val hermesTypedClarify: Boolean = false,
+    internal val hermesExpandCommand: Boolean = false,
     /** Codex request_user_input overlay, not a numbered approval menu. */
     internal val codexQuestion: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
@@ -1768,11 +1770,12 @@ data class Prompt(
     /** Claude AskUserQuestion answers require a key sequence verified from the current highlight. */
     internal val claudeAsk: Boolean = false,
     internal val recoveredClaudeAsk: Boolean = false,
+    internal val recoveredClippedApproval: Boolean = false,
     internal val vibeRelease: Boolean = false,
     /** Codex's startup hook trust or hook browser review screen. */
     internal val codexHooksReview: Boolean = false,
 ) {
-    internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk
+    internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
 
     /**
@@ -3088,6 +3091,13 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly) return null
     if (prompt.claudeModelControl) return claudeModelKeys(prompt, choice)
+    if (prompt.openCodeForm) {
+        if (choice !in prompt.choices) return null
+        if (choice.keys == "enter") return listOf("enter")
+        val from = prompt.selected?.toIntOrNull() ?: return null
+        val to = choice.keys.toIntOrNull() ?: return null
+        return List(kotlin.math.abs(to - from)) { if (to > from) "down" else "up" } + "enter"
+    }
     if (prompt.agyApproval) return listOf("ctrl+k").takeIf { choice in prompt.choices && choice.keys == "ctrl+k" }
     if (prompt.kiroOnceShortcuts && choice in prompt.choices) when (choice.label) {
         "Allow once" -> return listOf("y")
@@ -3230,9 +3240,10 @@ internal fun parseWake(out: String): Herdr.Wake? {
  */
 internal fun screenWakeRegex(agent: String?): String? = when {
     agent == "claude" -> """(?im)Enter to select.*(?:navigate|Esc to cancel)|↑/↓ to navigate|Tab/Arrow keys to navigate|\d{1,3} awaiting input\s*$"""
-    isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required"""
+    isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required|^\s*┃\s+Questions\s*$"""
     // 2.2.7: Hermes's approval, confirm and clarify hints, drawn only while that prompt is open.
     agent == "hermes" -> """(?m)^\s*(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)"""
+    agent == "pi" -> """(?m)^\s*↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel\s*$"""
     else -> null
 }
 
@@ -3254,7 +3265,8 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
         (it.agent == "agy" && !it.isProbe && it.status == Status.WORKING) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
-        (it.agent == "hermes" && it.status != Status.NEEDS_YOU)
+        (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
+        (it.agent == "pi" && it.status == Status.WORKING && !it.isProbe)
 }
 
 /**
@@ -3289,11 +3301,12 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
                 else -> null
             }
             isOpenCode(p.agent) -> openCodeNeedsYouReason(tail)
+            p.agent == "pi" -> activePiQuestion(tail, null)?.let { "a tool approval is open" }
             else -> null
         }
         when {
             why == null -> p
-            isOpenCode(p.agent) || p.agent == "agy" -> {
+            isOpenCode(p.agent) || p.agent in setOf("agy", "pi") -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
                 p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
@@ -3314,7 +3327,11 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
  * shows a running turn as working, so messages wait as they do for any working agent.
  */
 internal fun markHermesScreen(p: Pane, tail: String): Pane {
-    val composer = hermesComposer(tail) ?: return p
+    val composer = hermesComposer(tail)
+    if (composer == null) {
+        return if (hermesClassicClarify(stripAnsi(tail)) != null)
+            p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
+    }
     return when {
         composer.waiting -> {
             com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Hermes shows a prompt (${composer.icon}) while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
@@ -3334,10 +3351,10 @@ internal fun markHermesScreen(p: Pane, tail: String): Pane {
  * [detectPrompt]: no background drawer, no composer under it, no question dialog first).
  */
 internal fun openCodeNeedsYouReason(tail: String): String? {
-    val plain = stripAnsi(tail)
+    val plain = openCodeGettingStartedColumn(stripAnsi(tail))
     if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
     // 2.1.2: OpenCode's own question dialog (the "question" tool) needs you as much as a permission.
-    if (detectOpenCodeQuestion(plain) != null) return "a question dialog is open"
+    if (detectOpenCodeQuestion(plain, tail) != null || clippedOpenCodeForm(plain) != null) return "a question dialog is open"
     return detectOpenCodePermission(tail, plain)?.let { "a permission dialog is open" }
 }
 
@@ -3366,9 +3383,16 @@ private val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escap
 internal fun activePiQuestion(text: String, version: String?): Prompt? {
     // 2.2.7 (Grok's review): pi's Ask dialog is a live question too, whatever its footer.
     OmpAsk.prompt(stripAnsi(text))?.let { return it }
-    val footer = text.lines().lastOrNull { !isChrome(it) }?.trim() ?: return null
+    val rows = stripAnsi(text).lines().dropLastWhile(String::isBlank)
+    val tokenFooter = rows.lastOrNull()?.trim()?.let {
+        Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""").matches(it)
+    } == true
+    val content = if (tokenFooter && rows.getOrNull(rows.lastIndex - 1)?.trim()?.matches(Regex("""~?/\S+""")) == true)
+        rows.dropLast(2) else rows
+    val footer = content.lastOrNull { !isChrome(it) }?.trim() ?: return null
     if (!PI_SELECT_FOOTER.matches(footer)) return null
-    return detectPrompt(text, blocked = false, agent = "pi", version = version)?.takeIf { it.choices.isNotEmpty() }
+    return detectPrompt(content.joinToString("\n"), blocked = false, agent = "pi", version = version)
+        ?.takeIf { it.choices.isNotEmpty() }
 }
 
 /** OpenCode's input box bottom row, "┃  Build · Hosted Coding Model  Hosted AI" (2.2.0, from 2.3.2's screen). */
@@ -3745,6 +3769,38 @@ internal fun openCodeBackgroundDrawer(agent: String?, screen: String): Boolean {
 }
 
 private val OPENCODE_COMMANDS = Regex("""\bctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
+
+/** OpenCode's getting-started panel occupies a fixed right column, even during a modal. */
+internal fun openCodeGettingStartedColumn(plain: String): String {
+    val rows = plain.lines()
+    val marker = "⬖ Getting started"
+    val title = rows.takeLast(42).indexOfLast { row ->
+        row.indexOf(marker) >= 40 && row.substringAfter(marker).trim() == "✕"
+    }
+    if (title < 0) return plain
+    val tail = rows.takeLast(42)
+    val edge = displayColumn(tail[title], tail[title].indexOf(marker)) - 3
+    fun partition(row: String): Pair<String, String> {
+        var at = 0
+        var col = 0
+        while (at < row.length && col < edge) {
+            val char = row.codePointAt(at)
+            col = advanceDisplayColumn(col, char)
+            at += Character.charCount(char)
+        }
+        return row.take(at) to row.drop(at).trim()
+    }
+    if (tail.drop(title + 1).take(14).none { partition(it).second.matches(Regex("""Connect provider\s+/connect""")) })
+        return plain
+    val offset = rows.size - tail.size
+    return rows.mapIndexed { i, row ->
+        if (i < offset + title) row else {
+            val (left, right) = partition(row)
+            if (left.takeLast(2).all(Char::isWhitespace) &&
+                (right.isNotEmpty() || row.length >= left.length)) left.trimEnd() else row
+        }
+    }.joinToString("\n")
+}
 private val OPENCODE_MODE = Regex("""^[┃│]\s+(Build|Plan)(?:\s+·)?\s+[^┃│]+[┃│]?.*$""")
 private val OPENCODE_EMPTY_HINT = Regex("""^\s*[┃│]\s+Ask anything(?:\.\.\.|…)\s*(?:[┃│].*)?$""")
 private val OPENCODE_SLASH_QUERY = Regex("""^/[\w.-]*$""")
@@ -4083,10 +4139,11 @@ private const val OPENCODE_CUSTOM = "Type your own answer"
  * is the last row with text inside the border. A status row under the dialog
  * ("~/dir  12K (6%)  ctrl+p commands") is not part of it. Null when the bottom is no bordered frame.
  */
-private class OpenCodeFrame(val rows: List<String>, val footer: Int)
+private class OpenCodeFrame(val rows: List<String>, val footer: Int, val offset: Int)
 
 private fun openCodeFrame(text: String): OpenCodeFrame? {
-    var raw = text.lines().takeLast(80).map(String::trimEnd).dropLastWhile(String::isBlank)
+    val lines = text.lines()
+    var raw = lines.takeLast(80).map(String::trimEnd).dropLastWhile(String::isBlank)
     if (raw.isNotEmpty() && '┃' !in raw.last() && OPENCODE_COMMANDS.containsMatchIn(raw.last()))
         raw = raw.dropLast(1).dropLastWhile(String::isBlank)
     val last = raw.indexOfLast { it.trim() != "┃" }
@@ -4096,7 +4153,83 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
     val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }
-    return OpenCodeFrame(rows, last)
+    return OpenCodeFrame(rows, last, (lines.size - 80).coerceAtLeast(0))
+}
+
+private fun openCodeFormTabs(row: String): List<String>? =
+    row.removePrefix("┃  ").split(Regex("""\s{2,}""")).takeIf {
+        row.startsWith("┃  ") && it.size in 3..7 && it.last() == "Submit" &&
+            it.distinct().size == it.size && it.all(String::isNotBlank)
+    }
+
+private fun clippedOpenCodeForm(text: String): Prompt? {
+    val rows = text.lines().dropLastWhile(String::isBlank)
+    val box = rows.takeLastWhile { it.trimStart().startsWith("┃") }.map(String::trim)
+    val title = box.indexOf("┃  Questions")
+    if (title < 0 || box.getOrNull(title + 2)?.let(::openCodeFormTabs) == null ||
+        box.none { it.removePrefix("┃  ").matches(OPENCODE_QUESTION_OPTION) }) return null
+    return Prompt("OpenCode has a question. Open Terminal to see the controls.", emptyList(),
+        region = box, terminalReview = true, openCodeForm = true, topOffScreen = true)
+}
+
+private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action: String): Prompt? {
+    val rows = frame.rows
+    val footer = frame.footer
+    val head = rows.take(footer).indexOfLast { it == "┃  Questions" }
+    if (head < 0 || rows.getOrNull(head + 1) != "┃") return null
+    val bar = head + 2
+    val titles = rows.getOrNull(bar)?.let(::openCodeFormTabs) ?: return null
+    val source = styled.lines()
+    fun prominent(row: Int, label: String): Boolean? {
+        val chars = styledChars(source.getOrNull(row + frame.offset) ?: return null)
+        val words = chars.joinToString("") { it.ch.toString() }
+        val at = words.indexOf(label, words.indexOf('┃').coerceAtLeast(0) + 1)
+        if (at < 0 || at + label.length > chars.size) return null
+        val letters = chars.subList(at, at + label.length).filter { !it.ch.isWhitespace() }
+        if (letters.isEmpty() || letters.any { !it.colored }) return null
+        return letters.all { !it.grey && !it.faint }
+    }
+    val tabStyles = titles.map { prominent(bar, it) }
+    val active = tabStyles.indices.singleOrNull { tabStyles[it] == true } ?: return null
+    if (tabStyles.any { it == null } || (active == titles.lastIndex) != (action == "submit")) return null
+    val tabs = titles.mapIndexed { i, title -> QTab(title, false, i == active, i == titles.lastIndex) }
+    val body = rows.subList(bar + 1, footer)
+    if (body.firstOrNull() != "┃" || body.lastOrNull() != "┃") return null
+    val identity = rows.subList(head, footer + 1).joinToString("\n")
+    if (action == "submit") {
+        val summaries = body.filter { it != "┃" }.map { it.removePrefix("┃  ") }
+        if (summaries.size != titles.size - 1 || summaries.indices.any { !summaries[it].startsWith(titles[it] + ": ") }) return null
+        val ready = summaries.none { it.endsWith("(not answered)") }
+        return Prompt("Review answers", if (ready) listOf(Choice("Submit answers", "enter", false)) else emptyList(),
+            region = summaries, parts = QuestionParts(tabs, summaries.map { QBlock(QKind.TEXT, it) }),
+            openCodeForm = true, openCodeQuestionFrame = identity)
+    }
+    val split = (bar + 2 until footer - 1).firstOrNull { rows[it] == "┃" } ?: return null
+    val question = rows.subList(bar + 2, split).joinToString(" ") { it.removePrefix("┃  ").trim() }
+    if (question.isBlank()) return null
+    val options = mutableListOf<Choice>()
+    val focuses = mutableListOf<Boolean?>()
+    val descriptions = mutableListOf<QBlock>()
+    var custom = false
+    for (index in split + 1 until footer - 1) {
+        val row = rows[index]
+        if (custom) return null
+        if (row.startsWith("┃     ") && options.isNotEmpty()) {
+            descriptions += QBlock(QKind.TEXT, row.removePrefix("┃").trim())
+            continue
+        }
+        val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  ")) ?: return null
+        val (digit, label) = option.destructured
+        if (digit.toInt() != options.size + 1 || OPENCODE_QUESTION_CHECKBOX.containsMatchIn(label) != (action == "toggle")) return null
+        custom = label.replace(OPENCODE_QUESTION_CHECKBOX, "") == OPENCODE_CUSTOM
+        if (!custom) options += Choice(label, digit, false)
+        focuses += prominent(index, "$digit.")
+    }
+    if (!custom || options.isEmpty() || focuses.any { it == null }) return null
+    val focused = focuses.indices.singleOrNull { focuses[it] == true }?.let { (it + 1).toString() } ?: return null
+    return Prompt(question, options, selected = focused, multi = action == "toggle",
+        parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, question)) + descriptions),
+        openCodeForm = true, openCodeQuestionFrame = identity)
 }
 
 /** Native QuestionPrompt (OpenCode v1.19.6, packages/tui/src/routes/session/question.tsx) and
@@ -4105,7 +4238,7 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
  * frame (no tabs, review, or custom editor) has that digit-to-submit contract; the others are
  * shown as a card answered in Terminal.
  */
-private fun detectOpenCodeQuestion(text: String): Prompt? {
+private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt? {
     val frame = openCodeFrame(text) ?: return null
     val rows = frame.rows
     val footer = frame.footer
@@ -4115,6 +4248,7 @@ private fun detectOpenCodeQuestion(text: String): Prompt? {
     // Keep legacy, glyph-focused confirm fixtures on their existing arrow/Enter path.
     if (tabs.isEmpty() && selection.isNotEmpty() && enter == "confirm") return null
     fun review(question: String = "OpenCode has a question") = Prompt(question, emptyList(), terminalReview = true, openCodeForm = true)
+    if (tabs.isNotEmpty()) return openCodeTabbedQuestion(frame, styled, enter) ?: review()
 
     // The renderer has a spacer above the question, between it and the options, and before the
     // footer. Require all three: otherwise the viewport may start partway through the question.
@@ -4129,7 +4263,7 @@ private fun detectOpenCodeQuestion(text: String): Prompt? {
     // 2.3.2 titles its form "Questions" above the question; the question tool always adds the
     // "Type your own answer" row there, last.
     val titled = panel.subList(0, top).lastOrNull { it != "┃" }?.removePrefix("┃  ")?.trim() == "Questions"
-    val terminalOnly = tabs.isNotEmpty() || selection.isEmpty() || enter != "submit"
+    val terminalOnly = selection.isEmpty() || enter != "submit"
     val choices = mutableListOf<Choice>()
     var custom: String? = null
     for (row in panel.subList(divider + 1, end)) {
@@ -4263,7 +4397,16 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     if (!HERMES_COMMAND_HEADING.matches(body.firstOrNull()?.trim().orEmpty())) return null
     val hidden = body.indexOfFirst { HERMES_HIDDEN_COMMAND.matches(it.trim()) }
     if (hidden < 1 || body.drop(hidden + 1).none { HERMES_SHOW_COMMAND.matches(it.trim()) }) return null
-    return terminalCommandReview(body.subList(1, hidden).dropWhile { it.isBlank() }.joinToString("\n"))
+    val preview = terminalCommandReview(body.subList(1, hidden).dropWhile { it.isBlank() }.joinToString("\n"))
+    val options = body.drop(hidden + 1).mapNotNull { row ->
+        Regex("""^\s*(❯\s+)?([1-5])\.\s+(.+)$""").matchEntire(row)
+    }
+    val focus = options.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
+    if (options.map { it.groupValues[2] } != listOf("1", "2", "3", "4", "5") ||
+        options.map { it.groupValues[3] } != listOf("Allow once", "Allow for this session",
+            "Add to permanent allowlist", "Deny", "Show full command")) return preview
+    return preview.copy(choices = listOf(Choice("Show full command", "5", false)), selected = focus.groupValues[2],
+        terminalReview = false, hermesExpandCommand = true, approvalIdentity = body.joinToString("\n"))
 }
 
 /** Hermes's slash-command confirm hint, under its panel as the approval hint is (2.2.7). */
@@ -4346,8 +4489,9 @@ internal fun hasCodexInputActivity(text: String): Boolean {
 private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall]\s*$""")
 
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
+    if (isLiveApprovalReconstruction(text)) return rebuiltLiveApproval(text, blocked, agent, version)
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
-    val unstyled = stripAnsi(text)
+    val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
         queueRows.isNotEmpty() -> unstyled.lines().mapIndexed { index, row ->
@@ -4416,7 +4560,8 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     }
     if (isOpenCode(agent)) {
         if (openCodeBackgroundDrawer(agent, plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
-        detectOpenCodeQuestion(plain)?.let { return it }
+        detectOpenCodeQuestion(plain, text)?.let { return it }
+        clippedOpenCodeForm(plain)?.let { return it }
         detectOpenCodePermission(text, plain)?.let { permission ->
             if (permission.terminalReview && isClippedDialogViewport(plain, agent))
                 return clippedDialogReview(plain, agent) ?: permission

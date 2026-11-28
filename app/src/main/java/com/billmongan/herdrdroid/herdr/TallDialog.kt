@@ -141,6 +141,9 @@ internal fun tallDialogFits(shown: Prompt, fresh: Prompt): Boolean {
 }
 
 private const val TALL_CLIPPED_MARK = "\u2060\u2060\u2060"
+private const val LIVE_APPROVAL_MARK = "\u2060\u2060\u2061"
+
+internal fun isLiveApprovalReconstruction(text: String): Boolean = text.startsWith(LIVE_APPROVAL_MARK)
 
 internal fun isClippedDialogViewport(screen: String, agent: String?): Boolean =
     clippedDialogFooter(screen, agent) && screenRows(screen).none { clippedDialogHeading(it, agent) }
@@ -168,7 +171,11 @@ internal suspend fun completeClippedDialog(
                     clippedDialogFooter(before.subList(maxOf(0, i - 24), i + 1).joinToString("\n"), agent)
                 }
                 if (!hasPriorFooter && !agentWentOn(before.drop(1))) {
-                    val candidate = (listOf(TALL_CLIPPED_MARK) + rows.drop(head)).joinToString("\n")
+                    val restored = rows.drop(head).joinToString("\n")
+                    val actionable = "$LIVE_APPROVAL_MARK${visible.size}\n" +
+                        rows.subList(head, start).joinToString("\n") + "\n" + screen
+                    if (rebuiltLiveApproval(actionable, blocked, agent, version) != null) return actionable
+                    val candidate = "$TALL_CLIPPED_MARK\n$restored"
                     if (rebuiltClippedDialog(candidate, blocked, agent, version) != null) return candidate
                 }
             }
@@ -176,6 +183,39 @@ internal suspend fun completeClippedDialog(
         if (rows.size < n - 1) return screen
     }
     return screen
+}
+
+private val LIVE_APPROVAL_OPTION = Regex("""^\s*([❯›>])?\s*(\d{1,2})[.)]\s+(.+)$""")
+
+/** Only native approvals with every action and the unique focus visible can borrow history. */
+internal fun rebuiltLiveApproval(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? {
+    val marker = text.substringBefore('\n')
+    if (!marker.startsWith(LIVE_APPROVAL_MARK)) return null
+    val count = marker.removePrefix(LIVE_APPROVAL_MARK).toIntOrNull() ?: return null
+    val body = text.substringAfter('\n')
+    val rows = screenRows(body)
+    if (count !in 2 until rows.size || rows.size > TALL_DIALOG_MAX_LINES) return null
+    val nativeTitle = rows.first().trim().removePrefix("╭─ ").substringBefore(" ─").trim()
+    val validTitle = when (ruleAgent(agent)) {
+        "codex" -> nativeTitle in setOf("Would you like to run the following command?", "Do you want to make these changes?")
+        "agy" -> nativeTitle in setOf("Requesting permission for:", "⚠ Approval Required")
+        else -> false
+    }
+    if (!validTitle || !clippedDialogFooter(body, agent)) return null
+    val liveChoices = rows.takeLast(count).mapNotNull { row ->
+        LIVE_APPROVAL_OPTION.matchEntire(row.trim().trim('│', '┃').trim())
+    }
+    val focused = liveChoices.singleOrNull { it.groupValues[1].isNotEmpty() }?.groupValues?.get(2) ?: return null
+    val parsed = detectPrompt(body, blocked, agent, version) ?: return null
+    if (parsed.terminalReview || parsed.historyReviewOnly || parsed.selected != focused ||
+        parsed.choices.size < 2 || parsed.choices.size != liveChoices.size ||
+        parsed.choices.zip(liveChoices).any { (choice, live) ->
+            choice.keys != live.groupValues[2] || choice.label != live.groupValues[3]
+        }) return null
+    val command = parsed.shownParts().blocks.firstOrNull { it.kind == QKind.COMMAND } ?: return null
+    if (command.text.isBlank() || rows.dropLast(count).size < 2 ||
+        command.text.lineSequence().any { it.trim() in setOf("…", "...") }) return null
+    return parsed.copy(recoveredClippedApproval = true, approvalIdentity = rows.joinToString("\n"))
 }
 
 /** Recovered text is display-only. A marker can never make an old question answerable. */
