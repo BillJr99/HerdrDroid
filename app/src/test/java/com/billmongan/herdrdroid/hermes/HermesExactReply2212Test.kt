@@ -6,6 +6,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -128,12 +130,32 @@ class HermesExactReply2212Test {
         assertNull(receipt("selected-session").put("status", "unrecognized").hermesAdmission("selected-session"))
     }
 
+    @Test fun attachedGatewayViewerReturnsMethodErrorsWithoutResolvingRequests() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            assertNotNull(chat.replyTarget)
+            val request = JSONObject().put("method", "approval").put("id", "example-request")
+            gateway.frames.emit(request)
+            withTimeout(2_000) { while (gateway.declines.isEmpty()) yield() }
+            assertEquals(listOf("example-request" to "approval"), gateway.declines)
+            assertTrue(chat.asks.isEmpty())
+            assertTrue(gateway.requests.none { it.first in setOf("approval.respond", "clarify.respond") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun session(id: String) = HermesSession(id, "Telegram conversation", "", 100.0, "telegram", false, null)
 
     private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
         override var open = false
         override val frames = MutableSharedFlow<JSONObject>()
         val requests = mutableListOf<Pair<String, JSONObject>>()
+        val declines = mutableListOf<Pair<Any, String>>()
         val submits get() = requests.filter { it.first == "prompt.submit" }.map { it.second }
         var failNextSubmit = false
         var reportUnknown = false
@@ -141,7 +163,7 @@ class HermesExactReply2212Test {
         override suspend fun connect() { open = true }
         override fun close() { open = false }
         override fun respond(id: Any, result: JSONObject) = error("Reply must not resolve an approval")
-        override fun decline(id: Any, method: String) = error("Reply must not decline an approval")
+        override fun decline(id: Any, method: String) { declines += id to method }
 
         fun only(method: String) = requests.single { it.first == method }.second
 

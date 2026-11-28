@@ -759,8 +759,9 @@ class HermesChat internal constructor(
             return
         }
         if (external != null) {
-            if (externalAttachment == null && attachAttempt?.isActive != true && method != "event" && f.has("id"))
-                gw.decline(f.get("id"), method)
+            // The socket advertised server requests. A viewer that cannot handle one must
+            // return a method error; routing it to local ask controls could answer the wrong turn.
+            if (method.isNotBlank() && method != "event" && f.has("id")) gw.decline(f.get("id"), method)
             return
         }
         if (method != "event" && f.has("id")) {
