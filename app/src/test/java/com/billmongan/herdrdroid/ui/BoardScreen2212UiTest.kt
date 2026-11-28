@@ -10,7 +10,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardDetail
 import com.billmongan.herdrdroid.board.BoardServer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -51,6 +53,36 @@ class BoardScreen2212UiTest {
         rule.onNodeWithText(second.title).assertExists()
         rule.onNodeWithTag("board-list").performTouchInput { swipeDown() }
         rule.runOnIdle { assertEquals(listOf(setOf("one", "two"), setOf("two")), refreshes.map { it.toSet() }) }
+    }
+
+    @Test fun tappingADependentOpensItsDetailOnTheSameBoard() {
+        val opened = mutableListOf<Pair<String, String>>()
+        val primary = card("sketch", "Sketch layout", "doing")
+        val dependent = card("review", "Review the layout", "review")
+        dependent.data.put("depends_on", JSONArray(listOf(primary.id)))
+        val details = mapOf(
+            primary.id to BoardDetail(primary, listOf(dependent), emptyList()),
+            dependent.id to BoardDetail(dependent, emptyList(), emptyList()),
+        )
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First")),
+                state = mapOf("one" to BoardServer("first-store", cards = mapOf(primary.id to primary))),
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { server, id ->
+                    opened += server to id
+                    details[id]
+                },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> },
+                onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+            )
+        }
+
+        rule.onNodeWithText(primary.title).performClick()
+        rule.onNodeWithText(dependent.title, substring = true).performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("one" to primary.id, "one" to dependent.id), opened)
+        }
     }
 
     private fun card(id: String, title: String, status: String) = BoardCard(
