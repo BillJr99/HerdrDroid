@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.transcript.UserItem
+
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -516,6 +518,106 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun pickerMergesLiveAndStoredFeedsByCanonicalIdWithNewestMetadata() = runBlocking {
+        val gateway = FakeGateway().apply {
+            sessionFeed = { feed ->
+                if (feed == "live") JSONArray().put(sessionRow("live-key", "newest-shared", "Old title", 20, running = true))
+                else JSONArray()
+                    .put(sessionRow("root-key", "newest-shared", "New title", 30))
+                    .put(sessionRow("cold-key", "cold-messaging", "Same title", 10, source = "telegram"))
+                    .put(sessionRow("other-key", "other-messaging", "Same title", 9, source = "telegram"))
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            val listReads = gateway.requests.filter { it.first == "session.list" }
+            assertEquals(setOf("live", "stored"), listReads.map { it.second.getString("scope") }.toSet())
+            assertTrue(listReads.all { it.second.getBoolean("picker") })
+            assertEquals(listOf("newest-shared", "cold-messaging", "other-messaging"), chat.sessions.map { it.id })
+            assertEquals("New title", chat.sessions.first().title)
+            assertTrue(chat.sessions.first().running)
+            assertTrue(chat.sessions.drop(1).all { it.source == "telegram" && it.preview.isBlank() })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun newExternalTurnWakesTranscriptAndRepeatsNeitherOwnAdmissionNorAlreadyShownRows() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            gateway.readTranscript = { id -> transcript(id, userRow(1, "Previous user text")) }
+            chat.start()
+            chat.open(session("telegram-example"))
+            assertEquals(1, gateway.transcriptReads)
+            gateway.readTranscript = { id ->
+                transcript(id, userRow(1, "Previous user text"), userRow(2, "External user text"),
+                    userRow(2, "External user text"), userRow(3, "Hidden user text").put("display_kind", "hidden"))
+            }
+            gateway.event("message.start", JSONObject(), 11, "other-example", "foreign-admission")
+            assertEquals(1, gateway.transcriptReads)
+            gateway.event("message.start", JSONObject(), 11, admissionId = "external-admission")
+            withTimeout(3_000) { while (chat.items.filterIsInstance<UserItem>().size != 2) delay(10) }
+            assertEquals(listOf("Previous user text", "External user text"), chat.items.filterIsInstance<UserItem>().map { it.text })
+            assertEquals(2, gateway.transcriptReads)
+            gateway.event("message.start", JSONObject(), 11, admissionId = "external-admission")
+            assertEquals(2, gateway.transcriptReads)
+            assertTrue(chat.send(checkNotNull(chat.replyTarget), "App user text"))
+            gateway.event("message.start", JSONObject(), 12, admissionId = "receipt-example")
+            assertEquals(2, gateway.transcriptReads)
+            assertEquals(2, chat.items.filterIsInstance<UserItem>().size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun inFlightLiveReadCannotPaintAnEarlierSelection() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val reads = mutableListOf<Continuation<JSONObject>>()
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            gateway.readTranscript = { id -> transcript(id, userRow(1, "Previous user text")) }
+            chat.start()
+            chat.open(session("telegram-example"))
+            gateway.readTranscript = { id ->
+                if (id == "telegram-example") suspendCoroutine { reads += it }
+                else transcript(id, userRow(8, "Other conversation"))
+            }
+            gateway.event("message.start", JSONObject(), 11, admissionId = "external-admission")
+            withTimeout(3_000) { while (reads.isEmpty()) delay(10) }
+            chat.open(session("other-example"))
+            reads.single().resume(transcript("telegram-example", userRow(2, "Stale old conversation")))
+            assertEquals(listOf("Other conversation"), chat.items.filterIsInstance<UserItem>().map { it.text })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun startEventBeforePersistenceGetsOneEarlyFollowUpRead() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            gateway.readTranscript = { id ->
+                val old = userRow(1, "Previous text")
+                if (gateway.transcriptReads <= 2) transcript(id, old)
+                else transcript(id, old, userRow(2, "Newly persisted text"))
+            }
+            chat.start()
+            chat.open(session("telegram-example"))
+            gateway.event("message.start", JSONObject(), 11, admissionId = "external-admission")
+            withTimeout(3_000) { while (chat.items.filterIsInstance<UserItem>().size != 2) delay(10) }
+            assertEquals(3, gateway.transcriptReads)
+            assertEquals("Newly persisted text", chat.items.filterIsInstance<UserItem>().last().text)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
         override var open = false
         override var connectionIdentity: Any? = null
@@ -528,13 +630,20 @@ class HermesExactReply2212Test {
         var bridgePresent = true
         var bridgeStatus: (suspend () -> JSONObject)? = null
         var bridgeMark: (suspend () -> JSONObject)? = null
+        var sessionFeed: ((String) -> JSONArray)? = null
+        var readTranscript: (suspend (String) -> JSONObject)? = null
+        val transcriptReads get() = requests.count { it.first == "session.transcript" }
         val answerMethods get() = requests.map { it.first }.filter {
             it.endsWith(".respond") || it.endsWith(".mark") || it.endsWith(".unmark")
         }
 
-        suspend fun event(type: String, payload: JSONObject, sequence: Int, sessionId: String = "telegram-example") {
+        suspend fun event(
+            type: String, payload: JSONObject, sequence: Int, sessionId: String = "telegram-example",
+            admissionId: String? = null,
+        ) {
             frames.emit(JSONObject().put("method", "event").put("params", JSONObject().put("type", type)
-                .put("session_id", sessionId).put("replay_epoch", "epoch").put("seq", sequence).put("payload", payload)))
+                .put("session_id", sessionId).put("replay_epoch", "epoch").put("seq", sequence)
+                .put("admission_id", admissionId).put("payload", payload)))
             yield()
         }
 
@@ -556,7 +665,7 @@ class HermesExactReply2212Test {
                 "session.resume" -> JSONObject().put("session_id", resumeAs ?: id)
                     .put("subscription_id", "subscription-${resumeAs ?: id}").put("replay_epoch", "epoch")
                     .put("last_sequence", 10).put("execution_generation", 7).put("prompts", prompts)
-                "session.transcript" -> JSONObject().put("session_id", id).put("rows", JSONArray())
+                "session.transcript" -> readTranscript?.invoke(id) ?: transcript(id)
                 "prompt.submit" -> {
                     if (failNextSubmit) {
                         failNextSubmit = false
@@ -575,13 +684,24 @@ class HermesExactReply2212Test {
                     answerFailure?.let { throw it }
                     JSONObject().put("status", "resolved").put("prompt_id", params.getString("prompt_id"))
                 }
-                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.list" -> JSONObject().put("sessions", sessionFeed?.invoke(params.getString("scope")) ?: JSONArray())
                 else -> JSONObject()
             }
         }
     }
 
     private companion object {
+        fun sessionRow(
+            id: String, sid: String, title: String, lastActive: Int, running: Boolean = false, source: String = "cli",
+        ) = JSONObject().put("id", id).put("session_id", sid).put("title", title)
+            .put("last_active_at", lastActive).put("running", running).put("source", source)
+
+        fun transcript(id: String, vararg rows: JSONObject) =
+            JSONObject().put("session_id", id).put("rows", JSONArray(rows.toList()))
+
+        fun userRow(id: Int, text: String) =
+            JSONObject().put("role", "user").put("row_id", id).put("content", text)
+
         fun approval(id: String, command: String) = JSONObject().put("kind", "approval").put("prompt_id", id)
             .put("execution_generation", 7).put("command", command)
             .put("choices", JSONArray(listOf("once", "deny", "session", "always")))
