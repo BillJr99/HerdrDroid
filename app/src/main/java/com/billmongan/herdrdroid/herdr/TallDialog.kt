@@ -21,12 +21,22 @@ internal const val TALL_DIALOG_MAX_LINES = 2000
  * rule) is ever taken for one (2.2.7 review).
  */
 internal const val TALL_DIALOG_MARK = "\u2060"
+private const val VERIFIED_TALL_ASK_MARK = "\u2060\u2060\u2060\u2060"
 private const val TALL_ASK_MARK = "\u2060\u2060"
 
 internal fun rebuiltClaudeAsk(text: String): Prompt? =
-    if (text.substringBefore('\n') == TALL_ASK_MARK)
-        claudeReviewPreview(text.substringAfter('\n'), null, TALL_DIALOG_MAX_LINES)?.copy(rebuiltTallDialog = true)
-    else null
+    when (text.substringBefore('\n')) {
+        TALL_ASK_MARK ->
+            claudeReviewPreview(text.substringAfter('\n'), null, TALL_DIALOG_MAX_LINES)?.copy(rebuiltTallDialog = true)
+        VERIFIED_TALL_ASK_MARK -> {
+            val body = text.substringAfter('\n')
+            claudeGutteredTabAsk(body, recovered = true)?.takeUnless { it.terminalReview }
+                ?.copy(recoveredClaudeAsk = true, approvalIdentity = body)
+        }
+        else -> null
+    }
+
+internal fun isVerifiedTallAsk(text: String): Boolean = text.substringBefore('\n') == VERIFIED_TALL_ASK_MARK
 
 /** A rebuilt dialog: the mark, then the dialog's top rule, then its title row. */
 internal fun isRebuiltDialog(rows: List<String>): Boolean =
@@ -64,6 +74,11 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
             ?.takeIf { claudeAskTab(d[it]) } ?: return null
         val body = d.drop(startTab)
         if (body.size > TALL_DIALOG_MAX_LINES || body.dropLast(1).any { claudeAskFooter(it) }) return null
+        // The full native frame must parse, and its highlight must still be visible.
+        val verified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
+        val card = rebuiltClaudeAsk(verified)
+        if (card != null && b.any { it.startsWith("❯ ${card.selected}. ") || it.startsWith("› ${card.selected}. ") })
+            return verified
         // The earlier rows must contain the first option of this dialog, not a stray tab label.
         val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.dropLast(1)
             else d.subList(startTab + 1, start)
