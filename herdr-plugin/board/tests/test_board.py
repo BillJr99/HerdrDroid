@@ -1,0 +1,142 @@
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+BOARD = Path(__file__).resolve().parents[1] / "board.py"
+
+
+class BoardTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name) / "store"
+
+    def call(self, command, *, ok=True, **data):
+        run = subprocess.run(
+            [sys.executable, "-I", "-B", str(BOARD), "--store", str(self.root), command],
+            input=json.dumps(data), text=True, capture_output=True, timeout=10,
+        )
+        self.assertFalse(run.stderr)
+        answer = json.loads(run.stdout)
+        self.assertEqual(run.returncode == 0, ok, answer)
+        self.assertIs(answer["ok"], ok, answer)
+        return answer
+
+    def create(self, ident="sample", **fields):
+        return self.call("create", by="editor", card={"id": ident, "title": "Sample", **fields})
+
+    def test_empty_store_info_and_startup_discovery(self):
+        first = self.call("info")
+        self.assertIsNone(first["rev"])
+        self.assertFalse(any(first["counts"].values()))
+        self.assertEqual(first["store_id"], self.call("info")["store_id"])
+        config = self.root.parent / "config"
+        env = os.environ | {
+            "HERDR_PLUGIN_CONFIG_DIR": str(config), "HERDR_PLUGIN_STATE_DIR": str(self.root),
+        }
+        command = [sys.executable, "-I", "-B", str(BOARD)]
+        subprocess.run(command + ["startup"], env=env, capture_output=True, check=True, timeout=10)
+        env.pop("HERDR_PLUGIN_STATE_DIR")
+        direct = subprocess.run(command + ["locate"], env=env, input=b"{}", capture_output=True, check=True, timeout=10)
+        self.assertEqual(json.loads(direct.stdout)["store"], str(self.root))
+
+    def test_create_idempotence_and_actor(self):
+        arguments = dict(by="editor", client_id="submission-1", title="A Simple Card", extra={"key": ["value"]})
+        started = self.call("create", **arguments)
+        self.assertEqual(started["card"]["id"], "a-simple-card")
+        self.assertEqual(self.call("create", **arguments), started)
+        rejected = self.call("create", ok=False, **(arguments | {"title": "Different"}))
+        self.assertEqual(rejected["error"]["code"], "idempotency_conflict")
+        duplicate = self.call("create", by="editor", title="A Simple Card")
+        self.assertNotEqual(duplicate["card"]["id"], started["card"]["id"])
+        history = self.call("history")["history"]
+        self.assertEqual(history[-1]["by"], "editor")
+        self.assertEqual(history[-1]["subject"], "editor: create a-simple-card")
+        self.assertEqual(len(history), 2)
+
+    def test_list_filters_paging_and_dependencies(self):
+        self.create(owner="editor", status="done", goal="Searchable")
+        self.create("second", depends_on=["sample"])
+        self.call("note", by="editor", id="sample", text="Detail")
+        match = self.call("list", status=["done"], owner="EDITOR", text="search")["cards"]
+        self.assertEqual([card["id"] for card in match], ["sample"])
+        self.assertNotIn("notes", match[0])
+        self.assertEqual(match[0]["last_note"]["text"], "Detail")
+        first = self.call("list", limit=1)
+        self.assertEqual(first["cards"][0]["id"], "sample")
+        second = self.call("list", limit=1, cursor=first["next_cursor"])
+        self.assertEqual(second["cards"][0]["id"], "second")
+        self.assertIsNone(second["next_cursor"])
+        detail = self.call("get", id="sample")
+        self.assertEqual(detail["card"]["notes"][0]["text"], "Detail")
+        self.assertEqual(detail["dependents"][0]["id"], "second")
+        self.assertEqual(len(detail["history"]), 2)
+        history = self.call("history", limit=1)
+        self.assertEqual(len(history["history"]), 1)
+        self.assertNotEqual(self.call("history", cursor=history["next_cursor"])["history"][0], history["history"][0])
+
+    def test_writes_use_per_card_revision_and_report_conflict(self):
+        base = self.create()
+        self.create("unrelated")
+        updated = self.call("update", by="editor", id="sample", base_rev=base["rev"], set={"goal": "Updated"})
+        stale = self.call("update", ok=False, by="editor", id="sample", base_rev=base["rev"], set={"goal": "Older"})
+        self.assertEqual(stale["error"]["code"], "conflict")
+        self.assertEqual(stale["base"], base["card"])
+        self.assertEqual(stale["current"], updated["card"])
+        arguments = dict(by="editor", id="sample", base_rev=base["rev"], text="Still allowed", mutation_id="note-1")
+        self.assertEqual(self.call("note", **arguments), self.call("note", **arguments))
+
+    def test_move_waiting_and_removal_receipt(self):
+        base = self.create()
+        self.create("dependency")
+        self.call("move", ok=False, by="editor", id="sample", status="waiting")
+        self.call("move", by="editor", id="sample", status="waiting", waiting_on=["dependency"])
+        self.call("move", ok=False, by="editor", id="dependency", status="waiting", waiting_on=["sample"])
+        finished = self.call("move", by="editor", id="sample", status="done")
+        self.assertEqual(finished["card"]["waiting_on"], [])
+        receipt = "1" * 64
+        self.call("remove", ok=False, by="editor", id="dependency", receipt=receipt)
+        removed = self.call("remove", by="editor", id="sample", receipt=receipt)
+        self.assertEqual(removed["removed"], ["sample"])
+        self.assertFalse((self.root / "cards" / "sample.json").exists())
+        self.assertEqual(self.call("get", ok=False, id="sample")["error"]["code"], "not_found")
+        cards = self.call("list", include_removed=True)["cards"]
+        self.assertTrue(next(card for card in cards if card["id"] == "sample")["removed"])
+        self.assertIn(f"[receipt:{receipt}]", self.call("history", id="sample")["history"][0]["subject"])
+        change = self.call("changes", since_rev=base["rev"])
+        self.assertEqual(change["removed"], ["sample"])
+        self.assertEqual([card["id"] for card in change["cards"]], ["dependency"])
+
+    def test_changes_and_wait(self):
+        base = self.create()
+        self.assertTrue(self.call("changes", since_rev="f" * 40)["resync"])
+        started = time.monotonic()
+        result = self.call("wait", since_rev=base["rev"], timeout_s=0.25)
+        self.assertTrue(result["unchanged"])
+        self.assertGreaterEqual(time.monotonic() - started, 0.25)
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            waiting = pool.submit(self.call, "wait", since_rev=base["rev"], timeout_s=4)
+            entry = self.create("second")
+            result = waiting.result(timeout=5)
+        self.assertEqual(result["rev"], entry["rev"])
+        self.assertEqual([card["id"] for card in result["cards"]], ["second"])
+
+    def test_concurrent_edits_keep_one_commit_per_change(self):
+        base = self.create()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda n: self.call("note", by="editor", id="sample", text=str(n)), range(8)))
+        notes = self.call("get", id="sample")["card"]["notes"]
+        self.assertEqual({note["text"] for note in notes}, set(map(str, range(8))))
+        self.assertEqual(len(self.call("history")["history"]), 9)
+        self.assertEqual(self.call("changes", since_rev=base["rev"])["removed"], [])
+
+    def test_rejects_invalid_card_id_before_touching_card_files(self):
+        error = self.call("create", ok=False, by="editor", card={"id": "../../escape", "title": "Sample"})
+        self.assertEqual(error["error"]["code"], "invalid_request")
+        self.assertFalse(self.call("list")["cards"])
