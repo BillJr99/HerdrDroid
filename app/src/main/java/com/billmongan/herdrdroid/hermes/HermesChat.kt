@@ -16,6 +16,9 @@ import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.SlashCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
@@ -23,6 +26,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
@@ -68,17 +72,33 @@ internal fun hermesExternalTitle(source: String, lastActive: Double): String {
 }
 
 internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
-    val id = row.optString("id").takeIf { it.isNotBlank() } ?: return null
-    val source = row.optString("source")
+    fun value(name: String) = (row.opt(name) as? String)?.takeIf(String::isNotBlank)
+    // The live and stored feeds both expose the gateway's actual openable session id.
+    val id = value("session_id") ?: value("id") ?: return null
+    val source = value("source").orEmpty()
+    val lastActive = listOf("last_active_at", "started_at").firstNotNullOfOrNull { name ->
+        row.optDouble(name).takeIf { it.isFinite() && it > 0.0 }
+    } ?: 0.0
     val session = HermesSession(
-        id, row.optString("title").ifBlank { row.optString("preview").take(60).ifBlank { "Untitled" } },
-        row.optString("last_reply").ifBlank { row.optString("preview") },
-        row.optDouble("last_active_at", row.optDouble("started_at", 0.0)), source,
-        row.optBoolean("running"), row.optString("model").ifBlank { null },
+        id, value("title") ?: value("preview")?.take(60) ?: "Untitled",
+        value("last_reply") ?: value("preview").orEmpty(),
+        lastActive, source, row.opt("running") == true, value("model"),
     )
     return if (session.readOnly()) session.copy(
         title = hermesExternalTitle(source, session.lastActive), preview = "", model = null,
     ) else session
+}
+
+internal fun mergeHermesSessionFeeds(live: JSONArray, stored: JSONArray): List<HermesSession> {
+    fun rows(feed: JSONArray) = (0 until feed.length()).mapNotNull {
+        feed.optJSONObject(it)?.let(::hermesSessionFromRow)
+    }
+    fun activity(session: HermesSession) =
+        if (session.lastActive >= 1e12) session.lastActive / 1000 else session.lastActive
+    val liveRows = rows(live)
+    val running = liveRows.filter(HermesSession::running).mapTo(hashSetOf(), HermesSession::id)
+    return (liveRows + rows(stored)).sortedByDescending(::activity).distinctBy(HermesSession::id)
+        .map { it.copy(running = it.id in running) }
 }
 
 private val HERMES_NOT_FOUND_KINDS = setOf(
@@ -141,7 +161,10 @@ internal suspend fun hermesReadExternalSession(
         )
         else -> kept
     }
-    return JSONArray().apply { sorted.forEach { put(it.safe) } }
+    return JSONArray().apply {
+        val seen = hashSetOf<Long>()
+        sorted.forEach { if (it.rowId == null || seen.add(it.rowId)) put(it.safe) }
+    }
 }
 
 internal data class HermesLiveState(val sessionKey: String?, val status: String) {
@@ -213,6 +236,10 @@ class HermesChat internal constructor(
 
     private var external by mutableStateOf<HermesSession?>(null)
     private var externalRead: Job? = null
+    private var externalReadWake: Channel<Unit>? = null
+    private var sessionListJob: Job? = null
+    private var sessionListConnection: Any? = null
+    private val ownExternalAdmissions = linkedSetOf<Pair<String, String>>()
     private var externalStopped = false
     private var pendingPicker = false
     private var selection = 0
@@ -369,26 +396,48 @@ class HermesChat internal constructor(
     }
 
     fun refreshSessions() {
-        if (loadingSessions || !gw.open) return
+        val connection = gw.connectionIdentity ?: return
+        if (sessionListConnection === connection && loadingSessions) return
+        sessionListJob?.cancel()
+        sessionListConnection = connection
         loadingSessions = true
-        scope.launch {
+        sessionListJob = scope.launch {
             try {
-                val result = gw.request("session.list", JSONObject().put("picker", true).put("limit", 200))
-                val rows = result.optJSONArray("sessions") ?: JSONArray()
-                sessions = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::hermesSessionFromRow) }
-                    .distinctBy { it.id }.sortedByDescending { it.lastActive }
-                if (phase == HermesPhase.PICKER || problem == "Couldn't read the Hermes session list.") {
-                    problem = null
+                val (live, stored) = coroutineScope {
+                    val live = async { readSessionFeed(connection, "live") }
+                    val stored = async { readSessionFeed(connection, "stored") }
+                    live.await() to stored.await()
                 }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                if (!gw.open) sessions = emptyList()
-                if (phase == HermesPhase.PICKER) problem = "Couldn't read the Hermes session list."
+                if (gw.connectionIdentity !== connection || sessionListConnection !== connection) return@launch
+                if (live == null && stored == null) {
+                    if (phase == HermesPhase.PICKER) problem = "Couldn't read the Hermes session list."
+                    return@launch
+                }
+                sessions = mergeHermesSessionFeeds(live ?: JSONArray(), stored ?: JSONArray())
+                if (phase == HermesPhase.PICKER || problem == "Couldn't read the Hermes session list.") problem = null
             } finally {
-                loadingSessions = false
+                if (sessionListConnection === connection) loadingSessions = false
             }
         }
+    }
+
+    private suspend fun readSessionFeed(connection: Any, feed: String): JSONArray? = try {
+        gw.requestOnConnection(connection, "session.list",
+            JSONObject().put("scope", feed).put("picker", true).put("limit", 200), timeoutMs = 10_000)
+            .optJSONArray("sessions")
+    } catch (_: TimeoutCancellationException) {
+        null
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun stopSessionListRefresh() {
+        sessionListConnection = null
+        sessionListJob?.cancel()
+        sessionListJob = null
+        loadingSessions = false
     }
 
     /** The stored id of the conversation open in live chat, if any. */
@@ -563,6 +612,12 @@ class HermesChat internal constructor(
             return
         }
         nativePromptSequence = sequence
+        if (type == "message.start") {
+            val admission = frame.opt("admission_id") as? String
+            if (admission == null || (attachment.sessionId to admission) !in ownExternalAdmissions) {
+                externalReadWake?.trySend(Unit)
+            }
+        }
         val payload = frame.optJSONObject("payload")
         val generation = if (control) {
             payload?.nativeNonnegativeLong("execution_generation") ?: return
@@ -675,14 +730,23 @@ class HermesChat internal constructor(
     }
 
     private fun startExternalPoll(session: HermesSession) {
-        externalRead?.cancel()
+        stopExternalPoll()
+        val connection = gw.connectionIdentity ?: return
+        val selected = selection
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        externalReadWake = wake
+        fun current() = external === session && selection == selected && gw.connectionIdentity === connection
         externalRead = scope.launch {
             var notFoundCount = 0
             var failures = 0
-            while (isActive && external?.id == session.id && gw.open && !externalStopped) {
+            var wakeRead = false
+            while (isActive && current() && !externalStopped) {
                 try {
-                    val messages = hermesReadExternalSession(session.id) { method, params -> gw.request(method, params) }
-                    if (external?.id != session.id || !isActive) break
+                    val lastUser = items.lastOrNull { it is UserItem }?.key
+                    val messages = hermesReadExternalSession(session.id) { method, params ->
+                        gw.requestOnConnection(connection, method, params)
+                    }
+                    if (!current() || !isActive) break
                     val (history, times) = fromTranscript(messages)
                     items = history
                     itemTimes = times
@@ -690,11 +754,17 @@ class HermesChat internal constructor(
                     failures = 0
                     externalStale = false
                     problem = null
-                    delay(pollDelayMs)
-                } catch (c: CancellationException) {
-                    throw c
+                    if (wakeRead && history.lastOrNull { it is UserItem }?.key == lastUser) {
+                        // A start event can arrive before its user row is persisted. Try the same
+                        // projected transcript once more, then return to the normal poll cadence.
+                        wakeRead = false
+                        delay(300)
+                    } else {
+                        wakeRead = withTimeoutOrNull(pollDelayMs) { wake.receive(); true } == true
+                    }
                 } catch (e: Exception) {
-                    if (external?.id != session.id || !isActive) break
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    if (!current() || !isActive) break
                     if (!gw.open || phase == HermesPhase.OFFLINE || e.message?.contains("closed", ignoreCase = true) == true) {
                         externalStale = items.isNotEmpty()
                         if (problem == null) problem = "The connection to Hermes closed."
@@ -732,9 +802,15 @@ class HermesChat internal constructor(
         }
     }
 
-    fun pauseExternalPolling() {
+    private fun stopExternalPoll() {
         externalRead?.cancel()
         externalRead = null
+        externalReadWake?.cancel()
+        externalReadWake = null
+    }
+
+    fun pauseExternalPolling() {
+        stopExternalPoll()
         if (external != null) {
             selection++
             releaseExternalAttachment()
@@ -760,8 +836,7 @@ class HermesChat internal constructor(
     private fun leaveExternal() {
         selection++
         releaseExternalAttachment()
-        externalRead?.cancel()
-        externalRead = null
+        stopExternalPoll()
         externalStale = false
         externalStopped = false
         if (external != null) {
@@ -895,6 +970,10 @@ class HermesChat internal constructor(
             val admitted = response.hermesAdmission(target.sessionId)?.takeIf {
                 submission.admissionId == null || submission.admissionId == it.id
             }
+            if (target.external && admitted != null) {
+                ownExternalAdmissions.add(target.sessionId to admitted.id)
+                if (ownExternalAdmissions.size > 256) ownExternalAdmissions.remove(ownExternalAdmissions.first())
+            }
             val latest = admitted?.takeIf { submission.admissionId == null && gw.connectionIdentity === target.connection }
                 ?.let { receipt ->
                     try {
@@ -965,6 +1044,7 @@ class HermesChat internal constructor(
     }
 
     fun close() {
+        stopSessionListRefresh()
         clearNativePromptCapability()
         pendingPicker = false
         leaveExternal()
@@ -980,8 +1060,8 @@ class HermesChat internal constructor(
             clearNativePromptCapability()
             releaseExternalAttachment()
             cliConnection = null
-            externalRead?.cancel()
-            externalRead = null
+            stopExternalPoll()
+            stopSessionListRefresh()
             sessions = emptyList()
             if (external != null && items.isNotEmpty()) externalStale = true
             if (phase != HermesPhase.CONNECTING) {
