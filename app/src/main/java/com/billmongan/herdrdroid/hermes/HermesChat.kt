@@ -265,6 +265,8 @@ class HermesChat internal constructor(
     internal val nativePromptActionsAvailable: Boolean get() =
         enabledPromptConnection?.let { it === gw.connectionIdentity } == true
     private var nativePromptEpoch: String? = null
+    private var lastNativePromptEpoch: String? = null
+    private val retiredNativePromptEpochs = linkedSetOf<String>()
     private var nativePromptSequence = -1L
     private var nativePromptGeneration = -1L
     internal var externalPrompts by mutableStateOf<List<HermesNativePrompt>>(emptyList())
@@ -554,11 +556,18 @@ class HermesChat internal constructor(
                 }
                 externalAttachment = attached
                 externalAttachmentNeedsRefresh = false
-                nativePromptEpoch = (snapshot.opt("replay_epoch") as? String)?.takeIf(String::isNotBlank)
+                val epoch = (snapshot.opt("replay_epoch") as? String)?.takeIf(String::isNotBlank)
+                if (epoch != null) {
+                    lastNativePromptEpoch?.takeUnless { it == epoch }?.let { retiredNativePromptEpochs.add(it) }
+                    if (retiredNativePromptEpochs.size > 8) retiredNativePromptEpochs.remove(retiredNativePromptEpochs.first())
+                    lastNativePromptEpoch = epoch
+                }
+                nativePromptEpoch = epoch
                 nativePromptSequence = snapshot.nativeNonnegativeLong("last_sequence") ?: -1
                 nativePromptGeneration = snapshot.nativeNonnegativeLong("execution_generation") ?: -1
-                if (nativePromptEpoch != null && nativePromptSequence >= 0 && nativePromptGeneration >= 0 &&
-                    frames.size < MAX_PENDING_NATIVE_FRAMES
+                val buffered = frames.map { it to bufferedPromptFrameOrder(it, epoch, nativePromptSequence) }
+                if (epoch != null && nativePromptSequence >= 0 && nativePromptGeneration >= 0 &&
+                    frames.size < MAX_PENDING_NATIVE_FRAMES && buffered.none { it.second == BufferedPromptFrame.UNCERTAIN }
                 ) {
                     val prompts = snapshot.optJSONArray("prompts") ?: JSONArray()
                     val parsedPrompts = (0 until prompts.length()).mapNotNull { i ->
@@ -580,9 +589,7 @@ class HermesChat internal constructor(
                         }
                     }
                     showNativePrompts(freshPrompts)
-                    val watermark = nativePromptSequence
-                    val epoch = nativePromptEpoch
-                    frames.filter { newerThanPromptSnapshot(it, epoch, watermark) }.forEach(::onNativePromptFrame)
+                    buffered.filter { it.second == BufferedPromptFrame.LATER }.forEach { onNativePromptFrame(it.first) }
                 } else {
                     invalidateNativePrompts()
                 }
@@ -590,11 +597,24 @@ class HermesChat internal constructor(
         }
     }
 
-    private fun newerThanPromptSnapshot(frame: JSONObject, epoch: String?, watermark: Long): Boolean {
-        val gap = frame.opt("type") == "session.replay_gap"
-        val stamp = if (gap) frame.optJSONObject("payload") ?: return false else frame
-        return stamp.opt("replay_epoch") == epoch &&
-            (stamp.nativeNonnegativeLong(if (gap) "latest_seq" else "seq") ?: -1) > watermark
+    private enum class BufferedPromptFrame { OLD, LATER, UNCERTAIN }
+
+    private fun bufferedPromptFrameOrder(
+        frame: JSONObject, epoch: String?, watermark: Long,
+    ): BufferedPromptFrame {
+        val type = frame.optString("type")
+        val gap = type == "session.replay_gap"
+        val stamp = if (gap) frame.optJSONObject("payload") else frame
+        val frameEpoch = stamp?.opt("replay_epoch") as? String
+        val sequence = stamp?.nativeNonnegativeLong(if (gap) "latest_seq" else "seq")
+        return when {
+            frameEpoch != null && frameEpoch in retiredNativePromptEpochs && frameEpoch != epoch -> BufferedPromptFrame.OLD
+            frameEpoch != null && frameEpoch == epoch && sequence != null ->
+                if (sequence > watermark) BufferedPromptFrame.LATER else BufferedPromptFrame.OLD
+            gap || type in setOf("approval.request", "approval.settled", "clarify.request", "clarify.settled") ->
+                BufferedPromptFrame.UNCERTAIN
+            else -> BufferedPromptFrame.OLD
+        }
     }
 
     private fun invalidateNativePrompts() {
@@ -633,6 +653,7 @@ class HermesChat internal constructor(
         val attachment = externalAttachment ?: return
         if (gw.connectionIdentity !== attachment.connection || attachment.sessionId != frame.opt("session_id")) return
         val epoch = nativePromptEpoch
+        if (frameEpoch != null && frameEpoch in retiredNativePromptEpochs && frameEpoch != epoch) return
         if (gap || (epoch != null && frameEpoch != null && frameEpoch != epoch)) {
             recoverNativePrompts(attachment)
             return
@@ -765,6 +786,8 @@ class HermesChat internal constructor(
         pendingNativeFrames = null
         nativePromptRefresh?.cancel()
         nativePromptRefresh = null
+        lastNativePromptEpoch = null
+        retiredNativePromptEpochs.clear()
         invalidateNativePrompts()
         nativePromptStatuses.clear()
         latestNativePromptStatus = null

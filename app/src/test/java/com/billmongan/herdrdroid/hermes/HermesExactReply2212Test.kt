@@ -735,7 +735,6 @@ class HermesExactReply2212Test {
             chat.open(session("telegram-example"))
             assertNull(chat.replyTarget)
             gateway.event("approval.request", approval("already-included", "printf old"), 9)
-            gateway.event("approval.request", approval("previous-epoch", "printf old"), 99, epoch = "past-epoch")
             gateway.event("approval.request", approval("new", "printf new"), 11)
             resume.complete(snapshot("telegram-example", JSONArray().put(approval("snapshot", "printf sample"))))
             withTimeout(3_000) { while (chat.externalPrompts.size < 2) yield() }
@@ -745,6 +744,28 @@ class HermesExactReply2212Test {
             chat.nativePromptAnswer(old, "deny")
             assertTrue(chat.externalPrompts.isEmpty())
             assertTrue(gateway.answerMethods.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun anUnorderableBufferedControlFrameDisablesPromptActionsWithoutRepeatedResume() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val resume = CompletableDeferred<JSONObject>()
+        gateway.resumeResponse = { resume.await() }
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            gateway.event("approval.request", approval("other-epoch", "printf other"), 99, epoch = "unknown-epoch")
+            resume.complete(snapshot("telegram-example", JSONArray().put(approval("uncertain", "printf sample"))))
+            withTimeout(3_000) { while (chat.replyTarget == null) yield() }
+            assertTrue(chat.externalPrompts.isEmpty())
+            gateway.event("approval.request", approval("latest", "printf later"), 11)
+            assertTrue(chat.externalPrompts.isEmpty())
+            assertTrue(gateway.answerMethods.isEmpty())
+            assertEquals(1, gateway.requests.count { it.first == "session.resume" })
         } finally {
             scope.cancel()
         }
