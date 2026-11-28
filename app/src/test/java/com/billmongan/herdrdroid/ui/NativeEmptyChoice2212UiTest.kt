@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
@@ -66,6 +67,16 @@ class NativeEmptyChoice2212UiTest {
         rule.onNodeWithText("Color").performClick()
         rule.onNodeWithText("Esc").performClick()
         rule.runOnIdle { assertEquals(listOf("step:0", "esc"), actions) }
+    }
+
+    @Test fun parsedOptionDescriptionTakesPrecedenceOverTheGenericScreenNote() {
+        val choice = Choice("Sample choice", "1", false, description = "Joined option description")
+        rule.setContent {
+            PromptCard(Prompt("Choose one", listOf(choice)), "OpenCode", onChoice = {}, onKey = {},
+                onTypeAnswer = {}, optionNotes = mapOf("1" to "Unrelated screen note"))
+        }
+        rule.onNodeWithText("Joined option description").assertExists()
+        rule.onNodeWithText("Unrelated screen note").assertDoesNotExist()
     }
 
     private fun assertNoGenericKeypad() {

@@ -1919,7 +1919,7 @@ internal fun PromptCard(
                                     color = if (first) Palette.OnBlue else Palette.Ink,
                                     modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
                             }
-                            optionNotes[c.keys]?.let { note ->
+                            (c.description ?: optionNotes[c.keys])?.let { note ->
                                 // 2.2.2: the description under its label, smaller and quieter, one paragraph.
                                 OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
                             }
