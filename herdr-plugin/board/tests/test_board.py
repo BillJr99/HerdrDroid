@@ -238,6 +238,33 @@ class BoardTest(unittest.TestCase):
         self.assertTrue(result["unchanged"])
         self.assertEqual(commands, ["rev-parse"])
 
+    def test_wait_wakes_on_valid_non_ascii_loose_ref(self):
+        base = self.create()
+        command = ["git", "-C", str(self.root)]
+        ref = "refs/heads/board-+@-é"
+        subprocess.run(command + ["update-ref", ref, base["rev"]], check=True, capture_output=True)
+        subprocess.run(command + ["symbolic-ref", "HEAD", ref], check=True, capture_output=True)
+        tree = subprocess.run(command + ["rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True)
+        commit = subprocess.run(command + ["commit-tree", tree.stdout.strip(), "-p", base["rev"], "-m", "Revised"],
+                                env=MODULE.git_environment(), check=True, capture_output=True, text=True)
+        updated = commit.stdout.strip()
+        original_sleep = time.sleep
+        published = False
+
+        def publish_after_wait_starts(delay):
+            nonlocal published
+            if not published:
+                published = True
+                subprocess.run(command + ["update-ref", ref, updated], check=True, capture_output=True)
+            original_sleep(delay)
+
+        with patch.object(MODULE.time, "sleep", publish_after_wait_starts):
+            result, commands = self.local_call("wait", since_rev=base["rev"], timeout_s=1)
+        self.assertTrue(published)
+        self.assertEqual(result["rev"], updated)
+        self.assertFalse(result["unchanged"])
+        self.assertEqual(commands.count("rev-parse"), 2)
+
     def test_restart_repairs_interrupted_checkout_without_changing_head(self):
         base = self.create()
         updated = self.call("update", by="editor", id="sample", base_rev=base["rev"], set={"goal": "New"})

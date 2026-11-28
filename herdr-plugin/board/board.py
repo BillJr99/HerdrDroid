@@ -193,10 +193,16 @@ class Board:
         head = base / "HEAD"
         paths = [self.root, self.root / ".board-id", head, base / "packed-refs", base / "reftable/tables.list"]
         try:
-            symbolic = head.read_text().strip().removeprefix("ref: ")
-            if re.fullmatch(r"refs/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+", symbolic) and ".." not in symbolic:
-                paths.append(base / symbolic)
-        except FileNotFoundError:
+            raw = head.read_bytes().removesuffix(b"\n")
+            if raw.startswith(b"ref: "):
+                parts = os.fsdecode(raw[5:]).split("/")
+                if (len(parts) >= 2 and parts[0] == "refs"
+                        and all(part not in {"", ".", ".."} for part in parts)
+                        and not any(byte < 32 or byte == 92 for byte in raw[5:])):
+                    ref = base.joinpath(*parts)
+                    if ref.resolve().is_relative_to(base.resolve()):
+                        paths.append(ref)
+        except (FileNotFoundError, RuntimeError):
             pass
         stamps = []
         for path in paths:
@@ -647,7 +653,6 @@ def main(argv=None):
                 continue
             write = args.command in {"startup", "create", "update", "note", "move", "remove"}
             with board.locked(write=write):
-                start_stamp = board.store_stamp() if sampled is not None else None
                 board.verify_store(data.get("expected_store_id"))
                 if args.command == "locate":
                     payload = {"plugin_root": str(Path(__file__).resolve().parent), "store": str(root)}
@@ -659,7 +664,7 @@ def main(argv=None):
                 if sampled is not None:
                     # If an external maintenance process changed a ref during the read,
                     # resample once more instead of waiting on an already outdated answer.
-                    stamp = start_stamp if start_stamp == board.store_stamp() else None
+                    stamp = sampled if sampled == board.store_stamp() else None
             remaining = deadline - time.monotonic()
             if args.command != "wait" or not result["unchanged"] or remaining <= 0:
                 break
