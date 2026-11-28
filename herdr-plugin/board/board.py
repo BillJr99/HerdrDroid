@@ -279,9 +279,11 @@ class Board:
             raise Failure("idempotency_conflict", "This idempotency key already belongs to a different request.")
         return path, fingerprint, receipt
 
+    def verify_store(self, expected):
+        if expected is not None and expected != self.store_id():
+            raise Failure("store_changed", "The server's Board store no longer matches this request.")
+
     def write(self, kind, data):
-        if (expected := data.get("expected_store_id")) is not None and expected != self.store_id():
-            raise Failure("store_changed", "The server's Board store no longer matches this edit.")
         by = actor(data)
         receipt_path, fingerprint, receipt = self.replay(kind, data)
         if receipt is not None:
@@ -541,6 +543,7 @@ def main(argv=None):
         deadline = time.monotonic() + wait_seconds
         while True:
             with board.locked():
+                board.verify_store(data.get("expected_store_id"))
                 if args.command == "locate":
                     payload = {"plugin_root": str(Path(__file__).resolve().parent), "store": str(root)}
                 else:
