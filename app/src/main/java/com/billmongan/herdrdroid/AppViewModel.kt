@@ -6411,6 +6411,16 @@ class AppViewModel internal constructor(
 
     private suspend fun CardTarget.freshAnswer(h: Herdr, shown: Prompt): Prompt? = freshAnswerGuarded(h, shown)?.first
 
+    /** Reconstruct the exact live Claude menu again without sending against a scrollback frame. */
+    private suspend fun CardTarget.recoverClaudeAsk(h: Herdr, raw: String, blocked: Boolean): String? {
+        val text = com.billmongan.herdrdroid.herdr.completeTallDialog(raw, blocked, versionOf(pane.id)) { n ->
+            if (isCurrent(h)) h.readCardHistory(pane.id, n, connection) else null
+        }
+        if (!com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(text) ||
+            !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
+        return text
+    }
+
     /**
      * [freshAnswer] with the guard its keys are sent under (2.2.7, Bill: "check right before
      * send"): the occupant and screen digests of the very reads the card was checked against.
@@ -6429,7 +6439,7 @@ class AppViewModel internal constructor(
         if (!isCurrent(h) || !pane.sameCardOccupant(currentPane)) return null
         // The last read here; the keys then go with a check of this same read on the computer
         // ([Herdr.sendCardInput]), which types nothing if the pane or its screen changed since.
-        if (isOpenCode(pane.agent) && currentPane.scrollOffset != 0) return null
+        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk) && currentPane.scrollOffset != 0) return null
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
         val raw = h.readStyledViewport(pane.id, connection)
         val text = (if (isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease) raw
@@ -6437,8 +6447,13 @@ class AppViewModel internal constructor(
         if (!isCurrent(h) || guardedChoice && !foreground) return null
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI &&
             (pane.status == Status.WORKING || currentPane.status == Status.WORKING)) activePiQuestion(text, versionOf(pane.id))
-        else detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionOf(pane.id))
-        // Scrollback may explain a command, but only the live, complete card can authorize input.
+        else if (shown.recoveredClaudeAsk) {
+            val blocked = currentPane.status == Status.NEEDS_YOU
+            val recovered = recoverClaudeAsk(h, raw, blocked) ?: return null
+            if (!foreground || occupant == null) return null
+            detectPrompt(recovered, blocked, currentPane.agent, versionOf(pane.id))
+        } else detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionOf(pane.id))
+        // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it,
             com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let { it to guard }
@@ -6570,9 +6585,14 @@ class AppViewModel internal constructor(
                     if (!current() || !target.pane.sameCardOccupant(live) || live.scrollOffset != 0) return@read null
                     blocked = live.status == Status.NEEDS_YOU
                     val raw = h.readStyledViewport(id, target.connection)
-                    // 2.2.8: each pill key goes under the check of the read just before it.
+                    val plain = com.billmongan.herdrdroid.herdr.stripAnsi(raw)
+                    val text = if (shown.recoveredClaudeAsk) {
+                        if (occupant == null || !foreground || h.backend != Backend.TUI) return@read null
+                        target.recoverClaudeAsk(h, raw, blocked) ?: plain
+                    } else plain
+                    // Each pill key goes under the check of the live viewport read.
                     pillGuard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it, com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent)) }
-                    com.billmongan.herdrdroid.herdr.stripAnsi(raw).takeUnless { it.isBlank() || !current() }
+                    text.takeUnless { it.isBlank() || !current() }
                 },
                 detect = { detectPrompt(it, blocked, target.pane.agent, versionOf(id)) },
                 stillCurrent = ::current,
