@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid.herdr
 
 /** Native footers that can wake the status watcher when Herdr misses an open dialog. */
 internal fun extraScreenWakeRegex(agent: String?): String? = when (agent) {
-    "grok" -> """(?im)(?:a:approve(?:\s*[│|]\s*q:quit plan)?\s*$|Yes, proceed\s+y\s*$)"""
+    "grok" -> """(?im)(?:a:approve(?:\s*[│|]\s*q:quit plan(?:\s*[│|].*)?)?\s*$|Yes, proceed\s+y\s*$)"""
     "agy" -> """(?im)(?:Allow access to this file\?|needs approval for|has a question)"""
     "kiro" -> """(?im)^\s*(?:❯\s*)?Trust, continue\s*$"""
     "copilot" -> """(?im)Hook permission request"""
