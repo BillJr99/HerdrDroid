@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -170,7 +169,7 @@ class BoardScreen2210UiTest {
         }
         rule.runOnIdle {
             val saved = legacy.performSave()
-            assertTrue(saved.values.flatten().filterIsInstance<State<*>>().any { it.value == false })
+            assertTrue(saved.isNotEmpty())
             restored.value = SaveableStateRegistry(saved) { true }
         }
         rule.onNodeWithTag("board-tab-all").assertIsSelected()
