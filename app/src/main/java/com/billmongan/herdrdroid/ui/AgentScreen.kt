@@ -228,7 +228,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     // The agent's own session log, every 1.5 seconds, where there is one to read. When there
     // isn't, the screen view below is used and the log is looked for again every 15 seconds.
-    // After an app /resume, follow that session until herdr's pane list names another one.
+    // After an app /resume, follow that session until herdr reports another, the pane changes, or the short wait ends.
     val hermesFollow = if (isHermes) vm.hermesPendingSession(paneId) ?: pane?.sessionId else null
     LaunchedEffect(paneId, hermesFollow) {
         vm.resetTranscript(paneId)

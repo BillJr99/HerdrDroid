@@ -13,7 +13,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
-import com.billmongan.herdrdroid.transcript.LiveSession
+import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -67,23 +67,110 @@ class HermesSessionMenu2212VmTest {
 
     @Test fun resumeMarksTheRequestedSessionUntilHerdrReportsAnother() = fixture {
         allowSend = true
-        rows = listOf("session-a", "session-b")
+        rows = listOf("session-a", "session-b", "session-c")
         val resumed = vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0))
         assertEquals("session-b", resumed.getOrThrow())
         assertTrue(sent.any { it.contains("resume") && it.contains("session-b") })
         assertEquals("session-b", vm.hermesPendingSession("p1"))
         assertEquals("session-b", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        state("liveSessions", mapOf("example|p1" to LiveSession("session-a", null, "/demo/state.db", "herdr", false)))
+        // Herdr naming any other session ends the guess, and the old report coming back does not revive it.
         setPanes("session-c")
-        assertEquals("session-c", vm.hermesPendingSession("p1"))
-        assertEquals("session-c", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        vm.noteHermesResumeReported("p1")
-        assertEquals("session-c", vm.hermesPendingSession("p1"))
-        state("liveSessions", mapOf("example|p1" to LiveSession("session-c", null, "/demo/state.db", "herdr", false)))
-        vm.noteHermesResumeReported("p1")
         assertNull(vm.hermesPendingSession("p1"))
         assertEquals("session-c", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.noteHermesResumeReported("p1")
+        setPanes("session-a")
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
         assertNull(vm.error)
+    }
+
+    @Test fun aRefusedResumeDoesNotFollowTheRequestedSession() = fixture {
+        allowSend = true
+        refusePrompt = true
+        rows = listOf("session-a", "session-b")
+        val denied = vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0))
+        assertTrue(denied.isFailure)
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+    }
+
+    @Test fun anUnacknowledgedResumeExpiresAndKeysStayWithThePane() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b", "session-c")
+        vm.hermesResumeClock = { 10_000L }
+        val resumed = vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0))
+        assertEquals("session-b", resumed.getOrThrow())
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        vm.hermesResumeClock = { 10_000L + vm.hermesResumeWaitMs - 1 }
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        vm.sendKeys("p1", "enter")
+        vm.stopPane(vm.pane("p1")!!)
+        vm.sendFromComposer(vm.pane("p1")!!, "hello from the phone")
+        assertFalse(vm.enqueue("p1", "queued while unconfirmed"))
+        val again = vm.resumeHermesSession("p1", PastSession("session-c", "/demo/state.db", 3, "Later", 0))
+        assertTrue(again.exceptionOrNull()?.message.orEmpty().contains("has not confirmed"))
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertEquals("hello from the phone", vm.composerDraft("p1").lineSequence().first())
+        assertTrue(vm.composerDraft("p1").contains("queued while unconfirmed"))
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(vm.notice.orEmpty().contains("has not confirmed"))
+        assertTrue(commands.none { it.contains("send-keys") || it.contains("hello from the phone") || it.contains("session-c") })
+        vm.hermesResumeClock = { 10_000L + vm.hermesResumeWaitMs }
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.none { it.contains("hello from the phone") || it.contains("queued while unconfirmed") })
+        assertTrue(vm.composerDraft("p1").contains("hello from the phone"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun aRecycledPaneDoesNotInheritTheResume() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        setPanes("session-a", terminalId = "terminal-b")
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        setPanes("session-a", terminalId = "terminal-a")
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        setPanes("session-a", paneId = "p2")
+        assertNull(vm.hermesPendingSession("p2"))
+        assertNull(vm.hermesPendingSession("p1"))
+    }
+
+    @Test fun aDifferentConnectionDoesNotInheritTheResume() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        val first = connection
+        connection = Any()
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        connection = first
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
+    }
+
+    @Test fun aConfirmedResumeFollowsHerdrAndKeysMatchTheChat() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        setPanes("session-b")
+        vm.noteHermesResumeReported("p1")
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-b", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
     @Test fun anUnchangedHerdrReportAloneIsNotAHermesSessionWarning() = fixture {
@@ -103,12 +190,14 @@ class HermesSessionMenu2212VmTest {
 
     private class Fixture : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
-        override val connection = Any()
+        override var connection: Any = Any()
         var rows = listOf("session-a")
         var listReads = 0
         var driftTo: String? = null
         var allowSend = false
+        var refusePrompt = false
         val sent = mutableListOf<String>()
+        val commands = mutableListOf<String>()
 
         init {
             val server = Server("example", "Example", "example.invalid", 22, "reader", "herdr")
@@ -120,9 +209,9 @@ class HermesSessionMenu2212VmTest {
             vm.screen = Screen.Agent("p1")
         }
 
-        fun setPanes(sessionId: String?, status: Status = Status.IDLE) {
-            state("panes", listOf(Pane("p1", "tab", "w1", "hermes", status, "", "/demo",
-                sessionId = sessionId, scrollOffset = 0, terminalId = "terminal-a")))
+        fun setPanes(sessionId: String?, status: Status = Status.IDLE, terminalId: String = "terminal-a", paneId: String = "p1") {
+            state("panes", listOf(Pane(paneId, "tab", "w1", "hermes", status, "", "/demo",
+                sessionId = sessionId, scrollOffset = 0, terminalId = terminalId)))
         }
 
         override suspend fun bulk(command: String): ExecResult {
@@ -133,6 +222,8 @@ class HermesSessionMenu2212VmTest {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (!allowSend) error("A vanished session must never send a pane command")
+            commands += command
+            if (refusePrompt && command.contains("prompt")) return ExecResult(1, "", "refused")
             if (command.contains("prompt")) {
                 assertSame(connection, expectedConnection)
                 sent += command
