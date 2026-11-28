@@ -1,0 +1,464 @@
+"""Tests for the Hermes Telegram pane with fake gateway frames (stdlib only, no Hermes needed)."""
+import base64
+import hashlib
+import json
+import os
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import hermes_telegram as ht  # noqa: E402
+from hermes_telegram import App, GatewayError  # noqa: E402
+import wsclient  # noqa: E402
+
+SID = "sess-tg-1"
+SUB = "sub-1"
+CMD = "git push origin main --token=***"
+
+
+def approval(pid="p1", gen=3, command=CMD, choices=("once", "session", "always", "deny")):
+    return {"kind": "approval", "prompt_id": pid, "execution_generation": gen, "command": command,
+            "description": "pushes to a remote", "choices": list(choices)}
+
+
+def clarify(pid="q1", gen=3):
+    return {"kind": "clarify", "prompt_id": pid, "execution_generation": gen,
+            "question": "Which branch?", "choices": ["main", "dev"], "multi_select": False}
+
+
+class FakeConn:
+    """Scripted gateway: ``responses[method]`` is a value, an exception, or a callable(params)."""
+
+    def __init__(self, responses=None, bridge=True):
+        self.calls = []
+        self.alive = True
+        self.responses = {
+            ht.BRIDGE_STATUS: {"plugin": "herdr-bridge", "outside_answers": True},
+            ht.BRIDGE_MARK: {"marked": True}, ht.BRIDGE_UNMARK: {"removed": True},
+            "session.list": {"sessions": [
+                {"session_id": "cli-1", "source": "cli", "title": "local", "started_at": 5},
+                {"session_id": SID, "source": "telegram", "title": "Phone chat", "started_at": 1,
+                 "last_active_at": 100, "last_reply": "hi"},
+                {"session_id": "tg-old", "source": "telegram", "title": "Old chat", "started_at": 1,
+                 "last_active_at": 10}]},
+            "session.resume": {"session_id": SID, "subscription_id": SUB, "execution_generation": 3,
+                               "replay_epoch": "e1", "last_sequence": 7, "running": True,
+                               "display_messages": [{"role": "user", "text": "deploy it"},
+                                                    {"role": "assistant", "text": "pushing now"}],
+                               "prompts": [approval()]},
+            "session.detach": {"detached": True},
+            "approval.respond": {"status": "resolved", "prompt_id": "p1"},
+            "clarify.respond": {"status": "resolved", "prompt_id": "q1"},
+            "prompt.submit": {"admission_id": "a1", "status": "queued"},
+            "prompt.receipt": {"admission_id": "a1", "status": "started"},
+        }
+        if not bridge:
+            self.responses[ht.BRIDGE_STATUS] = GatewayError("unknown_method", "unknown method", -32601)
+        self.responses.update(responses or {})
+
+    def request(self, method, params, timeout=None):
+        self.calls.append((method, dict(params)))
+        r = self.responses.get(method)
+        if callable(r) and not isinstance(r, Exception):
+            r = r(params)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def close(self):
+        self.alive = False
+
+    def methods(self):
+        return [m for m, _ in self.calls]
+
+
+class Harness(unittest.TestCase):
+    def make(self, conn=None, tty=True, asks=(), bridge=True):
+        self.conn = conn or FakeConn(bridge=bridge)
+        self.lines = []
+        self.asks = list(asks)
+        self.tmp = tempfile.mkdtemp(prefix="ht-test-")
+        app = App(self._connect, out=lambda t="", end="\n": self.lines.append(t),
+                  ask=lambda prompt: self.asks.pop(0) if self.asks else "", isatty=lambda: tty,
+                  state_dir=self.tmp, sleep=lambda s: None)
+        app.reconnect()
+        return app
+
+    def _connect(self, on_event, on_close):
+        self.conn.alive = True
+        return self.conn
+
+    def attached(self, **kw):
+        app = self.make(**kw)
+        app.list_sessions()
+        app.open(1)
+        return app
+
+    def text(self):
+        return "\n".join(self.lines)
+
+    def answers_log(self):
+        path = os.path.join(self.tmp, "answers.log")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as fh:
+            return [json.loads(line) for line in fh]
+
+
+class ListingTests(Harness):
+    def test_lists_only_messaging_sessions_newest_first_without_ids(self):
+        app = self.make()
+        rows = app.list_sessions()
+        self.assertEqual([r["session_id"] for r in rows], [SID, "tg-old"])
+        self.assertNotIn(SID, self.text())
+        self.assertIn("[telegram]", self.text())
+
+    def test_gate_absent_means_read_and_reply_only(self):
+        app = self.make(bridge=False)
+        self.assertIsNone(app.bridge)
+        self.assertIn("read and reply only", self.text())
+
+
+class AttachTests(Harness):
+    def test_attach_shows_transcript_and_pending_prompt(self):
+        app = self.attached()
+        self.assertEqual(app.session_id, SID)
+        self.assertIn(("session.resume", {"session_id": SID, "display_projection": True}), self.conn.calls)
+        self.assertIn("user> deploy it", self.text())
+        self.assertIn("hermes> pushing now", self.text())
+        self.assertIn("== approval #1 ==", self.text())
+        self.assertIn("once, session, always, deny", self.text())
+
+    def test_plain_detach_never_sends_end_reason(self):
+        app = self.attached()
+        app.back()
+        detaches = [p for m, p in self.conn.calls if m == "session.detach"]
+        self.assertEqual(detaches, [{"session_id": SID, "subscription_id": SUB}])
+        app.open(1)
+        app.shutdown()
+        for m, p in self.conn.calls:
+            self.assertNotIn("end_reason", p)
+
+    def test_detach_params_has_no_end_reason(self):
+        self.assertEqual(set(ht.detach_params("s", "u")), {"session_id", "subscription_id"})
+
+    def test_events_stream_and_dedupe(self):
+        app = self.attached()
+        n = len(self.lines)
+        app.on_event({"type": "message.delta", "session_id": SID, "seq": 8, "payload": {"text": "Done"}})
+        app.on_event({"type": "message.delta", "session_id": SID, "seq": 8, "payload": {"text": "Done"}})
+        app.on_event({"type": "message.complete", "session_id": SID, "seq": 9, "payload": {"text": "Done"}})
+        app.on_event({"type": "message.delta", "session_id": "other", "seq": 10, "payload": {"text": "x"}})
+        self.assertEqual(self.lines[n:], ["hermes> ", "Done", ""])
+
+    def test_escape_sequences_are_stripped(self):
+        app = self.attached()
+        app.on_event({"type": "message.complete", "session_id": SID, "seq": 8,
+                      "payload": {"text": "a\x1b]0;pwned\x07b\x1b[2Jc"}})
+        self.assertIn("hermes> abc", self.lines)
+
+    def test_reconnect_uses_events_since_and_resubscribes(self):
+        app = self.attached()
+        since = {"events": [{"type": "message.complete", "session_id": SID, "seq": 8,
+                             "payload": {"text": "missed reply"}}], "snapshot_required": False}
+        self.conn.responses["session.events.since"] = since
+        self.conn.alive = False
+        app.ensure()
+        self.assertIn(("session.resume", {"session_id": SID, "omit_messages": True}), self.conn.calls)
+        self.assertIn(("session.events.since", {"session_id": SID, "last_sequence": 7, "replay_epoch": "e1"}),
+                      self.conn.calls)
+        self.assertIn("hermes> missed reply", self.lines)
+
+
+class ApprovalTests(Harness):
+    def respond_calls(self):
+        return [p for m, p in self.conn.calls if m == "approval.respond"]
+
+    def test_approve_once_marks_then_responds_with_exact_ids(self):
+        app = self.attached()
+        self.assertEqual(app.approve(None, "once"), "resolved")
+        methods = self.conn.methods()
+        self.assertLess(methods.index(ht.BRIDGE_MARK), methods.index("approval.respond"))
+        self.assertEqual(self.respond_calls(), [{"session_id": SID, "execution_generation": 3,
+                                                 "prompt_id": "p1", "choice": "once"}])
+        self.assertEqual(self.answers_log()[0]["choice"], "once")
+        self.assertNotIn("git push", json.dumps(self.answers_log()))
+        self.assertEqual(app.prompts, {})
+
+    def test_session_and_always_need_typed_confirmation(self):
+        app = self.attached(asks=["yes"])
+        self.assertEqual(app.approve(None, "session"), "unconfirmed")
+        self.assertEqual(self.respond_calls(), [])
+        self.assertIn("rest of this Telegram session", self.text())
+        app = self.attached(asks=[ht.CONFIRM_ALWAYS])
+        self.assertEqual(app.approve(None, "always"), "resolved")
+        self.assertIn("permanent allowlist", self.text())
+        self.assertEqual(self.respond_calls()[-1]["choice"], "always")
+
+    def test_session_confirmed(self):
+        app = self.attached(asks=["Approve for session"])
+        self.assertEqual(app.approve(None, "session"), "resolved")
+
+    def test_deny(self):
+        app = self.attached()
+        self.assertEqual(app.deny(1), "resolved")
+        self.assertEqual(self.respond_calls()[0]["choice"], "deny")
+
+    def test_already_resolved_is_answered_elsewhere_and_unmarked(self):
+        conn = FakeConn({"approval.respond": {"status": "already_resolved", "prompt_id": "p1"}})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(None, "once"), "already_resolved")
+        self.assertIn(ht.BRIDGE_UNMARK, conn.methods())
+        self.assertIn("already answered elsewhere", self.text())
+        self.assertEqual(app.prompts, {})
+
+    def test_stale_generation_is_answered_elsewhere(self):
+        conn = FakeConn({"approval.respond": GatewayError("stale_generation", "stale_generation", 4001)})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(None, "once"), "stale_generation")
+        self.assertIn(ht.BRIDGE_UNMARK, conn.methods())
+        self.assertIn("already answered elsewhere", self.text())
+
+    def test_truncated_or_overlong_command_is_deny_only(self):
+        long_cmd = "x" * (ht.MAX_COMMAND_SHOWN + 1)
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[approval(command=long_cmd)])
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(None, "once"), "refused")
+        self.assertIn("deny only", self.text())
+        self.assertEqual(app.deny(None), "resolved")
+
+    def test_empty_command_is_deny_only(self):
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[approval(command="")])
+        app = self.attached(conn=conn)
+        self.assertEqual(app.allowed_choices(next(iter(app.prompts.values()))), ["deny"])
+
+    def test_choice_not_offered_is_refused(self):
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"],
+                                                prompts=[approval(choices=("once", "deny"))])
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(None, "always"), "refused")
+
+    def test_no_tty_refuses_approve_and_answer(self):
+        app = self.attached(tty=False)
+        self.assertEqual(app.approve(None, "once"), "refused")
+        self.assertEqual(app.deny(None), "refused")
+        self.assertEqual(app.answer(None, "main"), "refused")
+        self.assertIn("real terminal", self.text())
+        self.assertNotIn("approval.respond", self.conn.methods())
+        self.assertNotIn(ht.BRIDGE_MARK, self.conn.methods())
+
+    def test_without_bridge_plugin_refuses_approve(self):
+        app = self.attached(bridge=False)
+        self.assertEqual(app.approve(None, "once"), "refused")
+        self.assertIn("herdr-bridge", self.text())
+        self.assertNotIn("approval.respond", self.conn.methods())
+
+    def test_live_request_and_settled_events(self):
+        app = self.attached()
+        app.on_event({"type": "approval.request", "session_id": SID, "seq": 8, "execution_generation": 4,
+                      "payload": approval(pid="p2", gen=4)})
+        self.assertIn("p2", app.prompts)
+        app.on_event({"type": "approval.settled", "session_id": SID, "seq": 9,
+                      "payload": {"prompt_id": "p2", "execution_generation": 4}})
+        self.assertNotIn("p2", app.prompts)
+
+
+class ClarifyTests(Harness):
+    def setUp(self):
+        self.c = FakeConn()
+        self.c.responses["session.resume"] = dict(self.c.responses["session.resume"], prompts=[clarify()])
+
+    def test_answer_by_choice_and_text_and_skip(self):
+        app = self.attached(conn=self.c)
+        self.assertEqual(app.answer(None, "#2"), "resolved")
+        calls = [p for m, p in self.c.calls if m == "clarify.respond"]
+        self.assertEqual(calls[0], {"session_id": SID, "execution_generation": 3, "prompt_id": "q1", "answer": "dev"})
+        marks = [p for m, p in self.c.calls if m == ht.BRIDGE_MARK]
+        self.assertEqual(marks[0]["kind"], "clarify")
+        self.assertEqual(marks[0]["choice"], "answer")
+        app.prompts = {"q1": clarify()}
+        app.answer(None, "", skip=True)
+        calls = [p for m, p in self.c.calls if m == "clarify.respond"]
+        self.assertEqual(calls[-1]["answer"], "")
+        self.assertNotIn("dev", json.dumps(self.answers_log()))
+
+    def test_handle_parses_answer_text(self):
+        app = self.attached(conn=self.c)
+        app.handle("/answer 1 the dev branch please")
+        calls = [p for m, p in self.c.calls if m == "clarify.respond"]
+        self.assertEqual(calls[0]["answer"], "the dev branch please")
+
+
+class ReplyTests(Harness):
+    def test_reply_sends_uuid_submission_and_shows_sent(self):
+        app = self.attached()
+        app.handle("hello from the pane")
+        submits = [p for m, p in self.conn.calls if m == "prompt.submit"]
+        self.assertEqual(submits[0]["text"], "hello from the pane")
+        self.assertRegex(submits[0]["submission_id"], r"^[0-9a-f-]{36}$")
+        self.assertIn("Sent (started)", self.lines)
+
+    def test_retry_reuses_submission_id(self):
+        state = {"n": 0}
+
+        def submit(params):
+            state["n"] += 1
+            if state["n"] == 1:
+                raise GatewayError("connection_lost", "lost")
+            return {"admission_id": "a1", "status": "queued"}
+
+        conn = FakeConn({"prompt.submit": submit, "session.events.since": {"events": []}})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.reply("again"), "pending")
+        conn.alive = False
+        app.ensure()
+        ids = [p["submission_id"] for m, p in conn.calls if m == "prompt.submit"]
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(ids[0], ids[1])
+        self.assertEqual(app.unsent, {})
+
+    def test_not_attached(self):
+        app = self.make()
+        self.assertIsNone(app.reply("x"))
+
+
+# ---------------------------------------------------------------------------------------------
+# A fake gateway on a real loopback socket: handshake, subprotocol, framing, decline of srq.
+# ---------------------------------------------------------------------------------------------
+def _server_frame(text):
+    data = text.encode()
+    n = len(data)
+    head = bytes([0x81]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack("!H", n))
+    return head + data
+
+
+def _read_client_frame(conn):
+    def read(n):
+        buf = b""
+        while len(buf) < n:
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                raise EOFError
+            buf += chunk
+        return buf
+    b1, b2 = read(2)
+    n = b2 & 0x7F
+    if n == 126:
+        n = struct.unpack("!H", read(2))[0]
+    elif n == 127:
+        n = struct.unpack("!Q", read(8))[0]
+    mask = read(4)
+    data = bytes(b ^ mask[i % 4] for i, b in enumerate(read(n)))
+    return b1 & 0x0F, data
+
+
+class LoopbackGatewayTests(unittest.TestCase):
+    def test_connection_roundtrip(self):
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        port = srv.getsockname()[1]
+        seen = {}
+
+        def serve():
+            conn, _ = srv.accept()
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += conn.recv(4096)
+            text = head.decode()
+            seen["head"] = text
+            key = [l.split(":", 1)[1].strip() for l in text.split("\r\n") if l.lower().startswith("sec-websocket-key")][0]
+            accept = base64.b64encode(hashlib.sha1((key + wsclient._GUID).encode()).digest()).decode()
+            conn.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          f"Sec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: hermes-gateway-v1\r\n\r\n").encode())
+            conn.sendall(_server_frame(json.dumps({"jsonrpc": "2.0", "method": "event",
+                                                   "params": {"type": "gateway.ready", "payload": {}}})))
+            # A server request the pane must decline.
+            conn.sendall(_server_frame(json.dumps({"jsonrpc": "2.0", "id": "srq-1", "method": "sudo",
+                                                   "params": {"session_id": SID}})))
+            # The decline (reader thread) and the request (main thread) may arrive in either order.
+            for _ in range(2):
+                op, data = _read_client_frame(conn)
+                frame = json.loads(data)
+                seen["decline" if frame.get("id") == "srq-1" else "req"] = frame
+            req = seen["req"]
+            conn.sendall(_server_frame(json.dumps({"jsonrpc": "2.0", "id": req["id"],
+                                                   "error": {"code": -32601, "message": "unknown method",
+                                                             "data": {"reason": "unknown_method"}}})))
+            conn.sendall(_server_frame(json.dumps({"jsonrpc": "2.0", "method": "event", "params": {
+                "type": "message.delta", "session_id": SID, "seq": 1, "payload": {"text": "hi"}}})))
+            try:
+                _read_client_frame(conn)  # close frame
+            except EOFError:
+                pass
+            conn.close()
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        events, closed = [], threading.Event()
+        attach = lambda: {"state": "ready", "url": f"ws://127.0.0.1:{port}/api/ws",
+                          "protocols": ["hermes-gateway-v1", "hermes-gateway-ticket.TEST"]}
+        conn = ht.Connection.open(events.append, lambda why: closed.set(), attach=attach)
+        with self.assertRaises(GatewayError) as cm:
+            conn.request(ht.BRIDGE_STATUS, {})
+        self.assertEqual(cm.exception.reason, "unknown_method")
+        for _ in range(50):
+            if events:
+                break
+            threading.Event().wait(0.02)
+        conn.close()
+        t.join(5)
+        srv.close()
+        self.assertIn("Sec-WebSocket-Protocol: hermes-gateway-v1, hermes-gateway-ticket.TEST", seen["head"])
+        self.assertNotIn("Origin:", seen["head"])
+        self.assertIn("error", seen["decline"])
+        self.assertEqual(seen["decline"]["id"], "srq-1")
+        self.assertEqual(seen["req"]["method"], ht.BRIDGE_STATUS)
+        self.assertEqual(events[0]["payload"]["text"], "hi")
+
+    def test_parse_ws_url(self):
+        self.assertEqual(wsclient.parse_ws_url("ws://127.0.0.1:8642/api/ws"), ("127.0.0.1", 8642, "/api/ws"))
+        self.assertEqual(wsclient.parse_ws_url("ws://[::1]:9/x?y=1"), ("::1", 9, "/x?y=1"))
+        with self.assertRaises(ValueError):
+            wsclient.parse_ws_url("wss://example.invalid/")
+
+
+class StartupTests(unittest.TestCase):
+    def test_startup_respects_quit_flag(self):
+        tmp = tempfile.mkdtemp(prefix="ht-startup-")
+        old = os.environ.get("HERDR_PLUGIN_STATE_DIR")
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = tmp
+        calls = []
+        orig_open, orig_check = ht.open_pane, ht.pane_is_open
+        ht.open_pane = lambda: calls.append("open") or 0
+        ht.pane_is_open = lambda: False
+        try:
+            with open(os.path.join(tmp, "closed-by-user"), "w") as fh:
+                fh.write("1")
+            ht.run_startup()
+            self.assertEqual(calls, [])
+            os.unlink(os.path.join(tmp, "closed-by-user"))
+            ht.run_startup()
+            self.assertEqual(calls, ["open"])
+            ht.pane_is_open = lambda: True
+            ht.run_startup()
+            self.assertEqual(calls, ["open"])
+        finally:
+            ht.open_pane, ht.pane_is_open = orig_open, orig_check
+            if old is None:
+                os.environ.pop("HERDR_PLUGIN_STATE_DIR", None)
+            else:
+                os.environ["HERDR_PLUGIN_STATE_DIR"] = old
+
+
+if __name__ == "__main__":
+    unittest.main()

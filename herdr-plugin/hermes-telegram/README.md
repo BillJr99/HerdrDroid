@@ -1,0 +1,134 @@
+# Hermes Telegram (herdr plugin)
+
+This plugin adds a herdr tab, "Hermes Telegram", for Hermes's messaging sessions (Telegram and
+other platforms). In it you can:
+
+- list the sessions;
+- attach to one as a viewer and follow its transcript live;
+- reply into that exact session;
+- with the [herdr-bridge](../../hermes-plugin/herdr-bridge/README.md) Hermes plugin present,
+  answer its approvals and clarify questions.
+
+HerdrDroid shows the tab like any other terminal pane, so you can also use it from the phone.
+
+It is a line-mode terminal program that uses only the Python 3 standard library. It reaches
+Hermes the way Hermes supports for a client running as the same user:
+
+1. `hermes gateway attach --json` prints the loopback WebSocket address and a single-use ticket.
+   The ticket expires after 30 seconds and travels only as a WebSocket subprotocol, so it is never
+   printed or stored.
+2. The pane then uses the canonical session protocol over that socket.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/list` | Messaging sessions, newest first (platform, last activity, title; no chat ids) |
+| `/open N` | Attach to session N: recent transcript, live events, pending prompts |
+| any text | Reply in the attached session (`prompt.submit` with a UUID `submission_id`, then "Sent") |
+| `/pending` | Pending approvals and questions |
+| `/approve [N] once` | Approve this one time |
+| `/approve [N] session` | Approve for the rest of this session. You must type `approve for session` |
+| `/approve [N] always` | Add the command to Hermes's permanent allowlist. You must type `always approve` |
+| `/deny [N]` | Deny |
+| `/answer [N] TEXT` or `/answer [N] #K` | Answer a question, by text or by choice number |
+| `/skip [N]` | Skip a question |
+| `/back` | Leave the session (plain detach) |
+| `/reconnect` | Reconnect now |
+| `/quit` | Detach and close the tab. The startup hook will not reopen it until you open it again |
+
+`N` is the prompt's number in `/pending`. Without `N`, the command acts on the oldest pending
+prompt of that kind.
+
+## Behavior and safety rules
+
+- **Plain detach only.** `/back`, `/quit`, switching sessions and closing the pane all send
+  `session.detach` with only `session_id` and `subscription_id`. They never send an `end_reason`.
+  An `end_reason` from the last viewer starts the gateway's session close
+  (`gateway/session_authority.py:446-449`). On a messaging session, that close blocks the chat's
+  async delegations until a viewer attaches again (`gateway/session_viewer_close.py:82-86`). With
+  `tui_close` or `new_session` it can also reset the chat (`:45`, `:362-366`).
+- **A real terminal for any answer.** Approve, deny, answer and skip are refused unless stdin and
+  stdout are both a terminal. Piped or scripted input can read and reply but never answer.
+- **The gate.** Approve and answer are offered only when the gateway answers
+  `plugin.herdr-bridge.status`. Without the plugin, the pane says so and stays read and reply only.
+- **The whole command.** An approval can be approved only when the pane shows the whole command,
+  which Hermes has already redacted. The pane never shortens a command. A command that is empty,
+  or longer than 6000 characters, is shown as "deny only".
+- **Typed confirmations.** `session` and `always` each need a typed phrase, and the pane first says
+  what the choice does.
+- **Answered elsewhere.** `already_resolved` and `stale_generation` mean someone already answered,
+  in Telegram or another client. The pane says so and removes the prompt.
+- **Exact targets.** Every answer names the exact `prompt_id` and `execution_generation`. Every
+  reply names the exact session.
+- **Log.** Every outside answer is appended to `answers.log` in `HERDR_PLUGIN_STATE_DIR` (mode
+  0600). Each line holds the time, kind, choice and result only: no command, no answer text, no ids.
+- **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
+  transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
+  lost is resent with the same `submission_id`.
+- **Server requests.** Requests the gateway sends to clients (sudo, secret, batch clarify) are
+  declined at once. Those prompts stay with their own surfaces.
+
+## Who can answer
+
+Anything running as the gateway's Unix user can mint a ticket and answer prompts. The pane does not
+change that. It adds the opt-in plugin gate, the terminal rule, typed confirmations and the log. The
+herdr-bridge plugin adds the note in the chat ("Approved once from herdr").
+
+## Install
+
+```sh
+herdr plugin link --enabled ./herdr-plugin/hermes-telegram
+herdr plugin action invoke open --plugin herdrdroid.hermes-telegram
+```
+
+The `[[startup]]` hook reopens the tab after herdr restores its session. It skips the reopen when a
+tab titled "Hermes Telegram" is already open, or when you closed it with `/quit`. Set `HERMES_BIN` if
+`hermes` is not on the PATH herdr gives plugins.
+
+## Uninstall
+
+Close the tab, then run `herdr plugin unlink herdrdroid.hermes-telegram` (or disable it). The plugin
+keeps only `answers.log` and a `closed-by-user` flag in its state directory.
+
+## Why a separate tab, not a switch inside the Hermes CLI pane
+
+Switching the existing Hermes CLI pane into a Telegram session is not safe today, and a plugin
+cannot make it safe:
+
+- The classic CLI is a gateway viewer (`hermes_cli/gateway_session_store.py:1-14`). Its `/resume`
+  attaches with `session.resume` (`hermes_cli/cli_commands_mixin.py:676-679`). Leaving the session
+  ends it with `end_reason`:
+  - another `/resume` sends `resumed_other` (`cli_commands_mixin.py:688`, then
+    `gateway_session_store.py:372-391`);
+  - `/new` sends `new_session` (`hermes_cli/cli_session_mixin.py:591`);
+  - exiting sends `cli_close` (`hermes_cli/cli_shutdown.py:303`).
+- If the CLI was the last viewer, the gateway runs `close_viewer_session`. That fences and
+  interrupts the Telegram chat's async delegations by its route key
+  (`gateway/session_viewer_close.py:82-86`). The fence lifts only when a viewer attaches again
+  (`gateway/session_authority.py:398-399`).
+- For `new_session` (and `tui_close`), the close lifecycle also resets the route
+  (`session_viewer_close.py:45`, `:362-366`). From reading the code, a messaging session seems to
+  skip that step, because it has no local creation receipt (`gateway/session_acp_lifecycle.py:44-47`,
+  so `settle_viewer_close` stops at `:280-282`). This has not been confirmed on a running gateway.
+- Plugin slash commands of the classic CLI run inside the gateway (`hermes_cli/gateway_plugin_commands.py:1-12`).
+  A plugin `/telegram` or `/back` command therefore cannot change which session the CLI process
+  views, or how it detaches.
+
+The minimal core change: when the session being left is a messaging session (its source is not a
+local client), the classic CLI's `_end_current_session` should detach without `end_reason`. The
+same applies on `/new` and on exit. With that change in place, the CLI's own approval and clarify
+handlers would already answer projected prompts with all four choices
+(`hermes_cli/gateway_agent.py:1108-1140`).
+
+## Tests
+
+```sh
+python3 -B -m unittest discover -s herdr-plugin/hermes-telegram/tests
+```
+
+The tests drive the pane with fake gateway frames and a fake loopback WebSocket gateway. They cover
+listing, attaching, plain detach, events and dedupe, reconnect with `session.events.since`, replies
+and retries, every approval choice, typed confirmations, `already_resolved`, `stale_generation`,
+long or empty commands, refusal without a terminal, the absent-plugin gate, clarify answers, and the
+startup hook.
