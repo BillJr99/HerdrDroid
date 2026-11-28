@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,7 +13,10 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardDetail
+import com.billmongan.herdrdroid.board.BoardEdit
+import com.billmongan.herdrdroid.board.BoardEditKind
 import com.billmongan.herdrdroid.board.BoardServer
+import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -93,6 +97,9 @@ class BoardScreen2212UiTest {
         rule.runOnIdle {
             assertEquals(listOf("one" to primary.id, "one" to dependent.id), opened)
         }
+        rule.onNodeWithText("Back to card").performClick()
+        rule.onNodeWithText(primary.title).assertExists()
+        rule.onNodeWithText("Dependencies").assertExists()
     }
 
     @Test fun aLiveUnlinkRemovesTheDependentWithoutChangingTheOpenCard() {
@@ -119,6 +126,88 @@ class BoardScreen2212UiTest {
         rule.onNodeWithText(dependent.title).assertDoesNotExist()
         rule.onNodeWithText(primary.title).assertExists()
     }
+
+    @Test fun newerCachedTitleWinsDuringRefreshAndFailedRefreshKeepsFullDetail() {
+        val old = card("item", "Original title", "doing").withRev("a")
+        val newer = card("item", "Current title", "doing").withRev("b")
+        val notes = JSONArray().put(JSONObject().put("text", "Previously loaded full note"))
+        val full = BoardCard(JSONObject(old.data.toString()).put("notes", notes))
+        val state = mutableStateOf(boardWith(old))
+        val refresh = CompletableDeferred<BoardDetail?>()
+        rule.setContent {
+            DetailBoard(state.value, onDetail = { _, _ ->
+                if (state.value.cards.getValue("item").rev == old.rev)
+                    BoardDetail(full, emptyList(), listOf(JSONObject().put("subject", "Initial card edit")))
+                else refresh.await()
+            })
+        }
+        rule.onNodeWithText(old.title).performClick()
+        rule.onNodeWithText("Previously loaded full note").assertExists()
+        rule.runOnIdle { state.value = boardWith(newer) }
+        rule.onNodeWithText(newer.title).assertExists()
+        rule.onNodeWithText(old.title).assertDoesNotExist()
+        rule.runOnIdle { refresh.complete(null) }
+        rule.onNodeWithText(newer.title).assertExists()
+        rule.onNodeWithText("Previously loaded full note").assertExists()
+        rule.onNodeWithText("Initial card edit", substring = true).assertExists()
+    }
+
+    @Test fun conflictShowsReadableValuesBeforeLongHistoryAndResolvesOnThisBoard() {
+        val base = card("item", "Old title", "doing").withRev("a")
+        val current = card("item", "Server title", "doing").withRev("b")
+        val conflict = BoardEdit(
+            "conflict-token", BoardEditKind.Update, current.id, base.rev,
+            JSONObject().put("title", "Phone title"), issue = "Card changed", current = current, base = base, conflict = true,
+        )
+        val resolved = mutableListOf<Triple<String, String, Boolean>>()
+        rule.setContent {
+            DetailBoard(
+                boardWith(current).copy(edits = listOf(conflict)),
+                onDetail = { _, _ -> BoardDetail(current, emptyList(), List(40) { JSONObject().put("subject", "History item ${it + 1}") }) },
+                onResolve = { server, token, keep -> resolved += Triple(server, token, keep) },
+            )
+        }
+        rule.onNodeWithText(current.title).performClick()
+        rule.onNodeWithText("Conflicting edit").assertExists()
+        rule.onNodeWithText("Phone Title: Phone title").assertExists()
+        rule.onNodeWithText("Server Title: Server title").assertExists()
+        rule.onNodeWithText("Original Title: Old title").assertExists()
+        rule.onNodeWithText("Keep phone change").performClick()
+        rule.runOnIdle { assertEquals(listOf(Triple("one", conflict.token, true)), resolved) }
+    }
+
+    @Test fun replacedStoreShowsDiscardForAnOrdinaryQueuedEditOnTheList() {
+        val current = card("item", "Original card", "doing").withRev("a")
+        val edit = BoardEdit("queued-edit", BoardEditKind.Note, current.id, null,
+            JSONObject().put("text", "Queued note"))
+        val resolved = mutableListOf<Triple<String, String, Boolean>>()
+        rule.setContent {
+            DetailBoard(boardWith(current).copy(edits = listOf(edit), replaced = true), onDetail = { _, _ -> null },
+                onResolve = { server, token, keep -> resolved += Triple(server, token, keep) })
+        }
+        rule.onNodeWithText("Change for the original board").assertExists()
+        rule.onNodeWithText("Keep phone change").assertDoesNotExist()
+        rule.onNodeWithText("Retry change").assertDoesNotExist()
+        rule.onNodeWithText("New card").assertDoesNotExist()
+        rule.onNodeWithText("Discard change").performClick()
+        rule.runOnIdle { assertEquals(listOf(Triple("one", edit.token, false)), resolved) }
+    }
+
+    @Composable
+    private fun DetailBoard(
+        board: BoardServer,
+        onDetail: suspend (String, String) -> BoardDetail?,
+        onResolve: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    ) = BoardScreen(
+        servers = listOf(BoardSource("one", "First", online = true)),
+        state = mapOf("one" to board), onMenu = {}, onBack = {}, onRefresh = {},
+        onDetail = onDetail, onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> },
+        onResolve = onResolve,
+    )
+
+    private fun boardWith(card: BoardCard) = BoardServer("sample-board", cards = mapOf(card.id to card))
+
+    private fun BoardCard.withRev(prefix: String) = BoardCard(JSONObject(data.toString()).put("rev", prefix.repeat(40)))
 
     private fun card(id: String, title: String, status: String) = BoardCard(
         JSONObject().put("id", id).put("title", title).put("status", status).put("owner", "editor"),

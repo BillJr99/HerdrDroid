@@ -18,15 +18,17 @@ internal data class BoardEdit(
     val current: BoardCard? = null,
     val base: BoardCard? = null,
     val conflict: Boolean = false,
+    val attempted: Boolean = false,
 ) {
     fun json() = JSONObject().put("token", token).put("kind", kind.name).put("id", id)
         .put("rev", rev).put("fields", fields).put("issue", issue).put("current", current?.data)
-        .put("base", base?.data).put("conflict", conflict)
+        .put("base", base?.data).put("conflict", conflict).put("attempted", attempted)
 
     companion object {
         fun parse(o: JSONObject) = BoardEdit(o.getString("token"), BoardEditKind.valueOf(o.getString("kind")),
             o.string("id"), o.string("rev"), o.getJSONObject("fields"), o.string("issue"),
-            o.optJSONObject("current")?.let(::BoardCard), o.optJSONObject("base")?.let(::BoardCard), o.optBoolean("conflict"))
+            o.optJSONObject("current")?.let(::BoardCard), o.optJSONObject("base")?.let(::BoardCard),
+            o.optBoolean("conflict"), o.optBoolean("attempted"))
     }
 }
 
@@ -36,13 +38,19 @@ internal data class BoardServer(
     val cards: Map<String, BoardCard> = emptyMap(),
     val edits: List<BoardEdit> = emptyList(),
     val loaded: Boolean = false,
+    val lastSync: Long? = null,
+    val available: Boolean = true,
+    val replaced: Boolean = false,
 ) {
     fun json() = JSONObject().put("store", storeId).put("rev", rev)
-        .put("loaded", loaded).put("cards", JSONArray(cards.values.map { it.data })).put("edits", JSONArray(edits.map { it.json() }))
+        .put("loaded", loaded).put("lastSync", lastSync).put("available", available).put("replaced", replaced)
+        .put("cards", JSONArray(cards.values.map { it.data })).put("edits", JSONArray(edits.map { it.json() }))
 
     companion object {
         fun parse(o: JSONObject) = BoardServer(o.getString("store"), o.string("rev"),
-            o.objects("cards").map(::BoardCard).associateBy(BoardCard::id), o.objects("edits").map(BoardEdit::parse), o.optBoolean("loaded"))
+            o.objects("cards").map(::BoardCard).associateBy(BoardCard::id), o.objects("edits").map(BoardEdit::parse),
+            o.optBoolean("loaded"), (o.opt("lastSync") as? Number)?.toLong(), o.optBoolean("available", true),
+            o.optBoolean("replaced"))
     }
 }
 
@@ -64,15 +72,29 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
             set(server, BoardServer(storeId))
             return true
         }
-        return current.storeId == storeId
+        if (current.storeId != storeId) {
+            markReplaced(server)
+            return false
+        }
+        if (!current.available || current.replaced) set(server, current.copy(available = true, replaced = false))
+        return true
     }
 
-    fun snapshot(server: String, snapshot: BoardSnapshot) = update(server) {
-        it.copy(rev = snapshot.rev, loaded = true, cards = snapshot.cards.associateBy(BoardCard::id))
+    fun markUnavailable(server: String) = update(server) { it.copy(available = false) }
+
+    /** Preserve the operation and its conflict information in case its original store reconnects. */
+    fun markReplaced(server: String) = update(server) { it.copy(available = true, replaced = true) }
+
+    fun markSynced(server: String, millis: Long) = update(server) { it.copy(lastSync = millis) }
+
+    fun snapshot(server: String, snapshot: BoardSnapshot, syncedAt: Long? = null) = update(server) {
+        it.copy(rev = snapshot.rev, loaded = true, cards = snapshot.cards.associateBy(BoardCard::id),
+            lastSync = syncedAt ?: it.lastSync)
     }
 
-    fun changes(server: String, delta: BoardChanges) = update(server) {
-        it.copy(rev = delta.rev, cards = it.cards - delta.removed.toSet() + delta.cards.associateBy(BoardCard::id))
+    fun changes(server: String, delta: BoardChanges, syncedAt: Long? = null) = update(server) {
+        it.copy(rev = delta.rev, cards = it.cards - delta.removed.toSet() + delta.cards.associateBy(BoardCard::id),
+            lastSync = syncedAt ?: it.lastSync)
     }
 
     fun queueCreate(server: String, fields: JSONObject): String =
@@ -87,17 +109,53 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
     private fun enqueue(server: String, kind: BoardEditKind, id: String?, rev: String?, fields: JSONObject): String {
         check(server in mutable.value)
         val token = UUID.randomUUID().toString()
-        update(server) { it.copy(edits = it.edits + BoardEdit(token, kind, id, rev, JSONObject(fields.toString()))) }
+        update(server) {
+            check(!it.replaced) { "The server's board was replaced." }
+            it.copy(edits = orderForReplay(it.edits + BoardEdit(token, kind, id, rev, JSONObject(fields.toString()))))
+        }
         return token
     }
 
-    suspend fun flush(server: String, endpoint: BoardEndpoint) {
+    private fun orderForReplay(edits: List<BoardEdit>): List<BoardEdit> {
+        val perCard = edits.filter { it.id != null }.groupBy(BoardEdit::id).mapValues { (_, queue) ->
+            val notes = mutableListOf<BoardEdit>()
+            buildList {
+                for (edit in queue) {
+                    if (edit.kind == BoardEditKind.Note && !edit.attempted && edit.issue == null) {
+                        notes += edit
+                    } else {
+                        // A note that might already be on the server must be retried in its original position.
+                        if (edit.kind == BoardEditKind.Note) {
+                            addAll(notes)
+                            notes.clear()
+                        }
+                        add(edit)
+                    }
+                }
+                addAll(notes)
+            }.iterator()
+        }
+        // Preserve the slots occupied by each card, so unrelated cards remain independent.
+        return edits.map { edit -> perCard[edit.id]?.next() ?: edit }
+    }
+
+    suspend fun flush(server: String, endpoint: BoardEndpoint, canContinue: () -> Boolean = { true }) {
+        if (!canContinue()) return
+        update(server) { it.copy(edits = orderForReplay(it.edits)) }
         val initial = mutable.value[server] ?: return
         for (token in initial.edits.map(BoardEdit::token)) {
-            val board = mutable.value[server]?.takeIf { it.storeId == initial.storeId } ?: return
+            val board = mutable.value[server]?.takeIf { it.storeId == initial.storeId && !it.replaced } ?: return
             val edit = board.edits.firstOrNull { it.token == token && it.issue == null } ?: continue
             if (edit.id != null && board.edits.takeWhile { it.token != token }.any { it.id == edit.id }) continue
+            if (!canContinue()) return
             try {
+                if (edit.kind == BoardEditKind.Note && !edit.attempted) {
+                    update(server) {
+                        it.copy(edits = it.edits.map { queued ->
+                            if (queued.token == token) queued.copy(attempted = true) else queued
+                        })
+                    }
+                }
                 val accepted = when (edit.kind) {
                     BoardEditKind.Create -> endpoint.create(edit.fields, edit.token)
                     BoardEditKind.Update -> endpoint.update(checkNotNull(edit.id), checkNotNull(edit.rev), edit.fields, edit.token)
@@ -126,11 +184,13 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
 
     fun resolve(server: String, token: String, keepPhone: Boolean) = update(server) { board ->
         board.copy(edits = board.edits.mapNotNull { edit ->
-            if (edit.token != token || edit.issue == null) edit
+            if (edit.token != token) edit
+            else if (board.replaced) edit.takeIf { keepPhone }
+            else if (edit.issue == null) edit
             else if (!keepPhone) null
             else if (edit.conflict && edit.current?.rev == null) edit
             else edit.copy(token = UUID.randomUUID().toString(), rev = edit.current?.rev ?: edit.rev,
-                issue = null, current = null, base = null, conflict = false)
+                issue = null, current = null, base = null, conflict = false, attempted = false)
         })
     }
 

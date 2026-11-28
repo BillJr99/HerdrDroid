@@ -16,7 +16,9 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.store.Server
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,9 +37,25 @@ class SessionDrawer2211UiTest {
     @Config(qualifiers = "w640dp-h280dp-land")
     fun boardAndQuestionsRemainReachableInLandscape() = checkDestinations()
 
-    private fun checkDestinations() {
+    @Test fun boardIsHiddenWithoutAPlugin() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         try {
+            rule.setContent { SessionDrawer(vm) }
+            rule.onNodeWithTag("session-drawer-list").performScrollToKey("settings")
+            rule.onNodeWithText("Settings").assertIsDisplayed()
+            rule.onNodeWithTag("drawer-board").assertDoesNotExist()
+            rule.runOnIdle { assertFalse(vm.hasBoard) }
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    private fun checkDestinations() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val server = Server(name = "Sample", host = "example.invalid", port = 22, user = "editor", herdrPath = "herdr")
+        try {
+            vm.saveServer(server)
+            vm.boardStore.connected(server.id, "sample-board")
             rule.setContent { SessionDrawer(vm) }
             val drawerList = rule.onNodeWithTag("session-drawer-list")
             drawerList.performScrollToKey("settings")
@@ -52,6 +70,7 @@ class SessionDrawer2211UiTest {
             rule.onNodeWithTag("drawer-board").assertIsNotDisplayed()
             rule.onNodeWithTag("drawer-questions").assertIsNotDisplayed()
         } finally {
+            vm.deleteServer(server)
             vm.clearForTest()
         }
     }
