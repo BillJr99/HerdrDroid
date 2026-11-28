@@ -2323,12 +2323,14 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun runPaneWarningLogin(paneId: String, warning: String) = runPaneWarningLogin(paneId, warning) { target, allowed ->
-        target.client.submitWarningLogin(target.pane, warning, target.connection, allowed)
-    }
+    fun runPaneWarningLogin(paneId: String, warning: String, onSubmitted: () -> Unit) =
+        runPaneWarningLogin(paneId, warning, onSubmitted) { target, allowed ->
+            target.client.submitWarningLogin(target.pane, warning, target.connection, allowed)
+        }
 
     internal fun runPaneWarningLogin(
-        paneId: String, warning: String, submit: suspend (CardTarget, () -> Boolean) -> Boolean,
+        paneId: String, warning: String, onSubmitted: () -> Unit = {},
+        submit: suspend (CardTarget, () -> Boolean) -> Boolean,
     ) {
         val reviewed = warningReview ?: return
         val target = reviewed.target
@@ -2349,7 +2351,10 @@ class AppViewModel internal constructor(
         warningPanelRead = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             try {
                 if (submit(target, ::allowed)) {
-                    if (warningReview === reviewed) closePaneWarnings()
+                    if (allowed()) {
+                        closePaneWarnings()
+                        onSubmitted()
+                    }
                 } else {
                     report("The warning or composer could not be verified. Run /login in Terminal when ready.")
                 }
