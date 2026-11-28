@@ -17,7 +17,28 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-class HermesError(message: String) : Exception(message)
+class HermesError(
+    message: String,
+    val code: Int? = null,
+    val errorKind: String? = null,
+) : Exception(message)
+
+internal fun hermesErrorFromJson(error: JSONObject, method: String): HermesError {
+    val rawCode = error.opt("code")
+    val numericCode = (rawCode as? Number)?.toInt()
+    val data = error.optJSONObject("data")
+    val kind = listOfNotNull(
+        (rawCode as? String)?.trim()?.takeIf { it.isNotEmpty() },
+        data?.optString("code")?.trim()?.takeIf { it.isNotEmpty() },
+        data?.optString("error")?.trim()?.takeIf { it.isNotEmpty() },
+        data?.optString("reason")?.trim()?.takeIf { it.isNotEmpty() },
+    ).firstOrNull()?.lowercase()
+    return HermesError(
+        message = error.optString("message").ifBlank { "Hermes refused $method." },
+        code = numericCode,
+        errorKind = kind,
+    )
+}
 
 /** Testable gateway seam for [HermesChat]. */
 internal interface HermesGatewayPort {
@@ -140,7 +161,7 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
             waiting.remove(id.toString())
         }
         reply.optJSONObject("error")?.let { e ->
-            throw HermesError(e.optString("message").ifBlank { "Hermes refused $method." })
+            throw hermesErrorFromJson(e, method)
         }
         return reply.optJSONObject("result") ?: JSONObject()
     }

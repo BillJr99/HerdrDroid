@@ -352,6 +352,82 @@ class HermesExternalSession2212Test {
         }
     }
 
+    @Test fun returnToPaneClearsPendingPickerSoReconnectResumesPreviousSession() = runBlocking {
+        val gw = FakeGateway { method, params ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.resume" -> {
+                    assertEquals("stored-cli", params.getString("session_id"))
+                    JSONObject().put("session_id", "gw-resumed").put("stored_session_id", "stored-cli")
+                        .put("messages", JSONArray()).put("running", false)
+                }
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            val storedField = HermesChat::class.java.getDeclaredField("storedId").apply { isAccessible = true }
+            storedField.set(chat, "stored-cli")
+            chat.showPicker()
+            chat.returnToPane()
+            chat.reconnect()
+            delay(30)
+            assertEquals(HermesPhase.CHAT, chat.phase)
+            assertEquals("stored-cli", chat.openId)
+            assertTrue("session.resume" in gw.requests.map { it.first })
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun notFoundDetectionUsesStructuredGatewayCodesAndExactSessionWording() = runBlocking {
+        val structured = hermesErrorFromJson(
+            JSONObject().put("code", -32000).put("message", "Opaque gateway failure")
+                .put("data", JSONObject().put("code", "session_not_found")),
+            "session.transcript",
+        )
+        assertTrue(isHermesNotFoundError(structured))
+        assertTrue(isHermesNotFoundError(hermesErrorFromJson(JSONObject().put("code", 404).put("message", "Gone"), "session.transcript")))
+        assertFalse(isHermesNotFoundError(hermesErrorFromJson(JSONObject().put("code", -32601).put("message", "Method not found"), "session.transcript")))
+        assertFalse(isHermesNotFoundError(hermesErrorFromJson(JSONObject().put("code", -32000).put("message", "Session not found").put("data", JSONObject().put("code", "rate_limited")), "session.transcript")))
+        assertTrue(isHermesNotFoundError(HermesError("No such conversation")))
+        assertFalse(isHermesNotFoundError(HermesError("File not found")))
+        assertFalse(isHermesNotFoundError(HermesError("Missing parameter")))
+        assertFalse(isHermesNotFoundError(HermesError("The connection to Hermes closed.")))
+
+        var reads = 0
+        val ext = HermesSession("ext-code", "Telegram conversation", "", 100.0, "telegram", false, null)
+        val gw = FakeGateway { method, _ ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.transcript" -> {
+                    reads++
+                    throw structured
+                }
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 20L)
+            chat.start()
+            delay(20)
+            chat.open(ext)
+            delay(100)
+            val stoppedAt = reads
+            assertEquals(2, stoppedAt)
+            delay(60)
+            assertEquals(stoppedAt, reads)
+            assertTrue(chat.problem.orEmpty().contains("no longer available"))
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class FakeGateway(
         private val onRequest: suspend (String, JSONObject) -> JSONObject,
     ) : HermesGatewayPort {
