@@ -1665,7 +1665,13 @@ private fun isChrome(line: String): Boolean {
  * One option of a card. [ambiguous] (2.2.8, Codex's per-commit review of a1314cd): the pane cut its
  * label off so that it could be the agent's approve-everything option; it is never sent ([blockedChoiceReason]).
  */
-data class Choice(val label: String, val keys: String, val pressEnter: Boolean, val ambiguous: Boolean = false)
+data class Choice(
+    val label: String,
+    val keys: String,
+    val pressEnter: Boolean,
+    val ambiguous: Boolean = false,
+    val description: String? = null,
+)
 /**
  * A question on screen. [selected] is the number of the highlighted menu option (the ❯ line),
  * when there is one: answers then move the highlight with the arrow keys and press Enter instead
@@ -1761,6 +1767,8 @@ data class Prompt(
     internal val vibeRelease: Boolean = false,
     /** Codex's startup hook trust or hook browser review screen. */
     internal val codexHooksReview: Boolean = false,
+    /** Right-hand preview text for Claude Ask options, when one is shown on screen. */
+    val preview: String? = null,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
@@ -1828,7 +1836,7 @@ internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean =
     !shown.terminalReview && !shown.historyReviewOnly && !shown.readingQuestion &&
         fresh != null && !fresh.terminalReview && !fresh.historyReviewOnly && !fresh.readingQuestion &&
         shown.forCard().region != listOf(UNREAD_SCREEN) &&
-        shown.copy(selected = null).forCard() == fresh.copy(selected = null).forCard()
+        shown.copy(selected = null, preview = null).forCard() == fresh.copy(selected = null, preview = null).forCard()
 
 /** One step of Claude's multi-question dialog ("☐ Close 537", "☒ Stop hook", "✔ Submit"). */
 data class QTab(val title: String, val done: Boolean, val current: Boolean, val submit: Boolean = false)
@@ -3498,12 +3506,25 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     if (rows.size !in 2..30) return null
     // omp draws a radio before each label ("◉ SQLite", "○ Postgres"): the label is the words (1.4.9).
     val labels = rows.map { (_, r) -> r.split(Regex("""\s{2,}""")).filter { it.isNotBlank() }.joinToString(" · ").take(90).replace(Regex("""^[◉○●◯]\s+"""), "") }
-    val nearby = (top - 1 downTo maxOf(0, top - 12))
+    val nearby = (top - 1 downTo maxOf(0, top - 16))
         .map { idx -> idx to raw[idx].trim().trim { c -> c in border || c.isWhitespace() } }
         .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" }
-    var question = (nearby.firstOrNull { (_, row) -> row.startsWith("Quick safety check") }
-        ?: nearby.firstOrNull { (idx, _) -> top - idx <= 4 })
-        ?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
+    val safety = nearby.firstOrNull { (_, row) -> row.startsWith("Quick safety check") }
+    var question = if (safety != null) {
+        val para = mutableListOf<String>()
+        for (idx in safety.first until top) {
+            val line = raw[idx].trim().trim { c -> c in border || c.isWhitespace() }
+            if (line.isBlank() || line.all { c -> c in "─━═ " } || line == "Security guide") {
+                if (para.isNotEmpty()) break else continue
+            }
+            if (para.isNotEmpty() && line.startsWith("Claude Code")) break
+            para += line
+        }
+        para.joinToString(" ").trimEnd(':').ifBlank { null } ?: "Choose"
+    } else {
+        nearby.firstOrNull { (idx, _) -> top - idx <= 4 }
+            ?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
+    }
     // Kiro: "shell requires approval" under a rule, with the tool and command just above the rule
     // ("↓ Shell mkdir -p sub && date > sub/now.txt"). The question carries the command too.
     var kiroCmd: String? = null
@@ -4389,8 +4410,8 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     if (agent.equals("claude", true)) {
         claudeModelCard(plain)?.let { return it }
         rebuiltClaudeAsk(plain)?.let { return it }
-        claudeGutteredTabAsk(plain)?.let { return it }
-        claudeGutteredVisibleAsk(plain)?.let { return it }
+        claudeGutteredTabAsk(plain, styled = text)?.let { return it }
+        claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
         claudeClippedAskReview(plain)?.let { return it }
     }
     if (agent?.let(::canonicalAgent) == "copilot") {
@@ -4447,14 +4468,23 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     }
     // 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok working under its own rows.
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
-    val p = detectPlainPrompt(if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain, blocked, agent, version)
+    val p = detectPlainPrompt(
+        if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
+        blocked,
+        agent,
+        version,
+        styled = if (agent.equals("claude", true)) text else null,
+    )
     if (p != null && agent.equals("grok", true)) return grokApproval(plain, p)
     if (p != null && agent.equals("claude", true)) {
         val askRows = withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)
-        val ask = claudeAskFooterStart(askRows) >= 0
-        if (ask) return if (p.selected == null && !claudeAskHasFocusedAction(askRows))
+        val askFooter = claudeAskFooterStart(askRows)
+        val ask = askFooter >= 0
+        val clippedTop = askFooter > 0 && CLAUDE_SINGLE_CLIP_COUNT.matches(askRows[askFooter - 1].trim()) &&
+            askRows.take(askFooter).none(::claudeAskTab)
+        if (ask) return if (clippedTop || (p.selected == null && !claudeAskHasFocusedAction(askRows)))
             p.copy(choices = emptyList(), claudeCheckboxAction = null, terminalReview = true,
-                region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
+                topOffScreen = clippedTop || p.topOffScreen, region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
         else p.copy(claudeAsk = true).withSpanOf(p)
     }
     return p ?: if (agent.equals("claude", true)) null else clippedDialogReview(plain, agent)
@@ -4867,7 +4897,13 @@ private const val CLAUDE_DRAFT_CUE = "Claude has a question for you. It shows on
 internal fun claudeQuestionBehindDraft(text: String): Boolean =
     stripAnsi(text).lines().takeLast(80).any { it.trim().trim('│', '┃', '|').trim() == CLAUDE_DRAFT_CUE }
 
-private fun detectPlainPrompt(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? {
+private fun detectPlainPrompt(
+    text: String,
+    blocked: Boolean,
+    agent: String?,
+    version: String?,
+    styled: String? = null,
+): Prompt? {
     // 2.1.4: Claude's mode row and helper list under a dialog are not the agent going on after it.
     @Suppress("NAME_SHADOWING") val text = if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(text) else text
     if ((agent == null || agent.equals("claude", true)) && claudeUsageOpen(text)) return null
@@ -5051,6 +5087,8 @@ private fun detectPlainPrompt(text: String, blocked: Boolean, agent: String?, ve
     lines = raw.filter { it.isNotBlank() }.takeLast(40)
     // 2.2.8 (Codex's review 4B): the row of raw each of lines is, so the guard gets the parser's own rows.
     val rawAt = raw.indices.filter { raw[it].isNotBlank() }.takeLast(40)
+    val claudeAskScreen = agent.equals("claude", true) && claudeAskFooterStart(raw) >= 0
+    val styledRaw = if (claudeAskScreen) alignStyledWindow(styled, raw) else null
     val activeText = raw.joinToString("\n")
     val dialogAt = raw.indexOfLast { parseTabBar(clean(it)) != null }
     // "❯ 1. Yes", "  2. Yes, and don't ask again for …" (labels can be long; up to 200 characters).
@@ -5105,13 +5143,40 @@ private fun detectPlainPrompt(text: String, blocked: Boolean, agent: String?, ve
             // ("2. Yes, and don't ask again for commands that start with" over "`python3 -` in … (p)"):
             // a row in the label's column that ends with the key hint the label still lacks is its rest.
             val keyTail = labelCol >= 0 && nextCol == labelCol && OPTION_KEY_TAIL.containsMatchIn(next) && !OPTION_KEY_TAIL.containsMatchIn(full)
-            if (KEY_HINT_LINE.containsMatchIn(next) || (parenRow && (labelCol < 0 || nextCol != labelCol)) ||
+            val styledLabelContinuation = claudeAskScreen && styledRaw != null &&
+                labelCol >= 0 && nextCol >= labelCol &&
+                !CLAUDE_DIALOG_TOP_RULE.matches(lines[j]) &&
+                !CLAUDE_CHECKBOX_BUTTON.matches(lines[j]) &&
+                !CLAUDE_SINGLE_CLIP_COUNT.matches(lines[j].trim()) &&
+                !claudeAskFooterAt(lines, j) &&
+                !KEY_HINT_LINE.containsMatchIn(next) &&
+                !next.startsWith("Notes:") &&
+                !isClaudeGreyStyledRow(styledRaw[rawAt[j]])
+            if (!styledLabelContinuation && (KEY_HINT_LINE.containsMatchIn(next) || (parenRow && (labelCol < 0 || nextCol != labelCol)) ||
                 !(full.count { it == '(' } > full.count { it == ')' } || next.first().isLowerCase() ||
-                    (parenRow && next.endsWith(")")) || keyTail)) break
+                    (parenRow && next.endsWith(")")) || keyTail))) break
             full = "$full $next"; j++
         }
+        var d = j
+        val descParts = mutableListOf<String>()
+        if (claudeAskScreen && labelCol >= 0 && !isTypedAnswerChoice(full)) {
+            while (d < lines.size && option.find(lines[d]) == null) {
+                val row = lines[d]
+                val dText = clean(row)
+                val dCol = row.indexOfFirst { it !in " \t│┃|" }.let { if (it < 0) -1 else displayColumn(row, it) }
+                if (dText.isEmpty() || dCol < labelCol ||
+                    CLAUDE_DIALOG_TOP_RULE.matches(row) ||
+                    CLAUDE_CHECKBOX_BUTTON.matches(row) ||
+                    CLAUDE_SINGLE_CLIP_COUNT.matches(row.trim()) ||
+                    claudeAskFooterAt(lines, d) ||
+                    KEY_HINT_LINE.containsMatchIn(dText) ||
+                    dText.startsWith("Notes:")) break
+                descParts += dText
+                d++
+            }
+        }
         lastOptionEnd = j - 1
-        Choice(full, k, false)
+        Choice(full, k, false, description = descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() })
     }.distinctBy { it.keys }
     // The question: the text just above the first choice (up to four lines, skipping frame
     // lines), or else the last line on screen that ends with "?".
@@ -6016,9 +6081,11 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     val at = (0..plain.size - n).filter { i -> (0 until n).all { plain[i + it] == d.rows[it] } }
     val top = at.singleOrNull() ?: return null
     for ((o, c) in d.options.zip(options)) {
-        val m = MENU_OPTION_ROW.find(plain[top + o])
+        val row = plain[top + o]
+        val m = MENU_OPTION_ROW.find(row)
         // Codex's update prompt draws "› 1. Update now" (CODEX_UPDATE_OPTION), the same numbers.
-        val k = m?.let(::menuOptionKey) ?: CODEX_UPDATE_KEY.find(plain[top + o])?.groupValues?.get(1)
+        val k = m?.let(::menuOptionKey) ?: CODEX_UPDATE_KEY.find(row)?.groupValues?.get(1)
+            ?: if (p.claudeAsk && c.label == "Chat about this" && CLAUDE_CARD_UNNUMBERED_CHAT.matches(row)) c.keys else null
         if (k != c.keys) return null
     }
     val bottom = top + n - 1
