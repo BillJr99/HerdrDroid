@@ -1,0 +1,119 @@
+package com.billmongan.herdrdroid.board
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class BoardCommand(val wire: String) {
+    Info("info"), List("list"), Get("get"), Changes("changes"), Wait("wait"),
+    Create("create"), Update("update"), Note("note"),
+}
+
+internal fun interface BoardTransport {
+    suspend fun request(command: BoardCommand, body: JSONObject): JSONObject
+}
+
+internal fun boardPluginRoot(response: JSONObject): String? =
+    response.optJSONObject("result")?.objects("plugins")?.filter {
+        it.opt("plugin_id") == "herdrdroid.board" && it.opt("enabled") == true
+    }?.singleOrNull()?.string("plugin_root")?.takeIf { path ->
+        path.startsWith("/") && path.length > 1 && path.length < 4096 && path.none(Char::isISOControl)
+    }
+
+internal fun JSONObject.string(key: String): String? = opt(key) as? String
+internal fun JSONObject.objects(key: String): List<JSONObject> =
+    optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+internal fun JSONObject.strings(key: String): List<String> =
+    optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+
+internal val boardStatuses = listOf("backlog", "todo", "doing", "review", "waiting", "waiting-on-bill", "blocked", "done")
+
+internal data class BoardCard(val data: JSONObject) {
+    val id: String = data.string("id")?.takeIf(String::isNotBlank) ?: error("Board card has no ID.")
+    val title: String get() = data.string("title").orEmpty()
+    val status: String get() = data.string("status").orEmpty()
+    val owner: String get() = data.string("owner").orEmpty()
+    val rev: String? get() = data.string("rev")
+    val dependsOn: List<String> get() = data.strings("depends_on")
+    val waitingOn: List<String> get() = data.strings("waiting_on")
+    val notes: List<JSONObject> get() = data.objects("notes")
+}
+
+internal data class BoardSnapshot(val rev: String, val cards: List<BoardCard>)
+internal data class BoardChanges(
+    val rev: String, val cards: List<BoardCard>, val removed: List<String>,
+    val resync: Boolean, val unchanged: Boolean,
+)
+internal data class BoardDetail(val card: BoardCard, val dependents: List<BoardCard>, val history: List<JSONObject>)
+internal class BoardFailure(val code: String, message: String, val current: BoardCard?, val base: BoardCard?) : Exception(message)
+
+internal class BoardEndpoint(private val transport: BoardTransport) {
+    suspend fun info(): String {
+        val result = request(BoardCommand.Info, JSONObject())
+        check(result.opt("interface_version") == 1) { "Unsupported Board plugin version." }
+        return result.getString("store_id").also { check(it.isNotBlank()) }
+    }
+
+    suspend fun snapshot(): BoardSnapshot {
+        // A cursor cannot be followed across a concurrent change. Retry the whole list if needed.
+        repeat(3) {
+            val cards = linkedMapOf<String, BoardCard>()
+            val seen = mutableSetOf<String>()
+            var cursor: String? = null
+            var rev: String? = null
+            do {
+                val body = JSONObject().put("limit", 250)
+                cursor?.let { body.put("cursor", it) }
+                val reply = request(BoardCommand.List, body)
+                val pageRev = reply.getString("rev")
+                if (rev != null && rev != pageRev) break
+                rev = pageRev
+                for (item in reply.objects("cards").map(::BoardCard)) cards[item.id] = item
+                cursor = reply.string("next_cursor")?.takeIf(String::isNotBlank)
+                if (cursor != null) check(seen.size < 200 && seen.add(cursor)) { "Invalid Board page cursor." }
+            } while (cursor != null)
+            if (cursor == null) return BoardSnapshot(checkNotNull(rev), cards.values.toList())
+        }
+        error("The board changed while it was being read. Try again.")
+    }
+
+    suspend fun changes(sinceRev: String, wait: Boolean = false): BoardChanges {
+        val body = JSONObject().put("since_rev", sinceRev)
+        if (wait) body.put("timeout_s", 25)
+        val reply = request(if (wait) BoardCommand.Wait else BoardCommand.Changes, body)
+        return BoardChanges(
+            reply.getString("rev"), reply.objects("cards").map(::BoardCard), reply.strings("removed"),
+            reply.optBoolean("resync"), reply.optBoolean("unchanged"),
+        )
+    }
+
+    suspend fun get(id: String): BoardDetail {
+        val reply = request(BoardCommand.Get, JSONObject().put("id", id))
+        return BoardDetail(BoardCard(reply.getJSONObject("card")), reply.objects("dependents").map(::BoardCard), reply.objects("history"))
+    }
+
+    suspend fun create(fields: JSONObject, token: String): BoardCard =
+        write(BoardCommand.Create, JSONObject(fields.toString()).put("by", "Phone").put("client_id", token))
+
+    suspend fun update(id: String, rev: String, fields: JSONObject, token: String): BoardCard =
+        write(BoardCommand.Update, JSONObject().put("id", id).put("base_rev", rev).put("set", fields)
+            .put("by", "Phone").put("mutation_id", token))
+
+    suspend fun note(id: String, body: String, token: String): BoardCard =
+        write(BoardCommand.Note, JSONObject().put("id", id).put("text", body)
+            .put("by", "Phone").put("mutation_id", token))
+
+    private suspend fun write(command: BoardCommand, body: JSONObject): BoardCard =
+        BoardCard(request(command, body).getJSONObject("card"))
+
+    private suspend fun request(command: BoardCommand, body: JSONObject): JSONObject {
+        val reply = transport.request(command, body)
+        if (reply.opt("ok") == true) return reply
+        val error = reply.getJSONObject("error")
+        throw BoardFailure(
+            error.getString("code"), error.getString("message"),
+            reply.optJSONObject("current")?.let(::BoardCard), reply.optJSONObject("base")?.let(::BoardCard),
+        )
+    }
+}
+
+internal fun stringArray(values: List<String>): JSONArray = JSONArray(values)

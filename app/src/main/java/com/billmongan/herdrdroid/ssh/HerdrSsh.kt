@@ -778,6 +778,17 @@ class HerdrSsh(
         }
     }
 
+    /** Sends stdin on an independent, already authenticated channel. A Board long poll must
+     * not block pane reads and transcript work queued on the bulk channel. */
+    internal suspend fun execInputNow(
+        command: String, input: ByteArray, timeoutSeconds: Long, expectedConnection: Any,
+    ): ExecResult = withContext(Dispatchers.IO) {
+        capped {
+            val (exit, out, err) = runRetrying(command, input, timeoutSeconds, MAX_OUT, expectedConnection)
+            ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
+        }
+    }
+
     /**
      * Forwards a port on this phone's loopback to [remoteHost]:[remotePort] as seen from the
      * computer, over this SSH connection. The connection arrives at the computer from 127.0.0.1,
