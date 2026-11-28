@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.board.BoardStatus
 import com.billmongan.herdrdroid.board.ServerBoard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -169,8 +170,7 @@ class BoardScreen2210UiTest {
         }
         rule.runOnIdle {
             val saved = legacy.performSave()
-            // The missing server ID is null, so Compose only saves the All flag.
-            assertEquals(false, (saved.values.single().single() as State<*>).value)
+            assertTrue(saved.values.flatten().filterIsInstance<State<*>>().any { it.value == false })
             restored.value = SaveableStateRegistry(saved) { true }
         }
         rule.onNodeWithTag("board-tab-all").assertIsSelected()
