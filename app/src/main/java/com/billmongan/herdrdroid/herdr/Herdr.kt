@@ -1393,8 +1393,13 @@ class Herdr internal constructor(
     }
 
     /** Past sessions of [agent] in [cwd], newest first, from the reader's session-list mode. */
-    suspend fun sessions(agent: String, cwd: String, script: ByteArray): List<PastSession> {
-        val r = ssh.execInput("$PYZ __sessions__ ${shq(agent)} ${shq(cwd)}", z(script), timeoutSeconds = 60)
+    suspend fun sessions(
+        agent: String, cwd: String, script: ByteArray, expectedConnection: Any? = null, timeoutSeconds: Long = 60,
+    ): List<PastSession> {
+        val command = "$PYZ __sessions__ ${shq(agent)} ${shq(cwd)}"
+        val input = z(script)
+        val r = commands?.let { it.input(command, input, expectedConnection ?: checkNotNull(it.connection)) }
+            ?: ssh.execInput(command, input, timeoutSeconds, expectedConnection)
         val o = runCatching { JSONObject(r.out) }.getOrNull() ?: throw HerdrError("The session list couldn't be read.", r.exit)
         if (!o.optBoolean("ok")) throw HerdrError(o.optString("why").ifBlank { "The session list couldn't be read." }, r.exit)
         return parseSessions(o.optJSONArray("sessions") ?: org.json.JSONArray())

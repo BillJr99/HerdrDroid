@@ -67,4 +67,24 @@ class PaneControlDialogs220Test {
         rule.onNodeWithText("＋ New session").performClick()
         rule.runOnIdle { assertEquals(listOf("/p/b.jsonl", "new"), events) }
     }
+
+    @Test fun liveHermesRowsChangeWithoutDismissingTheDialog() {
+        val first = PastSession("session-a", "/demo/state.db", 1, "First stored session", 0)
+        val next = PastSession("session-b", "/demo/state.db", 2, "Next stored session", 0)
+        val rows = androidx.compose.runtime.mutableStateOf(listOf(first))
+        val issue = androidx.compose.runtime.mutableStateOf<String?>(null)
+        var dismissCount = 0
+        rule.setContent {
+            SessionsDialog("Hermes", rows.value, issue.value, isCurrent = { false }, canSwitch = true,
+                switchNote = null, herdrOutOfDate = false, idle = true, onNew = {}, onPick = {
+                    issue.value = "That session is no longer available."
+                    rows.value = listOf(next)
+                }, onPicker = null, dismissOnPick = false, onDismiss = { dismissCount++ })
+        }
+        rule.onNodeWithText("First stored session").performClick()
+        rule.onNodeWithText("First stored session").assertDoesNotExist()
+        rule.onNodeWithText("Next stored session").assertIsDisplayed()
+        rule.onNodeWithText("That session is no longer available.").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, dismissCount) }
+    }
 }

@@ -1569,7 +1569,8 @@ def list_sessions(agent, cwd):
             c = ro(db)
             for sid, title, when, n in c.execute(
                     "select id, title, coalesce(last_activity_at, started_at), message_count from sessions "
-                    "where source in ('cli', 'tui', 'local') and (cwd = ? or cwd is null) and coalesce(hidden, 0) = 0 "
+                    "where source in ('cli', 'tui', 'local') and (cwd = ? or cwd is null) "
+                    "and coalesce(hidden, 0) = 0 and coalesce(archived, 0) = 0 "
                     "order by coalesce(last_activity_at, started_at) desc limit 60", (cwd,)):
                 out.append({"ref": sid, "db": db, "when": int(when or 0), "title": title, "kb": 0, "messages": n})
             c.close()
