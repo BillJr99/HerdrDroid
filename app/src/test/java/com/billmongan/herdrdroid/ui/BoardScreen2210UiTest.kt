@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -25,6 +26,7 @@ import com.billmongan.herdrdroid.board.BoardStatus
 import com.billmongan.herdrdroid.board.ServerBoard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -143,23 +145,32 @@ class BoardScreen2210UiTest {
 
     @Test fun legacyPhoneDefaultDoesNotDisablePullAfterUpgrade() {
         val rounds = mutableListOf<List<String>>()
-        // The old screen restored an absent server ID followed by a saved false for "all tabs".
-        // Restore that Boolean at its former slot, leaving the new keyed selection untouched.
-        val legacy = object : SaveableStateRegistry by SaveableStateRegistry(null, { true }) {
-            private var slot = 0
-            override fun consumeRestored(key: String): Any? =
-                mutableStateOf(false).takeIf { ++slot == 2 }
-        }
+        val legacy = SaveableStateRegistry(null) { true }
+        val restored = mutableStateOf<SaveableStateRegistry?>(null)
         rule.setContent {
-            CompositionLocalProvider(LocalSaveableStateRegistry provides legacy) {
-                BoardScreen(
-                    state = BoardState(),
-                    servers = listOf(BoardSource("one", "First")),
-                    onMenu = {}, onBack = {}, onRefresh = {}, onSync = { rounds += it }, onRetry = {},
-                    onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> },
-                    onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
-                )
+            val registry = restored.value
+            if (registry == null) {
+                // Model the old two-value default and let Compose produce a keyed bundle.
+                CompositionLocalProvider(LocalSaveableStateRegistry provides legacy) {
+                    rememberSaveable { mutableStateOf<String?>(null) }
+                    rememberSaveable { mutableStateOf(false) }
+                }
+            } else {
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                    BoardScreen(
+                        state = BoardState(),
+                        servers = listOf(BoardSource("one", "First")),
+                        onMenu = {}, onBack = {}, onRefresh = {}, onSync = { rounds += it }, onRetry = {},
+                        onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> },
+                        onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
+                    )
+                }
             }
+        }
+        rule.runOnIdle {
+            val saved = legacy.performSave()
+            assertTrue(saved.isNotEmpty())
+            restored.value = SaveableStateRegistry(saved) { true }
         }
         rule.onNodeWithTag("board-tab-all").assertIsSelected()
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
