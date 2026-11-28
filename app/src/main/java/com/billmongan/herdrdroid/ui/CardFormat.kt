@@ -386,6 +386,14 @@ object CardFormat {
             val choice = choices.firstOrNull { it.keys == r.second } ?: continue
             val stop = run.getOrNull(n + 1)?.first ?: raw.size
             val note = mutableListOf<String>()
+            val rowTrimmed = raw[r.first].trimEnd().trimEnd { it in FRAME }
+            if (r.third < rowTrimmed.length) {
+                val rowText = rowTrimmed.substring(r.third).trim()
+                if (rowText.startsWith(choice.label)) {
+                    val inline = rowText.removePrefix(choice.label)
+                    if (inline.startsWith("  ") && inline.trim().isNotEmpty()) note += inline.trim()
+                }
+            }
             for (j in r.first + 1 until stop) {
                 val l = raw[j].trimEnd().trimEnd { it in FRAME }
                 val col = l.indexOfFirst { it !in FRAME }

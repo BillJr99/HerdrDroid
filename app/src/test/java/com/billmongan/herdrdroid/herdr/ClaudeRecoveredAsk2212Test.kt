@@ -75,20 +75,25 @@ class ClaudeRecoveredAsk2212Test {
         assertFalse(card.recoveredClaudeAsk)
     }
 
-    @Test fun genuinelyClippedMenuWithMissingTabBarStaysTerminalReview() = runBlocking {
+    @Test fun genuinelyClippedMenuWithMissingOptionRemainsTerminalReviewAndTabBarOnlyDirectAnswer() = runBlocking {
         val visible = screen("captured-2.1.332-ask3-long/tab1-134x21.visible.txt")
-        val partial = checkNotNull(detectPrompt(visible, true, "claude", "2.1.332")).forCard()
-        assertTrue(partial.terminalReview)
-        assertTrue(partial.choices.isEmpty())
-        val unchanged = completeTallDialog(visible, true, "2.1.332") { visible }
-        assertEquals(visible, unchanged)
+        val direct = checkNotNull(detectPrompt(visible, true, "claude", "2.1.332")).forCard()
+        assertFalse(direct.terminalReview)
+        assertEquals(5, direct.choices.size)
+
+        val partial = screen("captured-2.1.332-ask3-long/tab1-60x21.visible.txt")
+        val partialCard = checkNotNull(detectPrompt(partial, true, "claude", "2.1.332")).forCard()
+        assertTrue(partialCard.terminalReview)
+        assertTrue(partialCard.choices.isEmpty())
+        val unchanged = completeTallDialog(partial, true, "2.1.332") { partial }
+        assertEquals(partial, unchanged)
         assertTrue(checkNotNull(detectPrompt(unchanged, true, "claude", "2.1.332")).forCard().terminalReview)
     }
 
     @Test fun realSingleQuestionWithoutGutterRecoversWhenDefaultFocusIsClipped() = runBlocking {
         val full = screen("captured-2.1.332-single-described/screen.txt").lines()
         val clipped = screen("captured-2.1.332-single-described-clipped/screen.txt")
-        val head = full.subList(1, 12)
+        val head = full.subList(1, 11)
         val history = (head + clipped.lines()).joinToString("\n")
         val rebuilt = completeTallDialog(clipped, true, "2.1.332") { history }
         val card = checkNotNull(detectPrompt(rebuilt, true, "claude", "2.1.332")).forCard()
@@ -124,7 +129,7 @@ class ClaudeRecoveredAsk2212Test {
     @Test fun nonDefaultOffScreenFocusOrMismatchedHistoryCannotAuthorizeAnAnswer() = runBlocking {
         val visible = screen("captured-2.1.332-ask3-long/tab1-60x21.visible.txt")
         val history = markTab(screen("captured-2.1.332-ask3-long/tab1-60x21.recent.txt"), "Storage")
-        val mismatch = history.replace("collecting", "changing").replace("SQLite", "DuckDB")
+        val mismatch = history.replace("Hosted Postgres", "Hosted MariaDB")
         assertEquals(visible, completeTallDialog(visible, true, "2.1.332") { mismatch })
 
         val focusOnTwoVisible = visible
@@ -149,7 +154,7 @@ class ClaudeRecoveredAsk2212Test {
 
     @Test fun indentedSubLinesInOptionDescriptionStillParseAsAnswerable() = runBlocking {
         val history = markTab(screen("captured-2.1.332-ask3-long/tab1-60x21.recent.txt"), "Storage")
-            .replace("     backing up and moving the data is simple.", "       - nested backup detail.")
+            .replace("     needs to be running, so backing up and moving the", "       - nested backup detail.")
         val visible = history.lines().takeLast(19).joinToString("\n")
         val rebuilt = completeTallDialog(visible, true, "2.1.332") { history }
         val card = checkNotNull(detectPrompt(rebuilt, true, "claude", "2.1.332")).forCard()

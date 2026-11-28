@@ -76,7 +76,7 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     val plain = stripAnsi(text)
-    if (p.claudeAsk && (claudeGutteredTabAsk(plain) == p || rebuiltClaudeAsk(plain) == p))
+    if (p.claudeAsk && (claudeGutteredTabAsk(plain) == p || claudeGutteredVisibleAsk(plain) == p || rebuiltClaudeAsk(plain) == p))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
     return if (p.choices.isEmpty()) regionRead(rows, p) else dialogRead(rows, p, agent, version, blocked)
@@ -152,7 +152,7 @@ internal fun dialogRead(rows: List<String>, p: Prompt, agent: String?, version: 
     }
     val first = at
     val footer = (last + (if (p.horizontal) 0 else 1)..rows.lastIndex).filter { rows[it].isNotBlank() }
-        .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it]) }
+        .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it]) || claudeAskFooterAt(rows, it) }
     // The user's echoed message (numbered or not) as a menu with nothing of a dialog above or under it: the chat, never a card.
     val echoed = footer == null && (ECHO_ROW.containsMatchIn(rows[first]) || NUMBERED_ECHO_ROW.containsMatchIn(rows[first]))
     val width = widthOf(rows)
@@ -320,6 +320,33 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let {
     it.startsWith("Enter to select · ") && it.endsWith(" · Esc to cancel") && "to navigate" in it
 }
 
+internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
+    if (index !in rows.indices) return 0
+    val first = rows[index].trim()
+    if (!first.startsWith("Enter to select · ")) return 0
+    if (claudeAskFooter(first)) return 1
+    var joined = first
+    for (span in 2..3) {
+        val next = rows.getOrNull(index + span - 1)?.trim() ?: break
+        if (next.isEmpty()) break
+        joined = "$joined $next"
+        if (claudeAskFooter(joined)) return span
+    }
+    return 0
+}
+
+internal fun claudeAskFooterAt(rows: List<String>, index: Int): Boolean = claudeAskFooterSpan(rows, index) > 0
+
+internal fun claudeAskFooterStart(rows: List<String>): Int {
+    val last = rows.indexOfLast { it.isNotBlank() }
+    if (last < 0) return -1
+    for (start in last downTo maxOf(0, last - 2)) {
+        val span = claudeAskFooterSpan(rows, start)
+        if (span > 0 && start + span - 1 == last) return start
+    }
+    return -1
+}
+
 internal fun claudeAskTab(row: String): Boolean = parseTabBar(row) != null || CLAUDE_SINGLE_TAB.matches(row.trim())
 
 private val CLAUDE_TABBED_CHOICE = Regex("""^(❯ |› |  )(\d{1,2})\. (\S.*)$""")
@@ -330,8 +357,8 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Pro
     val input = withoutClaudeChromeUnderDialog(text).lines()
     val window = (if (recovered) input.takeLast(TALL_DIALOG_MAX_LINES) else claudeDialogWindow(input, "claude"))
         .dropLastWhile(String::isBlank)
-    val footer = window.lastIndex
-    if (footer < 0 || !claudeAskFooter(window[footer])) return null
+    val footer = claudeAskFooterStart(window)
+    if (footer < 0) return null
     val bar = (footer - 1 downTo 0).firstOrNull {
         parseTabBar(window[it]) != null || recovered && CLAUDE_SINGLE_TAB.matches(window[it].trim())
     } ?: return null
@@ -342,7 +369,15 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Pro
             tabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
     val rows = withoutClaudeAskPreview(window)
     val body = rows.subList(bar + 1, footer - if (recovered) 1 else 0).withIndex().filter { it.value.isNotBlank() }
-    val question = body.takeWhile { it.value.startsWith("│ ") }
+    val question = if (body.firstOrNull()?.value?.startsWith("│ ") == true) {
+        body.takeWhile { it.value.startsWith("│ ") }
+    } else if (recovered && tabs.isEmpty()) {
+        body.takeWhile {
+            !CLAUDE_TABBED_CHOICE.matches(it.value) && !CLAUDE_DIALOG_TOP_RULE.matches(it.value) &&
+                !CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) && !CLAUDE_CLIPPED_ACTION.matches(it.value) &&
+                !CLAUDE_SINGLE_DESCRIPTION.matches(it.value)
+        }
+    } else emptyList()
     if (question.isEmpty()) return null
     val options = body.drop(question.size)
     val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
@@ -355,7 +390,7 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Pro
     val lines = question.map { QLine(it.value.removePrefix("│ ").trim()) }
     val title = lines.joinToString(" ") { it.text }.trim()
     val parts = questionParts(lines).copy(tabs = tabs)
-    val region = window.subList(bar, footer + 1)
+    val region = window.subList(bar, window.size)
     fun review() = Prompt(title.ifBlank { "Claude question" }, emptyList(), region = region,
         terminalReview = true, parts = parts, claudeAsk = true)
 
@@ -377,8 +412,8 @@ private val CLAUDE_PREVIEW_TOP = Regex("""┌─+┐\s*""")
 
 /** Remove a complete right-hand preview only in a live Claude AskUserQuestion frame. */
 internal fun withoutClaudeAskPreview(rows: List<String>): List<String> {
-    val footer = rows.indexOfLast { it.isNotBlank() }
-    if (footer < 0 || !claudeAskFooter(rows[footer])) return rows
+    val footer = claudeAskFooterStart(rows)
+    if (footer < 0) return rows
     val tab = (footer - 1 downTo 0).firstOrNull { claudeAskTab(rows[it]) } ?: return rows
     val start = (tab + 1 until footer).firstOrNull { i ->
         val row = rows[i]
@@ -396,11 +431,53 @@ private val CLAUDE_CLIPPED_OPTION = Regex("""^\s*([❯›]?)\s*(\d{1,2})[.)]\s+\
 private val CLAUDE_CLIPPED_CHECKBOX = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. \[[ xX✓✔]\] \S.*$""")
 private val CLAUDE_CLIPPED_CHAT = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Chat about this$""")
 private val CLAUDE_CLIPPED_ACTION = Regex("""^\s*([❯›]?)\s*(?:Next|Submit)$""")
+private val CLAUDE_SUBMIT_CHOICE = Regex("""^\s*([❯›]?)\s*1\. Submit answers$""")
+private val CLAUDE_CANCEL_CHOICE = Regex("""^\s*([❯›]?)\s*2\. Cancel$""")
+private val CLAUDE_SUBMIT_SUMMARY_LINE = Regex("""^(?:Review your answers|Ready to submit your answers\?|⚠\s+\S.*|\s*│.*|\s*●\s+\S.*|\s*→\s+\S.*)$""")
 
 private val CLAUDE_SINGLE_CLIP_COUNT = Regex("""^↑ [1-9][0-9]* more lines?$""")
+private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
 private val CLAUDE_CLIPPED_TYPE = Regex("""^  (\d{1,2})\. Type something\.$""")
 private val CLAUDE_CLIPPED_CHAT_PLAIN = Regex("""^  (\d{1,2})\. Chat about this$""")
-private val CLAUDE_SINGLE_DESCRIPTION = Regex("""^ {5}\S.*$""")
+private val CLAUDE_SINGLE_DESCRIPTION = Regex("""^ {5,}\S.*$""")
+
+/**
+ * Q-C2: When Claude scrolls only the tab bar and top rule off screen ("↑ 1 more line"),
+ * the entire guttered question, all choices, focus marker, and footer stay visible on screen.
+ */
+internal fun claudeGutteredVisibleAsk(text: String): Prompt? {
+    val input = withoutClaudeChromeUnderDialog(text).lines()
+    val window = claudeDialogWindow(input, "claude").dropLastWhile(String::isBlank)
+    val footer = claudeAskFooterStart(window)
+    if (footer < 2 || window.take(footer).any { claudeAskTab(it) }) return null
+    if (!CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim())) return null
+    val rows = withoutClaudeAskPreview(window)
+    val body = rows.subList(0, footer - 1).withIndex().filter { it.value.isNotBlank() }
+    val question = body.takeWhile { it.value.startsWith("│ ") }
+    if (question.isEmpty()) return null
+    val options = body.drop(question.size)
+    val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
+    if (rule < 0 || rule != options.lastIndex - 1 ||
+        options.take(rule).any { CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) ||
+            CLAUDE_CLIPPED_ACTION.matches(it.value) }) return null
+    val lines = question.map { QLine(it.value.removePrefix("│ ").trim()) }
+    val title = lines.joinToString(" ") { it.text }.trim()
+    if (title.firstOrNull()?.isUpperCase() != true || title.lastOrNull() !in setOf('?', '.', ':', '!')) return null
+    val menu = options.filterIndexed { i, row -> i != rule && !CLAUDE_SINGLE_DESCRIPTION.matches(row.value) }
+    if (menu.size !in 4..6) return null
+    val matches = menu.map { CLAUDE_TABBED_CHOICE.matchEntire(it.value) ?: return null }
+    val numbers = matches.map { it.groupValues[2].toInt() }
+    val labels = matches.map { it.groupValues[3].trimEnd() }
+    if (numbers != (1..menu.size).toList() || labels.takeLast(2) != listOf("Type something.", "Chat about this") ||
+        options.getOrNull(rule - 1) != menu[menu.lastIndex - 1]) return null
+    val focus = matches.filter { it.groupValues[1] != "  " }.singleOrNull() ?: return null
+    val region = window.subList(body.first().index, window.size)
+    val firstRegionIdx = body.first().index
+    return Prompt(title, labels.zip(numbers).map { (label, key) -> Choice(label, key.toString(), false) },
+        selected = focus.groupValues[2], parts = questionParts(lines), claudeAsk = true).also {
+        it.dialogRows = DialogRows(region.map(::cardRegionRow), menu.map { row -> row.index - firstRegionIdx })
+    }
+}
 
 /** A clipped native single-select viewport can start inside its question or an option description. */
 private fun claudeClippedSingleRows(frame: List<String>): List<String>? {
@@ -445,12 +522,13 @@ private fun claudeClippedSingleRows(frame: List<String>): List<String>? {
 /** Checkbox dialogs end with their own Next or Submit, rule, and separately numbered chat action. */
 internal fun claudeClippedCheckboxRows(frame: List<String>): List<String>? {
     val rows = frame.filter { it.isNotBlank() }.map { it.trimEnd() }
-    if (rows.size < 6 || !claudeAskFooter(rows.last())) return null
-    if (rows.dropLast(1).any { claudeAskTab(it) || claudeAskFooter(it) }) return null
-    val chat = CLAUDE_CLIPPED_CHAT.matchEntire(rows[rows.lastIndex - 1]) ?: return null
-    if (!CLAUDE_DIALOG_TOP_RULE.matches(rows[rows.lastIndex - 2])) return null
-    val action = CLAUDE_CLIPPED_ACTION.matchEntire(rows[rows.lastIndex - 3]) ?: return null
-    val body = rows.dropLast(4)
+    val footer = claudeAskFooterStart(rows)
+    if (footer < 5) return null
+    if (rows.take(footer).indices.any { claudeAskTab(rows[it]) || claudeAskFooterAt(rows, it) }) return null
+    val chat = CLAUDE_CLIPPED_CHAT.matchEntire(rows[footer - 1]) ?: return null
+    if (!CLAUDE_DIALOG_TOP_RULE.matches(rows[footer - 2])) return null
+    val action = CLAUDE_CLIPPED_ACTION.matchEntire(rows[footer - 3]) ?: return null
+    val body = rows.take(footer - 3)
     val first = body.indexOfFirst { CLAUDE_CLIPPED_CHECKBOX.matches(it) }
     if (first < 0 || body.take(first).any { it.isNotBlank() && !it.startsWith("│ ") }) return null
     val options = body.drop(first).mapNotNull(CLAUDE_CLIPPED_CHECKBOX::matchEntire)
@@ -468,25 +546,89 @@ internal fun claudeClippedCheckboxRows(frame: List<String>): List<String>? {
 /** Prove a focused native Next or Submit in a complete Ask whose generic parse has no selection. */
 internal fun claudeAskHasFocusedAction(rows: List<String>): Boolean {
     val visible = rows.filter { it.isNotBlank() }
-    if (visible.size < 4) return false
-    val action = CLAUDE_CLIPPED_ACTION.matchEntire(visible[visible.lastIndex - 3]) ?: return false
+    val footer = claudeAskFooterStart(visible)
+    if (footer < 4) return false
+    val action = CLAUDE_CLIPPED_ACTION.matchEntire(visible[footer - 3]) ?: return false
     if (action.groupValues[1].isEmpty()) return false
     val tab = visible.indexOfLast(::claudeAskTab)
     return tab >= 0 && claudeClippedCheckboxRows(visible.drop(tab + 1)) != null
 }
 
+private fun claudeClippedSubmitRows(frame: List<String>): List<String>? {
+    val cleaned = frame.filter { it.isNotBlank() }.map { it.trimEnd() }
+    val rows = if (cleaned.lastOrNull()?.trim()?.let(CLAUDE_SINGLE_CLIP_COUNT::matches) == true) cleaned.dropLast(1) else cleaned
+    if (rows.size < 3 || rows.indices.any { claudeAskTab(rows[it]) || claudeAskFooterAt(rows, it) }) return null
+    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(rows[rows.lastIndex - 1]) ?: return null
+    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(rows.last()) ?: return null
+    if ((submit.groupValues[1].isNotEmpty() && cancel.groupValues[1].isNotEmpty()) ||
+        (submit.groupValues[1].isEmpty() && cancel.groupValues[1].isEmpty())) return null
+    val above = rows.dropLast(2)
+    if (above.isEmpty() || !above.all { CLAUDE_SUBMIT_SUMMARY_LINE.matches(it) }) return null
+    return cleaned
+}
+
+internal fun claudeRecoveredSubmitReview(text: String): Prompt? {
+    val window = withoutClaudeChromeUnderDialog(text).lines()
+        .takeLast(TALL_DIALOG_MAX_LINES)
+        .dropLastWhile(String::isBlank)
+    if (window.size < 4) return null
+    val bodyEnd = if (CLAUDE_SINGLE_CLIP_COUNT.matches(window.last().trim())) window.lastIndex else window.size
+    if (bodyEnd < 4) return null
+    val (tabs, inlineQuestion) = parseTabBar(window[0]) ?: return null
+    if (inlineQuestion.isNotEmpty() || tabs.count { it.submit } != 1 || !tabs.last().submit ||
+        !window[0].trim().startsWith("←") || !window[0].trim().endsWith("→") ||
+        window[0].count { it == TAB_CURRENT_MARK } != 1 || tabs.singleOrNull { it.current }?.submit != true) return null
+    if (window.indices.any { claudeAskFooterAt(window, it) }) return null
+    val content = window.subList(1, bodyEnd).withIndex().filter { it.value.isNotBlank() }
+    if (content.size < 3) return null
+    val submitRow = content[content.lastIndex - 1]
+    val cancelRow = content.last()
+    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value) ?: return null
+    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value) ?: return null
+    val focused = listOf("1" to submit.groupValues[1], "2" to cancel.groupValues[1])
+        .singleOrNull { it.second.isNotEmpty() }?.first ?: return null
+    val summary = content.dropLast(2)
+    if (summary.none { it.value.trim() in setOf("Review your answers", "Ready to submit your answers?") } ||
+        summary.any { !CLAUDE_SUBMIT_SUMMARY_LINE.matches(it.value) }) return null
+    val clean = { s: String -> s.trim().trim('│', '┃', '|', '╭', '╰', '╮', '╯', '─', ' ').trim() }
+    val lines = dialogQuestionLines(window.subList(1, submitRow.index + 1), clean)
+    if (lines.isEmpty()) return null
+    val parts = questionParts(lines).copy(tabs = tabs)
+    val heading = parts.heading?.takeIf { it.isNotBlank() } ?: "Review your answers"
+    val region = window.take(bodyEnd)
+    return Prompt(
+        heading,
+        listOf(Choice("Submit answers", "1", false), Choice("Cancel", "2", false)),
+        selected = focused,
+        parts = parts,
+        claudeAsk = true,
+        recoveredClaudeAsk = true,
+        approvalIdentity = text,
+    ).also {
+        it.dialogRows = DialogRows(region.map(::cardRegionRow), listOf(submitRow.index + 1, cancelRow.index + 1))
+    }
+}
+
 /** A viewport can start partway through the option list, after its question and tab have scrolled off. */
 internal fun claudeClippedAskReview(text: String): Prompt? {
     val rows = withoutClaudeChromeUnderDialog(stripAnsi(text)).lines()
-    val footer = rows.indexOfLast { it.isNotBlank() }
-    if (footer < 0 || !claudeAskFooter(rows[footer])) return null
+    val footer = claudeAskFooterStart(rows)
+    if (footer < 0) {
+        val submit = claudeClippedSubmitRows(rows) ?: return null
+        val heading = "Claude question (top off screen)"
+        val parts = questionParts(listOf(QLine(heading)))
+        val details = submit.filter { it.isNotBlank() }.map { QBlock(QKind.TEXT, it.trim()) }
+        return Prompt(heading, emptyList(), region = submit, terminalReview = true, topOffScreen = true,
+            parts = parts.copy(blocks = details))
+    }
+    val footerRows = rows.subList(footer, rows.size).dropLastWhile(String::isBlank)
     val above = rows.take(footer).dropWhile { it.isBlank() }
-    val body = claudeClippedCheckboxRows(above + rows[footer]) ?: claudeClippedSingleRows(above) ?: run {
+    val body = claudeClippedCheckboxRows(above + footerRows) ?: claudeClippedSingleRows(above) ?: run {
         val first = CLAUDE_CLIPPED_OPTION.matchEntire(above.firstOrNull() ?: return null) ?: return null
         // An ordinary numbered message starts at one. A real tab or an older Ask footer
         // proves this is a mixed viewport, so leave it to the regular dialog parser.
         val firstNumber = first.groupValues[2].toInt()
-        if (firstNumber < 2 || above.any { claudeAskTab(it) || claudeAskFooter(it) }) return null
+        if (firstNumber < 2 || above.indices.any { claudeAskTab(above[it]) || claudeAskFooterAt(above, it) }) return null
         val options = above.mapNotNull(CLAUDE_CLIPPED_OPTION::matchEntire)
         if (options.size < 2 || options.count { it.groupValues[1].isNotEmpty() } != 1) return null
         if (options.map { it.groupValues[2].toInt() } != (firstNumber until firstNumber + options.size).toList()) return null
@@ -495,16 +637,18 @@ internal fun claudeClippedAskReview(text: String): Prompt? {
     val heading = "Claude question (top off screen)"
     val parts = questionParts(listOf(QLine(heading)))
     val details = body.filter { it.isNotBlank() }.map { QBlock(QKind.TEXT, it.trim()) }
-    return Prompt(heading, emptyList(), region = body + rows[footer],
+    return Prompt(heading, emptyList(), region = body + footerRows,
         terminalReview = true, topOffScreen = true, parts = parts.copy(blocks = details))
 }
 
 /** Keep an identifiable Claude dialog readable without making unconfirmed choices actionable. */
 internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? {
     val rows = withoutClaudeChromeUnderDialog(stripAnsi(text)).lines().takeLast(maxRows)
-    val footer = rows.indexOfLast { it.isNotBlank() }
-    if (footer < 0) return null
-    val ask = claudeAskFooter(rows[footer])
+    val last = rows.indexOfLast { it.isNotBlank() }
+    if (last < 0) return null
+    val askFooter = claudeAskFooterStart(rows)
+    val ask = askFooter >= 0
+    val footer = if (ask) askFooter else last
     val top = if (ask) {
         (footer - 1 downTo 0).firstOrNull { claudeAskTab(rows[it]) }
     } else if (claudePermissionFooterAtBottom(text)) {

@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Select Model and Effort
+options: GPT-6.2-Sol (current) | GPT-6.2-Astra | GPT-6.1 Terra | GPT-6.1-Sol | GPT-6-Astra | GPT-6-Sol | GPT-6-Luna | GPT-5.6-Sol
+source: Real Codex CLI 0.172.0 /model picker capture at 134x47.

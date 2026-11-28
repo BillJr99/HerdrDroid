@@ -21,8 +21,14 @@ internal const val TALL_DIALOG_MAX_LINES = 2000
  * rule) is ever taken for one (2.2.7 review).
  */
 internal const val TALL_DIALOG_MARK = "\u2060"
-private const val VERIFIED_TALL_ASK_MARK = "\u2060\u2060\u2060\u2060"
+private val VERIFIED_TALL_ASK_MARK = "\u2060\u2060\u2060\u2060${java.util.UUID.randomUUID()}"
 private const val TALL_ASK_MARK = "\u2060\u2060"
+
+internal fun sanitizeLivePaneText(text: String): String =
+    text.lines().filterNot { line ->
+        val t = line.trim()
+        t.isNotEmpty() && t.all { it == '\u2060' }
+    }.joinToString("\n")
 
 internal fun rebuiltClaudeAsk(text: String): Prompt? =
     when (text.substringBefore('\n')) {
@@ -32,6 +38,7 @@ internal fun rebuiltClaudeAsk(text: String): Prompt? =
             val body = text.substringAfter('\n')
             claudeGutteredTabAsk(body, recovered = true)?.takeUnless { it.terminalReview }
                 ?.copy(recoveredClaudeAsk = true, approvalIdentity = body)
+                ?: claudeRecoveredSubmitReview(body)
         }
         else -> null
     }
@@ -53,7 +60,17 @@ internal fun claudeDialogWindow(rows: List<String>, agent: String?): List<String
 
 private val CLAUDE_FIRST_ASK_OPTION = Regex("""^\s*[❯›]?\s*1[.)]\s+\S.*$""")
 
-private fun screenRows(s: String) = stripAnsi(s).lines().map { it.replace("\r", "").trimEnd() }.dropLastWhile { it.isBlank() }
+private fun screenRows(s: String) = sanitizeLivePaneText(stripAnsi(s)).lines()
+    .map { it.replace("\r", "").trimEnd() }
+    .dropLastWhile { it.isBlank() }
+
+private fun recoveredAskFocusSafe(card: Prompt, visible: List<String>, body: List<String>, visibleStart: Int): Boolean {
+    val selected = card.selected ?: return false
+    if (visible.any { it.startsWith("❯ $selected. ") || it.startsWith("› $selected. ") }) return true
+    if (card.shownParts().tabs.any { it.current && it.submit } || selected != "1") return false
+    if (visible.any { it.startsWith("❯ ") || it.startsWith("› ") }) return false
+    return body.take(visibleStart).any { it.startsWith("❯ 1. ") || it.startsWith("› 1. ") }
+}
 
 /**
  * [screen] (a read whose Claude dialog has its top off) completed from [history] (a deeper recent
@@ -70,17 +87,19 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
     val k = minOf(3, b.size, start)
     if (k >= 2 && d.subList(start - k, start) == b.subList(0, k)) return null
     if (base.terminalReview) {
-        val startTab = (start - 1 downTo 0).firstOrNull { claudeAskTab(d[it]) || claudeAskFooter(d[it]) }
+        val startTab = (start - 1 downTo 0).firstOrNull { claudeAskTab(d[it]) || claudeAskFooterAt(d, it) }
             ?.takeIf { claudeAskTab(d[it]) } ?: return null
         val body = d.drop(startTab)
-        if (body.size > TALL_DIALOG_MAX_LINES || body.dropLast(1).any { claudeAskFooter(it) }) return null
-        // The full native frame must parse, and its highlight must still be visible.
+        val bodyFooter = claudeAskFooterStart(body)
+        val footerLimit = if (bodyFooter >= 0) bodyFooter else body.size
+        if (body.size > TALL_DIALOG_MAX_LINES || (0 until footerLimit).any { claudeAskFooterAt(body, it) }) return null
         val verified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
         val card = rebuiltClaudeAsk(verified)
-        if (card != null && b.any { it.startsWith("❯ ${card.selected}. ") || it.startsWith("› ${card.selected}. ") })
+        if (card != null && recoveredAskFocusSafe(card, b, body, start - startTab))
             return verified
         // The earlier rows must contain the first option of this dialog, not a stray tab label.
-        val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.dropLast(1)
+        if (bodyFooter < 0) return null
+        val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.take(bodyFooter)
             else d.subList(startTab + 1, start)
         if (leadingOptions.none { CLAUDE_FIRST_ASK_OPTION.matches(it) }) return null
         val candidate = (listOf(TALL_ASK_MARK) + body).joinToString("\n")

@@ -60,7 +60,7 @@ class ClaudeRecoveredAskUi2212Test {
         }
         rule.onNodeWithText("opens Terminal", substring = true).assertExists()
         rule.onNodeWithText("Open Terminal to enter a custom answer.", substring = true).assertExists()
-        rule.onNodeWithText("Type something.").performScrollTo().performClick()
+        rule.onNodeWithText("Type your answer").performScrollTo().performClick()
         assertEquals(1, terminalOpened)
     }
 }

@@ -59,6 +59,8 @@ class ClaudeRecoveredAskVm2212Test {
         assertEquals(1, cardChecks)
 
         // Changing live screen mid-history read prevents Questions entry from becoming answerable.
+        vm.questionsFeed.hide()
+        vm.questionsFeed.show()
         sent.clear()
         cardChecks = 0
         var mutated = false
@@ -119,7 +121,10 @@ class ClaudeRecoveredAskVm2212Test {
 
         onSendKeys = {
             frame = tab2Visible
-            recent = tab2History
+            recent = tab2Visible
+        }
+        onRecentForCommand = { cmd ->
+            if (cmd.contains("'--lines' '80'")) tab2Visible else tab2History
         }
         val target = checkNotNull(vm.cardTarget("p1"))
         vm.moveToQuestion(target, shown, 1, "Testing")
@@ -153,6 +158,7 @@ class ClaudeRecoveredAskVm2212Test {
         var frame: String = "Idle"
         var recent: String? = null
         var onRecent: (() -> Unit)? = null
+        var onRecentForCommand: ((String) -> String?)? = null
         var onSendKeys: (() -> Unit)? = null
         val sent = mutableListOf<String>()
         var scrolled = 0
@@ -186,7 +192,7 @@ class ClaudeRecoveredAskVm2212Test {
         fun drainUntil(done: () -> Boolean) {
             val deadline = System.nanoTime() + 5_000_000_000L
             do {
-                shadowOf(Looper.getMainLooper()).idle()
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250))
                 if (done()) return
                 Thread.sleep(1)
             } while (System.nanoTime() < deadline)
@@ -218,7 +224,7 @@ class ClaudeRecoveredAskVm2212Test {
             }
             return when {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$pane}}""")
-                command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> { onRecent?.invoke(); ok(recent ?: frame) }
+                command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> { onRecent?.invoke(); ok(onRecentForCommand?.invoke(command) ?: recent ?: frame) }
                 command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> ok(frame)
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     sent += command.substringAfter("'p1' ").replace("'", "")
