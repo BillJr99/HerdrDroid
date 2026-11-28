@@ -629,14 +629,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     else "Hermes · this pane") + "  ▾"
                 else identity.title,
                 server = vm.current?.name,
-                model = if (identity.known) headerModelText else null,
+                model = if (!live && identity.known) headerModelText else null,
                 modifier = Modifier.weight(1f).padding(start = 10.dp),
                 status = if (vm.link == Link.CONNECTED && identity.known) look(status, pane?.backgroundBusy == true).label else null,
                 statusInk = look(status).ink,
                 compact = keyboardUp,
                 quota = pane?.quotaReading?.takeIf { vm.link == Link.CONNECTED },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
-                onModel = if (pane?.agent != null) ({ choosingModel = true }) else null,
+                onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
                 nameAnchor = {
                     // On Hermes the name opens the Hermes menu: this pane or live chat, your Telegram
                     // conversation, all conversations, a new chat, model and usage.
@@ -703,7 +703,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (pane?.agent != null && vm.hasTranscriptReader(paneId)) {
                         DropdownMenuItem(text = { Text("History") }, onClick = { menu = false; vm.screen = Screen.History(paneId) })
                     }
-                    if (pane?.agent != null) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; choosingModel = true })
+                    if (!live && pane?.agent != null) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; choosingModel = true })
                     // 2.2.0: the pane's sessions (switch, or start a new one), and its thinking level.
                     if (!live && com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent) != null)
                         DropdownMenuItem(text = { Text("Sessions…") }, onClick = { menu = false; choosingSession = true })
@@ -729,12 +729,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     })
                     DropdownMenuItem(text = { Text("Export pane screen") }, onClick = { menu = false; exportingScreen = true })
                     DropdownMenuItem(text = { Text("Pane reads…") }, onClick = { menu = false; showingPaneReads = true })
-                    if (backgroundAvailable) DropdownMenuItem(
+                    if (!live && backgroundAvailable) DropdownMenuItem(
                         text = { Text("Background task (Ctrl+B)") },
                         enabled = terminalFrame?.live?.id == paneId,
                         onClick = { menu = false; vm.backgroundTerminalTask(paneId, terminalFrame) },
                     )
-                    if (pane?.agent != null) DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; closingSession = true })
+                    if (!live && pane?.agent != null) DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; closingSession = true })
                     if (structured && vm.transcriptItems.isNotEmpty()) {
                         DropdownMenuItem(text = { Text("Export as Markdown") }, onClick = {
                             menu = false
@@ -826,7 +826,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Text("Checking the live pane…", color = Palette.Muted, fontSize = 12.5.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        if (usageBlocksInput || shownPanel != null) {
+        if (!live && (usageBlocksInput || shownPanel != null)) {
             UsageOverlayBanner(dismissingUsage, btw = usageOverlay?.overlay?.visible?.let { com.billmongan.herdrdroid.herdr.claudeBtwOverlay(it) } != null,
                 panel = usageOverlay?.let { com.billmongan.herdrdroid.herdr.infoPanelOn(it.agent, it.overlay.visible) } ?: shownPanel,
                 agentName = pane?.agentName ?: "The agent", problem = vm.panelCloseProblem(paneId), canClose = usageOverlay != null,
