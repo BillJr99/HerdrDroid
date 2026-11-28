@@ -36,6 +36,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,7 +64,13 @@ internal data class BoardSource(
     val id: String, val label: String, val availability: String? = null, val syncEnabled: Boolean = true,
 )
 
-private data class BoardTab(val label: String, val serverId: String? = null, val isAll: Boolean = false)
+private data class BoardTab(val label: String, val serverId: String? = null, val isAll: Boolean = false) {
+    val selectionKey: String get() = when {
+        isAll -> "all"
+        serverId == null -> "phone"
+        else -> "server:$serverId"
+    }
+}
 private data class BoardSelection(val serverId: String?, val cardId: String)
 
 @Composable
@@ -98,9 +105,9 @@ internal fun BoardScreen(
     val serverIds = destinations.map(BoardSource::id)
     val tabs = listOf(BoardTab("All", isAll = true), BoardTab("Phone only")) +
         servers.map { BoardTab(it.label, it.id) }
-    var tabId by rememberSaveable { mutableStateOf<String?>(null) }
-    var allTabs by rememberSaveable { mutableStateOf(true) }
-    val index = tabs.indexOfFirst { it.serverId == tabId && it.isAll == allTabs }.coerceAtLeast(0)
+    // Earlier builds saved the default Phone view as two values. Start those upgrades on All.
+    var selectionKey by key("board-tab-selection-v2") { rememberSaveable { mutableStateOf(tabs.first().selectionKey) } }
+    val index = tabs.indexOfFirst { it.selectionKey == selectionKey }.coerceAtLeast(0)
     val tab = tabs[index]
     val syncIds = if (tab.isAll) serverIds else serverIds.filter { it == tab.serverId }
     var mineOnly by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +165,7 @@ internal fun BoardScreen(
                 tabs.forEach { target ->
                     Tab(
                         selected = target == tab,
-                        onClick = { tabId = target.serverId; allTabs = target.isAll; detail = null },
+                        onClick = { selectionKey = target.selectionKey; detail = null },
                         modifier = Modifier.testTag(
                             when {
                                 target.isAll -> "board-tab-all"
