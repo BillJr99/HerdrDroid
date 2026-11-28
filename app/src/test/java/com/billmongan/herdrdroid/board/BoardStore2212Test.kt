@@ -380,6 +380,46 @@ class BoardStore2212Test {
         assertEquals(listOf(BoardCommand.Note, BoardCommand.Update), requests)
     }
 
+    @Test fun frozenBoardPausesWritesButCanBeReadAndRetriesTheSameQueueAfterThaw() = runBlocking {
+        var disk: String? = null
+        val store = BoardStore(save = { disk = it })
+        store.connected("one", "store-one")
+        val note = store.queueNote("one", BoardCard(card("Original", oldRev)), "Phone note")
+        val create = store.queueCreate("one", JSONObject().put("title", "Queued card"))
+        val commands = mutableListOf<BoardCommand>()
+        var frozen = true
+        val endpoint = BoardEndpoint { command, request ->
+            commands += command
+            when (command) {
+                BoardCommand.Changes -> JSONObject().put("ok", true).put("rev", liveRev).put("unchanged", true)
+                BoardCommand.Note -> {
+                    assertEquals(note, request.getString("mutation_id"))
+                    if (frozen) JSONObject().put("ok", false).put("error", JSONObject()
+                        .put("code", "frozen").put("message", "The Board is frozen."))
+                    else accepted(card("Original", liveRev))
+                }
+                BoardCommand.Create -> {
+                    assertEquals(create, request.getString("client_id"))
+                    accepted(card("Queued card", liveRev))
+                }
+                else -> error("Unexpected command")
+            }
+        }
+
+        store.flush("one", endpoint)
+        assertTrue(endpoint.changes(oldRev).unchanged)
+        assertEquals(listOf(BoardCommand.Note, BoardCommand.Changes), commands)
+        val restored = BoardStore(load = { disk })
+        val queued = restored.state.value.getValue("one").edits
+        assertEquals(listOf(note, create), queued.map(BoardEdit::token))
+        assertTrue(queued.all { it.issue == null && !it.conflict && !it.attempted })
+
+        frozen = false
+        restored.flush("one", endpoint)
+        assertEquals(listOf(BoardCommand.Note, BoardCommand.Changes, BoardCommand.Note, BoardCommand.Create), commands)
+        assertTrue(restored.state.value.getValue("one").edits.isEmpty())
+    }
+
     private fun accepted(card: JSONObject) = JSONObject().put("ok", true).put("rev", liveRev).put("card", card)
 
     private fun card(title: String, rev: String = liveRev) = JSONObject()

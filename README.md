@@ -203,7 +203,8 @@ not imported.
   edits and notes wait on the phone and go to that board when it reconnects. If a server
   edit conflicts with a queued edit, inspect both values and choose what to keep. A
   pending edit is tied to its original board and card. If a card is removed and its ID is reused,
-  the original edit can be reviewed and discarded.
+  the original edit can be reviewed and discarded. During board maintenance, reads stay
+  available and writes wait in the queue for the next refresh after the board is thawed.
 
 Board reads and edits use the existing SSH connection and do not use a model or type
 anything into an agent pane.
