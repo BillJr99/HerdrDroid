@@ -37,6 +37,7 @@ class HermesExternalPrompt2212UiTest {
 
         rule.onNodeWithText("Always allow").performClick()
         rule.onNodeWithText("Always allow this approval?").assertExists()
+        rule.onNodeWithText("permanent allowlist", substring = true).assertExists()
         rule.onNodeWithText("Cancel").performClick()
         rule.runOnIdle { assertEquals(listOf("once" to false, "deny" to false, "session" to true), answers) }
         rule.onNodeWithText("Always allow").performClick()
