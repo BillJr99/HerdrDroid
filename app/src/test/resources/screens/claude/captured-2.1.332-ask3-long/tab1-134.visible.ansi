@@ -1,0 +1,21 @@
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Storage  [0m☐ Testing  ☐ Deploy  ✔ Submit  →
+
+[0m[2m│ [0m[1m[38;2;255;255;255mWhere should this project keep its persistent data? The choice affects cost, portability, and how much setup you will do later.[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mLocal SQLite file[0m
+     [0m[38;2;153;153;153mStores everything in one file inside the project directory. Setup takes almost no time and nothing needs to be running, so [0m
+     [0m[38;2;153;153;153mbacking up and moving the data is simple. The downside is weak handling of concurrent writes and no access from other machines [0m
+     [0m[38;2;153;153;153mwithout extra work.[0m
+  [0m[38;2;153;153;153m2. [0mHosted Postgres
+     [0m[38;2;153;153;153mRuns a managed database server that many users and services can reach at once. It scales well, supports strong transactions, and[0m
+     [0m[38;2;153;153;153msurvives machine failures, but it adds a monthly cost, requires credentials and network configuration, and means schema [0m
+     [0m[38;2;153;153;153mmigrations must be managed carefully.[0m
+  [0m[38;2;153;153;153m3. [0mPlain JSON files
+     [0m[38;2;153;153;153mKeeps records as human-readable JSON files that git can diff and you can edit by hand. It needs no dependencies, but slows as [0m
+     [0m[38;2;153;153;153mdata grows and offers no protection against two processes writing the same file, so locking must be added by hand.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m
