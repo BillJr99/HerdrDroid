@@ -5285,6 +5285,7 @@ class AppViewModel internal constructor(
         val source = boardConnections[server]?.takeIf { it.endpoint === endpoint } ?: return
         if (failure is BoardFailure && failure.code == "store_changed") {
             boardConnections[server] = source.copy(endpoint = null)
+            boardProbeRetry[server]?.invalidate(source.identity)
             boardErrors[server] = "The server's board has changed. The saved board and pending edits were kept on this device."
         } else boardErrors[server] = message
     }
@@ -5306,7 +5307,8 @@ class AppViewModel internal constructor(
             val endpoint = readyBoardEndpoint(server) ?: return@withLock
             boardRefreshing[server] = true
             try {
-                boardStore.flush(server, endpoint)
+                boardStore.flush(server, endpoint) { readyBoardEndpoint(server) === endpoint }
+                if (readyBoardEndpoint(server) !== endpoint) return@withLock
                 if (read && screen == Screen.Board && inFront && !locked) {
                     val cached = boardStore.state.value[server]
                     val delta = cached?.takeIf { it.loaded }?.let { endpoint.changes(it.rev) }

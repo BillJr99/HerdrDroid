@@ -32,4 +32,15 @@ class BoardProbeRetry2212Test {
         assertFalse(retry.due(new, 3L, manual = false))
         assertTrue(retry.due(new, 3L, manual = true))
     }
+
+    @Test fun storeReplacementReopensDiscoveryOnlyForTheCurrentConnection() {
+        val retry = BoardProbeRetry()
+        val connection = Any()
+        assertTrue(retry.due(connection, 0L, manual = false))
+        retry.record(connection, 0L, success = true)
+        retry.invalidate(Any())
+        assertFalse(retry.due(connection, 1L, manual = false))
+        retry.invalidate(connection)
+        assertTrue(retry.due(connection, 1L, manual = false))
+    }
 }

@@ -26,4 +26,11 @@ internal class BoardProbeRetry {
             failures = (failures + 1).coerceAtMost(4)
         }
     }
+
+    fun invalidate(identity: Any) {
+        if (connection !== identity) return
+        failures = 0
+        nextAt = 0L
+        finished = false
+    }
 }
