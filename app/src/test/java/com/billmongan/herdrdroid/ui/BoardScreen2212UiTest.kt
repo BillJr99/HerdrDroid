@@ -30,12 +30,13 @@ class BoardScreen2212UiTest {
         val refreshes = mutableListOf<List<String>>()
         val first = card("sketch", "Sketch layout", "doing")
         val second = card("review", "Review layout", "review")
+        val done = card("complete", "Build layout", "done")
         rule.setContent {
             BoardScreen(
                 servers = listOf(BoardSource("one", "First"), BoardSource("two", "Second")),
                 state = mapOf(
                     "one" to BoardServer("first-store", cards = mapOf(first.id to first)),
-                    "two" to BoardServer("second-store", cards = mapOf(second.id to second)),
+                    "two" to BoardServer("second-store", cards = mapOf(second.id to second, done.id to done)),
                 ),
                 onMenu = {}, onBack = {}, onRefresh = { refreshes += it },
                 onDetail = { _, _ -> null }, onCreate = { _, _ -> },
@@ -53,6 +54,14 @@ class BoardScreen2212UiTest {
         rule.onNodeWithText(second.title).assertExists()
         rule.onNodeWithTag("board-list").performTouchInput { swipeDown() }
         rule.runOnIdle { assertEquals(listOf(setOf("one", "two"), setOf("two")), refreshes.map { it.toSet() }) }
+
+        rule.onNodeWithTag("board-status-filter").performClick()
+        rule.onNodeWithText("Doing").performClick()
+        rule.onNodeWithText(done.title).assertDoesNotExist()
+        rule.onNodeWithTag("board-status-filter").performClick()
+        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText(second.title).assertDoesNotExist()
+        rule.onNodeWithText(done.title).assertExists()
     }
 
     @Test fun tappingADependentOpensItsDetailOnTheSameBoard() {
@@ -66,7 +75,7 @@ class BoardScreen2212UiTest {
         )
         rule.setContent {
             BoardScreen(
-                servers = listOf(BoardSource("one", "First")),
+                servers = listOf(BoardSource("one", "First", online = true)),
                 state = mapOf("one" to BoardServer("first-store", cards = mapOf(primary.id to primary))),
                 onMenu = {}, onBack = {}, onRefresh = {},
                 onDetail = { server, id ->
