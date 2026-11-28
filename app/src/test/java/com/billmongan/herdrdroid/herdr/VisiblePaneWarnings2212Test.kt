@@ -71,7 +71,7 @@ class NeedsYou2212Test {
             Triple("grok", "trust", Status.IDLE) to listOf("134", "60"),
             Triple("kiro", "trust", Status.IDLE) to listOf("134", "60"),
             Triple("agy", "file-access", Status.DONE) to listOf("134", "60", "60x21"),
-            Triple("copilot", "hook-permission", Status.WORKING) to listOf("60x21"),
+            Triple("copilot", "hook-permission", Status.WORKING) to listOf("134", "60", "60x21"),
             Triple("pi", "gate", Status.WORKING) to listOf("134", "60", "60x21"),
             Triple("opencode", "question-tab1", Status.DONE) to listOf("60x21"),
         )
@@ -85,6 +85,18 @@ class NeedsYou2212Test {
             assertNotNull(screenWakeRegex(agent))
             assertEquals(pane, markScreenNeedsYou(listOf(pane), mapOf(pane.id to "Ordinary chat output")).single())
         }
+    }
+
+    @Test fun aCompleteOpenCodeFormUsesItsNativeParserBeforeClippedFallback() {
+        for (width in listOf("134", "60")) {
+            assertTrue(!hasOpenCodeClippedForm(capture2212("opencode-question-tab1-$width")))
+        }
+        assertTrue(hasOpenCodeClippedForm(capture2212("opencode-question-tab1-60x21")))
+    }
+
+    @Test fun staleGrokPlanScrolledAboveNewOutputDoesNotPromoteThePane() {
+        val screen = capture2212("grok-plan-approval-60") + "\nNew conversation output"
+        assertNull(extraScreenNeedsYouReason(screen, "grok"))
     }
 
     @Test fun aProbeDoesNotPromoteNewHarnessStates() {

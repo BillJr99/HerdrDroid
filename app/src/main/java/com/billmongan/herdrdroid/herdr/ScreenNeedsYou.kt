@@ -18,14 +18,16 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
     val rows = stripAnsi(screen).trimEnd().lines().takeLast(45)
     val lower = rows.takeLast(22)
     val text = lower.joinToString(" ")
+    val last = lower.lastOrNull { it.isNotBlank() }.orEmpty().trim()
     return when (agent) {
         "grok" -> when {
-            lower.any { GROK_PLAN.matches(it.trim()) } &&
+            GROK_PLAN.matches(last) &&
                 lower.any { it.trim() == "◆ Waiting for plan approval" } &&
                 lower.any { it.contains("a approve") && it.contains("s request changes") } ->
                 "a plan approval is open"
-            lower.filter(String::isNotBlank).takeLast(8).any { GROK_TRUST_YES.matches(it.trim()) } &&
-                lower.any { GROK_TRUST_NO.matches(it.trim()) } &&
+            GROK_BUILD.matches(last) && lower.filter(String::isNotBlank).takeLast(3).let { tail ->
+                tail.size == 3 && GROK_TRUST_YES.matches(tail[0].trim()) && GROK_TRUST_NO.matches(tail[1].trim())
+            } &&
                 rows.any { it.trim() == "Do you trust the contents of this directory?" } ->
                 "a folder trust dialog is open"
             else -> null
@@ -34,7 +36,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             ?: agyClippedShellCommand(screen)?.let { "a shell approval is open" }
         "kiro" -> "a workspace trust dialog is open".takeIf {
             lower.any { KIRO_TRUST_YES.matches(it.trim()) } && lower.any { KIRO_TRUST_NO.matches(it.trim()) } &&
-                lower.any { it.contains("esc to exit") && it.contains("to navigate") }
+                lower.takeLast(7).any { it.contains("esc to exit") && it.contains("to navigate") }
         }
         "copilot" -> "a hook permission dialog is open".takeIf {
             rows.any { it.contains("Hook permission request") } && "Do you want to allow this tool call?" in text &&
@@ -53,11 +55,13 @@ internal fun hasOpenCodeClippedForm(screen: String): Boolean {
     val rows = stripAnsi(screen).trimEnd().lines().takeLast(28)
     val body = rows.takeLastWhile { it.trimStart().startsWith("┃") }.map { it.trimStart().removePrefix("┃").trim() }
     return body.any { it == "Questions" } && body.any { OPENCODE_TAB.matches(it) } &&
-        body.any { OPENCODE_CHOICE.matches(it) } && body.lastOrNull().orEmpty().isBlank()
+        body.any { OPENCODE_CHOICE.matches(it) } && body.none { it.contains("esc dismiss") } &&
+        body.lastOrNull().orEmpty().isBlank()
 }
 
 private val GROK_PLAN = Regex("""c:comment\s*[│|]\s*y:copy plan\s*[│|]\s*a:approve(?:\s*[│|]\s*q:quit plan(?:\s*[│|].*)?)?""")
 private val GROK_TRUST_YES = Regex("""Yes, proceed\s+y""")
+private val GROK_BUILD = Regex("""Grok Build\s+\S+\s+\[stable]""")
 private val GROK_TRUST_NO = Regex("""No, quit\s+n""")
 private val KIRO_TRUST_YES = Regex("""(?:❯\s*)?Trust, continue""")
 private val KIRO_TRUST_NO = Regex("""(?:❯\s*)?Don't trust, exit""")
