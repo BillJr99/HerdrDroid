@@ -53,6 +53,7 @@ import com.billmongan.herdrdroid.board.string
 import com.billmongan.herdrdroid.board.stringArray
 import com.billmongan.herdrdroid.board.strings
 import java.text.DateFormat
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class BoardSource(
@@ -92,9 +93,9 @@ internal fun BoardScreen(
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
     var selectingServer by remember { mutableStateOf(false) }
-    var selection by remember { mutableStateOf<BoardSelection?>(null) }
+    var navigation by remember { mutableStateOf(emptyList<BoardSelection>()) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
-    val active = selection
+    val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
     val ids = sources.map { it.id }
     val index = (servers.indexOfFirst { it.id == tab } + 1)
@@ -103,17 +104,24 @@ internal fun BoardScreen(
     val online = active?.let { target -> servers.firstOrNull { it.id == target.server }?.online } == true
     var detail by remember(active) { mutableStateOf<BoardDetail?>(null) }
     LaunchedEffect(active, cached?.rev, online) {
-        if (active != null && online) detail = onDetail(active.server, active.id)
+        if (active != null && online) {
+            val refreshed = onDetail(active.server, active.id)
+            if (refreshed != null || cached == null) detail = refreshed
+        }
     }
-    val card = if (online) detail?.card ?: cached else cached ?: detail?.card
-    fun back() { if (selection != null) selection = null else onBack() }
+    val card = detail?.card?.takeIf { cached == null || it.rev == cached.rev } ?: cached
+    fun back() {
+        if (navigation.isEmpty()) onBack() else navigation = navigation.dropLast(1)
+    }
     BackHandler(enabled = handleBack, onBack = ::back)
 
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Open menu", tint = Palette.Muted) }
             Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (active != null) TextButton(onClick = ::back) { Text("Back to boards") }
+            if (active != null) TextButton(onClick = ::back) {
+                Text(if (navigation.size > 1) "Back to card" else "Back to boards")
+            }
             else {
                 if (servers.isNotEmpty()) {
                     TextButton(onClick = {
@@ -137,7 +145,10 @@ internal fun BoardScreen(
         if (active != null) {
             BoardCardDetail(
                 card = card, detail = detail, board = selectedBoard, online = online, id = active.id,
-                onOpen = { selection = BoardSelection(active.server, it) },
+                onOpen = { id ->
+                    val destination = BoardSelection(active.server, id)
+                    if (destination != active) navigation = navigation + destination
+                },
                 onEdit = { editor = BoardEditor(active.server, it) },
                 onNote = { onNote(active.server, active.id, it) },
                 onResolve = { token, keep -> onResolve(active.server, token, keep) },
@@ -185,7 +196,7 @@ internal fun BoardScreen(
                             .sortedWith(compareBy<BoardCard> { boardStatuses.indexOf(it.status) }.thenBy { it.title.lowercase() })
                         if (cards.isEmpty()) item { BoardText("No cards in this view.") }
                         items(cards, key = { source.id + ":card:" + it.id }) { row ->
-                            Column(Modifier.fillMaxWidth().clickable { selection = BoardSelection(source.id, row.id) }) {
+                            Column(Modifier.fillMaxWidth().clickable { navigation = listOf(BoardSelection(source.id, row.id)) }) {
                                 BoardText(row.title, bold = true)
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(statusLabel(row.status), color = statusColor(row.status))
@@ -218,6 +229,9 @@ private fun BoardCardDetail(
 ) {
     var addingNote by remember(id) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
+        items(board?.edits.orEmpty().filter { it.id == id }, key = { it.token }) { edit ->
+            PendingBoardEdit(edit) { keep -> onResolve(edit.token, keep) }
+        }
         if (card == null) item { BoardText("This card is unavailable.") }
         else {
             item {
@@ -249,7 +263,10 @@ private fun BoardCardDetail(
                 TextButton(onClick = { onOpen(target.key) }) { Text(target.value.ifBlank { target.key }) }
             }
             item { BoardText("Notes", bold = true) }
-            items(card.notes.ifEmpty { listOfNotNull(card.data.optJSONObject("last_note")) }) { note ->
+            val notes = card.notes.ifEmpty { detail?.card?.notes.orEmpty() }
+            val lastNote = card.data.optJSONObject("last_note")
+            val visibleNotes = if (lastNote != null && notes.none { it.similar(lastNote) }) notes + lastNote else notes
+            items(visibleNotes) { note ->
                 BoardText(listOfNotNull(note.string("at"), note.string("by")).joinToString(" · "))
                 BoardText(note.string("text").orEmpty())
             }
@@ -258,9 +275,6 @@ private fun BoardCardDetail(
                 BoardText(listOfNotNull(entry.string("at"), entry.string("subject")).joinToString(" · "))
             }
             if (detail == null) item { BoardText("Connect to read the full history.") }
-        }
-        items(board?.edits.orEmpty().filter { it.id == id }) { edit ->
-            PendingBoardEdit(edit) { keep -> onResolve(edit.token, keep) }
         }
     }
     if (addingNote) {
@@ -280,10 +294,11 @@ private fun PendingBoardEdit(edit: BoardEdit, onResolve: (Boolean) -> Unit) {
         BoardText(if (edit.conflict) "Conflicting edit" else edit.issue ?: "Queued change", bold = true)
         if (edit.issue != null) {
             if (edit.conflict) BoardText(edit.issue)
-            BoardText("Phone: ${edit.fields}")
-            edit.current?.let { current ->
-                val keys = edit.fields.keys().asSequence().toList()
-                for (key in keys) BoardText("Server ${fieldLabel(key)}: ${current.data.opt(key) ?: ""}")
+            for (key in edit.fields.keys().asSequence().sorted()) {
+                val label = fieldLabel(key)
+                BoardText("Phone $label: ${edit.fields.displayField(key)}")
+                edit.current?.let { BoardText("Server $label: ${it.data.displayField(key)}") }
+                edit.base?.let { BoardText("Original $label: ${it.data.displayField(key)}") }
             }
             Row {
                 TextButton(onClick = { onResolve(false) }) { Text("Discard change") }
@@ -294,6 +309,16 @@ private fun PendingBoardEdit(edit: BoardEdit, onResolve: (Boolean) -> Unit) {
             edit.fields.string("title")?.let { BoardText(it) }
         }
     }
+}
+
+private fun JSONObject.similar(other: JSONObject) =
+    listOf("at", "by", "text").all { string(it) == other.string(it) }
+
+private fun JSONObject.displayField(key: String): String = when (val value = opt(key)) {
+    null, JSONObject.NULL -> "(empty)"
+    is JSONArray -> (0 until value.length()).joinToString(", ") { value.optString(it) }.ifBlank { "(empty)" }
+    is String -> value.ifBlank { "(empty)" }
+    else -> value.toString()
 }
 
 @Composable
