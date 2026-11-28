@@ -395,7 +395,9 @@ class HermesChat internal constructor(
     private fun listenToFrames() {
         listen?.cancel()
         listen = scope.launch {
-            gw.frames.collect { f -> runCatching { onFrame(f) } }
+            gw.frames.collect { frame ->
+                if (gw.acceptsFrame(frame)) runCatching { onFrame(frame) }
+            }
         }
     }
 
