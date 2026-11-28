@@ -75,6 +75,8 @@ import com.billmongan.herdrdroid.herdr.paneWarningCount
 import com.billmongan.herdrdroid.herdr.hasVisiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.visiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.paneWarningGuidance
+import com.billmongan.herdrdroid.herdr.canSubmitWarningLogin
+import com.billmongan.herdrdroid.herdr.DeliveryUncertain
 import com.billmongan.herdrdroid.herdr.footerModel
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.codexHooksBrowserPassive
@@ -2207,6 +2209,7 @@ class AppViewModel internal constructor(
 
     data class PaneWarningDetail(
         val text: String, val canDiagnose: Boolean, val actionLabel: String? = null, val actionGuidance: String? = null,
+        val canSubmitLogin: Boolean = false,
     )
     data class PaneWarningReview(
         val paneId: String,
@@ -2265,7 +2268,8 @@ class AppViewModel internal constructor(
             val hidden = warningDismissals[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()
             val details = reading?.texts.orEmpty().filterNot { it in hidden }.map { text ->
                 val guide = paneWarningGuidance(target.pane.agent, text)
-                PaneWarningDetail(text, false, guide?.label, guide?.instruction)
+                PaneWarningDetail(text, false, guide?.label, guide?.instruction,
+                    canSubmitLogin = canSubmitWarningLogin(target.pane.agent, text))
             }
             warningRestart = null
             warningReview = ReviewedWarnings(target, PaneWarningReview(
@@ -2313,6 +2317,48 @@ class AppViewModel internal constructor(
                 throw c
             } catch (_: Exception) {
                 show(PaneWarningReview(paneId, issue = "The warning panel could not be read. Open it in Terminal."))
+            } finally {
+                release()
+            }
+        }
+    }
+
+    fun runPaneWarningLogin(paneId: String, warning: String) = runPaneWarningLogin(paneId, warning) { target, allowed ->
+        target.client.submitWarningLogin(target.pane, warning, target.connection, allowed)
+    }
+
+    internal fun runPaneWarningLogin(
+        paneId: String, warning: String, submit: suspend (CardTarget, () -> Boolean) -> Boolean,
+    ) {
+        val reviewed = warningReview ?: return
+        val target = reviewed.target
+        if (target.pane.id != paneId || reviewed.review.warnings.none { it.text == warning && it.canSubmitLogin }) return
+        val key = target.server to paneId
+        fun allowed() = foreground && warningReview === reviewed && target.isCurrent(target.client) &&
+            terminalLaneClear(target.server, paneId) && !writeGate.isClosing(key)
+        fun report(issue: String) {
+            if (warningReview === reviewed && target.isCurrent(target.client))
+                warningReview = reviewed.copy(review = reviewed.review.copy(issue = issue))
+        }
+        if (!allowed()) return
+        val release = paneDispatch.tryAcquire(key)
+        if (release == null) {
+            report("The pane is busy. Try again when it is idle.")
+            return
+        }
+        warningPanelRead = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                if (submit(target, ::allowed)) {
+                    if (warningReview === reviewed) closePaneWarnings()
+                } else {
+                    report("The warning or composer could not be verified. Run /login in Terminal when ready.")
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: DeliveryUncertain) {
+                report("The login command may have gone through. Check Terminal before trying again.")
+            } catch (_: Exception) {
+                report("The pane could not be checked. Open Terminal to review the warning.")
             } finally {
                 release()
             }
@@ -2382,8 +2428,8 @@ class AppViewModel internal constructor(
                         val viewport = client.readStyledViewport(id, connection, timeoutSeconds = 2)
                         val texts = if (hasVisiblePaneWarnings(expected.agent))
                             visiblePaneWarnings(expected.agent, viewport) else null
-                        val count = texts?.size?.takeIf { it > 0 }
-                            ?: paneWarningCount(expected.agent, viewport) ?: return@withTimeoutOrNull
+                        val count = (if (texts == null) paneWarningCount(expected.agent, viewport) else texts.size)
+                            ?.takeIf { it > 0 } ?: return@withTimeoutOrNull
                         val (after, afterDigest) = client.cardPaneGuarded(id, connection) ?: return@withTimeoutOrNull
                         if (digest == afterDigest && after.sameCardOccupant(expected)) {
                             readings[id] = WarningReading(after, count, android.os.SystemClock.elapsedRealtime(), texts)

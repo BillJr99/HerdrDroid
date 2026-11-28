@@ -1018,6 +1018,24 @@ class Herdr internal constructor(
         return false
     }
 
+    /** Start Claude's login flow only from the live warning and a guarded empty composer. */
+    internal suspend fun submitWarningLogin(pane: Pane, warning: String, connection: Any, allowed: () -> Boolean): Boolean {
+        if (core || !allowed()) return false
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return false
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant != afterOccupant || !sameOccupant(live, after) ||
+            !warningLoginAllowed(after, viewport, warning) || !allowed()) return false
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val send = cmd("pane", "run", pane.id, "/login")
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+            throw DeliveryUncertain("The login command may have gone through.")
+        return false
+    }
+
     /** Called only from a user tap while the caller holds the pane's dispatch lane. */
     internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean): PaneWarningResult {
         if (core) return PaneWarningResult.Unavailable("Open in terminal to read.")

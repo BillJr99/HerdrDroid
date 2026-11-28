@@ -25,4 +25,4 @@
  ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  esc to exit · ↑↓ to navigate · ↵ to select
 
- /work/fixture
+ Revoke later by removing workspaceTrusted from /work/fixture/permissions.yaml

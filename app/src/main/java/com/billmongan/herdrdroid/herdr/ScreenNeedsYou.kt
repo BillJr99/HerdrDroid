@@ -34,10 +34,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
         }
         "agy" -> agyFileAccess(screen)?.let { "a file access approval is open" }
             ?: agyClippedShellCommand(screen)?.let { "a shell approval is open" }
-        "kiro" -> "a workspace trust dialog is open".takeIf {
-            lower.any { KIRO_TRUST_YES.matches(it.trim()) } && lower.any { KIRO_TRUST_NO.matches(it.trim()) } &&
-                lower.takeLast(7).any { it.contains("esc to exit") && it.contains("to navigate") }
-        }
+        "kiro" -> "a workspace trust dialog is open".takeIf { hasCurrentKiroTrust(lower) }
         "copilot" -> "a hook permission dialog is open".takeIf {
             rows.any { it.contains("Hook permission request") } && "Do you want to allow this tool call?" in text &&
                 "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = agent) != null
@@ -59,10 +56,22 @@ internal fun hasOpenCodeClippedForm(screen: String): Boolean {
         body.lastOrNull().orEmpty().isBlank()
 }
 
+private fun hasCurrentKiroTrust(rows: List<String>): Boolean {
+    val body = rows.map(String::trim).filter(String::isNotEmpty)
+    val footer = body.indexOfLast { KIRO_TRUST_FOOTER.matches(it) }
+    if (footer < 3 || !KIRO_TRUST_YES.matches(body[footer - 3]) ||
+        !KIRO_TRUST_NO.matches(body[footer - 2]) || !body[footer - 1].all { it == '─' }) return false
+    val after = body.drop(footer + 1)
+    return after.isEmpty() || (after.size <= 4 && after.first().startsWith("Revoke later by removing ") &&
+        after.last().endsWith(".yaml") && after.drop(1).all { KIRO_TRUST_PATH_FRAGMENT.matches(it) })
+}
+
 private val GROK_PLAN = Regex("""c:comment\s*[│|]\s*y:copy plan\s*[│|]\s*a:approve(?:\s*[│|]\s*q:quit plan(?:\s*[│|].*)?)?""")
 private val GROK_TRUST_YES = Regex("""Yes, proceed\s+y""")
 private val GROK_BUILD = Regex("""Grok Build\s+\S+\s+\[stable]""")
 private val GROK_TRUST_NO = Regex("""No, quit\s+n""")
+private val KIRO_TRUST_FOOTER = Regex("""esc to exit · ↑↓ to navigate · ↵ to select""")
+private val KIRO_TRUST_PATH_FRAGMENT = Regex("""[A-Za-z0-9_./~%+\-]+""")
 private val KIRO_TRUST_YES = Regex("""(?:❯\s*)?Trust, continue""")
 private val KIRO_TRUST_NO = Regex("""(?:❯\s*)?Don't trust, exit""")
 private val OPENCODE_TAB = Regex(""".+\s{2,}Submit""")

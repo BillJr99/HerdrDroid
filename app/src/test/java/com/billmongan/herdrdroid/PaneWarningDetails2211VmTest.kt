@@ -70,6 +70,22 @@ class PaneWarningDetails2211VmTest {
     }
 
     @Test
+    fun warningLoginOnlyInvokesTheReviewedWarningAndLosesPermissionOnOccupantChange() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        vm.runPaneWarningLogin(pane.id, "Unrecognized") { _, _ -> error("Wrong warning reached submit") }
+        vm.runPaneWarningLogin(pane.id, warning) { _, allowed ->
+            assertTrue(allowed())
+            replaceOccupant()
+            assertFalse(allowed())
+            false
+        }
+        assertNull(vm.paneWarningReview)
+    }
+
+    @Test
     fun diagnosticRestartGuidanceRequiresAConfirmationAndCurrentOccupant() = fixture {
         show(diagnostic, generic)
         assertFalse(vm.confirmWarningRestart())
