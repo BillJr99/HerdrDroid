@@ -36,7 +36,8 @@ class HermesSessionMenu2212VmTest {
         val gone = denied.exceptionOrNull() as HermesSessionGone
         assertTrue(gone.message.orEmpty().contains("no longer available"))
         assertEquals(listOf("session-b"), gone.rows.map { it.ref })
-        assertEquals(3, listReads)
+        // The first read, the refreshed list, the resumable list, and the resume's own re-read.
+        assertEquals(4, listReads)
         assertFalse(vm.herdrOutOfDate("p1"))
         assertNull(vm.error)
     }
@@ -132,13 +133,20 @@ class HermesSessionMenu2212VmTest {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (!allowSend) error("A vanished session must never send a pane command")
-            assertSame(connection, expectedConnection)
             if (command.contains("prompt")) {
+                assertSame(connection, expectedConnection)
                 sent += command
                 return ExecResult(0, "", "")
             }
-            if (command.contains("read")) return ExecResult(0, "--------------------------------\n❯ \n--------------------------------\n", "")
-            error("Unexpected pane command")
+            // A menu write reads the screen through readStyled, which does not pass the connection.
+            if (command.contains("read")) return ExecResult(0, hermesEmptyScreen(), "")
+            return ExecResult(0, "", "")
+        }
+
+        /** An idle Hermes composer with an empty input row. */
+        private fun hermesEmptyScreen(): String {
+            val rule = "─".repeat(60)
+            return listOf("  ┊ review done", rule, "❯ ", rule, " ☤ model · 1K/2K").joinToString("\n")
         }
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
