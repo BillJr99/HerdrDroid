@@ -697,7 +697,7 @@ To keep a new test class safe:
 ### 2.2.12
 
 - **Board plugin.** Browse and edit each server's git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
-- **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Open **Gateway conversations** from **Sessions**, or choose a conversation from the Hermes title menu. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
+- **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
 
 ### 2.2.11
 

@@ -68,7 +68,10 @@ import com.billmongan.herdrdroid.transcript.rowsOf
 @Composable
 fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier, onReturnToPane: () -> Unit) {
     val chat = vm.hermesChat() ?: return
-    DisposableEffect(chat) { onDispose { chat.returnToPane() } }
+    DisposableEffect(chat) {
+        chat.resumeExternalPolling()
+        onDispose { chat.pauseExternalPolling() }
+    }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -208,11 +211,13 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             ),
             state = state,
             footer = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    chat.asks.forEach { a ->
-                        when (a) {
-                            is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
-                            is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                if (readOnly == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        chat.asks.forEach { a ->
+                            when (a) {
+                                is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
+                                is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                            }
                         }
                     }
                 }
@@ -220,8 +225,12 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             modifier = Modifier.fillMaxSize(),
         ) } }
         if (readOnly != null) {
-            Text(readOnly, color = Palette.Muted, fontSize = 13.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                if (chat.externalStale && chat.items.isNotEmpty()) {
+                    Text("Showing last seen messages (not live).", color = Palette.OrangeInk, fontSize = 12.5.sp)
+                }
+                Text(readOnly, color = Palette.Muted, fontSize = 13.sp)
+            }
         } else Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
             ChatComposer(
                 value = message,
