@@ -313,7 +313,7 @@ internal suspend fun confirmByReads(first: String, firstPrompt: Prompt, agent: S
     }
 }
 
-private val CLAUDE_SINGLE_TAB = Regex("""^☐\s+\S.{0,24}$""")
+private val CLAUDE_SINGLE_TAB = Regex("""^☐\s+(\S.{0,24})$""")
 private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*)$""")
 
 internal fun claudeAskFooter(row: String): Boolean = row.trim().let {
@@ -352,6 +352,27 @@ internal fun claudeAskTab(row: String): Boolean = parseTabBar(row) != null || CL
 private val CLAUDE_TABBED_CHOICE = Regex("""^(❯ |› |  )(\d{1,2})\. (\S.*)$""")
 private val CLAUDE_TABBED_CHECKBOX = Regex("""^\s*[❯›]?\s*\d{1,2}\. \[[ xX✓✔]]""")
 
+/** Join consecutive wrapped Ask question rows into paragraphs so embedded colons do not scramble text. */
+private fun claudeAskQuestionLines(question: List<IndexedValue<String>>): List<QLine> {
+    val paras = mutableListOf<String>()
+    val gaps = mutableListOf<Boolean>()
+    var prevIndex = Int.MIN_VALUE
+    for (row in question) {
+        val line = row.value.removePrefix("│ ").trim()
+        if (line.isEmpty()) continue
+        val bullet = line.first() in "●•◆"
+        val gap = row.index > prevIndex + 1
+        if (paras.isEmpty() || gap || bullet) {
+            paras += line
+            gaps += gap
+        } else {
+            paras[paras.lastIndex] = paras.last() + " " + line
+        }
+        prevIndex = row.index
+    }
+    return paras.zip(gaps) { text, gap -> QLine(text, gapBefore = gap) }
+}
+
 /** The native tabbed Ask layout with a guttered question and the separate Chat action. */
 internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Prompt? {
     val input = withoutClaudeChromeUnderDialog(text).lines()
@@ -359,19 +380,29 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Pro
         .dropLastWhile(String::isBlank)
     val footer = claudeAskFooterStart(window)
     if (footer < 0) return null
-    val bar = (footer - 1 downTo 0).firstOrNull {
-        parseTabBar(window[it]) != null || recovered && CLAUDE_SINGLE_TAB.matches(window[it].trim())
-    } ?: return null
-    val (tabs, inlineQuestion) = parseTabBar(window[bar]) ?: (emptyList<QTab>() to "")
-    if (tabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || tabs.count { it.submit } != 1 || !tabs.last().submit ||
+    val bar = (footer - 1 downTo 0).firstOrNull { claudeAskTab(window[it]) } ?: return null
+    val parsedBar = parseTabBar(window[bar])
+    val singleTitle = if (parsedBar == null) {
+        CLAUDE_SINGLE_TAB.matchEntire(window[bar].trim())?.groupValues?.get(1)?.trim() ?: return null
+    } else null
+    val (parsedTabs, inlineQuestion) = parsedBar ?: (emptyList<QTab>() to "")
+    if (parsedTabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || parsedTabs.count { it.submit } != 1 || !parsedTabs.last().submit ||
         !window[bar].trim().startsWith("←") || !window[bar].trim().endsWith("→"))) return null
+    if (!recovered && parsedTabs.isEmpty() && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
     if (recovered && (bar != 0 || !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim()) ||
-            tabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
+            parsedTabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
     val rows = withoutClaudeAskPreview(window)
     val body = rows.subList(bar + 1, footer - if (recovered) 1 else 0).withIndex().filter { it.value.isNotBlank() }
+    if (!recovered && parsedTabs.isEmpty() && body.firstOrNull()?.value?.startsWith("│ ") == true) {
+        val gutterRows = body.takeWhile { it.value.startsWith("│") }
+        if (gutterRows.any {
+                it.value.trim() == "│" || it.value.removePrefix("│ ").trimStart().startsWith("```") ||
+                    it.value.startsWith("│     ")
+            }) return null
+    }
     val question = if (body.firstOrNull()?.value?.startsWith("│ ") == true) {
         body.takeWhile { it.value.startsWith("│ ") }
-    } else if (recovered && tabs.isEmpty()) {
+    } else if (parsedTabs.isEmpty()) {
         body.takeWhile {
             !CLAUDE_TABBED_CHOICE.matches(it.value) && !CLAUDE_DIALOG_TOP_RULE.matches(it.value) &&
                 !CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) && !CLAUDE_CLIPPED_ACTION.matches(it.value) &&
@@ -387,15 +418,16 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Pro
         options.take(rule).any { CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) ||
             CLAUDE_CLIPPED_ACTION.matches(it.value) }) return null
 
-    val lines = question.map { QLine(it.value.removePrefix("│ ").trim()) }
+    val lines = claudeAskQuestionLines(question)
     val title = lines.joinToString(" ") { it.text }.trim()
+    val tabs = if (parsedTabs.isNotEmpty()) parsedTabs else listOf(QTab(singleTitle!!, done = false, current = true))
     val parts = questionParts(lines).copy(tabs = tabs)
     val region = window.subList(bar, window.size)
     fun review() = Prompt(title.ifBlank { "Claude question" }, emptyList(), region = region,
         terminalReview = true, parts = parts, claudeAsk = true)
 
     val menu = options.filterIndexed { i, row -> i != rule && !CLAUDE_SINGLE_DESCRIPTION.matches(row.value) }
-    if (menu.size !in 4..6 || title.isBlank() || tabs.isNotEmpty() && tabs.none { it.current && !it.submit }) return review()
+    if (menu.size !in 4..6 || title.isBlank() || tabs.none { it.current && !it.submit }) return review()
     val matches = menu.map { CLAUDE_TABBED_CHOICE.matchEntire(it.value) ?: return review() }
     val numbers = matches.map { it.groupValues[2].toInt() }
     val labels = matches.map { it.groupValues[3].trimEnd() }
@@ -460,7 +492,7 @@ internal fun claudeGutteredVisibleAsk(text: String): Prompt? {
     if (rule < 0 || rule != options.lastIndex - 1 ||
         options.take(rule).any { CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) ||
             CLAUDE_CLIPPED_ACTION.matches(it.value) }) return null
-    val lines = question.map { QLine(it.value.removePrefix("│ ").trim()) }
+    val lines = claudeAskQuestionLines(question)
     val title = lines.joinToString(" ") { it.text }.trim()
     if (title.firstOrNull()?.isUpperCase() != true || title.lastOrNull() !in setOf('?', '.', ':', '!')) return null
     val menu = options.filterIndexed { i, row -> i != rule && !CLAUDE_SINGLE_DESCRIPTION.matches(row.value) }

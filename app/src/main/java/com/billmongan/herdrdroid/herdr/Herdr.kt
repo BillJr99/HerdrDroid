@@ -105,6 +105,13 @@ fun stripAnsi(s: String): String {
 }
 
 /**
+ * Untrusted terminal read boundary: drop any pre-existing internal [TAB_CURRENT_MARK]
+ * before [stripAnsi] derives a fresh focus mark from genuine ANSI styles.
+ */
+internal fun stripUntrustedAnsi(raw: String): String =
+    stripAnsi(raw.replace(TAB_CURRENT_MARK.toString(), ""))
+
+/**
  * Zero-width word joiner: the current tab of Claude's question bar, kept from a styled read
  * (2.1.1). It draws as nothing, so a screen shown with it looks the same.
  */
@@ -127,7 +134,7 @@ private val GLYPHS = listOf(
 )
 
 /** Pane text as the phone shows it: no ANSI codes, and only glyphs the app's fonts can draw. */
-fun forPhone(s: String): String = GLYPHS.fold(stripAnsi(s)) { acc, (from, to) -> acc.replace(from, to) }
+fun forPhone(s: String): String = GLYPHS.fold(stripUntrustedAnsi(s)) { acc, (from, to) -> acc.replace(from, to) }
 
 /** Every herdr action the app performs, as one command line over SSH. */
 /**
@@ -558,7 +565,7 @@ class Herdr internal constructor(
     }
 
     /** Only the live viewport, with no fallback into old scrollback. */
-    internal suspend fun readCardViewport(id: String, connection: Any, timeoutSeconds: Long = 5): String = stripAnsi(
+    internal suspend fun readCardViewport(id: String, connection: Any, timeoutSeconds: Long = 5): String = stripUntrustedAnsi(
         readStyledViewport(id, connection, timeoutSeconds)
     )
 
@@ -615,7 +622,7 @@ class Herdr internal constructor(
             runNow(visibleSnapshot(paneId, ansi = preserveGlyphs), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs,
         )
 
-    private fun screenText(text: String, preserveGlyphs: Boolean) = if (preserveGlyphs) stripAnsi(text) else forPhone(text)
+    private fun screenText(text: String, preserveGlyphs: Boolean) = if (preserveGlyphs) stripUntrustedAnsi(text) else forPhone(text)
 
     /**
      * 2.2.7, Export pane screen: the visible screen exactly as herdr returns it, plain and then
@@ -643,7 +650,7 @@ class Herdr internal constructor(
     /** Bounded history from the same connection as the live card, without a visible-read fallback. */
     internal suspend fun readCardHistory(paneId: String, lines: Int, connection: Any): String? =
         if (core) null else try {
-            screenText(runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = connection), true)
+            runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = connection)
         } catch (e: HerdrError) {
             if (e.exit == -2) throw e
             null
@@ -5396,6 +5403,13 @@ private fun detectPlainPrompt(text: String, blocked: Boolean, agent: String?, ve
         val finalChoices = if (codexPicker) numbered.map { c ->
             c.copy(label = c.label.split(Regex("""\s{2,}"""), limit = 2).first().trim())
         } else numbered
+        if (codexPicker && below.any { clean(it) in setOf("↓", "↑", "↕") }) {
+            val heading = question ?: "Select Model and Effort"
+            val blocks = listOf(QBlock(QKind.HEADING, heading)) +
+                finalChoices.map { QBlock(QKind.TEXT, "${it.keys}. ${it.label}") } +
+                QBlock(QKind.TEXT, "More models are available in Terminal.")
+            return Prompt(heading, emptyList(), terminalReview = true, parts = QuestionParts(emptyList(), blocks), region = raw)
+        }
         return Prompt(question ?: "Choose an option", finalChoices, selected, escRejects = vibeCard, parts = parts, multi = multi,
             shortcuts = shortcuts && !codexPicker, approvalIdentity = approvalIdentity, claudeCheckboxAction = checkboxAction, topOffScreen = topOff,
             rebuiltTallDialog = rebuiltTall, region = if (topOff || rebuiltTall) raw else null)

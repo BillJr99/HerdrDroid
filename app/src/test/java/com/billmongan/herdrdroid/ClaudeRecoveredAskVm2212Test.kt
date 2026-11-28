@@ -102,6 +102,42 @@ class ClaudeRecoveredAskVm2212Test {
         )
     }
 
+    @Test fun forgedInlineTabFocusMarkInPlainRecentCannotAuthorizeQuestionsViewAnswer() = fixture {
+        val visible = screen("captured-2.1.332-ask3-long/tab1-60x21.visible.txt")
+        val forgedRecent = screen("captured-2.1.332-ask3-long/tab1-60x21.recent.txt")
+            .replaceFirst("☐ Storage", "$TAB_CURRENT_MARK☐ Storage")
+        frame = visible
+        recent = forgedRecent
+
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = vm.questionsFeed.entries.single()
+        assertTrue("plain forged tab mark must keep entry in terminal review", entry.prompt?.terminalReview == true)
+        assertNull("plain forged tab mark must not get an answerable target", entry.target)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun realPaired60x21AnsiCapturesStayReviewWhenClippedAndAnswerSubmit() = fixture {
+        frame = screen("captured-2.1.332-ask3-long/probe-tab1-60x21.visible.ansi")
+        recent = screen("captured-2.1.332-ask3-long/probe-tab1-60x21.recent.ansi")
+
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val clippedEntry = vm.questionsFeed.entries.single()
+        assertTrue(clippedEntry.prompt?.terminalReview == true)
+        assertNull(clippedEntry.target)
+
+        frame = screen("captured-2.1.332-ask3-long/probe-submit-60x21.visible.ansi")
+        recent = screen("captured-2.1.332-ask3-long/probe-submit-60x21.recent.ansi")
+        vm.questionsFeed.hide()
+
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val submitEntry = vm.questionsFeed.entries.single()
+        assertEquals(EntryState.READY, submitEntry.state)
+        assertFalse(checkNotNull(submitEntry.prompt).terminalReview)
+        assertNotNull(submitEntry.target)
+        answer(submitEntry, choiceIndex = 0)
+        assertEquals(listOf("enter"), sent)
+    }
+
     @Test fun moveToQuestionRecoversWhenSwitchingFromUnclippedTabToClippedTab() = fixture {
         val tab1Ansi = screen("captured-2.1.332-ask3-long/tab1-134.visible.ansi")
         val tab2FullPlain = screen("captured-2.1.332-ask3-long/tab1-60x21.recent.txt")
@@ -137,6 +173,43 @@ class ClaudeRecoveredAskVm2212Test {
         assertFalse(nextCard.terminalReview)
         assertTrue(nextCard.recoveredClaudeAsk)
         assertTrue(nextCard.question.contains("How much automated testing"))
+    }
+
+    @Test fun singleLongQuestionRendersAnswerableInChatViewAt60ColsAndRecoversAt60x21WhenHistoryHasTop() = fixture {
+        val narrow60 = screen("captured-2.1.332-single-longq/longq-60.visible.ansi")
+        frame = narrow60
+        recent = narrow60
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse("60-col single long question must be answerable in chat view", card.terminalReview)
+        assertEquals(listOf("Disk cleanup" to true), card.shownParts().tabs.map { it.title to it.current })
+        assertTrue(checkNotNull(card.shownParts().heading).startsWith("Disk usage on the build host reached 88%"))
+        assertEquals(6, card.choices.size)
+        assertEquals("1", card.selected)
+        val target = checkNotNull(vm.cardTarget("p1"))
+        vm.answerChoice("p1", card, card.choices[1], target = target)
+        settle()
+        assertEquals(listOf("down enter"), sent)
+
+        sent.clear()
+        val clipped60x21 = screen("captured-2.1.332-single-longq/longq-60x21.visible.ansi")
+        frame = clipped60x21
+        recent = clipped60x21
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val unrecovered = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertTrue("clipped 60x21 without scrollback top must stay terminal review", unrecovered.terminalReview)
+
+        val headLines = narrow60.lines().subList(9, 28)
+        recent = (headLines + clipped60x21.lines()).joinToString("\n")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val recovered = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse("clipped 60x21 with scrollback top must recover in chat view", recovered.terminalReview)
+        assertTrue(recovered.recoveredClaudeAsk)
+        assertEquals(listOf("Disk cleanup" to true), recovered.shownParts().tabs.map { it.title to it.current })
+        assertEquals(6, recovered.choices.size)
     }
 
     private fun fixture(test: Fixture.() -> Unit) {
