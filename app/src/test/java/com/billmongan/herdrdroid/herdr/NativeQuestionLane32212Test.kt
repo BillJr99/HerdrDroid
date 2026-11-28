@@ -61,7 +61,10 @@ class NativeQuestionLane32212Test {
         for (name in listOf("ask2-q1-60.txt", "ask2-q1-134.txt", "ask2-q2-60.txt", "ask2-q2-134.txt")) {
             val full = checkNotNull(detectPrompt(screen("omp", "19.1.1-ask", name), false, "omp"))
             assertFalse(name, full.terminalReview)
-            assertTrue(name, full.choices.size >= 3)
+            assertEquals(name, listOf("1. Which fruit?", "2. Which drink?"), full.ompAsk?.questions)
+            val expected = if ("q1" in name) listOf("Apple", "Pear", "Plum") else listOf("Tea", "Coffee", "Water")
+            assertEquals(name, expected, full.choices.take(3).map { it.label.substringBefore(" - ").trim() })
+            assertTrue(name, full.choices[3].label.startsWith("Other:"))
         }
     }
 
