@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -168,7 +169,8 @@ class BoardScreen2210UiTest {
         }
         rule.runOnIdle {
             val saved = legacy.performSave()
-            assertEquals(2, saved.size)
+            // The missing server ID is null, so Compose only saves the All flag.
+            assertEquals(false, (saved.values.single().single() as State<*>).value)
             restored.value = SaveableStateRegistry(saved) { true }
         }
         rule.onNodeWithTag("board-tab-all").assertIsSelected()
