@@ -87,6 +87,19 @@ class PaneWarningDetails2211VmTest {
     }
 
     @Test
+    fun visibleReviewClearsWhenFreshViewportNoLongerHasTheWarning() = fixture {
+        useClaude()
+        val login = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(login))
+        vm.openPaneWarnings(pane.id)
+        assertEquals(listOf(login), vm.paneWarningReview!!.warnings.map { it.text })
+
+        refreshViewport("Idle")
+        assertNull(vm.warningFor(pane))
+        assertNull(vm.paneWarningReview)
+    }
+
+    @Test
     fun nativeWarningActionDoesNotReplaceAnActiveWarningJob() = fixture {
         useClaude()
         val warning = "⚠ Your login expires in 2 days · run /login to renew"
