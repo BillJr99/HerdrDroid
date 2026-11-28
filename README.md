@@ -723,6 +723,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.12
+
+- **Hermes conversations.** Open **Gateway conversations** from **Sessions**, or choose a conversation from the Hermes title menu. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
+
 ### 2.2.11
 
 - **Two-way Board sync.** Pull down on a server tab to sync that board, or on **All** to sync every board with an agent configured. HerdrDroid sends queued edits first, then requests changes since the last export. Manual pulls can refresh within five minutes. Requests wait for an idle pane with an empty composer.
