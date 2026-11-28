@@ -6,11 +6,19 @@ model calls or require a network service of its own.
 
 ## Installation
 
-Install this plugin directory with Herdr's plugin installer and enable it. Run
-`herdr plugin list --json` and look for the enabled `herdrdroid.board` entry. The
-startup hook initializes the store and records its location for direct CLI
-calls. The store belongs to the account that runs Herdr. Back it up before
-changing or removing the plugin.
+Link the plugin directory with `herdr plugin link --enabled ./herdr-plugin/board`
+and check for the enabled `herdrdroid.board` entry in `herdr plugin list --json`.
+For a running Herdr server, invoke the initialization action once to make the
+store available immediately.
+
+```sh
+herdr plugin action invoke initialize --plugin herdrdroid.board
+```
+
+The startup hook also initializes the store and records its location. Run
+`board.py info` to verify the store before connecting the app. The store belongs
+to the account that runs Herdr. Back it up before changing or removing the
+plugin.
 
 For development, use a fresh directory and pass `--store` before the command
 name. This bypasses the installed plugin and its store.

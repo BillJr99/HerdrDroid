@@ -106,6 +106,11 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(removed["removed"], ["sample"])
         self.assertFalse((self.root / "cards" / "sample.json").exists())
         self.assertEqual(self.call("get", ok=False, id="sample")["error"]["code"], "not_found")
+        conflict = self.call("update", ok=False, by="editor", id="sample", base_rev=finished["rev"],
+                             set={"title": "Updated too late"})
+        self.assertEqual(conflict["error"]["code"], "conflict")
+        self.assertIsNone(conflict["current"])
+        self.assertEqual(conflict["base"], finished["card"])
         cards = self.call("list", include_removed=True)["cards"]
         self.assertTrue(next(card for card in cards if card["id"] == "sample")["removed"])
         self.assertIn(f"[receipt:{receipt}]", self.call("history", id="sample")["history"][0]["subject"])

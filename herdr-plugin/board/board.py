@@ -303,13 +303,15 @@ class Board:
             card = apply_fields(default_card(ident, now()), {key: val for key, val in fields.items() if key != "id"})
         else:
             ident = card_id(data.get("id"))
-            card = self.live_card(ident)
+            card = self.card(ident)
             if data.get("base_rev") is not None and kind != "note":
                 revision = checked_rev(data["base_rev"])
                 base = self.card(ident, revision) if self.known(revision) else None
-                if base is None or card["rev"] != base["rev"]:
+                if base is None or card is None or card["rev"] != base["rev"]:
                     raise Failure("conflict", "The card changed after the supplied revision.",
                                   rev=self.rev, current=card, base=base)
+            if card is None:
+                raise Failure("not_found", "The card does not exist.")
             card.pop("rev")
             card["updated"] = now()
             if kind == "note":
@@ -468,19 +470,14 @@ def config_dir():
     return path
 
 
-def store_path(explicit, command):
+def store_path(explicit):
     if explicit:
         return Path(explicit)
     if state := os.getenv("HERDR_PLUGIN_STATE_DIR"):
         path = Path(state)
-        if command == "startup":
-            directory = config_dir()
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            marker = directory / "board-state.json"
-            pending = directory / "board-state.json.next"
-            pending.write_bytes(json_bytes({"store": str(path)}))
-            pending.replace(marker)
-        return path
+        if path.is_absolute():
+            return path
+        raise Failure("unavailable", "The Board store path is invalid.")
     directory = config_dir()
     marker = directory / "board-state.json"
     if marker.is_file():
@@ -489,6 +486,15 @@ def store_path(explicit, command):
             return path
         raise Failure("unavailable", "The Board store path is invalid.")
     raise Failure("unavailable", "The Board plugin has not finished startup.")
+
+
+def record_store_location(root):
+    directory = config_dir()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".board-state-", dir=directory) as temporary:
+        pending = Path(temporary) / "state.json"
+        pending.write_bytes(json_bytes({"store": str(root)}))
+        pending.replace(directory / "board-state.json")
 
 
 def reject_nonfinite(_):
@@ -513,7 +519,7 @@ def main(argv=None):
     parser.add_argument("--source-timezone")
     args = parser.parse_args(argv)
     try:
-        root = store_path(args.store, args.command)
+        root = store_path(args.store)
         if args.command == "import-kanban":
             require(bool(args.source and args.git_dir), "A source checkout and Git directory are required.")
             helper = Path(__file__).resolve().with_name("board_import.py")
@@ -537,6 +543,8 @@ def main(argv=None):
                     payload = {"plugin_root": str(Path(__file__).resolve().parent), "store": str(root)}
                 else:
                     payload = board.execute("info" if args.command == "startup" else args.command, data)
+                if args.command == "startup" and not args.store:
+                    record_store_location(root)
                 result = {"ok": True, "rev": board.rev, **payload}
             remaining = deadline - time.monotonic()
             if args.command != "wait" or not result["unchanged"] or remaining <= 0:
@@ -545,7 +553,7 @@ def main(argv=None):
     except Failure as exc:
         print(json.dumps(exc.response))
         return 3 if exc.response["error"]["code"] == "conflict" else 2
-    except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError):
+    except (ValueError, TypeError, KeyError, OSError, RecursionError, subprocess.SubprocessError):
         print(json.dumps({"ok": False, "error": {"code": "invalid_or_unavailable", "message": "The board request could not be completed."}}))
         return 2
     print(json.dumps(result, ensure_ascii=False))
