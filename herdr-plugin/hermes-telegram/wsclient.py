@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import os
 import re
 import socket
@@ -26,12 +27,31 @@ class HandshakeError(OSError):
     pass
 
 
+_CRLF = re.compile(r"[\r\n\x00]")
+
+
+def _loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def parse_ws_url(url: str):
-    """``(host, port, path)`` of a ``ws://`` URL; IPv6 hosts may be bracketed."""
+    """``(host, port, path)`` of a loopback ``ws://`` URL; IPv6 hosts may be bracketed.
+
+    Cleartext ``ws://`` carries the gateway ticket in a header, so only a loopback peer is
+    accepted, and no CR, LF or NUL may reach the request line or headers."""
+    if not isinstance(url, str) or _CRLF.search(url):
+        raise ValueError("gateway address contains control characters")
     m = re.match(r"^ws://(\[[0-9A-Fa-f:.]+\]|[^:/?#\[\]]+)(?::(\d+))?([/?#].*)?$", (url or "").strip(), re.I)
     if not m:
         raise ValueError("only ws://host:port/path gateway addresses are supported")
     host = m.group(1).strip("[]")
+    if not _loopback(host):
+        raise ValueError("only a loopback gateway address is accepted (the ticket travels in cleartext)")
     port = int(m.group(2) or 80)
     path = m.group(3) or "/"
     if path.startswith("#"):
@@ -61,6 +81,9 @@ class WebSocket:
         return ws
 
     def _handshake(self, host, port, path, protocols):
+        for value in [host, path, *protocols]:
+            if not isinstance(value, str) or _CRLF.search(value) or (value in protocols and "," in value):
+                raise HandshakeError("refusing a header value with control characters")
         key = base64.b64encode(os.urandom(16)).decode()
         hosthdr = f"[{host}]" if ":" in host else host
         lines = [f"GET {path} HTTP/1.1", f"Host: {hosthdr}:{port}", "Upgrade: websocket",

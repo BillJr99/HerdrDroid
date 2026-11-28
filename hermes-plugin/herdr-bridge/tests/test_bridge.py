@@ -133,6 +133,15 @@ class ApprovalNoteTests(Fixture):
         self.assertEqual(self.logged, ["outside approval once from herdr: note not posted"])
 
 
+class TtlTests(Fixture):
+    def test_mark_ttl_is_short(self):
+        self.assertLessEqual(bridge.MARK_TTL_S, 15.0)
+        self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr"}, session_id=SID)
+        self.clock.t += 16
+        self.bridge.on_post_approval_response(**approval_payload("once"))
+        self.assertEqual(self.posted, [])  # a leaked mark cannot claim a later Telegram tap
+
+
 class TokenTests(Fixture):
     def test_unmark_by_token_removes_only_that_mark(self):
         self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr", "token": "tok-aaaaaaaa"},

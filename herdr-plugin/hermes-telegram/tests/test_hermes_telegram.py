@@ -521,6 +521,167 @@ class ReviewFixTests(Harness):
         self.assertEqual(app2.deny(None), "none")
 
 
+class AgyReviewTests(Harness):
+    def test_reattach_buffers_live_frames_during_resume(self):
+        app = self.attached()
+        base = dict(self.conn.responses["session.resume"], last_sequence=9, prompts=[approval("p1")])
+
+        def resume(params):
+            # live frames racing the snapshot: a new prompt and a settle of the old one
+            app.on_event({"type": "approval.request", "session_id": SID, "seq": 10, "replay_epoch": "e1",
+                          "payload": approval("p9", gen=3)})
+            app.on_event({"type": "approval.settled", "session_id": SID, "seq": 11, "replay_epoch": "e1",
+                          "payload": {"prompt_id": "p1", "execution_generation": 3}})
+            app.on_event({"type": "message.complete", "session_id": SID, "seq": 9, "payload": {"text": "dup"}})
+            return base
+        self.conn.responses["session.resume"] = resume
+        self.conn.responses["session.events.since"] = {"replay_epoch": "e1", "events": [
+            {"type": "message.complete", "session_id": SID, "seq": 8, "payload": {"text": "missed"}}]}
+        self.conn.alive = False
+        app.ensure()
+        self.assertIn("p9", app.prompts)       # not wiped by adopting the snapshot
+        self.assertNotIn("p1", app.prompts)    # the racing settle still applied
+        self.assertEqual(app.last_seq, 11)
+        self.assertIn("hermes> missed", self.lines)
+        self.assertNotIn("hermes> dup", self.lines)
+
+    def test_reattach_skips_replay_across_epochs(self):
+        app = self.attached()
+        self.conn.responses["session.resume"] = dict(self.conn.responses["session.resume"], replay_epoch="e2",
+                                                     last_sequence=3)
+        self.conn.responses["session.events.since"] = {"events": [
+            {"type": "message.complete", "session_id": SID, "seq": 2, "payload": {"text": "old-epoch"}}]}
+        self.conn.alive = False
+        app.ensure()
+        self.assertNotIn("hermes> old-epoch", self.lines)
+        self.assertIn("history moved on", self.text())
+        self.assertEqual(app.last_seq, 3)
+
+    def clarify_app(self, n=1):
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"],
+                                                prompts=[clarify("q1"), clarify("q2")][:n])
+        conn.responses["clarify.respond"] = lambda p: {"status": "resolved", "prompt_id": p["prompt_id"]}
+        return self.attached(conn=conn), conn
+
+    def sent(self, conn):
+        return [(p["prompt_id"], p["answer"]) for m, p in conn.calls if m == "clarify.respond"]
+
+    def test_numeric_answers_are_answers(self):
+        app, conn = self.clarify_app(1)
+        app.handle("/answer 42")
+        self.assertEqual(self.sent(conn), [("q1", "42")])
+        app, conn = self.clarify_app(1)
+        app.handle("/answer 1")
+        self.assertEqual(self.sent(conn), [("q1", "1")])
+        app, conn = self.clarify_app(2)
+        app.handle("/answer 2 hours")
+        self.assertEqual(self.sent(conn), [("q1", "2 hours")])  # never silently sent to question #2
+
+    def test_explicit_selector(self):
+        app, conn = self.clarify_app(2)
+        app.handle("/answer @2 2 hours")
+        self.assertEqual(self.sent(conn), [("q2", "2 hours")])
+        app.handle("/skip 1")
+        self.assertEqual(self.sent(conn)[-1], ("q1", ""))
+
+    def test_multi_select(self):
+        conn = FakeConn()
+        q = clarify()
+        q["multi_select"] = True
+        q["choices"] = ["red", "green", "blue"]
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[q])
+        app = self.attached(conn=conn)
+        self.assertIn("several choices allowed", self.text())
+        app.handle("/answer #1, #3")
+        self.assertEqual(self.sent(conn), [("q1", "red, blue")])
+
+    def test_single_select_refuses_several(self):
+        app, conn = self.clarify_app(1)
+        self.assertEqual(app.answer(None, "#1,#2"), "none")
+        self.assertEqual(self.sent(conn), [])
+
+    def test_failed_respond_unmark_is_retried_on_reconnect(self):
+        conn = FakeConn({"approval.respond": GatewayError("connection_lost", "lost"),
+                         ht.BRIDGE_UNMARK: GatewayError("connection_lost", "lost")})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.approve(1, "once"), "connection_lost")
+        token = [p for m, p in conn.calls if m == ht.BRIDGE_MARK][0]["token"]
+        self.assertEqual(app.pending_unmarks, {token: SID})
+        conn.responses[ht.BRIDGE_UNMARK] = {"removed": True}
+        conn.alive = False
+        app.ensure()
+        unmarks = [p["token"] for m, p in conn.calls if m == ht.BRIDGE_UNMARK]
+        self.assertEqual(unmarks[-1], token)
+        self.assertEqual(app.pending_unmarks, {})
+
+    def test_eof_during_confirmation_is_unconfirmed(self):
+        app = self.attached()
+
+        def ask(_p):
+            raise EOFError
+        app.ask = ask
+        self.assertEqual(app.approve(1, "always"), "unconfirmed")
+        self.assertNotIn(ht.BRIDGE_MARK, self.conn.methods())
+
+    def test_connect_closes_a_still_open_previous_socket(self):
+        app = self.attached()
+        old = FakeConn()
+        app.conn = old
+        app.connect()
+        self.assertFalse(old.alive)
+
+    def test_outer_generation_copied_into_prompt(self):
+        app = self.attached()
+        p = approval("p5")
+        p.pop("execution_generation")
+        app.on_event({"type": "approval.request", "session_id": SID, "seq": 8, "execution_generation": 6,
+                      "payload": p})
+        self.assertEqual(app.prompts["p5"]["execution_generation"], 6)
+        t = app.shown[app.number_of["p5"]]
+        self.assertEqual(t.generation, 6)
+
+    def test_request_on_dead_connection_fails_at_once(self):
+        class DeadWS:
+            def recv(self):
+                raise wsclient.ConnectionClosed("gone")
+
+            def send(self, _t):
+                raise AssertionError("must not send on a dead connection")
+
+            def close(self):
+                pass
+        conn = ht.Connection(DeadWS(), lambda p: None, lambda why: None)
+        for _ in range(100):
+            if not conn.alive:
+                break
+            threading.Event().wait(0.01)
+        with self.assertRaises(GatewayError) as cm:
+            conn.request("ping", {}, timeout=5)
+        self.assertEqual(cm.exception.reason, "connection_lost")
+        self.assertEqual(conn._waiting, {})
+
+
+class WsUrlTests(unittest.TestCase):
+    def test_loopback_only(self):
+        for ok in ("ws://127.0.0.1:1/x", "ws://localhost:2/", "ws://[::1]:3/a"):
+            wsclient.parse_ws_url(ok)
+        for bad in ("ws://10.1.2.3:1/x", "ws://example.invalid:1/", "ws://[2001:db8::1]:1/"):
+            with self.assertRaises(ValueError):
+                wsclient.parse_ws_url(bad)
+
+    def test_crlf_rejected(self):
+        for bad in ("ws://127.0.0.1:1/x\r\nX: y", "ws://127.0.0.1:1/x\nY", "ws://127.0.0.1:1/\x00"):
+            with self.assertRaises(ValueError):
+                wsclient.parse_ws_url(bad)
+        ws = wsclient.WebSocket(socket.socket())
+        try:
+            with self.assertRaises(wsclient.HandshakeError):
+                ws._handshake("127.0.0.1", 1, "/x", ["hermes-gateway-v1", "evil\r\nX-Injected: 1"])
+        finally:
+            ws.sock.close()
+
+
 class ClarifyTests(Harness):
     def setUp(self):
         self.c = FakeConn()
@@ -542,7 +703,7 @@ class ClarifyTests(Harness):
 
     def test_handle_parses_answer_text(self):
         app = self.attached(conn=self.c)
-        app.handle("/answer 1 the dev branch please")
+        app.handle("/answer @1 the dev branch please")
         calls = [p for m, p in self.c.calls if m == "clarify.respond"]
         self.assertEqual(calls[0]["answer"], "the dev branch please")
 

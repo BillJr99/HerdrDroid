@@ -37,7 +37,7 @@ outside `approval.respond` therefore look the same to a plugin. The mark is how 
 "this answer is mine". A Telegram tap leaves no mark, so it gets no note. Telegram already edits
 its own card when it is tapped.
 
-A mark lasts 120 seconds and is used once. It matches on the session, the kind and the choice.
+A mark lasts 15 seconds (the mark-to-answer window on a loopback socket) and is used once. It matches on the session, the kind and the choice.
 Clients send a unique `token` with each mark and remove exactly that mark (`unmark` with the
 `token`) when their answer did not land, or when the mark call's outcome is unknown.
 
