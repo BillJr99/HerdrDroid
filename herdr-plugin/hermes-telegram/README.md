@@ -31,7 +31,7 @@ Hermes the way Hermes supports for a client running as the same user:
 | `/approve [N] session` | Approve for the rest of this session. You must type `approve for session` |
 | `/approve [N] always` | Add the command to Hermes's permanent allowlist. You must type `always approve` |
 | `/deny [N]` | Deny |
-| `/answer [@N] TEXT` or `/answer [@N] #K` | Answer a question, by text or by choice number. `#1,#3` picks several on a multi-select question. `/answer 42` answers "42"; pick question 2 with `@2` |
+| `/answer [@N] TEXT` or `/answer [@N] #K` | Answer a question, by text or by choice number. `#1,#3` picks several on a multi-select question (sent as the JSON array of labels that Hermes decodes as separate selections). `/answer 42` answers "42"; pick question 2 with `@2` |
 | `/skip [N]` | Skip a question |
 | `/back` | Leave the session (plain detach) |
 | `/reconnect` | Reconnect now |

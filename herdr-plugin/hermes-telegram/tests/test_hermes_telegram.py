@@ -32,6 +32,30 @@ def clarify(pid="q1", gen=3):
             "question": "Which branch?", "choices": ["main", "dev"], "multi_select": False}
 
 
+# Hermes's own answer decoder, copied from tools/clarify_tool.py (``strip_recommended`` and
+# ``_clean_answer``), so the tests check what Hermes will actually read from our wire format.
+RECOMMENDED_LABEL = "(Recommended)"
+
+
+def hermes_strip_recommended(text):
+    stripped = str(text).strip()
+    if stripped.casefold().endswith(RECOMMENDED_LABEL.casefold()):
+        return stripped[: -len(RECOMMENDED_LABEL)].strip()
+    return stripped
+
+
+def hermes_clean_answer(raw, multi):
+    if not multi:
+        return hermes_strip_recommended(raw)
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = None
+        raw = parsed if isinstance(parsed, list) else [raw]
+    return [hermes_strip_recommended(item) for item in raw if str(item).strip()]
+
+
 class FakeConn:
     """Scripted gateway: ``responses[method]`` is a value, an exception, or a callable(params)."""
 
@@ -595,7 +619,28 @@ class AgyReviewTests(Harness):
         app = self.attached(conn=conn)
         self.assertIn("several choices allowed", self.text())
         app.handle("/answer #1, #3")
-        self.assertEqual(self.sent(conn), [("q1", "red, blue")])
+        (_pid, wire), = self.sent(conn)
+        self.assertEqual(hermes_clean_answer(wire, True), ["red", "blue"])  # two selections, not one typed answer
+        self.assertEqual(json.loads(wire), ["red", "blue"])
+
+    def test_multi_select_recommended_label_and_free_text(self):
+        conn = FakeConn()
+        q = clarify()
+        q["multi_select"] = True
+        q["choices"] = ["red (Recommended)", "green"]
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[q])
+        conn.responses["clarify.respond"] = lambda p: {"status": "resolved", "prompt_id": p["prompt_id"]}
+        app = self.attached(conn=conn)
+        app.handle("/answer #1,#2")
+        self.assertEqual(hermes_clean_answer(self.sent(conn)[0][1], True), ["red", "green"])
+        app.prompts = {"q1": q}
+        app.handle("/answer something else")
+        self.assertEqual(hermes_clean_answer(self.sent(conn)[1][1], True), ["something else"])
+
+    def test_single_select_sends_the_label(self):
+        app, conn = self.clarify_app(1)
+        app.handle("/answer #2")
+        self.assertEqual(hermes_clean_answer(self.sent(conn)[0][1], False), "dev")
 
     def test_single_select_refuses_several(self):
         app, conn = self.clarify_app(1)

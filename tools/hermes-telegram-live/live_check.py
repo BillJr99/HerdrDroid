@@ -271,6 +271,29 @@ def main():
             wait(lambda: has_text(drv, f"A-{token}"), 40)
             idle(gw, drv)
 
+        # G2. multi-select: two choices must reach the agent as two selections
+        director.script("cl3", ToolCall("clarify", {"questions": [{"question": "Which colors?", "multi_select": True,
+                                                                    "choices": ["red", "green", "blue"]}]}),
+                        Text("[A-cl3] thanks [/A-cl3]"))
+        drv.dm("pick colors [in:cl3]")
+        got = wait(lambda: [p for p in app.prompts.values() if p.get("kind") == "clarify"], 45)
+        check("multi-select: clarify.request reached pane with multi_select", bool(got) and bool(got[0].get("multi_select")),
+              got[0] if got else lines[-4:])
+        if got:
+            st = app.answer(None, "#1,#3")
+            check("multi-select: clarify.respond resolved", st == "resolved", st)
+            wait(lambda: has_text(drv, "A-cl3"), 40)
+            reqs = director.requests.get("cl3") or []
+            tool_msgs = [m for r in reqs for m in r.get("messages", []) if m.get("role") == "tool"]
+            content = str(tool_msgs[-1].get("content")) if tool_msgs else ""
+            try:
+                result = json.loads(content)
+                picked = result["responses"][0].get("user_response")
+            except Exception:
+                picked = content[:200]
+            check("multi-select: the agent received two separate selections", picked == ["red", "blue"], picked)
+        idle(gw, drv)
+
         # H. already_resolved: Telegram tap first, then the pane
         token = "ap5"
         director.script(token, ToolCall("terminal", {"command": "rm -rf /tmp/hdlive-five"}), Text("[A-ap5] ok [/A-ap5]"))
