@@ -1,0 +1,173 @@
+package com.billmongan.herdrdroid.hermes
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.util.UUID
+
+@RunWith(RobolectricTestRunner::class)
+class HermesExactReply2212Test {
+    @Test fun gatewayReplyAttachesAndUsesTheExactSessionAndDurableReceipt() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val target = checkNotNull(chat.replyTarget)
+            assertTrue(target.external)
+            assertTrue(chat.send(target, "Example Telegram reply"))
+            val attach = gateway.only("session.resume")
+            assertEquals("telegram-example", attach.getString("session_id"))
+            assertTrue(attach.getBoolean("omit_messages"))
+            val submit = gateway.only("prompt.submit")
+            assertEquals("telegram-example", submit.getString("session_id"))
+            assertEquals("Example Telegram reply", submit.getString("text"))
+            UUID.fromString(submit.getString("submission_id"))
+            val receipt = gateway.only("prompt.receipt")
+            assertEquals("telegram-example", receipt.getString("session_id"))
+            assertEquals("receipt-example", receipt.getString("admission_id"))
+            assertEquals(SubmissionState.SENT, chat.currentSubmission?.state)
+            assertTrue(chat.items.isEmpty())
+            chat.returnToPane()
+            val detach = gateway.only("session.detach")
+            assertEquals("telegram-example", detach.getString("session_id"))
+            assertEquals("subscription-telegram-example", detach.getString("subscription_id"))
+            assertFalse(detach.has("end_reason"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aRedirectedAttachmentCannotSendAndReleasesOnlyItsOwnSubscription() = runBlocking {
+        val gateway = FakeGateway(resumeAs = "previous-owner")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("selected-example"))
+            assertNull(chat.replyTarget)
+            assertNotNull(chat.readOnlyReason)
+            chat.send("Never sent")
+            assertTrue(gateway.requests.none { it.first == "prompt.submit" })
+            val detach = gateway.only("session.detach")
+            assertEquals("previous-owner", detach.getString("session_id"))
+            assertEquals("subscription-previous-owner", detach.getString("subscription_id"))
+            assertFalse(detach.has("end_reason"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun lostReplyIsRetriedOnlyByTapWithTheOriginalSubmissionId() = runBlocking {
+        val gateway = FakeGateway().apply { failNextSubmit = true }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val session = session("telegram-example")
+            chat.start()
+            chat.open(session)
+            val earlierTarget = checkNotNull(chat.replyTarget)
+            assertTrue(chat.send(earlierTarget, "A message"))
+            val first = checkNotNull(chat.currentSubmission)
+            assertEquals(SubmissionState.UNCONFIRMED, first.state)
+            chat.returnToPane()
+            chat.open(session)
+            val shownTarget = checkNotNull(chat.replyTarget)
+            assertEquals(1, gateway.submits.size)
+            assertFalse(chat.send(earlierTarget, "Stale callback"))
+            assertFalse(chat.send(shownTarget, "/new"))
+            assertEquals(1, gateway.submits.size)
+            chat.retrySubmission(earlierTarget, first.id)
+            assertEquals(1, gateway.submits.size)
+            chat.retrySubmission(shownTarget, first.id)
+            assertEquals(2, gateway.submits.size)
+            assertEquals(listOf(first.id, first.id), gateway.submits.map { it.getString("submission_id") })
+            assertEquals(listOf("A message", "A message"), gateway.submits.map { it.getString("text") })
+            assertEquals(SubmissionState.SENT, chat.currentSubmission?.state)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun knownAdmissionRetryReadsReceiptAndCliSubmissionsAlsoHaveAnId() = runBlocking {
+        val gateway = FakeGateway().apply { reportUnknown = true }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("cli-example").copy(source = "cli"))
+            val target = checkNotNull(chat.replyTarget)
+            assertFalse(target.external)
+            assertTrue(chat.send(target, "CLI text"))
+            val pending = checkNotNull(chat.currentSubmission)
+            assertEquals(SubmissionState.UNCONFIRMED, pending.state)
+            assertEquals("receipt-example", pending.admissionId)
+            UUID.fromString(gateway.only("prompt.submit").getString("submission_id"))
+            gateway.reportUnknown = false
+            chat.retrySubmission(target, pending.id)
+            assertEquals(1, gateway.submits.size)
+            assertEquals(2, gateway.requests.count { it.first == "prompt.receipt" })
+            assertEquals(SubmissionState.SENT, chat.currentSubmission?.state)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun foreignReceiptNeverConfirmsTheSelectedSession() {
+        assertNull(receipt("another-session").hermesAdmission("selected-session"))
+        assertNull(receipt("selected-session").put("status", "unrecognized").hermesAdmission("selected-session"))
+    }
+
+    private fun session(id: String) = HermesSession(id, "Telegram conversation", "", 100.0, "telegram", false, null)
+
+    private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
+        override var open = false
+        override val frames = MutableSharedFlow<JSONObject>()
+        val requests = mutableListOf<Pair<String, JSONObject>>()
+        val submits get() = requests.filter { it.first == "prompt.submit" }.map { it.second }
+        var failNextSubmit = false
+        var reportUnknown = false
+
+        override suspend fun connect() { open = true }
+        override fun close() { open = false }
+        override fun respond(id: Any, result: JSONObject) = error("Reply must not resolve an approval")
+        override fun decline(id: Any, method: String) = error("Reply must not decline an approval")
+
+        fun only(method: String) = requests.single { it.first == method }.second
+
+        override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
+            requests += method to params
+            val id = params.optString("session_id")
+            return when (method) {
+                "session.resume" -> JSONObject().put("session_id", resumeAs ?: id)
+                    .put("subscription_id", "subscription-${resumeAs ?: id}")
+                "session.transcript" -> JSONObject().put("session_id", id).put("rows", JSONArray())
+                "prompt.submit" -> {
+                    if (failNextSubmit) {
+                        failNextSubmit = false
+                        throw HermesError("Connection lost")
+                    }
+                    receipt(id, if (reportUnknown) "unknown" else "queued")
+                }
+                "prompt.receipt" -> receipt(id, if (reportUnknown) "unknown" else "started")
+                "session.list" -> JSONObject().put("sessions", JSONArray())
+                else -> JSONObject()
+            }
+        }
+    }
+
+    private companion object {
+        fun receipt(id: String, status: String = "started") = JSONObject().put("admission_id", "receipt-example")
+            .put("ref", JSONObject().put("session_id", id)).put("status", status)
+    }
+}

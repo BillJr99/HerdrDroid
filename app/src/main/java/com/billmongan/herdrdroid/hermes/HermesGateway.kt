@@ -43,6 +43,7 @@ internal fun hermesErrorFromJson(error: JSONObject, method: String): HermesError
 /** Testable gateway seam for [HermesChat]. */
 internal interface HermesGatewayPort {
     val open: Boolean
+    val connectionIdentity: Any? get() = if (open) this else null
     val frames: SharedFlow<JSONObject>
     suspend fun connect()
     suspend fun request(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): JSONObject
@@ -64,7 +65,7 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
     private var fwd: Forward? = null
     private val ids = AtomicInteger(1)
     private val waiting = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
@@ -75,6 +76,7 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
 
     @Volatile override var open = false
         private set
+    override val connectionIdentity: Any? get() = ws.takeIf { open }
     /** Set when the socket closes on its own; the screen reconnects. */
     @Volatile var closedReason: String? = null
         private set
@@ -105,10 +107,11 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
             .build()
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                open = true
+                if (ws === webSocket) open = true
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (ws !== webSocket) return
                 val o = runCatching { JSONObject(text) }.getOrNull() ?: return
                 val method = o.optString("method")
                 if (method == "event" && o.optJSONObject("params")?.optString("type") == "gateway.ready") {
@@ -122,12 +125,12 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                shut("closed ($code)")
+                if (ws === webSocket) shut("closed ($code)")
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 ready.completeExceptionally(t)
-                shut(t.message ?: t.javaClass.simpleName)
+                if (ws === webSocket) shut(t.message ?: t.javaClass.simpleName)
             }
         })
         try {
@@ -154,8 +157,9 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
         val id = ids.getAndIncrement()
         val d = CompletableDeferred<JSONObject>()
         waiting[id.toString()] = d
-        socket.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("method", method).put("params", params).toString())
         val reply = try {
+            if (!socket.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("method", method).put("params", params).toString()))
+                throw HermesError("The connection to Hermes closed.")
             withTimeout(timeoutMs) { d.await() }
         } finally {
             waiting.remove(id.toString())
@@ -182,8 +186,11 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
 
     override fun close() {
         open = false
-        runCatching { ws?.close(1000, "bye") }
+        val socket = ws
         ws = null
+        waiting.values.forEach { it.completeExceptionally(HermesError("The connection to Hermes closed.")) }
+        waiting.clear()
+        runCatching { socket?.close(1000, "bye") }
         fwd?.close()
         fwd = null
     }
