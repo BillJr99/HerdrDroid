@@ -13,7 +13,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -79,7 +78,9 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
     @Volatile private var ws: WebSocket? = null
     private var fwd: Forward? = null
     private val ids = AtomicInteger(1)
-    private val waiting = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
+    private data class PendingRequest(val socket: WebSocket, val reply: CompletableDeferred<JSONObject>)
+    private val socketState = Any()
+    private val waiting = mutableMapOf<String, PendingRequest>()
 
     /** Events (`method: "event"`) and questions from Hermes (approval, clarify, …). */
     private val _frames = MutableSharedFlow<JSONObject>(extraBufferCapacity = 512)
@@ -119,9 +120,9 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
             .header("Host", (if (host.contains(':')) "[$host]" else host) + ":$port")
             .header("Sec-WebSocket-Protocol", (0 until protos.length()).joinToString(", ") { protos.getString(it) })
             .build()
-        ws = http.newWebSocket(req, object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (ws === webSocket) open = true
+                synchronized(socketState) { if (ws === webSocket) open = true }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -133,7 +134,11 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
                     ready.complete(Unit)
                 }
                 if (o.has("id") && method.isEmpty() && (o.has("result") || o.has("error"))) {
-                    waiting.remove(o.get("id").toString())?.complete(o)
+                    val pending = synchronized(socketState) {
+                        val id = o.get("id").toString()
+                        if (waiting[id]?.socket === webSocket) waiting.remove(id) else null
+                    }
+                    pending?.reply?.complete(o)
                 } else {
                     _frames.tryEmit(o)
                 }
@@ -147,7 +152,8 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
                 ready.completeExceptionally(t)
                 shut(webSocket, t.message ?: t.javaClass.simpleName)
             }
-        })
+        }
+        synchronized(socketState) { ws = http.newWebSocket(req, listener) }
         try {
             withTimeout(20_000) { ready.await() }
         } catch (e: Exception) {
@@ -158,12 +164,25 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
     }
 
     private fun shut(socket: WebSocket, why: String) {
-        if (ws !== socket || (!open && closedReason != null)) return
-        open = false
-        closedReason = why
-        waiting.values.forEach { it.completeExceptionally(HermesError("The connection to Hermes closed.")) }
-        waiting.clear()
+        val pending = synchronized(socketState) {
+            if (ws !== socket || (!open && closedReason != null)) return
+            open = false
+            closedReason = why
+            removeWaiting(socket)
+        }
+        failWaiting(pending)
         _frames.tryEmit(HermesSocketFrame(socket).put("method", "_closed").put("reason", why))
+    }
+
+    // Caller holds socketState. Remove only requests owned by the socket that closed.
+    private fun removeWaiting(socket: WebSocket): List<PendingRequest> {
+        val pending = waiting.filterValues { it.socket === socket }
+        for (id in pending.keys) waiting.remove(id)
+        return pending.values.toList()
+    }
+
+    private fun failWaiting(pending: List<PendingRequest>) {
+        pending.forEach { it.reply.completeExceptionally(HermesError("The connection to Hermes closed.")) }
     }
 
     /** Sends one JSON-RPC request and returns its result, or throws with Hermes's own message. */
@@ -184,14 +203,18 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
         socket: WebSocket, method: String, params: JSONObject, timeoutMs: Long,
     ): JSONObject {
         val id = ids.getAndIncrement()
-        val d = CompletableDeferred<JSONObject>()
-        waiting[id.toString()] = d
+        val pending = PendingRequest(socket, CompletableDeferred())
+        val wire = JSONObject().put("jsonrpc", "2.0").put("id", id)
+            .put("method", method).put("params", params).toString()
         val reply = try {
-            if (!socket.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("method", method).put("params", params).toString()))
-                throw HermesError("The connection to Hermes closed.")
-            withTimeout(timeoutMs) { d.await() }
+            synchronized(socketState) {
+                if (ws !== socket || !open) throw HermesError("The connection to Hermes closed.")
+                waiting[id.toString()] = pending
+                if (!socket.send(wire)) throw HermesError("The connection to Hermes closed.")
+            }
+            withTimeout(timeoutMs) { pending.reply.await() }
         } finally {
-            waiting.remove(id.toString())
+            synchronized(socketState) { if (waiting[id.toString()] === pending) waiting.remove(id.toString()) }
         }
         reply.optJSONObject("error")?.let { e ->
             throw hermesErrorFromJson(e, method)
@@ -214,14 +237,17 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
     }
 
     override fun close() {
-        open = false
-        val socket = ws
-        ws = null
-        waiting.values.forEach { it.completeExceptionally(HermesError("The connection to Hermes closed.")) }
-        waiting.clear()
+        val (socket, pending, forward) = synchronized(socketState) {
+            val socket = ws
+            open = false
+            ws = null
+            val forward = fwd
+            fwd = null
+            Triple(socket, socket?.let(::removeWaiting).orEmpty(), forward)
+        }
+        failWaiting(pending)
         runCatching { socket?.close(1000, "bye") }
-        fwd?.close()
-        fwd = null
+        forward?.close()
     }
 }
 
