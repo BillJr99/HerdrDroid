@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.hermes
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -489,6 +490,27 @@ class HermesExactReply2212Test {
             marks[1].resume(JSONObject().put("marked", true))
             assertEquals(listOf("plugin.herdr-bridge.mark", "approval.respond",
                 "plugin.herdr-bridge.mark", "approval.respond"), gateway.answerMethods)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun cancellationDuringMarkUnmarksOnTheSameSocketWithoutDispatchingAnAnswer() = runBlocking {
+        val gateway = FakeGateway().apply {
+            prompts.put(approval("p", "printf sample"))
+            bridgeMark = { CompletableDeferred<JSONObject>().await() }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            chat.nativePromptAnswer(chat.externalPrompts.single().target, "deny")
+            assertEquals(listOf("plugin.herdr-bridge.mark"), gateway.answerMethods)
+            scope.cancel()
+            withTimeout(3_000) { while (gateway.answerMethods.size < 2) yield() }
+            assertEquals(listOf("plugin.herdr-bridge.mark", "plugin.herdr-bridge.unmark"), gateway.answerMethods)
+            assertEquals("telegram-example", gateway.only("plugin.herdr-bridge.unmark").getString("session_id"))
         } finally {
             scope.cancel()
         }
