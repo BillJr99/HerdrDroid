@@ -6,41 +6,31 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import com.billmongan.herdrdroid.AppViewModel
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun ConnectedBoardScreen(vm: AppViewModel) {
     val store = vm.boardStore
     val state by store.state.collectAsState()
-    val sources = vm.servers.filter { it.boardAgentPane != null || it.id in state.servers }.map {
-        BoardSource(it.id, it.label,
-            if (it.boardAgentPane == null) "Choose a board agent in server settings to sync."
-            else vm.boardAgentAvailability(it.id), syncEnabled = it.boardAgentPane != null)
-    }
-    for (source in sources.filter(BoardSource::syncEnabled)) {
-        key(source.id) {
-            LaunchedEffect(source.id) {
-                while (true) {
-                    vm.serviceBoard(source.id)
-                    delay(2_500)
-                }
-            }
+    val sources = vm.servers.filter { vm.boardAvailable(it.id) }.map { server ->
+        val endpoint = vm.readyBoardEndpoint(server.id)
+        if (endpoint != null) key(server.id) {
+            LaunchedEffect(server.id, endpoint) { vm.watchBoard(server.id, endpoint) }
         }
+        BoardSource(
+            server.id, server.label, endpoint != null, vm.boardRefreshing[server.id] == true,
+            vm.boardSyncTimes[server.id], vm.boardErrors[server.id],
+        )
+    }
+    fun edit(server: String, change: () -> Unit) {
+        runCatching(change).onSuccess { vm.replayBoardEdits(server) }.onFailure { vm.boardEditFailed() }
     }
     BoardScreen(
-        state = state,
-        servers = sources,
-        onMenu = { vm.drawerOpen = true },
-        onBack = vm::leaveBoard,
-        onRefresh = vm::refreshBoards,
-        onSync = vm::syncBoards,
-        onRetry = { store.retry(it) },
-        onSave = { server, card, target -> if (!store.saveCard(server, card, target)) vm.boardEditFailed() },
-        onResolveDuplicate = { server, phone, remote ->
-            if (!store.resolveDuplicate(server, phone, remote)) vm.boardEditFailed()
-        },
-        onAddNote = { server, card, note -> if (!store.addNote(server, card, note)) vm.boardEditFailed() },
-        onResolve = { server, card, field, keepPhone -> if (!store.resolve(server, card, field, keepPhone)) vm.boardEditFailed() },
+        servers = sources, state = state, onMenu = { vm.drawerOpen = true }, onBack = vm::leaveBoard,
+        onRefresh = vm::refreshBoards, onDetail = vm::boardDetail,
+        onCreate = { server, fields -> edit(server) { store.queueCreate(server, fields) } },
+        onEdit = { server, card, fields -> edit(server) { store.queueUpdate(server, card, fields) } },
+        onNote = { server, id, text -> edit(server) { store.queueNote(server, id, text) } },
+        onResolve = { server, token, keep -> edit(server) { store.resolve(server, token, keep) } },
         handleBack = !vm.drawerOpen,
     )
 }

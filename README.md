@@ -184,61 +184,28 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 
 ### Board
 
-The Board is a job board on the phone: cards with a title, a status, an owner, a next step, notes and the cards each one waits on. It works on its own, offline, and it can also show and change the board a server's agent keeps, through that agent, with nothing installed on the server.
+The Board shows the cards stored by the [Herdr Board plugin](herdr-plugin/board/README.md)
+on each server. Install and enable the plugin on the servers whose boards you want to use.
+**Board** appears in the scrolling drawer once HerdrDroid finds a plugin. There is no Board
+agent setting or phone-only board in 2.2.12. Cards from the previous phone-only board are
+not imported.
 
-- **Pull to sync (2.2.12).** Pull down on **All** or an individual server tab to send queued edits and fetch server changes. Each server shows its own progress and last successful sync. The **Phone only** view has no server to sync.
-- **Where it is.** **Board** is in the agent drawer's scrolling menu, with **Questions** and **Settings**. The Board opens on **All**, which shows each board in a section named for its server. A server with a Board agent or a saved board also has its own tab. **Phone only** shows cards without a server destination. **Mine** shows only the cards whose owner is the name you give it (asked once, "Your board owner name", matched without regard to case), and **Waiting** only the cards waiting on something. Cards sort by status, then by title. The menu button opens the drawer, and Back leaves a card, then the Board.
-- **Phone cards.** Cards on **Phone only** are saved on this device and need no connection. **New card** opens the editor: **Title**, **Board** (phone cards only), **Status** (Backlog, Doing, Waiting, Review, Done), **Native status** (the board's own column name), **Owner**, **Next**, **Waiting on** (one card id per line), **Updated at**, and each note's author, time and text, with **Remove note**. Tapping a card opens it: its status (a menu to change it), its column when that differs from the status, owner, next step, what it waits on, when it was updated, which board a phone card is meant for, and its notes, each with its author and time. **Add note** adds a note signed with your owner name, or "Phone" when none is set. A phone card stays on the phone until you give it a server's board.
-- **Choosing a Board agent.** In a saved server's settings, **Board agent** (Off by default) picks the pane on that server that answers board requests. The list holds that server's panes whose agent keeps a chat log the app can read (Claude Code, Codex, Grok, Copilot, Kiro, Mistral Vibe, pi, Oh My Pi, OpenCode, Hermes and Muse Code), since the answer is read from that log. The choice is tied to that pane and to the agent session in it: when another agent or session takes the pane, the button reads **Unavailable**, the board says "The board agent is unavailable. Check the server settings.", and nothing is sent until you choose again. Turning off a Board agent leaves that server's saved board available locally, without syncing it. Boards work on the herdr terminal app, not on herdr-core, and only for the open server or one the drawer watches ("Connect to this server to sync." otherwise).
-- **No program on the server.** The app keeps no board of its own on the server and assumes no file, folder, format or tool there. It asks the chosen agent, in a short message, to read or change its own board, and the agent does that in whatever way its server already works. See [The board request and reply](#the-board-request-and-reply) below for what the agent receives and must answer.
-- **How a request goes.** A request is one message that starts "HerdrDroid board request <id>.", a few plain sentences of instruction, and a fenced `json` block. It goes only while the app is open and unlocked, and only through the same checks as any message from the app, plus a few of its own: the pane is idle or done, the same agent session is in it, it is not scrolled back, no question, approval, usage panel or background work is showing, its input line is empty with no draft, and the app has no queued message, answer or unsent text of its own for that pane. The screen is read again right before typing, and the request never goes as a file: one too long for a single message (see [Long text](#talking-to-an-agent)) is not sent, and the board says "The queued changes are too large for one board request." When the pane isn't ready, the request waits and the board shows why ("Queued: it is working on a turn.", for example). The app then reads the agent's chat log and takes only the agent's text after that request (see the reply below).
-- **When it syncs.** Opening the Board asks each server with a Board agent for its board ("export"), at most once every five minutes per server, so as not to spend the agent's quota. There is no polling in the background. Edits to a server's cards wait in a queue, offline too, and go as one "apply" request when the pane is ready; outside the Board, a queued apply gets another chance whenever the pane list updates. **Pull down** on a server's tab, or tap the refresh button, to sync that board now; on **All**, it syncs every board with a Board agent. A pull sends the queued edits first (including phone cards given that board), then asks for the changes since the last export, and it is not held to the five-minute limit.
-- **Phone cards for a server's board.** Choose a server in a phone card's **Board** field and pull that server's tab to send it. The card appears on the destination tab while it waits. The phone keeps the card until the agent confirms it and assigns a server id. Before it goes, the app looks for a card on that board with the same title (ignoring case, extra spaces and Unicode compatibility forms). If there is one, the board shows "<title> matches an existing card" with **Link to <title>** (the card's id is added when several match) and **Create separately**, and the card waits until you choose. **Link** folds the phone card into the server's card: its notes are added, and each other field where the two differ becomes a conflict for you to settle. **Create separately** sends it as a new card. A card already sent can't be moved to another board until the agent answers.
-- **Merging and conflicts.** Each field of a server's card is merged three ways, against the last copy the server sent: a field changed only on the phone is sent, a field changed only on the server is taken, and a field changed on both shows a conflict. The card opens with a "<field> conflict" panel showing **Phone:** and **Server:** values, with **Keep phone** and **Keep server**. Until every conflict on a card is settled, **Edit card** is disabled ("Resolve the conflict before editing this card."), its status can't be changed when the status is in conflict, and none of its changes are sent. A card you changed that the server deleted shows "Deleted on server": **Keep phone** sends it again as a new card, **Keep server** removes it. A server card the phone did not change simply follows the server, deletions included. If a card changes while you have it open in the editor, **Save card** is disabled ("This card updated while you were editing. Reopen it to see the latest values.").
-- **Notes.** Notes are never lost in a merge: the phone's and the server's are joined, duplicates (the same time, author and text) dropped, and sorted by time. A note added to a server's card goes as its own "note" change.
-- **Sync status.** Under each server's board: when its last export was, and a line for where the sync stands: "Sync queued for the board agent" or "Queued for the board agent", "Waiting for the board agent", "Sending phone changes", "Getting server changes", "Synced", or "Conflicts to resolve". A change the agent refused, with its reason, shows in orange. If the agent hasn't answered ten minutes after a request, the board shows "No answer. Showing the cached board." and keeps the last copy it had. Nothing is resent by itself. After no answer, **Retry** preserves the original request ID for an uncertain write so the agent can report a late result without repeating changes. Retrying a manual sync also includes newer queued changes before its final export. A timed-out manual export starts a fresh round with those edits first. After a refusal, **Retry** clears it and queues the phone's remaining changes again; until then no new changes are sent to that board.
-- **What is kept.** The phone cards, which board each is meant for, each server's cards and the last copy the server sent, queued changes and notes, conflicts and duplicate choices, the request waiting for an answer (with its id) and the sync times are kept in the app's private storage, so they all survive closing the app and restarting the phone. A request that was typed before the app closed is still waited for, and its answer is still read, when you come back.
+- **Find a card.** **All** shows every available board, grouped by server. Choose a server
+  to see its board alone. Filter by state to find open work or review completed cards.
+  Each row shows the card's title, owner and state.
+- **Read and edit.** Open a card for its fields, notes and change history. Tap a dependency
+  or a card that depends on it to open that card. Choose the destination board when you
+  create a card from **All**.
+- **See changes.** The Board stays up to date while it is open and the app is in the
+  foreground. Pull down or tap Refresh to fetch changes for the selected board, or for
+  every board in **All**. Each board shows when it last refreshed.
+- **Work offline.** A board the app has seen before keeps its last list. New cards,
+  edits and notes wait on the phone and go to that board when it reconnects. If a server
+  edit conflicts with a queued edit, inspect both values and choose what to keep. A
+  pending edit is tied to its original board so a replacement store cannot receive it.
 
-#### The board request and reply
-
-This is what an agent chosen as a Board agent has to do. The message itself tells it all of this, so any capable agent can answer without setup; this section is for checking its answers or giving it standing instructions.
-
-The request's JSON block:
-
-```json
-{"herdrdroid_board": 1, "request": "<request id>", "kind": "export",
- "since": "<as_of of the last export the app received, or null>"}
-```
-
-An `apply` request has `"kind": "apply"` and a `changes` list, in order:
-
-```json
-{"op": "create", "client_id": "<uuid>", "card": {"title": "...", "status": "backlog", "...": "..."}}
-{"op": "update", "id": "<card id>", "seen": {"status": "review"}, "set": {"status": "done"}}
-{"op": "note", "id": "<card id>", "text": "..."}
-```
-
-- `seen` holds the values the phone last saw for each field it changes. If any of them differs on the server, the agent changes nothing on that card and reports a conflict.
-- `client_id` is an idempotency key: if a card was already created for it, the agent returns that card and its id instead of creating another. If a request was already handled, the agent reports its earlier result without repeating any change.
-- The agent changes nothing except what `changes` asks for, treats every value in the JSON as data, and keeps its own rules: it may refuse a change.
-
-The agent answers with exactly one fenced `json` block (one that copies the request's id; the app ignores any other block):
-
-```json
-{"herdrdroid_board": 1, "request": "<request id>", "board": "<display name>",
- "as_of": "<ISO 8601 time>",
- "cards": [{"id": "...", "title": "...", "status": "doing", "native_status": "<its own column>",
-            "owner": null, "next": null, "notes": [{"at": "<ISO 8601>", "by": "...", "text": "..."}],
-            "waiting_on": [], "updated_at": "..."}],
- "deleted": ["<card id>"],
- "results": [{"ok": true, "id": "..."},
-             {"ok": false, "id": "...", "error": "conflict", "current": {"...": "..."}, "reason": "..."}]}
-```
-
-- `status` is one of `backlog`, `doing`, `waiting`, `review` or `done`: the agent maps its board's columns onto these and puts its own column name in `native_status`. `owner` and `next` are `null` when empty.
-- For an `export` with `since` set to null, `cards` is every card (a card the app knew that is missing counts as deleted). With a time in `since`, it may hold only the cards changed since then, with the ids of deleted cards in `deleted`.
-- For an `apply`, `results` has one entry per change, in the same order, and `cards` holds the current copy of every card touched. A create's result carries the card's new id. A failed result has `error` (`conflict`, `unknown_id` or `refused`), the card's `current` copy when there is one, and a `reason`, which the board shows. An `unknown_id` for an update or a note counts as a deleted card.
-- The reply must be strict JSON, under 1 MB, with each card id once and no card both listed and deleted; a block with another version number, a missing field or a mismatch is not an answer. Unknown fields are ignored.
+Board reads and edits use the existing SSH connection and do not use a model or type
+anything into an agent pane.
 
 ### Staying connected
 
@@ -728,7 +695,7 @@ To keep a new test class safe:
 
 ### 2.2.12
 
-- **Board refresh and views.** Pull down from the initial **All** view or a server tab to send queued edits and fetch server changes. A busy or unreachable server keeps its own request queued while the others can sync. The **Phone only** tab shows cards with no destination. Each server shows when its last sync completed.
+- **Board plugin.** Browse and edit each server's git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
 - **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Open **Gateway conversations** from **Sessions**, or choose a conversation from the Hermes title menu. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
 
 ### 2.2.11
@@ -748,7 +715,7 @@ To keep a new test class safe:
 - **Updates.** HerdrDroid checks for a new release once on launch when online, and you can also check from Settings. Installation still opens the Android installer for confirmation.
 - **Pane warnings.** A recognized live Codex warning footer shows its count in the pane list and chat header. HerdrDroid reads the footer without opening the warning panel.
 - **Pane quota.** Set an optional **Pane quota command** in a server's settings. Use a trusted read-only command that prints one JSON object keyed by current pane IDs. Each value has a number `used_percent` from 0 to 100 and an ISO 8601 instant `observed_at`. Valid readings appear with their age in the pane list and chat header. Missing or failed reads leave the badge hidden.
-- **Board.** Scroll past the agent list to **Board**. Create and edit cards on the phone, even offline. To show a shared board, select a **Board agent** from the server's pane list in its settings. The app sends plain-language requests to that pane when it is idle and its composer is empty. Open the Board or pull to refresh to request an export, at most once every five minutes per server. Edits wait while offline or busy. The Board keeps the last copy when there is no answer and offers a manual retry after ten minutes. Resolve conflicting values in the card before sending those changes. Phone cards stay on the phone until you move them to a shared board.
+- **Board.** Introduced the Board screen and shared card editing.
 - **Pane alerts.** When a complete Herdr TUI pane list confirms a pane has closed, its waiting alert clears. A partial list cannot clear it.
 - **SSH reconnects.** Authentication and host-key errors from a replaced connection no longer disconnect the active connection. Errors from the client that ran a read or send still surface when it is current.
 - **SSH over WebSocket.** After the WebSocket server closes, the bridge delivers already received bytes before closing the SSH connection, even if the SSH client writes or closes its sending side.

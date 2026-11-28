@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.board.BoardCommand
+import com.billmongan.herdrdroid.board.BoardEndpoint
+import com.billmongan.herdrdroid.board.boardPluginRoot
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.TranscriptRead
@@ -426,12 +429,6 @@ class Herdr internal constructor(
         // The permit is checked by the SSH transport after it has the connection (2.0.1 finding 4).
         override suspend fun send(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendPermitted(pane, text, connection, permit)
-        override suspend fun sendBoardRequest(pane: Pane, text: String, viewport: String, connection: Any, permit: WritePermit) {
-            val (fresh, occupant) = cardPaneGuarded(pane.id, connection) ?: throw CardChanged()
-            if (occupant == null || !sameOccupant(pane, fresh) || fresh.status !in setOf(Status.IDLE, Status.DONE))
-                throw CardChanged()
-            sendCardInput(pane.id, CardInput.Submit(text), CardGuard(occupant, cardScreenDigest(viewport, pane.agent)), connection, permit)
-        }
         // 2.2.2: Force Send's prompt to a working agent, still herdr's agent prompt (it reaches a working agent), never --force.
         override suspend fun sendForced(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true)
@@ -1390,6 +1387,26 @@ class Herdr internal constructor(
         val r = ssh.execInput("$PY - $target", py.toByteArray())
         if (r.exit != 0) throw HerdrError(r.err.trim().lines().lastOrNull() ?: "That folder couldn't be read.", r.exit)
         return parseDir(r.out)
+    }
+
+    internal suspend fun boardPlugin(connection: Any): String? {
+        if (core) return null
+        val command = cmd("plugin", "list", "--json")
+        val result = commands?.immediate(command, 10, connection) ?: ssh.execNow(command, 10, connection)
+        if (result.exit != 0) return null
+        return boardPluginRoot(JSONObject(result.out))
+    }
+
+    internal fun boardEndpoint(root: String, connection: Any) = BoardEndpoint { operation, body ->
+        val script = shq(root.trimEnd('/') + "/board.py")
+        val command = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${operation.wire}"
+        val payload = body.toString().toByteArray(Charsets.UTF_8)
+        val result = commands?.input(command, payload, connection)
+            ?: ssh.execInputNow(command, payload, if (operation == BoardCommand.Wait) 32 else 15, connection)
+        val reply = runCatching { JSONObject(result.out) }.getOrNull()
+        if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
+            throw HerdrError("The Board plugin did not return a valid reply.", result.exit)
+        reply
     }
 
     /** Past sessions of [agent] in [cwd], newest first, from the reader's session-list mode. */
