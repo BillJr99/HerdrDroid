@@ -15,12 +15,77 @@ class HermesExternalSession2212Test {
             .put("title", "Private fixture contact").put("last_reply", "Private fixture note")
             .put("model", "Private fixture detail")
         val session = checkNotNull(hermesSessionFromRow(row))
-        assertEquals("Telegram conversation", session.title)
+        assertTrue(session.title.startsWith("Telegram conversation"))
         assertEquals("", session.preview)
         assertNull(session.model)
         assertTrue(session.readOnly())
         assertEquals("Other source", hermesSessionSourceLabel("private source label"))
         assertFalse(checkNotNull(hermesSessionFromRow(row.put("source", "tui"))).readOnly())
+    }
+
+    @Test fun blankSourceSessionResumesAsCliWhileUnknownStaysReadOnly() {
+        val blank = checkNotNull(
+            hermesSessionFromRow(
+                JSONObject().put("id", "fixture-blank").put("source", "").put("title", "Local prompt"),
+            ),
+        )
+        assertFalse(blank.readOnly())
+        assertEquals("Local prompt", blank.title)
+        assertEquals("Hermes CLI", hermesSessionSourceLabel(""))
+
+        val unknown = checkNotNull(
+            hermesSessionFromRow(
+                JSONObject().put("id", "fixture-other").put("source", "bridge-x").put("title", "Private text"),
+            ),
+        )
+        assertTrue(unknown.readOnly())
+        assertFalse(unknown.title.contains("Private"))
+    }
+
+    @Test fun sameSourceReadOnlySessionsHaveDistinctNonIdentifyingTitles() {
+        val first = checkNotNull(
+            hermesSessionFromRow(
+                JSONObject().put("id", "t1").put("source", "telegram")
+                    .put("title", "Private one").put("last_active_at", 1_750_000_000.0),
+            ),
+        )
+        val second = checkNotNull(
+            hermesSessionFromRow(
+                JSONObject().put("id", "t2").put("source", "telegram")
+                    .put("title", "Private two").put("last_active_at", 1_750_003_600.0),
+            ),
+        )
+        assertNotEquals(first.title, second.title)
+        assertFalse(first.title.contains("Private"))
+        assertFalse(second.title.contains("Private"))
+    }
+
+    @Test fun readsReversedExternalRowsInChronologicalOrder() = runBlocking {
+        val byRowId = hermesReadExternalSession("fixture-id") { _, _ ->
+            JSONObject().put("session_id", "fixture-id").put(
+                "rows",
+                JSONArray()
+                    .put(JSONObject().put("role", "assistant").put("text", "Second reply").put("row_id", 20))
+                    .put(JSONObject().put("role", "user").put("text", "First prompt").put("row_id", 10)),
+            )
+        }
+        assertEquals(listOf("First prompt", "Second reply"), listOf(
+            byRowId.getJSONObject(0).getString("text"),
+            byRowId.getJSONObject(1).getString("text"),
+        ))
+
+        val byTime = hermesReadExternalSession("fixture-id") { _, _ ->
+            JSONObject().put("session_id", "fixture-id").put(
+                "rows",
+                JSONArray()
+                    .put(JSONObject().put("role", "assistant").put("text", "Later").put("timestamp", 200.0))
+                    .put(JSONObject().put("role", "user").put("text", "Earlier").put("timestamp", 100.0)),
+            )
+        }
+        assertEquals(listOf("Earlier", "Later"), listOf(
+            byTime.getJSONObject(0).getString("text"),
+            byTime.getJSONObject(1).getString("text"),
+        ))
     }
 
     @Test fun readsTheSameConversationWithoutAttachingOrSending() = runBlocking {
