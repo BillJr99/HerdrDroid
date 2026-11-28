@@ -183,10 +183,15 @@ class BoardStore internal constructor(
         val board = state.servers[serverId] ?: ServerBoard()
         if (board.manualRound && !board.noAnswer) return@mutate state
         val requested = board.copy(manualRound = true, manualFinished = false, exportWanted = false)
-        // A timed-out apply may have gone through. Keep its ID and exact payload on a new pull.
         val started = when {
-            board.request != null && board.noAnswer ->
-                requested.copy(requestSentAt = null, noAnswer = false, issue = board.refusal)
+            // An uncertain write must keep its ID and payload. The fresh round starts after its reply.
+            board.noAnswer && board.request?.kind == BoardRequestKind.APPLY ->
+                requested.copy(requestSentAt = null, noAnswer = false, issue = board.refusal, manualRequestId = null)
+            // A read-only export can be replaced, so this pull applies newer edits before exporting.
+            board.noAnswer -> state.beginManualSync(serverId, requested.copy(
+                requestSentAt = null, noAnswer = false, issue = board.refusal,
+                attempted = false, previouslyAttempted = false, previousExportAt = null,
+            ))
             board.request != null && board.attempted -> requested
             else -> state.beginManualSync(serverId, requested)
         }
