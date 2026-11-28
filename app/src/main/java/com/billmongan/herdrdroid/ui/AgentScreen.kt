@@ -1867,12 +1867,13 @@ internal fun PromptCard(
                     // Say what tapping really sends: arrows and Enter for a menu with a highlighted row,
                     // Esc for a "(esc)" option, otherwise the key itself (1.2.7; it always said "sends N").
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(c.label)
+                    val recoveredTyped = p.recoveredClaudeAsk && typed
                     val what = when {
+                        recoveredTyped -> "opens Terminal"
                         typed -> "moves there, then you type your answer"
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
                         else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c)
                     }
-                    val recoveredTyped = p.recoveredClaudeAsk && typed
                     val pick = {
                         when {
                             recoveredTyped -> onShowTerminal?.invoke()

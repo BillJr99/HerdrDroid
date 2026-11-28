@@ -19,9 +19,10 @@ package com.billmongan.herdrdroid.herdr
  * review step; its Submit answers button still needs its own tap.
  */
 internal object QuestionPills {
-    /** Whether [agent]'s pills can be tapped at all: only Claude's dialog, on an answerable card with two or more tabs. */
+    /** Whether [agent]'s pills can be tapped at all: Claude multi-question dialogs or Codex request_user_input cards. */
     fun tappable(agent: String?, p: Prompt): Boolean =
-        agent.equals("claude", true) && !p.terminalReview && p.shownParts().tabs.size >= 2
+        (agent.equals("claude", true) || (agent.equals("codex", true) && p.codexQuestion)) &&
+            !p.terminalReview && p.shownParts().tabs.size >= 2
 
     /** Claude's keys from tab [from] to tab [to]: Right to go forward, Left to go back, one per tab. */
     fun claudeKeys(from: Int, to: Int): List<String> =
@@ -33,12 +34,26 @@ internal object QuestionPills {
         val titles: List<String> get() = tabs.map { it.title }
     }
 
+    private val CODEX_PILL_PROGRESS = Regex("""^Question ([1-9]\d*)/([1-9]\d*)\b""")
+
+    private fun codexBar(rows: List<String>): Bar? {
+        val line = rows.lastOrNull { CODEX_PILL_PROGRESS.containsMatchIn(it.trim()) }?.trim() ?: return null
+        val m = CODEX_PILL_PROGRESS.find(line) ?: return null
+        val cur = m.groupValues[1].toIntOrNull() ?: return null
+        val total = m.groupValues[2].toIntOrNull() ?: return null
+        if (total < 2 || cur !in 1..total || rows.none { it.contains("←/→ to navigate questions") }) return null
+        return Bar((1..total).map { idx -> QTab("Q$idx", done = false, current = idx == cur) }, marked = true)
+    }
+
     /** The last tab bar on [text] (as [stripAnsi] gives it, with [TAB_CURRENT_MARK] kept), or null. */
     fun bar(text: String): Bar? {
         val rows = text.lines().takeLast(if (isVerifiedTallAsk(text)) TALL_DIALOG_MAX_LINES else 80)
-        val line = rows.lastOrNull { parseTabBar(it.trim()) != null } ?: return null
-        val tabs = parseTabBar(line.trim())?.first ?: return null
-        return Bar(tabs, line.indexOf(TAB_CURRENT_MARK) >= 0 && tabs.count { it.current } == 1)
+        val line = rows.lastOrNull { parseTabBar(it.trim()) != null }
+        if (line != null) {
+            val tabs = parseTabBar(line.trim())?.first ?: return null
+            return Bar(tabs, line.indexOf(TAB_CURRENT_MARK) >= 0 && tabs.count { it.current } == 1)
+        }
+        return codexBar(rows)
     }
 
     sealed interface Plan {
