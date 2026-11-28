@@ -121,6 +121,21 @@ class BoardScreen2210UiTest {
         rule.onNodeWithText("Edit card").assertIsEnabled()
     }
 
+    @Test fun pullingOnTheInitialBoardStartsEveryConfiguredSync() {
+        val rounds = mutableListOf<List<String>>()
+        rule.setContent {
+            BoardScreen(
+                state = BoardState(),
+                servers = listOf(BoardSource("one", "First"), BoardSource("two", "Second")),
+                onMenu = {}, onBack = {}, onRefresh = {}, onSync = { rounds += it }, onRetry = {},
+                onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> }, onResolve = { _, _, _, _ -> },
+                onResolveDuplicate = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(listOf(listOf("one", "two")), rounds) }
+    }
+
     @Test fun pullSyncScopesToTheSelectedServerOrAll() {
         val rounds = mutableListOf<List<String>>()
         val exports = mutableListOf<List<String>>()
