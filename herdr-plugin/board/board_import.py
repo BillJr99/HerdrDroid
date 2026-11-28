@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+import uuid
 from zoneinfo import ZoneInfo
 
 
@@ -19,16 +21,27 @@ TEXT_FIELDS = ("title", "status", "owner", "requested")
 LIST_FIELDS = ("depends_on", "waiting_on", "links")
 SECTION_FIELDS = {"Goal": "goal", "State": "state", "Next step": "next", "Resume notes": "resume_notes"}
 IMPORT_REF = "refs/board-import/replay"
+STATUSES = {"backlog", "todo", "doing", "blocked", "waiting-on-bill", "waiting", "review", "done"}
 
 
 class ImportFailure(Exception):
     """A conversion that could not finish without risking data integrity."""
 
 
-def git(root, *args, bare=False, data=None):
+def git_command(root, *args, bare=False):
     location = ["--git-dir", str(root)] if bare else ["-C", str(root)]
-    result = subprocess.run(["git", *location, *args], input=data, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, check=False)
+    return ["git", *location, "-c", "core.hooksPath=/dev/null", *args]
+
+
+def git_environment():
+    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | {
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+
+
+def git(root, *args, bare=False, data=None):
+    result = subprocess.run(git_command(root, *args, bare=bare), input=data, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, check=False, env=git_environment())
     if result.returncode:
         raise ImportFailure("Git could not read or write the requested repository.")
     return result.stdout
@@ -46,7 +59,7 @@ def timestamp(value, fallback, timezone):
     return dt.isoformat(timespec="seconds")
 
 
-def parse_card(card_id, text, fallback, timezone):
+def parse_card(card_id, text, fallback, timezone, *, created_fallback=None):
     lines = text.splitlines()
     if not lines or lines[0] != "---":
         raise ImportFailure("A legacy card lacks its front matter.")
@@ -66,7 +79,7 @@ def parse_card(card_id, text, fallback, timezone):
             try:
                 value = json.loads(value)
             except ValueError:
-                raise ImportFailure("A legacy card contains invalid JSON front matter.") from None
+                pass  # Historical front matter also permits bare strings.
         header[key] = value
     if header.pop("id", card_id) != card_id:
         raise ImportFailure("A legacy card ID does not match its filename.")
@@ -74,19 +87,32 @@ def parse_card(card_id, text, fallback, timezone):
     card = {"id": card_id}
     card.update({field: header.pop(field, "backlog" if field == "status" else "") for field in TEXT_FIELDS})
     card.update({field: header.pop(field, []) for field in LIST_FIELDS})
-    for field in ("created", "updated"):
-        card[field] = timestamp(header.pop(field, None), fallback, timezone)
+    if any(not isinstance(card[field], str) for field in TEXT_FIELDS):
+        raise ImportFailure("A legacy card contains a non-text field.")
+    if card["status"] not in STATUSES:
+        raise ImportFailure("A legacy card contains an unknown status.")
+    for field in LIST_FIELDS:
+        if not isinstance(card[field], list) or any(not isinstance(item, str) for item in card[field]):
+            raise ImportFailure("A legacy card contains an invalid list field.")
+    card["created"] = timestamp(header.pop("created", None), created_fallback or fallback, timezone)
+    card["updated"] = timestamp(header.pop("updated", None), fallback, timezone)
     card["extra"] = header
     card["notes"] = []
     card.update({field: "" for field in SECTION_FIELDS.values()})
 
     body = "\n".join(lines[end + 1:])
-    sections = list(SECTION.finditer(body))
+    sections = []
+    for match in SECTION.finditer(body):
+        sections.append(match)
+        if match[1] == "Log":
+            break
     for i, section in enumerate(sections):
         name = section[1]
         content = body[section.end():sections[i + 1].start() if i + 1 < len(sections) else len(body)].strip("\n")
         if name != "Log":
             card[SECTION_FIELDS[name]] = "" if content == "(none yet)" else content
+            continue
+        if content.strip() == "(none yet)":
             continue
         for row in content.splitlines():
             note = NOTE.fullmatch(row)
@@ -97,6 +123,8 @@ def parse_card(card_id, text, fallback, timezone):
                 card["notes"][-1]["text"] += "\n" + row
             elif row:
                 raise ImportFailure("A legacy card contains an unrecognized log entry.")
+        for note in card["notes"]:
+            note["text"] = note["text"].rstrip("\n")
     return card
 
 
@@ -180,15 +208,14 @@ def fast_data(data):
 def import_history(source, store, timezone=None):
     source = source.resolve()
     store = store.resolve()
-    if source == store or source.is_relative_to(store) or store.is_relative_to(source):
-        raise ImportFailure("The legacy repository and new store must be separate.")
+    require_separate(source, store)
     rev = git(source, "rev-parse", "--verify", "HEAD^{commit}", bare=True).decode().strip()
     log = ordered_history(source, rev)
     store.mkdir(parents=True, exist_ok=True)
     fd = os.open(store / ".board.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "rb+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if any(item.name not in (".git", ".board.lock", "cards") for item in store.iterdir()):
+        if any(item.name not in (".git", ".board-id", ".board.lock", "cards") for item in store.iterdir()):
             raise ImportFailure("The destination must be an empty Board store.")
         cards_dir = store / "cards"
         if cards_dir.is_symlink() or cards_dir.exists() and any(cards_dir.iterdir()):
@@ -206,10 +233,24 @@ def import_history(source, store, timezone=None):
         return replay(source, store, head, rev, log, timezone)
 
 
+def require_separate(source, store):
+    if source.is_relative_to(store) or store.is_relative_to(source):
+        raise ImportFailure("The legacy repository and new store must be separate.")
+
+
+def rotate_store_id(store):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=store, delete=False) as stream:
+        stream.write(uuid.uuid4().hex + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(stream.name, store / ".board-id")
+
+
 def replay(source, store, head, rev, log, timezone):
     old_files = {}
     parsed = {}
     fallback = {}
+    created = {}
     previous = b""
     linear = []
     for oid, parents, *_ in log:
@@ -218,9 +259,10 @@ def replay(source, store, head, rev, log, timezone):
         previous = oid
     deltas = changed_cards(source, linear)
     previous = b""
-    with subprocess.Popen(["git", "--git-dir", str(source), "cat-file", "--batch"],
+    env = git_environment()
+    with subprocess.Popen(git_command(source, "cat-file", "--batch", bare=True), env=env,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as reader:
-        with subprocess.Popen(["git", "-C", str(store), "fast-import", "--quiet"],
+        with subprocess.Popen(git_command(store, "fast-import", "--quiet"), env=env,
                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as writer:
             try:
                 for oid, parents, an, ae, at, ai, cn, ce, ct, ci, subject in log:
@@ -245,11 +287,14 @@ def replay(source, store, head, rev, log, timezone):
                         stream.write(f"D cards/{card_id}.json\n".encode())
                         parsed.pop(card_id)
                         fallback.pop(card_id)
+                        created.pop(card_id)
                     for card_id, blob in sorted(tree.items()):
                         if blob == old_files.get(card_id):
                             continue
                         fallback[card_id] = datetime.fromisoformat(ai.decode()).isoformat(timespec="seconds")
-                        card = parse_card(card_id, read_blob(reader, blob), fallback[card_id], timezone)
+                        created.setdefault(card_id, fallback[card_id])
+                        card = parse_card(card_id, read_blob(reader, blob), fallback[card_id], timezone,
+                                          created_fallback=created[card_id])
                         parsed[card_id] = card
                         stream.write(f"M 100644 inline cards/{card_id}.json\n".encode())
                         stream.write(fast_data(cards_json(card)))
@@ -261,12 +306,14 @@ def replay(source, store, head, rev, log, timezone):
                     raise ImportFailure("Git could not replay the legacy history.")
                 if git(source, "rev-parse", "--verify", "HEAD^{commit}", bare=True).decode().strip() != rev:
                     raise ImportFailure("The source snapshot changed during import.")
-                fresh = {card_id: parse_card(card_id, read_blob(reader, blob), fallback[card_id], timezone)
+                fresh = {card_id: parse_card(card_id, read_blob(reader, blob), fallback[card_id], timezone,
+                                             created_fallback=created[card_id])
                          for card_id, blob in source_tree(source, rev).items()}
                 imported = git(store, "rev-parse", IMPORT_REF).decode().strip()
                 if fresh != parsed or not parity(store, imported, fresh, len(log)):
                     raise ImportFailure("Imported history failed source HEAD parity verification.")
                 git(store, "read-tree", "-u", "-m", imported)
+                rotate_store_id(store)
                 # Keep the replay ref as an audit pointer to the verified import.
                 git(store, "update-ref", "--stdin", data=f"create {head} {imported}\n".encode())
             finally:
@@ -296,6 +343,7 @@ def main():
     args = parser.parse_args()
     try:
         source = args.source.resolve()
+        require_separate(source, args.store.resolve())
         if (source / "HEAD").is_file() and (source / "objects").is_dir():
             actual = source
         elif (source / ".git").exists():

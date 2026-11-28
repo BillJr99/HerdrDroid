@@ -1,4 +1,7 @@
 import concurrent.futures
+from contextlib import redirect_stdout
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -7,8 +10,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 BOARD = Path(__file__).resolve().parents[1] / "board.py"
+SPEC = importlib.util.spec_from_file_location("board", BOARD)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
 
 
 class BoardTest(unittest.TestCase):
@@ -118,6 +125,15 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(change["removed"], ["sample"])
         self.assertEqual([card["id"] for card in change["cards"]], ["dependency"])
 
+    def test_remove_replays_the_same_mutation(self):
+        self.create(status="done")
+        args = dict(by="editor", id="sample", receipt="a" * 64, mutation_id="receipt-1")
+        removed = self.call("remove", **args)
+        self.assertEqual(self.call("remove", **args), removed)
+        self.assertEqual(self.call("remove", ok=False, **(args | {"receipt": "b" * 64}))["error"]["code"],
+                         "idempotency_conflict")
+        self.assertEqual(len(self.call("history")["history"]), 2)
+
     def test_removed_id_stays_reserved(self):
         self.create(status="done")
         self.call("remove", by="editor", id="sample", receipt="a" * 64)
@@ -179,6 +195,97 @@ class BoardTest(unittest.TestCase):
             pending.replace(self.root / ".board-id")
             response = waiting.result(timeout=5)
         self.assertEqual(response["error"]["code"], "store_changed")
+
+    def local_call(self, command, **data):
+        output = io.StringIO()
+        commands = []
+        original = MODULE.Board.git
+
+        def record(board, *args, **kwargs):
+            commands.append(args[0])
+            return original(board, *args, **kwargs)
+
+        with (patch.object(MODULE.Board, "git", record), patch.object(MODULE, "read_request", return_value=data),
+              redirect_stdout(output)):
+            self.assertEqual(MODULE.main(["--store", str(self.root), command]), 0)
+        return json.loads(output.getvalue()), commands
+
+    def test_reads_batch_blobs_and_revisions_for_live_and_removed_cards(self):
+        base = self.create()
+        dependent = self.create("second", depends_on=["sample"])
+        archived = self.create("archive", status="done")
+        self.call("remove", by="editor", id="archive", receipt="c" * 64)
+        for ident in ("third", "fourth", "fifth"):
+            self.create(ident)
+        info, commands = self.local_call("info")
+        self.assertEqual(info["counts"]["backlog"], 5)
+        self.assertEqual(commands, ["rev-parse", "ls-tree", "cat-file"])
+        result, commands = self.local_call("list", include_removed=True)
+        self.assertEqual({card["id"]: card["rev"] for card in result["cards"] if card["id"] in
+                          {"sample", "second", "archive"}},
+                         {"sample": base["rev"], "second": dependent["rev"], "archive": archived["rev"]})
+        self.assertEqual(commands, ["rev-parse", "ls-tree", "log", "cat-file"])
+        detail, commands = self.local_call("get", id="sample")
+        self.assertEqual([card["id"] for card in detail["dependents"]], ["second"])
+        self.assertEqual(commands, ["rev-parse", "ls-tree", "log", "cat-file", "log"])
+        changes, commands = self.local_call("changes", since_rev=base["rev"])
+        self.assertEqual(len(changes["cards"]), 4)
+        self.assertEqual(commands, ["rev-parse", "merge-base", "diff", "log", "cat-file"])
+
+    def test_wait_runs_git_only_on_initial_unchanged_read(self):
+        base = self.create()
+        result, commands = self.local_call("wait", since_rev=base["rev"], timeout_s=0.65)
+        self.assertTrue(result["unchanged"])
+        self.assertEqual(commands, ["rev-parse"])
+
+    def test_wait_wakes_on_valid_non_ascii_loose_ref(self):
+        base = self.create()
+        command = ["git", "-C", str(self.root)]
+        ref = "refs/heads/board-+@-é"
+        subprocess.run(command + ["update-ref", ref, base["rev"]], check=True, capture_output=True)
+        subprocess.run(command + ["symbolic-ref", "HEAD", ref], check=True, capture_output=True)
+        tree = subprocess.run(command + ["rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True)
+        commit = subprocess.run(command + ["commit-tree", tree.stdout.strip(), "-p", base["rev"], "-m", "Revised"],
+                                env=MODULE.git_environment(), check=True, capture_output=True, text=True)
+        updated = commit.stdout.strip()
+        original_sleep = time.sleep
+        published = False
+
+        def publish_after_wait_starts(delay):
+            nonlocal published
+            if not published:
+                published = True
+                subprocess.run(command + ["update-ref", ref, updated], check=True, capture_output=True)
+            original_sleep(delay)
+
+        with patch.object(MODULE.time, "sleep", publish_after_wait_starts):
+            result, commands = self.local_call("wait", since_rev=base["rev"], timeout_s=1)
+        self.assertTrue(published)
+        self.assertEqual(result["rev"], updated)
+        self.assertFalse(result["unchanged"])
+        self.assertEqual(commands.count("rev-parse"), 2)
+
+    def test_restart_repairs_interrupted_checkout_without_changing_head(self):
+        base = self.create()
+        updated = self.call("update", by="editor", id="sample", base_rev=base["rev"], set={"goal": "New"})
+        subprocess.run(["git", "-C", str(self.root), "read-tree", "--reset", "-u", base["rev"]],
+                       capture_output=True, check=True, timeout=10)
+        (self.root / ".board-mirror").write_text("pending\n")
+        disk = self.root / "cards" / "sample.json"
+        self.assertEqual(json.loads(disk.read_text())["goal"], "")
+        self.assertEqual(self.call("get", id="sample")["card"], updated["card"])
+        self.assertEqual(json.loads(disk.read_text())["goal"], "New")
+        self.assertEqual((self.root / ".board-mirror").read_text(), "synced\n")
+
+    def test_interrupted_identity_publication_leaves_no_empty_marker(self):
+        board = MODULE.Board(self.root)
+        marker = self.root / ".board-id"
+        with patch.object(Path, "replace", side_effect=OSError("simulated interruption")):
+            with self.assertRaises(OSError), board.locked():
+                self.fail("The first lock must initialize identity.")
+        self.assertFalse(marker.exists())
+        initial = self.call("info")["store_id"]
+        self.assertEqual(marker.read_text(), initial + "\n")
 
     def test_rejects_invalid_card_id_before_touching_card_files(self):
         error = self.call("create", ok=False, by="editor", card={"id": "../../escape", "title": "Sample"})
