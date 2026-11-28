@@ -42,4 +42,4 @@ e a test file. Do nothing else.
   type your answer and press Enter  (86371s)
 ── ⠼ ❓ What name should I give the test file? · 31s ·...
 ✎ type your answer here and press Enter
- ☤ gpt-6.2-sol · 4% · ◎ 74% · 4m · …ocuments/workspace
+ ☤ gpt-6.2-sol · 4% · ◎ 74% · 4m · …rojects/sample-dir

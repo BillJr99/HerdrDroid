@@ -16,4 +16,4 @@
   ↑/↓ to select, Enter to lock, Tab next question  (86367
 ── ⠇ ❓ Which color do you pick? · 36s · ↓ 62 tok ───────
 ?
- ☤ gpt-6.2-sol · 4% · ◎ 66% · 2m · …ocuments/workspace
+ ☤ gpt-6.2-sol · 4% · ◎ 66% · 2m · …rojects/sample-dir
