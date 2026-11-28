@@ -280,6 +280,8 @@ class Board:
         return path, fingerprint, receipt
 
     def write(self, kind, data):
+        if (expected := data.get("expected_store_id")) is not None and expected != self.store_id():
+            raise Failure("store_changed", "The server's Board store no longer matches this edit.")
         by = actor(data)
         receipt_path, fingerprint, receipt = self.replay(kind, data)
         if receipt is not None:
