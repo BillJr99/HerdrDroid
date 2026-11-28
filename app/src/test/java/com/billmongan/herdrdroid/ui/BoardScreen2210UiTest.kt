@@ -170,8 +170,11 @@ class BoardScreen2210UiTest {
                 state = BoardState(
                     phone = mapOf(phone.id to phone, queued.id to queued),
                     phoneTargets = mapOf(queued.id to "one"),
-                    servers = mapOf("one" to ServerBoard(entries = mapOf(synced.id to synced),
-                        lastSyncedAt = 1_750_000_000_000L)),
+                    servers = mapOf(
+                        "one" to ServerBoard(name = "Shared board", entries = mapOf(synced.id to synced),
+                            lastSyncedAt = 1_750_000_000_000L),
+                        "two" to ServerBoard(name = "Shared board"),
+                    ),
                 ),
                 servers = listOf(
                     BoardSource("one", "First", "This server is unreachable."),
@@ -186,6 +189,7 @@ class BoardScreen2210UiTest {
         rule.onNodeWithText("Keep on phone").assertExists()
         rule.onNodeWithText("Ready to send").assertExists()
         rule.onNodeWithText("Already shared").assertExists()
+        rule.onNodeWithText("Shared board").assertDoesNotExist()
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
         rule.onNodeWithTag("board-tab-phone").performClick()
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
