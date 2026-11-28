@@ -3703,7 +3703,8 @@ class AppViewModel internal constructor(
         val client = herdr
         val cursor = transcriptCursor
         transcriptReadInFlight = true
-        val r = try { quietly(allowBackground) { it.transcript(p, cursor, transcriptScript) } } finally { transcriptReadInFlight = false }
+        val reading = paneForLogRead(p)
+        val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) } } finally { transcriptReadInFlight = false }
         if (r == null) {
             com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: the log reader didn't run (${p.agent}, link $link)")
             // 2.2.2: a reader that keeps failing to run this visit shows the screen view instead (counted
@@ -3734,8 +3735,9 @@ class AppViewModel internal constructor(
         if (!foreground || link != Link.CONNECTED || transcriptPane != paneId || (screen as? Screen.Agent)?.paneId != paneId) return false
         val started = System.currentTimeMillis()
         var got = false
+        val reading = paneForLogRead(p)
         val ok = runCatching {
-            h.followTranscript(p, transcriptCursor, transcriptScript, 120) { r ->
+            h.followTranscript(reading, transcriptCursor, transcriptScript, 120) { r ->
                 withContext(Dispatchers.Main) {
                     // Switched away: end this stream now rather than let it run on for minutes.
                     if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
@@ -9018,30 +9020,47 @@ class AppViewModel internal constructor(
 
     // -- History and export -------------------------------------------------------------------------
 
-    /** The open pane's agent's past sessions in its folder, newest first. */
+    /** The open pane's agent's past sessions in its folder, newest first. Hermes history keeps ids that cannot be typed. */
     suspend fun pastSessions(paneId: String): Result<List<PastSession>> {
         val p = pane(paneId) ?: return Result.failure(IllegalStateException("That pane is gone."))
         val agent = p.agent ?: return Result.failure(IllegalStateException("No agent in this pane."))
         val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
         if (agent == "hermes") {
             val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
-            return hermesStoredSessions(p, target)
+            return hermesStoredSessions(p, target, strictSession = false, resumableOnly = false)
         }
         return runCatching { h.sessions(agent, p.cwd, transcriptScript) }
     }
 
-    private fun hermesSessionTargetCurrent(p: Pane, target: MenuTarget): Boolean =
+    /** Sessions the title-bar menu can resume. History uses [pastSessions] and keeps the rest. */
+    internal suspend fun resumableSessions(paneId: String): Result<List<PastSession>> {
+        val p = pane(paneId) ?: return Result.failure(IllegalStateException("That pane is gone."))
+        if (p.agent != "hermes") return pastSessions(paneId)
+        val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
+        return hermesStoredSessions(p, target, strictSession = false, resumableOnly = true)
+    }
+
+    /** Listing ignores a session id herdr reports during the read. A resume still requires the same session. */
+    private fun hermesSessionTargetCurrent(p: Pane, target: MenuTarget, strictSession: Boolean): Boolean =
         link == Link.CONNECTED && current?.id == target.server && herdr === target.h &&
             target.h.connectionIdentity === target.connection && pane(p.id)?.let {
-                it.sameCardOccupant(p) && it.cwd == p.cwd
+                (if (strictSession) it.sameCardOccupant(p) else it.sameListOccupant(p)) && it.cwd == p.cwd
             } == true
 
-    private suspend fun hermesStoredSessions(p: Pane, target: MenuTarget): Result<List<PastSession>> = try {
-        check(hermesSessionTargetCurrent(p, target)) { "The Hermes pane changed. Reopen Sessions." }
+    /** The same pane for a session list: everything [sameCardOccupant] checks except the session id. */
+    private fun Pane.sameListOccupant(other: Pane) = id == other.id && agent == other.agent &&
+        terminalId == other.terminalId && tabId == other.tabId &&
+        workspaceId == other.workspaceId && cwd == other.cwd
+
+    private suspend fun hermesStoredSessions(
+        p: Pane, target: MenuTarget, strictSession: Boolean, resumableOnly: Boolean,
+    ): Result<List<PastSession>> = try {
+        check(hermesSessionTargetCurrent(p, target, strictSession)) { "The Hermes pane changed. Reopen Sessions." }
         val list = target.h.sessions("hermes", p.cwd, transcriptScript, target.connection, timeoutSeconds = 8)
-        check(hermesSessionTargetCurrent(p, target)) { "The Hermes pane changed. Reopen Sessions." }
-        Result.success(list.filter { it.db != null &&
-            com.billmongan.herdrdroid.herdr.SessionControls.hermesId(it.ref) != null })
+        check(hermesSessionTargetCurrent(p, target, strictSession)) { "The Hermes pane changed. Reopen Sessions." }
+        val rows = if (resumableOnly) list.filter { it.db != null &&
+            com.billmongan.herdrdroid.herdr.SessionControls.hermesId(it.ref) != null } else list
+        Result.success(rows)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -9079,6 +9098,11 @@ class AppViewModel internal constructor(
     /** herdr's session id when the app started a new session or switched, until herdr reports another, by "server|pane". */
     private var sessionAsked by mutableStateOf<Map<String, Pair<String?, Long>>>(emptyMap())
 
+    private data class HermesResumeWait(val requestedId: String, val reportedAtResume: String?)
+
+    /** An app /resume whose id herdr has not reported yet, by "server|pane": the id asked for, and the id reported then. */
+    private var hermesResumeWait by mutableStateOf<Map<String, HermesResumeWait>>(emptyMap())
+
     fun liveSession(paneId: String): com.billmongan.herdrdroid.transcript.LiveSession? = liveSessions[ck(paneId)]
 
     fun paneControlBusy(paneId: String): String? = paneControlBusy[ck(paneId)]
@@ -9099,12 +9123,19 @@ class AppViewModel internal constructor(
         return p.sessionId == was && System.currentTimeMillis() - at < 30 * 60_000L
     }
 
+    /** Why [paneId] cannot take a menu action, or null when it can. A missing pane has no reason, as before. */
+    private fun paneReady(paneId: String, what: String): Pair<Pane?, String?> {
+        val p = pane(paneId) ?: return null to null
+        if (link != Link.CONNECTED || herdr == null) return null to "$what: not connected."
+        if (p.status == Status.WORKING) return null to "${p.agentName} is working. $what once it's done."
+        if (p.status == Status.NEEDS_YOU) return null to "${p.agentName} is waiting for an answer. $what after that."
+        if (paneControlBusy[ck(paneId)] != null) return null to "$what: the last change is still being checked."
+        return p to null
+    }
+
     private fun paneIdle(paneId: String, what: String): Pane? {
-        val p = pane(paneId) ?: return null
-        if (link != Link.CONNECTED || herdr == null) { error = "$what: not connected."; return null }
-        if (p.status == Status.WORKING) { error = "${p.agentName} is working. $what once it's done."; return null }
-        if (p.status == Status.NEEDS_YOU) { error = "${p.agentName} is waiting for an answer. $what after that."; return null }
-        if (paneControlBusy[ck(paneId)] != null) { error = "$what: the last change is still being checked."; return null }
+        val (p, why) = paneReady(paneId, what)
+        if (p == null && why != null) error = why
         return p
     }
 
@@ -9405,26 +9436,54 @@ class AppViewModel internal constructor(
         else spec.picker?.let { sessionCommand(paneId, p, "Session picker", it, onPicker) }
     }
 
-    /** Recheck the same native list before a title-bar choice may send /resume. */
-    internal suspend fun resumeHermesSession(paneId: String, selected: PastSession): Result<Unit> {
-        val p = paneIdle(paneId, "Switch sessions")
-            ?: return Result.failure(IllegalStateException("The Hermes pane isn't ready to switch sessions."))
+    /** Recheck the same native list before a title-bar choice may send /resume. The resumed id, once it was sent. */
+    internal suspend fun resumeHermesSession(paneId: String, selected: PastSession): Result<String> {
+        val (ready, why) = paneReady(paneId, "Switch sessions")
+        val p = ready ?: return Result.failure(IllegalStateException(why ?: "The Hermes pane isn't ready to switch sessions."))
         if (p.agent != "hermes") return Result.failure(IllegalStateException("The Hermes pane changed. Reopen Sessions."))
         val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
         return controlling(paneId, "Switch sessions…") {
-            val rows = hermesStoredSessions(p, target).getOrElse { return@controlling Result.failure(it) }
+            val rows = hermesStoredSessions(p, target, strictSession = true, resumableOnly = true)
+                .getOrElse { return@controlling Result.failure(it) }
             val row = rows.singleOrNull { it.ref == selected.ref && it.db == selected.db }
-                ?: return@controlling Result.failure(IllegalStateException("That session is no longer available. The list has been refreshed."))
+                ?: return@controlling Result.failure(HermesSessionGone(
+                    "That session is no longer available. The list has been refreshed.", rows))
             val command = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent)?.resume(row)
                 ?: return@controlling Result.failure(IllegalStateException("Hermes can't resume that session by ID."))
             val refused = menuCommand(paneId, target, command)
             if (refused != null) return@controlling Result.failure(IllegalStateException("Couldn't switch sessions: $refused."))
+            hermesResumeWait = hermesResumeWait + (ck(paneId) to HermesResumeWait(row.ref, p.sessionId))
             viewModelScope.launch {
                 readPane(paneId)
                 rebindSoon(paneId)
             }
-            Result.success(Unit)
+            Result.success(row.ref)
         }
+    }
+
+    /** The session the Hermes (now) mark and the open chat follow after an app /resume, or null to use herdr's report. */
+    internal fun hermesPendingSession(paneId: String): String? {
+        val p = pane(paneId) ?: return null
+        val wait = hermesResumeWait[ck(paneId)] ?: return null
+        return if (p.sessionId != wait.reportedAtResume) p.sessionId else wait.requestedId
+    }
+
+    /** Drop the resume guess once herdr's pane list moved and the open chat names that same session. */
+    internal fun noteHermesResumeReported(paneId: String) {
+        val p = pane(paneId) ?: return
+        val wait = hermesResumeWait[ck(paneId)] ?: return
+        val reported = p.sessionId ?: return
+        if (reported == wait.reportedAtResume) return
+        val live = liveSession(paneId)
+        if (live == null || live.sid == reported) hermesResumeWait = hermesResumeWait - ck(paneId)
+    }
+
+    /** The pane the log reader follows. After an app /resume, that is the resumed session until herdr reports another. */
+    internal fun paneForLogRead(p: Pane): Pane {
+        if (p.agent != "hermes") return p
+        val shown = hermesPendingSession(p.id) ?: return p
+        if (shown == p.sessionId) return p
+        return p.copy(sessionId = shown)
     }
 
     /** Opens the agent's own session picker (2.2.0); [onSent] starts reading it as a menu. */
@@ -9771,6 +9830,9 @@ internal const val QUEUED_OCCUPANT_CHANGED = "Not sent: another agent or session
 
 /** 2.2.8: a held bound message's last look before the write found another occupant; nothing was typed. */
 internal class BoundOccupantChanged : Exception("the pane changed")
+
+/** The session tapped in the Hermes menu is gone. [rows] is the list just read, so the dialog can show it without another read. */
+internal class HermesSessionGone(message: String, val rows: List<PastSession>) : IllegalStateException(message)
 
 /** 2.2.8: why a bound send that failed after its write began is kept, not sent again by itself. */
 internal const val MAY_HAVE_SENT = "it may have reached the agent; check the agent before sending it again"

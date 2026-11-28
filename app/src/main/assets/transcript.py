@@ -848,6 +848,16 @@ def ro(path):
     return sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=3)
 
 
+def has_column(c, name):
+    """True when the sessions table has [name]. Older Hermes databases omit archived."""
+    return any(row[1] == name for row in c.execute("pragma table_info('sessions')"))
+
+
+def archived_sql(c):
+    """The archived predicate, or nothing when that column is not there."""
+    return " and coalesce(archived, 0) = 0" if has_column(c, "archived") else ""
+
+
 def opencode(cwd, cur):
     dbs = [os.path.join(HOME, ".local", "share", "opencode", "opencode.db")]
     dbs += glob.glob(os.path.join(HOME, ".local", "*", "data", "opencode", "opencode.db"))
@@ -942,8 +952,8 @@ def hermes(cwd, cur):
     # "Bot Chat", or one from its app) is taken only when none was started there, so the pane never
     # shows another conversation just because that one was busier lately.
     row = c.execute(
-        "select id, title from sessions where source in ('cli', 'tui', 'local') and coalesce(archived, 0) = 0 "
-        "and coalesce(hidden, 0) = 0 and (cwd = ? or cwd is null) "
+        "select id, title from sessions where source in ('cli', 'tui', 'local')" + archived_sql(c) +
+        " and coalesce(hidden, 0) = 0 and (cwd = ? or cwd is null) "
         "order by (cwd = ?) desc, coalesce(last_activity_at, started_at) desc limit 1", (cwd, cwd)).fetchone()
     if PIN.get("pin_sid"):
         row = (PIN["pin_sid"], None)
@@ -1567,11 +1577,14 @@ def list_sessions(agent, cwd):
         db = os.path.join(HOME, ".hermes", "state.db")
         if os.path.isfile(db):
             c = ro(db)
+            # A session with no folder is a gateway or app chat. The terminal menu leaves it out
+            # (Gateway conversations is separate). The chat reader above still falls back to one.
+            arch = archived_sql(c)
             for sid, title, when, n in c.execute(
                     "select id, title, coalesce(last_activity_at, started_at), message_count from sessions "
-                    "where source in ('cli', 'tui', 'local') and (cwd = ? or cwd is null) "
-                    "and coalesce(hidden, 0) = 0 and coalesce(archived, 0) = 0 "
-                    "order by coalesce(last_activity_at, started_at) desc limit 60", (cwd,)):
+                    "where source in ('cli', 'tui', 'local') and cwd = ? "
+                    "and coalesce(hidden, 0) = 0" + arch +
+                    " order by coalesce(last_activity_at, started_at) desc limit 60", (cwd,)):
                 out.append({"ref": sid, "db": db, "when": int(when or 0), "title": title, "kb": 0, "messages": n})
             c.close()
     elif agent == "kiro":
