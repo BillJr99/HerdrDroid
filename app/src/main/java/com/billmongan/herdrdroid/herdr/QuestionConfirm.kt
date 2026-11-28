@@ -76,7 +76,7 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     val plain = stripAnsi(text)
-    if (p.claudeAsk && claudeGutteredTabAsk(plain) == p)
+    if (p.claudeAsk && (claudeGutteredTabAsk(plain) == p || rebuiltClaudeAsk(plain) == p))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
     return if (p.choices.isEmpty()) regionRead(rows, p) else dialogRead(rows, p, agent, version, blocked)
@@ -326,17 +326,22 @@ private val CLAUDE_TABBED_CHOICE = Regex("""^(❯ |› |  )(\d{1,2})\. (\S.*)$""
 private val CLAUDE_TABBED_CHECKBOX = Regex("""^\s*[❯›]?\s*\d{1,2}\. \[[ xX✓✔]]""")
 
 /** The native tabbed Ask layout with a guttered question and the separate Chat action. */
-internal fun claudeGutteredTabAsk(text: String): Prompt? {
-    val window = claudeDialogWindow(withoutClaudeChromeUnderDialog(text).lines(), "claude")
+internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false): Prompt? {
+    val input = withoutClaudeChromeUnderDialog(text).lines()
+    val window = (if (recovered) input.takeLast(TALL_DIALOG_MAX_LINES) else claudeDialogWindow(input, "claude"))
         .dropLastWhile(String::isBlank)
     val footer = window.lastIndex
     if (footer < 0 || !claudeAskFooter(window[footer])) return null
-    val bar = (footer - 1 downTo 0).firstOrNull { parseTabBar(window[it]) != null } ?: return null
-    val (tabs, inlineQuestion) = checkNotNull(parseTabBar(window[bar]))
-    if (inlineQuestion.isNotEmpty() || tabs.count { it.submit } != 1 || !tabs.last().submit ||
-        !window[bar].trim().startsWith("←") || !window[bar].trim().endsWith("→")) return null
+    val bar = (footer - 1 downTo 0).firstOrNull {
+        parseTabBar(window[it]) != null || recovered && CLAUDE_SINGLE_TAB.matches(window[it].trim())
+    } ?: return null
+    val (tabs, inlineQuestion) = parseTabBar(window[bar]) ?: (emptyList<QTab>() to "")
+    if (tabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || tabs.count { it.submit } != 1 || !tabs.last().submit ||
+        !window[bar].trim().startsWith("←") || !window[bar].trim().endsWith("→"))) return null
+    if (recovered && (bar != 0 || !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim()) ||
+            tabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
     val rows = withoutClaudeAskPreview(window)
-    val body = rows.subList(bar + 1, footer).withIndex().filter { it.value.isNotBlank() }
+    val body = rows.subList(bar + 1, footer - if (recovered) 1 else 0).withIndex().filter { it.value.isNotBlank() }
     val question = body.takeWhile { it.value.startsWith("│ ") }
     if (question.isEmpty()) return null
     val options = body.drop(question.size)
@@ -355,7 +360,7 @@ internal fun claudeGutteredTabAsk(text: String): Prompt? {
         terminalReview = true, parts = parts, claudeAsk = true)
 
     val menu = options.filterIndexed { i, row -> i != rule && !CLAUDE_SINGLE_DESCRIPTION.matches(row.value) }
-    if (menu.size !in 4..6 || title.isBlank() || tabs.none { it.current && !it.submit }) return review()
+    if (menu.size !in 4..6 || title.isBlank() || tabs.isNotEmpty() && tabs.none { it.current && !it.submit }) return review()
     val matches = menu.map { CLAUDE_TABBED_CHOICE.matchEntire(it.value) ?: return review() }
     val numbers = matches.map { it.groupValues[2].toInt() }
     val labels = matches.map { it.groupValues[3].trimEnd() }
@@ -415,7 +420,7 @@ private fun claudeClippedSingleRows(frame: List<String>): List<String>? {
     if (firstOption < 0 && body.all(CLAUDE_SINGLE_DESCRIPTION::matches)) {
         return body + rows[rows.lastIndex - 3] + rows[rows.lastIndex - 1]
     }
-    if (firstOption <= 0) return null
+    if (firstOption < 0) return null
     val leadingRows = body.take(firstOption)
     val options = body.drop(firstOption).mapNotNull { row ->
         if (CLAUDE_SINGLE_DESCRIPTION.matches(row)) null

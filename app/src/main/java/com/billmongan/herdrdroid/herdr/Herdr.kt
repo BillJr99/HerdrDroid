@@ -1767,11 +1767,12 @@ data class Prompt(
     internal val letterKeys: Boolean = false,
     /** Claude AskUserQuestion answers require a key sequence verified from the current highlight. */
     internal val claudeAsk: Boolean = false,
+    internal val recoveredClaudeAsk: Boolean = false,
     internal val vibeRelease: Boolean = false,
     /** Codex's startup hook trust or hook browser review screen. */
     internal val codexHooksReview: Boolean = false,
 ) {
-    internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview
+    internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
 
     /**
