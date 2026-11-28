@@ -1,0 +1,19 @@
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+←  ☐ Theme  ☐ Font  ☐ Pins  ☐ Haptics  ✔ Submit  →
+
+Pick a theme.
+
+❯ 1. Light
+  2. Dark
+  3. System (Recommended)
+  4. Type something.
+──────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

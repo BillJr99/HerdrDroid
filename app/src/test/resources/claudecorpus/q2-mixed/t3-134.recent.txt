@@ -1,0 +1,40 @@
+● Declined to answer Claude's questions:
+  ⎿  · Before I change the release pipeline, I need one decision from you: which build cache strategy should the nightly job use (it
+     currently takes about 47 minutes, and 31 of those are spent re-downloading dependencies)? Option A keeps the Gradle cache in a
+     named volume called hd_cache_v2, which is fast but can grow past 12 GB. Option B rebuilds from scratch every night, which is slow
+     but always clean. Option C uses a remote cache keyed by the lockfile hash (see build.gradle.kts, line 118: `buildCache {
+     remote<HttpBuildCache>() }`), which needs a small server. Note: whatever you pick, the weekly full rebuild (Sundays at 03:00)
+     stays as it is. Which of these should also apply (pick any)? (Also prune cache entries older than thirty days on every Sunday run
+     / Also upload the build scan to the internal dashboard after each run / Also mail a short summary to the release channel when
+     the job fails)
+
+❯ Read q1-preview-short.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim,
+  every field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which log line format should we use? (Compact / Verbose / JSON)
+
+❯ Read q1-preview-multiline.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input
+  (verbatim, every field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which retry helper should I add? (Loop (Recommended) / Flow / Library)
+
+❯ Read q2-mixed.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Branch  ☐ Platforms  ✔ Submit  →
+
+Review your answers
+
+⚠ Some questions are unanswered
+
+❯ 1. Submit answers
+  2. Cancel

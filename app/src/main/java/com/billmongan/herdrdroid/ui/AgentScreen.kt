@@ -1615,6 +1615,16 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         // The question first, then paragraphs, lists, commands and diffs laid out for the phone
         // (2.1.1); Show raw gives the parser's text as before (1.2.9).
         CardBody(parts, screen)
+        p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
+            val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.label
+            Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    focusedLabel?.let { "Preview · $it" } ?: "Preview",
+                    color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                )
+                CardCode(CardBlock.Code(preview.lines(), exact = true))
+            }
+        }
     }
 }
 
@@ -1915,7 +1925,7 @@ internal fun PromptCard(
                                     color = if (first) Palette.OnBlue else Palette.Ink,
                                     modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
                             }
-                            optionNotes[c.keys]?.let { note ->
+                            (c.description ?: optionNotes[c.keys])?.let { note ->
                                 // 2.2.2: the description under its label, smaller and quieter, one paragraph.
                                 OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
                             }
