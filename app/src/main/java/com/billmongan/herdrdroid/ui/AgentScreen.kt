@@ -222,6 +222,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     val identity = paneIdentity(pane, paneId, identityWaitedOut, if (paneUnknown) vm.paneLabelGuess(paneId) else null)
     var hermesLive by rememberSaveable(paneId) { mutableStateOf(false) }
+    val hermesChat = if (isHermes && (hermesLive || hermesMenu)) vm.hermesChat() else null
+    fun returnToHermesPane() {
+        hermesChat?.returnToPane()
+        hermesLive = false
+    }
+    LaunchedEffect(hermesMenu, hermesChat) {
+        if (hermesMenu && hermesChat != null) while (true) {
+            hermesChat.refreshSessions()
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
     val live = isHermes && hermesLive
     val liveNow by rememberUpdatedState(live)
     val structured = vm.transcriptState == TranscriptMode.ON && !fullTerminal
@@ -614,7 +625,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
             }
             PaneTitleLines(
-                name = if (isHermes) (if (live) "Hermes · live chat" else "Hermes · this pane") + "  ▾"
+                name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.readOnlyReason != null } ?: "Hermes · live chat"
+                    else "Hermes · this pane") + "  ▾"
                 else identity.title,
                 server = vm.current?.name,
                 model = if (identity.known) headerModelText else null,
@@ -629,14 +641,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // On Hermes the name opens the Hermes menu: this pane or live chat, your Telegram
                     // conversation, all conversations, a new chat, model and usage.
                     if (isHermes) DropdownMenu(expanded = hermesMenu, onDismissRequest = { hermesMenu = false }) {
-                        DropdownMenuItem(text = { Text((if (!live) "✓ " else "    ") + "This pane (the Hermes CLI)") }, onClick = { hermesMenu = false; hermesLive = false })
+                        DropdownMenuItem(text = { Text((if (!live) "✓ " else "    ") + "This pane (the Hermes CLI)") }, onClick = { hermesMenu = false; returnToHermesPane() })
                         DropdownMenuItem(text = { Text((if (live) "✓ " else "    ") + "Live chat (streaming, approvals as buttons)") }, onClick = { hermesMenu = false; hermesLive = true })
                         HorizontalDivider(color = Palette.Line)
                         // Your Hermes conversations by name, newest first (Telegram, the CLI, earlier
                         // chats); tap one to switch to it in live chat.
-                        val chat = vm.hermesChat()
+                        val chat = hermesChat
                         DropdownMenuItem(text = { Text("＋ New chat", fontWeight = FontWeight.SemiBold) }, onClick = { hermesMenu = false; hermesLive = true; chat?.newChat() })
-                        val list = chat?.sessions.orEmpty().take(10)
+                        val all = chat?.sessions.orEmpty()
+                        val latestTelegram = all.firstOrNull { it.source.equals("telegram", true) }
+                        val list = (listOfNotNull(latestTelegram) + all).distinctBy { it.id }.take(10)
                         if (list.isEmpty()) {
                             DropdownMenuItem(text = { Text(if (chat?.loadingSessions == true) "Loading conversations…" else "No other conversations yet", color = Palette.Muted) }, onClick = {}, enabled = false)
                         }
@@ -646,7 +660,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 text = {
                                     Column {
                                         Text((if (on) "✓ " else "") + sess.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                                        Text(listOfNotNull(sourceName(sess.source), sess.model, if (sess.running) "working" else null).joinToString(" · "),
+                                        Text(listOfNotNull(com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel(sess.source), sess.model, if (sess.running) "working" else null).joinToString(" · "),
                                             color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                                     }
                                 },
@@ -882,7 +896,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
         // ---- The conversation ---------------------------------------------------------------
         if (live) {
-            HermesLiveChat(vm, Modifier.weight(1f).fillMaxWidth())
+            HermesLiveChat(vm, Modifier.weight(1f).fillMaxWidth(), onReturnToPane = ::returnToHermesPane)
         } else if (structured) {
             val rows = rowsNow
             val family: FontFamily = vm.readingFont.family
@@ -2263,16 +2277,6 @@ private fun FullMessage(text: String, size: Float, family: FontFamily, onQuote: 
             }
         }
     }
-}
-
-/** Where a Hermes conversation came from, in words. */
-private fun sourceName(source: String): String? = when (source.lowercase()) {
-    "" -> null
-    "telegram" -> "Telegram"
-    "cli" -> "Hermes CLI"
-    "tui", "local" -> "Hermes app"
-    "api_server" -> "API"
-    else -> source.replaceFirstChar { it.uppercase() }
 }
 
 /** The keys a question-box choice sends, as its button says them: "sends ↓ ↓ Enter", "sends Esc". */
