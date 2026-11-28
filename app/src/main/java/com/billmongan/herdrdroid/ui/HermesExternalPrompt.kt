@@ -39,17 +39,26 @@ internal fun ExternalHermesApproval(
     choices: List<String>,
     enabled: Boolean,
     status: String?,
+    actionsAvailable: Boolean = true,
     answer: (String, Boolean) -> Unit,
 ) {
     val completeCommand = command?.takeIf { it.isNotBlank() }
-    var confirm by remember(completeCommand, choices, enabled) { mutableStateOf<String?>(null) }
+    var confirm by remember(completeCommand, choices, enabled, actionsAvailable) { mutableStateOf<String?>(null) }
     ExternalHermesPromptSurface {
         Text(title.ifBlank { "Hermes needs approval" }, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
         description?.takeIf { it.isNotBlank() }?.let { Text(it, color = Palette.Ink) }
         if (completeCommand == null) {
-            Text("The full command is unavailable. You can deny this request here.", color = Palette.OrangeInk)
+            Text(
+                if (actionsAvailable) "The full command is unavailable. You can deny this request here."
+                else "The full command is unavailable.",
+                color = Palette.OrangeInk,
+            )
         } else {
             CodeBlock(completeCommand, "sh", 13f)
+        }
+        if (!actionsAvailable) {
+            Text("Approvals need the herdr-bridge plugin. Answer in the original conversation.", color = Palette.Muted)
+            return@ExternalHermesPromptSurface
         }
         for ((choice, label) in approvalLabels) {
             if (choice !in choices || (completeCommand == null && choice != "deny")) continue
@@ -94,6 +103,7 @@ internal fun ExternalHermesClarify(
     multiSelect: Boolean,
     enabled: Boolean,
     status: String?,
+    actionsAvailable: Boolean = true,
     answer: (String) -> Unit,
 ) {
     var selected by remember(choices, multiSelect) { mutableStateOf(emptySet<String>()) }
@@ -101,6 +111,10 @@ internal fun ExternalHermesClarify(
     ExternalHermesPromptSurface {
         Text(title.ifBlank { "Hermes is asking" }, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
         description?.takeIf { it.isNotBlank() && it != title }?.let { Text(it, color = Palette.Ink) }
+        if (!actionsAvailable) {
+            Text("Answers need the herdr-bridge plugin. Answer in the original conversation.", color = Palette.Muted)
+            return@ExternalHermesPromptSurface
+        }
         for (choice in choices.distinct()) {
             FilterChip(
                 selected = choice in selected,

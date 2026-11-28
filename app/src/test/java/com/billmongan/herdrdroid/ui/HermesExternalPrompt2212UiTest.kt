@@ -63,6 +63,22 @@ class HermesExternalPrompt2212UiTest {
         rule.runOnIdle { assertEquals(listOf("deny" to false), answers) }
     }
 
+    @Test fun missingBridgeKeepsPromptTextVisibleAndHidesAnswerControls() {
+        rule.setContent {
+            ExternalHermesApproval(
+                title = "Run a command", command = "printf sample", description = "Print a sample.",
+                choices = listOf("once", "session", "always", "deny"), enabled = true, status = null,
+                actionsAvailable = false,
+            ) { _, _ -> error("Unexpected approval answer") }
+        }
+        rule.onNodeWithText("Print a sample.").assertExists()
+        rule.onNodeWithText("Approvals need the herdr-bridge plugin.", substring = true).assertExists()
+        rule.onNodeWithText("Allow once").assertDoesNotExist()
+        rule.onNodeWithText("Allow for this session").assertDoesNotExist()
+        rule.onNodeWithText("Always allow").assertDoesNotExist()
+        rule.onNodeWithText("Deny").assertDoesNotExist()
+    }
+
     @Test fun multiSelectSubmitsAJsonArrayAndSkipSubmitsAnEmptyAnswer() {
         val answers = mutableListOf<String>()
         rule.setContent {

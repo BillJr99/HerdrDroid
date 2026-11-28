@@ -183,6 +183,7 @@ class HermesChat internal constructor(
     private val gw: HermesGatewayPort,
     private val scope: CoroutineScope,
     private val pollDelayMs: Long = 5_000L,
+    private val nativePromptCapability: suspend (HermesGatewayPort) -> Boolean = { false },
 ) {
     constructor(ssh: HerdrSsh, scope: CoroutineScope) : this(HermesGateway(ssh), scope)
 
@@ -224,6 +225,11 @@ class HermesChat internal constructor(
     private var attachAttempt: Job? = null
     private var pendingNativeFrames: MutableList<JSONObject>? = null
     private var nativePromptRefresh: Job? = null
+    private var probedPromptConnection: Any? = null
+    private var enabledPromptConnection by mutableStateOf<Any?>(null)
+    private var nativePromptCapabilityJob: Job? = null
+    internal val nativePromptActionsAvailable: Boolean get() =
+        enabledPromptConnection?.let { it === gw.connectionIdentity } == true
     private var nativePromptEpoch: String? = null
     private var nativePromptSequence = -1L
     private var nativePromptGeneration = -1L
@@ -284,6 +290,7 @@ class HermesChat internal constructor(
         try {
             gw.connect()
             listenToFrames()
+            probeNativePromptCapability()
             loadCommands()
             val stillExternal = external
             when {
@@ -314,6 +321,32 @@ class HermesChat internal constructor(
 
     fun reconnect() {
         scope.launch { connectAndList() }
+    }
+
+    private fun probeNativePromptCapability() {
+        val connection = gw.connectionIdentity ?: return
+        if (probedPromptConnection === connection) return
+        clearNativePromptCapability()
+        probedPromptConnection = connection
+        nativePromptCapabilityJob = scope.launch {
+            val available = try {
+                nativePromptCapability(gw)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                false
+            }
+            if (available && gw.connectionIdentity === connection && probedPromptConnection === connection) {
+                enabledPromptConnection = connection
+            }
+        }
+    }
+
+    private fun clearNativePromptCapability() {
+        probedPromptConnection = null
+        enabledPromptConnection = null
+        nativePromptCapabilityJob?.cancel()
+        nativePromptCapabilityJob = null
     }
 
     private fun listenToFrames() {
@@ -628,7 +661,7 @@ class HermesChat internal constructor(
     }
 
     private fun nativePromptTargetCurrent(target: HermesNativePromptTarget): Boolean =
-        phase == HermesPhase.CHAT && replyTarget?.let { it.external &&
+        nativePromptActionsAvailable && phase == HermesPhase.CHAT && replyTarget?.let { it.external &&
             it.selection == target.selection && it.connection === target.connection &&
             it.sessionId == target.sessionId } == true && nativePromptEpoch != null &&
             externalAttachment?.proof === target.attachmentProof &&
@@ -953,6 +986,7 @@ class HermesChat internal constructor(
     }
 
     fun close() {
+        clearNativePromptCapability()
         pendingPicker = false
         leaveExternal()
         listen?.cancel()
@@ -964,6 +998,7 @@ class HermesChat internal constructor(
     private fun onFrame(f: JSONObject) {
         val method = f.optString("method")
         if (method == "_closed") {
+            clearNativePromptCapability()
             releaseExternalAttachment()
             cliConnection = null
             externalRead?.cancel()

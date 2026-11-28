@@ -238,9 +238,11 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                                 when (prompt.kind) {
                                     HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
                                         prompt.title, prompt.command, prompt.description, prompt.choices, enabled, status?.displayText(),
+                                        actionsAvailable = chat.nativePromptActionsAvailable,
                                     ) { choice, confirmed -> chat.nativePromptAnswer(prompt.target, choice, confirmed) }
                                     HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
                                         prompt.title, prompt.description, prompt.choices, prompt.multiSelect, enabled, status?.displayText(),
+                                        actionsAvailable = chat.nativePromptActionsAvailable,
                                     ) { response -> chat.nativePromptAnswer(prompt.target, response) }
                                 }
                             }

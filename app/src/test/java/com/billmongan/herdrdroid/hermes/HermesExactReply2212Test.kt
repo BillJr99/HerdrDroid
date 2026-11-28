@@ -16,6 +16,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.UUID
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 @RunWith(RobolectricTestRunner::class)
 class HermesExactReply2212Test {
@@ -205,7 +208,7 @@ class HermesExactReply2212Test {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = { true })
             val logged = mutableListOf<String>()
             chat.onNativePromptAnswered = { _, action -> logged += action }
             chat.start()
@@ -233,7 +236,7 @@ class HermesExactReply2212Test {
         val gateway = FakeGateway().apply { prompts.put(approval("old", "printf 'old'")) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = { true })
             chat.start()
             chat.open(session("telegram-example"))
             val old = chat.externalPrompts.single()
@@ -259,7 +262,7 @@ class HermesExactReply2212Test {
         val gateway = FakeGateway().apply { answerFailure = HermesError("stale_generation", 4001) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = { true })
             chat.start()
             chat.open(session("telegram-example"))
             gateway.event("clarify.request", JSONObject().put("kind", "clarify").put("prompt_id", "question")
@@ -283,7 +286,7 @@ class HermesExactReply2212Test {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = { true })
             chat.start()
             chat.open(session("telegram-example"))
             val previous = chat.externalPrompts.single().target
@@ -303,7 +306,7 @@ class HermesExactReply2212Test {
         val gateway = FakeGateway().apply { prompts.put(approval("pending", "printf 'ok'")) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = { true })
             chat.start()
             chat.open(session("telegram-example"))
             val old = chat.externalPrompts.single().target
@@ -334,7 +337,7 @@ class HermesExactReply2212Test {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = { true })
             chat.start()
             chat.open(session("telegram-example"))
             val prompt = chat.externalPrompts.single()
@@ -346,6 +349,51 @@ class HermesExactReply2212Test {
             assertTrue(gateway.requests.none { it.first == "clarify.respond" })
             chat.nativePromptAnswer(prompt.target, "")
             assertEquals("", gateway.only("clarify.respond").getString("answer"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun defaultCapabilityKeepsPromptsReadOnlyAndDoesNotBlockConversationReplies() = runBlocking {
+        val gateway = FakeGateway().apply { prompts.put(approval("p", "printf ok")) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            assertFalse(chat.nativePromptActionsAvailable)
+            chat.nativePromptAnswer(chat.externalPrompts.single().target, "deny")
+            assertTrue(gateway.requests.none { it.first == "approval.respond" })
+            assertTrue(chat.send(checkNotNull(chat.replyTarget), "An ordinary reply"))
+            assertEquals("An ordinary reply", gateway.only("prompt.submit").getString("text"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun capabilityIsCachedPerConnectionAndAnOldProbeCannotEnableANewConnection() = runBlocking {
+        val gateway = FakeGateway().apply { prompts.put(approval("p", "printf ok")) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val probes = mutableListOf<Continuation<Boolean>>()
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000, nativePromptCapability = {
+                suspendCoroutine { probes += it }
+            })
+            chat.start()
+            chat.open(session("telegram-example"))
+            chat.open(session("other-example"))
+            assertEquals(1, probes.size)
+            assertFalse(chat.nativePromptActionsAvailable)
+            chat.reconnect()
+            assertEquals(2, probes.size)
+            probes[0].resume(true)
+            assertFalse(chat.nativePromptActionsAvailable)
+            chat.nativePromptAnswer(chat.externalPrompts.single().target, "deny")
+            assertTrue(gateway.requests.none { it.first == "approval.respond" })
+            probes[1].resume(true)
+            assertTrue(chat.nativePromptActionsAvailable)
+            chat.nativePromptAnswer(chat.externalPrompts.single().target, "deny")
+            assertEquals("other-example", gateway.only("approval.respond").getString("session_id"))
         } finally {
             scope.cancel()
         }
