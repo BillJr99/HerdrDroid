@@ -238,9 +238,9 @@ class HermesExactReply2212Test {
             chat.open(session("telegram-example"))
             val old = chat.externalPrompts.single()
             gateway.event("approval.request", approval("foreign", "echo nope"), 11, "other-example")
-            gateway.event("approval.settled", approval("old", ""), 12)
+            gateway.event("approval.settled", approval("old", ""), 11)
             assertEquals(HermesNativePromptStatus.ANSWERED_ELSEWHERE, chat.nativePromptStatus(old.target))
-            gateway.event("approval.request", approval("clipped", "printf …"), 13)
+            gateway.event("approval.request", approval("clipped", "printf …"), 12)
             val clipped = chat.externalPrompts.single()
             assertNull(clipped.command)
             assertEquals(listOf("deny"), clipped.choices)
@@ -307,7 +307,7 @@ class HermesExactReply2212Test {
             chat.start()
             chat.open(session("telegram-example"))
             val old = chat.externalPrompts.single().target
-            gateway.event("session.replay_gap", JSONObject(), 11)
+            gateway.event("message.delta", JSONObject().put("text", "A following event"), 12)
             assertTrue(chat.externalPrompts.isEmpty())
             chat.nativePromptAnswer(old, "deny")
             val fresh = withTimeout(3_000) {

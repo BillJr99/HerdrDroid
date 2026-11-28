@@ -506,20 +506,27 @@ class HermesChat internal constructor(
         val kind = type.substringBefore('.').nativePromptKind()
         val control = kind != null && type.substringAfter('.') in setOf("request", "settled")
         val gap = type == "session.replay_gap"
+        val sequence = frame.nativeNonnegativeLong("seq")
+        val frameEpoch = frame.opt("replay_epoch") as? String
         pendingNativeFrames?.let { frames ->
-            if ((control || gap) && frames.size < MAX_PENDING_NATIVE_FRAMES) frames.add(frame)
+            if ((control || gap || (sequence != null && frameEpoch != null)) && frames.size < MAX_PENDING_NATIVE_FRAMES) {
+                frames.add(frame)
+            }
             return
         }
         val attachment = externalAttachment ?: return
         if (gw.connectionIdentity !== attachment.connection || attachment.sessionId != frame.opt("session_id")) return
         val epoch = nativePromptEpoch
-        val sequence = frame.nativeNonnegativeLong("seq")
-        if (gap || (epoch != null && control && frame.opt("replay_epoch") != epoch)) {
+        if (gap || (epoch != null && frameEpoch != null && frameEpoch != epoch)) {
             recoverNativePrompts(attachment)
             return
         }
         if (epoch == null) return
-        if (sequence == null || sequence <= nativePromptSequence || frame.opt("replay_epoch") != epoch) return
+        if (sequence == null || sequence <= nativePromptSequence || frameEpoch != epoch) return
+        if (sequence != nativePromptSequence + 1) {
+            recoverNativePrompts(attachment)
+            return
+        }
         nativePromptSequence = sequence
         val payload = frame.optJSONObject("payload")
         val generation = if (control) {
