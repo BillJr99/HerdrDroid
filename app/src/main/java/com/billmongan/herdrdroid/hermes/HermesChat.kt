@@ -76,11 +76,28 @@ internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
     ) else session
 }
 
+private val HERMES_NOT_FOUND_KINDS = setOf(
+    "not_found", "session_not_found", "unknown_session", "no_such_session", "session_deleted", "session_removed",
+)
+private val JSON_RPC_PROTOCOL_CODES = setOf(-32700, -32600, -32601, -32602, -32603)
+private val HERMES_SESSION_NOT_FOUND_TEXT = Regex(
+    """\b(?:session|conversation)\s+(?:not found|does not exist|was deleted|deleted|removed|unknown|missing)\b|\b(?:no such|unknown)\s+(?:session|conversation)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
 internal fun isHermesNotFoundError(error: Throwable): Boolean {
-    val msg = error.message?.lowercase().orEmpty()
-    if (msg.isBlank() || "closed" in msg || "disconnect" in msg || "timed out" in msg) return false
-    return "not found" in msg || "no such session" in msg || "unknown session" in msg ||
-        "does not exist" in msg || "removed" in msg || "deleted" in msg || "missing" in msg
+    if (error is HermesError) {
+        error.errorKind?.let { return it in HERMES_NOT_FOUND_KINDS }
+        error.code?.let { code ->
+            if (code == 404) return true
+            if (code in JSON_RPC_PROTOCOL_CODES) return false
+        }
+    }
+    val msg = error.message?.trim().orEmpty()
+    if (msg.isBlank()) return false
+    val lower = msg.lowercase()
+    if ("closed" in lower || "disconnect" in lower || "timed out" in lower) return false
+    return HERMES_SESSION_NOT_FOUND_TEXT.containsMatchIn(msg)
 }
 
 /** Read the recent stored messages without attaching an agent or changing the source conversation. */
@@ -419,6 +436,7 @@ class HermesChat internal constructor(
     }
 
     fun returnToPane() {
+        pendingPicker = false
         if (external != null) {
             leaveExternal()
             if (phase == HermesPhase.CHAT) phase = HermesPhase.PICKER
