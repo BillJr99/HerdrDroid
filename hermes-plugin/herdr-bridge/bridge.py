@@ -83,9 +83,13 @@ class MarkStore:
         self._marks = [m for m in self._marks if now - m.created <= self._ttl][-MAX_MARKS:]
 
     def add(self, session_id: str, kind: str, choice: str, surface: str, token: str = "") -> Mark:
+        """Add a mark; with ``token``, atomically replace every earlier mark of that session with the
+        same token (a retried mark), in the same lock acquisition as the append."""
         mark = Mark(session_id, kind, choice, surface, self._clock(), token)
         with self._lock:
             self._prune()
+            if token:
+                self._marks = [m for m in self._marks if not (m.token == token and m.session_id == session_id)]
             self._marks.append(mark)
         return mark
 
@@ -99,17 +103,15 @@ class MarkStore:
                     return True
         return False
 
-    def remove_token(self, token: str) -> bool:
-        """Drop the mark a client made with ``token`` (its answer did not land, or the mark call's
-        own outcome was unknown)."""
-        if not token:
+    def remove_token(self, session_id: str, token: str) -> bool:
+        """Drop every mark ``session_id`` made with ``token`` (its answer did not land, or the mark
+        call's own outcome was unknown). Another session's mark with the same token is untouched."""
+        if not token or not session_id:
             return False
         with self._lock:
-            for i, m in enumerate(self._marks):
-                if m.token == token:
-                    del self._marks[i]
-                    return True
-        return False
+            before = len(self._marks)
+            self._marks = [m for m in self._marks if not (m.token == token and m.session_id == session_id)]
+            return len(self._marks) != before
 
     def take(self, session_ids, kind: str, choice: Optional[str]) -> Optional[Mark]:
         """Consume the oldest fresh mark for any of ``session_ids`` with this kind and choice
@@ -177,15 +179,15 @@ class Bridge:
     def rpc_mark(self, params, *, session_id=None, **_kw) -> dict:
         kind, choice, surface = self._mark_args(params, session_id)
         token = self._token(params)
-        if token:
-            self.store.remove_token(token)  # a retried mark replaces its own earlier copy
-        self.store.add(session_id, kind, choice, surface, token)
+        self.store.add(session_id, kind, choice, surface, token)  # replaces a retried copy atomically
         return {"marked": True, "ttl_s": MARK_TTL_S, "token": token or None}
 
     def rpc_unmark(self, params, *, session_id=None, **_kw) -> dict:
         token = self._token(params)
         if token:
-            return {"removed": self.store.remove_token(token)}
+            if not session_id or not isinstance(session_id, str):
+                raise RpcError("session_id is required")
+            return {"removed": self.store.remove_token(session_id, token)}
         kind, choice, _surface = self._mark_args(params, session_id)
         return {"removed": self.store.remove(session_id, kind, choice)}
 

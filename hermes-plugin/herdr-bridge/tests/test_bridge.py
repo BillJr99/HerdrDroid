@@ -165,6 +165,55 @@ class TokenTests(Fixture):
                                  session_id=SID)
         self.assertEqual(len(self.bridge.store), 1)
 
+    def test_token_unmark_is_scoped_to_its_session(self):
+        for sid in (SID, "other"):
+            self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr", "token": "tok-eeeeeeee"},
+                                 session_id=sid)
+        self.assertTrue(self.bridge.rpc_unmark({"token": "tok-eeeeeeee"}, session_id="other")["removed"])
+        self.bridge.on_post_approval_response(**approval_payload("once"))
+        self.assertEqual(self.posted, ["Approved once from herdr"])  # SID's mark survived
+        with self.assertRaises(RpcError):
+            self.bridge.rpc_unmark({"token": "tok-eeeeeeee"}, session_id=None)
+
+    def test_concurrent_retried_marks_leave_exactly_one(self):
+        import threading
+        barrier = threading.Barrier(16)
+
+        def worker():
+            barrier.wait()
+            for _ in range(200):
+                self.bridge.rpc_mark({"kind": "approval", "choice": "deny", "surface": "herdr",
+                                      "token": "tok-ffffffff"}, session_id=SID)
+        threads = [threading.Thread(target=worker) for _ in range(16)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(self.bridge.store), 1)
+        self.assertTrue(self.bridge.rpc_unmark({"token": "tok-ffffffff"}, session_id=SID)["removed"])
+        self.assertEqual(len(self.bridge.store), 0)
+
+    def test_concurrent_mark_and_consume_never_double_counts(self):
+        import threading
+        stop = threading.Event()
+        taken = []
+
+        def consumer():
+            while not stop.is_set():
+                m = self.bridge.store.take((SID,), "approval", "once")
+                if m is not None:
+                    taken.append(m)
+        c = threading.Thread(target=consumer)
+        c.start()
+        for i in range(bridge.MAX_MARKS - 6):  # under the store cap, so nothing is pruned
+            self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr",
+                                  "token": f"tok-{i:08d}"}, session_id=SID)
+        stop.set()
+        c.join()
+        leftover = len(self.bridge.store)
+        self.assertEqual(len(taken) + leftover, bridge.MAX_MARKS - 6)  # every mark consumed at most once, none lost
+        self.assertEqual(len({m.token for m in taken}), len(taken))
+
     def test_bad_token_refused(self):
         with self.assertRaises(RpcError):
             self.bridge.rpc_mark({"kind": "approval", "choice": "once", "token": "x y"}, session_id=SID)

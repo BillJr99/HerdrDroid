@@ -1045,7 +1045,10 @@ class App:
                              "sent by number. Type your answer, or answer in Telegram.")
                     return "refused"
                 labels.append(label)
-            text = ", ".join(labels)  # how Hermes's own CLI joins a multi-select answer
+            # Hermes decodes a multi-select answer as a JSON array string of labels; any other string
+            # is ONE typed answer (tools/clarify_tool.py ``_clean_answer``). A single-select answer is
+            # the label itself.
+            text = json.dumps(labels, ensure_ascii=False) if t.multi else labels[0]
         if not text:
             self.out("Empty answer; use /skip to skip.")
             return "none"

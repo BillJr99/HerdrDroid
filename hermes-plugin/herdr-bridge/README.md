@@ -15,13 +15,14 @@ execution generation and the caller's subscription.
 |---|---|---|
 | `plugin.herdr-bridge.status` | RPC | The presence gate. Returns `{"plugin": "herdr-bridge", "interface": 2, "outside_answers": true, "mark_tokens": true, "chat_note": true, "card_settle": false, "approval_choices": [...]}` |
 | `plugin.herdr-bridge.mark` | RPC | `{session_id, kind: "approval"\|"clarify", choice, surface: "herdr"\|"herdrdroid", token, prompt_id?, execution_generation?}`, sent just before the client answers. Returns `{"marked": true, "ttl_s": 15, "token": "<the same token>"}` |
-| `plugin.herdr-bridge.unmark` | RPC | `{session_id, token}` removes exactly that mark. The older `{session_id, kind, choice}` form still works. The client sends it when its answer did not land (`already_resolved`, `stale_generation`, unknown outcome) |
+| `plugin.herdr-bridge.unmark` | RPC | `{session_id, token}` (both required) removes exactly that session's mark with that token, never another session's. The older `{session_id, kind, choice}` form still works. The client sends it when its answer did not land (`already_resolved`, `stale_generation`, unknown outcome) |
 
 **Client contract (herdr pane and HerdrDroid).**
 
 - Offer approve and answer only when `status` returns `interface >= 2`, `outside_answers: true` and
   `mark_tokens: true`.
-- Generate a fresh token for each mark. `token` is 8 to 64 characters of `[0-9A-Za-z_-]`.
+- Generate a fresh token for each mark. A retried mark with the same token replaces the earlier
+  one atomically, under the store's single lock, so retries never pile up. `token` is 8 to 64 characters of `[0-9A-Za-z_-]`.
 - Answer only if `mark` returns `marked: true` and echoes exactly that token.
 - A bridge with interface 1 leaves the client read and reply only.
 | `post_approval_response` | hook | Uses up a matching approval mark and posts the chat note |
