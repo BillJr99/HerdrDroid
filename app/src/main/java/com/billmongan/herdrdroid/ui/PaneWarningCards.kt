@@ -33,6 +33,7 @@ internal fun PaneWarningCards(
     onDiagnose: () -> Unit,
     onRestart: (String) -> Unit,
     onGuidance: (String) -> Unit = {},
+    onLogin: (String) -> Unit = {},
 ) {
     val height = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = height * 0.42f)) {
@@ -61,7 +62,9 @@ internal fun PaneWarningCards(
                             TextButton(onClick = { onDismiss(warning.text) }) { Text("Dismiss") }
                         }
                         if (warning.actionLabel != null && warning.actionGuidance != null) {
-                            TextButton(onClick = { onGuidance(warning.actionGuidance) }) { Text(warning.actionLabel) }
+                            TextButton(onClick = {
+                                if (warning.canSubmitLogin) onLogin(warning.text) else onGuidance(warning.actionGuidance)
+                            }) { Text(warning.actionLabel) }
                         }
                         if (warning.canDiagnose) {
                             TextButton(onClick = onDiagnose) { Text("Run codex doctor") }

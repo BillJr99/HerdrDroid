@@ -22,6 +22,17 @@ class VisiblePaneWarnings2212Test {
         }
     }
 
+    @Test fun claudeLoginOnlyUsesItsCurrentWarningAndVerifiedEmptyComposer() {
+        val screen = capture2212("claude-warnings-134")
+        val warning = visiblePaneWarnings("claude", screen).first()
+        val pane = Pane("p1", "tab", "workspace", "claude", Status.IDLE, "", "/work/fixture", scrollOffset = 0)
+        assertTrue(warningLoginAllowed(pane, screen, warning))
+        assertTrue(!warningLoginAllowed(pane.copy(status = Status.WORKING), screen, warning))
+        assertTrue(!warningLoginAllowed(pane, screen.replace("❯", "❯ keep this draft"), warning))
+        assertTrue(!warningLoginAllowed(pane, screen.replace("2 days", "1 day"), warning))
+        assertTrue(!warningLoginAllowed(pane.copy(scrollOffset = 1), screen, warning))
+    }
+
     @Test fun exhaustedMuseKeepsItsResetTimeAtBothWidths() {
         for (width in listOf("134", "60")) {
             val screen = capture2212("muse-usage-$width")
@@ -94,9 +105,15 @@ class NeedsYou2212Test {
         assertTrue(hasOpenCodeClippedForm(capture2212("opencode-question-tab1-60x21")))
     }
 
-    @Test fun staleGrokPlanScrolledAboveNewOutputDoesNotPromoteThePane() {
-        val screen = capture2212("grok-plan-approval-60") + "\nNew conversation output"
-        assertNull(extraScreenNeedsYouReason(screen, "grok"))
+    @Test fun oldGrokAndKiroDialogsAboveNewOutputDoNotPromoteThePane() {
+        for (width in listOf("134", "60")) {
+            val grokPlan = capture2212("grok-plan-approval-$width") + "\nNew conversation output"
+            val grokTrust = capture2212("grok-trust-$width") + "\n❯ New prompt"
+            val kiroTrust = capture2212("kiro-trust-$width") + "\n❯ New prompt"
+            assertNull(extraScreenNeedsYouReason(grokPlan, "grok"))
+            assertNull(extraScreenNeedsYouReason(grokTrust, "grok"))
+            assertNull(extraScreenNeedsYouReason(kiroTrust, "kiro"))
+        }
     }
 
     @Test fun aProbeDoesNotPromoteNewHarnessStates() {

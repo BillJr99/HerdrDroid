@@ -56,6 +56,16 @@ internal fun paneWarningGuidance(agent: String?, text: String): WarningGuidance?
     else -> null
 }
 
+internal fun canSubmitWarningLogin(agent: String?, text: String): Boolean =
+    agent == "claude" && CLAUDE_LOGIN.matches(text)
+
+internal fun warningLoginAllowed(pane: Pane, viewport: String, warning: String): Boolean =
+    pane.scrollOffset == 0 && pane.status in setOf(Status.IDLE, Status.DONE) &&
+        canSubmitWarningLogin(pane.agent, warning) && warning in visiblePaneWarnings(pane.agent, viewport) &&
+        inputLineOf(viewport, pane.agent) == "" && composerDraftOf(viewport, pane.agent) == null &&
+        !composerFooterSaysWorking(viewport) && infoPanelOn("claude", viewport) == null &&
+        dismissibleUsageFrame("claude", viewport) == null && detectPrompt(viewport, blocked = false, agent = "claude") == null
+
 private val VISIBLE_WARNING_AGENTS = setOf("claude", "muse", "vibe", "hermes", "omp")
 private val CLAUDE_LOGIN = Regex("""⚠ Your login expires in \d+ (?:day|hour)s? · run /login to renew""")
 private val CLAUDE_HOOK = Regex("""⎿\s*[A-Za-z][A-Za-z0-9]*:[\w.-]+ hook failed""")
