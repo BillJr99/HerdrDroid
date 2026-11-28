@@ -683,6 +683,26 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun alreadyLoadedLegacyBridgeWithoutTokenCapabilityCannotMarkOrAnswer() = runBlocking {
+        val gateway = FakeGateway().apply {
+            prompts.put(approval("p", "printf sample"))
+            bridgeStatus = { readyBridge().apply { remove("mark_tokens") } }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val prompt = chat.externalPrompts.single()
+            assertFalse(chat.nativePromptActionsAvailable)
+            chat.nativePromptAnswer(prompt.target, "deny")
+            assertTrue(gateway.answerMethods.isEmpty())
+            assertTrue(chat.send(checkNotNull(chat.replyTarget), "Ordinary reply"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun unexpectedMarkerAcknowledgementRemovesOnlyThisAttemptsToken() = runBlocking {
         val gateway = FakeGateway().apply {
             prompts.put(approval("p", "printf sample"))
@@ -818,6 +838,7 @@ class HermesExactReply2212Test {
 
     private companion object {
         fun readyBridge() = JSONObject().put("plugin", "herdr-bridge").put("interface", 1).put("outside_answers", true)
+            .put("mark_tokens", true)
 
         fun snapshot(id: String, prompts: JSONArray) = JSONObject().put("session_id", id)
             .put("subscription_id", "subscription-$id").put("replay_epoch", "epoch")

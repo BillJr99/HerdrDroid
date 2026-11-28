@@ -57,7 +57,7 @@ internal fun ExternalHermesApproval(
             CodeBlock(completeCommand, "sh", 13f)
         }
         if (!actionsAvailable) {
-            Text("Approvals need the herdr-bridge plugin. Answer in the original conversation.", color = Palette.Muted)
+            Text("Approvals need the herdr-bridge plugin. Install or update it, or answer in the original conversation.", color = Palette.Muted)
             return@ExternalHermesPromptSurface
         }
         for ((choice, label) in approvalLabels) {
@@ -112,7 +112,7 @@ internal fun ExternalHermesClarify(
         Text(title.ifBlank { "Hermes is asking" }, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
         description?.takeIf { it.isNotBlank() && it != title }?.let { Text(it, color = Palette.Ink) }
         if (!actionsAvailable) {
-            Text("Answers need the herdr-bridge plugin. Answer in the original conversation.", color = Palette.Muted)
+            Text("Answers need the herdr-bridge plugin. Install or update it, or answer in the original conversation.", color = Palette.Muted)
             return@ExternalHermesPromptSurface
         }
         for (choice in choices.distinct()) {
