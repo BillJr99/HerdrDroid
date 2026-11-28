@@ -1393,8 +1393,20 @@ class Herdr internal constructor(
         if (core) return null
         val command = cmd("plugin", "list", "--json")
         val result = commands?.immediate(command, 10, connection) ?: ssh.execNow(command, 10, connection)
-        if (result.exit != 0) return null
-        return boardPluginRoot(JSONObject(result.out))
+        if (result.exit != 0) throw HerdrError("The Board plugin inventory could not be read.", result.exit)
+        val response = JSONObject(result.out)
+        val plugins = response.getJSONObject("result").getJSONArray("plugins")
+        var boardEnabled = false
+        for (index in 0 until plugins.length()) {
+            val plugin = plugins.getJSONObject(index)
+            val id = plugin.get("plugin_id")
+            val enabled = plugin.get("enabled")
+            check(id is String && enabled is Boolean) { "Invalid Board plugin inventory." }
+            if (id == "herdrdroid.board" && enabled) boardEnabled = true
+        }
+        val root = boardPluginRoot(response)
+        check(!boardEnabled || root != null) { "Invalid Board plugin location." }
+        return root
     }
 
     internal fun boardEndpoint(root: String, connection: Any) = BoardEndpoint { operation, body ->

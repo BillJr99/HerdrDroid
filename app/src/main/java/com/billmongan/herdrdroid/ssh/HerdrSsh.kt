@@ -614,6 +614,9 @@ class HerdrSsh(
             }
             cmd.join(5, TimeUnit.SECONDS)
             return Triple(cmd.exitStatus ?: -1, out.bytes(), err.bytes())
+        } catch (e: InterruptedException) {
+            // runInterruptible turns this into cancellation after the channel is closed.
+            throw e
         } catch (e: CommandTimeout) {
             throw e
         } catch (e: OutputTooLarge) {
@@ -629,7 +632,9 @@ class HerdrSsh(
     private suspend fun runRetrying(
         command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, expectedConnection: Any? = null,
         permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
+        cancelInFlight: Boolean = false,
     ): Triple<Int, ByteArray, ByteArray> {
+        val ctx = currentCoroutineContext()
         var attempt = 0
         while (true) {
             var connection: SSHClient? = null
@@ -645,9 +650,12 @@ class HerdrSsh(
                     c
                 }
                 connection = opened
-                val ctx = kotlin.coroutines.coroutineContext
-                return runOn(opened, command, input, timeoutSeconds, maxOut, ctx[com.billmongan.herdrdroid.diag.ReadLabel]?.label,
-                    if (ctx[WriteCommand] != null) ctx[SendTrace] else null)
+                val label = ctx[com.billmongan.herdrdroid.diag.ReadLabel]?.label
+                val trace = if (ctx[WriteCommand] != null) ctx[SendTrace] else null
+                if (cancelInFlight) {
+                    return runInterruptible { runOn(opened, command, input, timeoutSeconds, maxOut, label, trace) }
+                }
+                return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace)
             } catch (e: UnconfirmedHostKey) {
                 throw e
             } catch (e: HostKeyChanged) {
@@ -665,10 +673,12 @@ class HerdrSsh(
             } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
                 throw e
             } catch (e: AfterStart) {
+                if (cancelInFlight) ctx.ensureActive()
                 // It reached the computer: the connection is suspect, but the command is not sent again.
                 discard(connection)
                 throw LinkDown(e.cause ?: e)
             } catch (e: Exception) {
+                if (cancelInFlight) ctx.ensureActive()
                 discard(connection)
                 // A permitted write is never replayed: the permit is claimed once.
                 if (expectedConnection != null || permit != null || ++attempt > 1) throw (e as? LinkDown ?: LinkDown(e))
@@ -784,7 +794,9 @@ class HerdrSsh(
         command: String, input: ByteArray, timeoutSeconds: Long, expectedConnection: Any,
     ): ExecResult = withContext(Dispatchers.IO) {
         capped {
-            val (exit, out, err) = runRetrying(command, input, timeoutSeconds, MAX_OUT, expectedConnection)
+            val (exit, out, err) = runRetrying(
+                command, input, timeoutSeconds, MAX_OUT, expectedConnection, cancelInFlight = true,
+            )
             ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
         }
     }

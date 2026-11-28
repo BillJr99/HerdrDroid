@@ -18,10 +18,13 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
         }
         BoardSource(
             server.id, server.label, endpoint != null, vm.boardRefreshing[server.id] == true,
-            vm.boardSyncTimes[server.id], vm.boardErrors[server.id],
+            state[server.id]?.lastSync, vm.boardErrors[server.id],
         )
     }
+    val renderedBoardState = state
     fun edit(server: String, change: () -> Unit) {
+        val renderedStore = renderedBoardState[server]?.storeId ?: return
+        if (store.state.value[server]?.storeId != renderedStore) return
         runCatching(change).onSuccess { vm.replayBoardEdits(server) }.onFailure { vm.boardEditFailed() }
     }
     BoardScreen(

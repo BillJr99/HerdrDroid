@@ -48,6 +48,44 @@ class BoardStore2212Test {
         assertTrue(store.state.value.getValue("two").edits.isEmpty())
     }
 
+    @Test fun replacementKeepsQueuedEditsDiscardableButCannotReplayThem() = runBlocking {
+        var disk: String? = null
+        val store = BoardStore(save = { disk = it })
+        store.connected("one", "original")
+        val create = store.queueCreate("one", JSONObject().put("title", "Original draft"))
+        val note = store.queueNote("one", "item", "Original note")
+        store.markReplaced("one")
+
+        val restored = BoardStore(load = { disk })
+        assertTrue(restored.state.value.getValue("one").replaced)
+        restored.flush("one", BoardEndpoint { _, _ -> error("Queued edit escaped its original store") })
+        restored.resolve("one", create, keepPhone = true)
+        assertEquals(listOf(create, note), restored.state.value.getValue("one").edits.map { it.token })
+        restored.resolve("one", create, keepPhone = false)
+        assertFalse(restored.connected("one", "replacement"))
+        restored.resolve("one", note, keepPhone = false)
+        assertTrue(restored.connected("one", "replacement"))
+        assertEquals(BoardServer("replacement"), restored.state.value.getValue("one"))
+    }
+
+    @Test fun queuedEditsResumeWhenTheOriginalStoreReturns() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "original")
+        val token = store.queueCreate("one", JSONObject().put("title", "Original draft"))
+        assertFalse(store.connected("one", "replacement"))
+        assertTrue(store.connected("one", "original"))
+        assertFalse(store.state.value.getValue("one").replaced)
+        var writes = 0
+        store.flush("one", BoardEndpoint { command, body ->
+            assertEquals(BoardCommand.Create, command)
+            assertEquals(token, body.getString("client_id"))
+            writes++
+            accepted(card("Original draft"))
+        })
+        assertEquals(1, writes)
+        assertTrue(store.state.value.getValue("one").edits.isEmpty())
+    }
+
     @Test fun conflictPersistsAndOnlyUserResolutionCanResubmit() = runBlocking {
         var disk: String? = null
         val store = BoardStore(save = { disk = it })
@@ -116,6 +154,130 @@ class BoardStore2212Test {
 
         store.resolve("one", token, keepPhone = false)
         assertTrue(store.state.value.getValue("one").edits.isEmpty())
+    }
+
+    @Test fun offlineNoteThenUpdateValidatesOriginalRevisionBeforeAppendingNote() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "store-one")
+        val note = store.queueNote("one", "item", "Offline note")
+        val edit = store.queueUpdate("one", BoardCard(card("Original", oldRev)), JSONObject().put("title", "Changed"))
+        val commands = mutableListOf<BoardCommand>()
+        val endpoint = BoardEndpoint { command, body ->
+            commands += command
+            if (command == BoardCommand.Update) {
+                assertEquals(oldRev, body.getString("base_rev"))
+                assertEquals(edit, body.getString("mutation_id"))
+            } else {
+                assertEquals(note, body.getString("mutation_id"))
+                assertEquals("Offline note", body.getString("text"))
+            }
+            accepted(card("Changed"))
+        }
+
+        store.flush("one", endpoint)
+        assertEquals(listOf(BoardCommand.Update, BoardCommand.Note), commands)
+        assertTrue(store.state.value.getValue("one").edits.isEmpty())
+    }
+
+    @Test fun offlineUpdatesAdvanceTheirBaseBeforeInterleavedNotesAndKeepNoteOrder() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "store-one")
+        val prior = BoardCard(card("Original", oldRev))
+        store.queueUpdate("one", prior, JSONObject().put("title", "Changed"))
+        val firstNote = store.queueNote("one", "item", "First")
+        store.queueUpdate("one", prior, JSONObject().put("owner", "Editor"))
+        val secondNote = store.queueNote("one", "item", "Second")
+        val revisions = mutableListOf<String>()
+        val notes = mutableListOf<String>()
+        val endpoint = BoardEndpoint { command, body ->
+            when (command) {
+                BoardCommand.Update -> revisions += body.getString("base_rev")
+                BoardCommand.Note -> notes += body.getString("mutation_id")
+                else -> error("Unexpected command")
+            }
+            accepted(card("Changed"))
+        }
+
+        store.flush("one", endpoint)
+        assertEquals(listOf(oldRev, liveRev), revisions)
+        assertEquals(listOf(firstNote, secondNote), notes)
+        assertTrue(store.state.value.getValue("one").edits.isEmpty())
+    }
+
+    @Test fun attemptedNoteRetriesWithItsOriginalTokenAndDoesNotAdvanceSubsequentEdit() = runBlocking {
+        var disk: String? = null
+        val store = BoardStore(save = { disk = it })
+        store.connected("one", "store-one")
+        val note = store.queueNote("one", "item", "Offline note")
+        assertTrue(runCatching {
+            store.flush("one", BoardEndpoint { command, body ->
+                assertEquals(BoardCommand.Note, command)
+                assertEquals(note, body.getString("mutation_id"))
+                error("Connection lost after commit")
+            })
+        }.isFailure)
+
+        val restored = BoardStore(load = { disk }, save = { disk = it })
+        assertTrue(restored.state.value.getValue("one").edits.single().attempted)
+        restored.queueUpdate("one", BoardCard(card("Original", oldRev)), JSONObject().put("title", "Phone change"))
+        val commands = mutableListOf<BoardCommand>()
+        restored.flush("one", BoardEndpoint { command, body ->
+            commands += command
+            if (command == BoardCommand.Note) {
+                assertEquals(note, body.getString("mutation_id"))
+                accepted(card("Server change"))
+            } else {
+                assertEquals(oldRev, body.getString("base_rev"))
+                JSONObject().put("ok", false).put("rev", liveRev)
+                    .put("error", JSONObject().put("code", "conflict").put("message", "Card changed"))
+                    .put("current", card("Server change")).put("base", card("Original", oldRev))
+            }
+        })
+        assertEquals(listOf(BoardCommand.Note, BoardCommand.Update), commands)
+        assertEquals("Server change", restored.state.value.getValue("one").edits.single().current?.title)
+    }
+
+    @Test fun syncTimeAndAvailabilityPersistIndependentlyOfQueuedEdits() {
+        var disk: String? = null
+        val store = BoardStore(save = { disk = it })
+        store.connected("one", "store-one")
+        store.snapshot("one", BoardSnapshot(oldRev, listOf(BoardCard(card("Original", oldRev)))), syncedAt = 100L)
+        val note = store.queueNote("one", "item", "Offline note")
+        store.changes("one", BoardChanges(liveRev, emptyList(), emptyList(), false, false), syncedAt = 200L)
+        store.changes("one", BoardChanges(liveRev, emptyList(), emptyList(), false, true))
+        assertEquals(200L, store.state.value.getValue("one").lastSync)
+        store.markSynced("one", 300L)
+        store.markUnavailable("one")
+
+        val restored = BoardStore(load = { disk })
+        val cached = restored.state.value.getValue("one")
+        assertFalse(cached.available)
+        assertEquals(300L, cached.lastSync)
+        assertEquals("Original", cached.cards.getValue("item").title)
+        assertEquals(note, cached.edits.single().token)
+        assertFalse(restored.connected("one", "store-replacement"))
+        assertTrue(restored.connected("one", "store-one"))
+        assertTrue(restored.state.value.getValue("one").available)
+    }
+
+    @Test fun invalidatedEndpointAcknowledgesInFlightEditAndLeavesLaterEditsQueued() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "store-one")
+        val first = store.queueCreate("one", JSONObject().put("title", "First"))
+        val second = store.queueCreate("one", JSONObject().put("title", "Second"))
+        var available = true
+        val requests = mutableListOf<String>()
+        val endpoint = BoardEndpoint { _, body ->
+            requests += body.getString("client_id")
+            available = false
+            accepted(card("First"))
+        }
+
+        store.flush("one", endpoint) { available }
+        store.flush("one", endpoint) { available }
+
+        assertEquals(listOf(first), requests)
+        assertEquals(second, store.state.value.getValue("one").edits.single().token)
     }
 
     private fun accepted(card: JSONObject) = JSONObject().put("ok", true).put("rev", liveRev).put("card", card)
