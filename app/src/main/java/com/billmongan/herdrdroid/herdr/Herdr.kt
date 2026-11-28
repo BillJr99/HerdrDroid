@@ -1675,7 +1675,13 @@ private fun isChrome(line: String): Boolean {
  * One option of a card. [ambiguous] (2.2.8, Codex's per-commit review of a1314cd): the pane cut its
  * label off so that it could be the agent's approve-everything option; it is never sent ([blockedChoiceReason]).
  */
-data class Choice(val label: String, val keys: String, val pressEnter: Boolean, val ambiguous: Boolean = false)
+data class Choice(
+    val label: String,
+    val keys: String,
+    val pressEnter: Boolean,
+    val ambiguous: Boolean = false,
+    val description: String? = null,
+)
 /**
  * A question on screen. [selected] is the number of the highlighted menu option (the ❯ line),
  * when there is one: answers then move the highlight with the arrow keys and press Enter instead
@@ -3242,7 +3248,7 @@ internal fun screenWakeRegex(agent: String?): String? = when {
     agent == "claude" -> """(?im)Enter to select.*(?:navigate|Esc to cancel)|↑/↓ to navigate|Tab/Arrow keys to navigate|\d{1,3} awaiting input\s*$"""
     isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required|^\s*┃\s+Questions\s*$"""
     // 2.2.7: Hermes's approval, confirm and clarify hints, drawn only while that prompt is open.
-    agent == "hermes" -> """(?m)^\s*(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)"""
+    agent == "hermes" -> """(?m)^\s*(?:(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)|type your answer and press Enter(?:[ \t]+\(\d+s\))?[ \t]*$)"""
     agent == "pi" -> """(?m)^\s*↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel\s*$"""
     else -> null
 }
@@ -4132,6 +4138,7 @@ private val OPENCODE_QUESTION_CHECKBOX = Regex("""^\[[ ✓]\]\s+""")
 /** OpenCode 2.3.2's question form, in edit mode on its own answer row: "enter submit  esc close". */
 private val OPENCODE_QUESTION_EDIT_FOOTER = Regex("""enter\s+submit\s+esc\s+close""")
 private const val OPENCODE_CUSTOM = "Type your own answer"
+private const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
 
 /**
  * The rows of an OpenCode question frame with the pane's inset taken off (2.1.2): OpenCode 2.3.2
@@ -4141,11 +4148,16 @@ private const val OPENCODE_CUSTOM = "Type your own answer"
  */
 private class OpenCodeFrame(val rows: List<String>, val footer: Int, val offset: Int)
 
+private fun openCodeQuestionRows(rows: List<String>): List<String> {
+    val raw = rows.map(String::trimEnd).dropLastWhile(String::isBlank)
+    val last = raw.lastOrNull() ?: return raw
+    return if ('┃' !in last && OPENCODE_COMMANDS.containsMatchIn(last)) raw.dropLast(1).dropLastWhile(String::isBlank)
+        else raw
+}
+
 private fun openCodeFrame(text: String): OpenCodeFrame? {
     val lines = text.lines()
-    var raw = lines.takeLast(80).map(String::trimEnd).dropLastWhile(String::isBlank)
-    if (raw.isNotEmpty() && '┃' !in raw.last() && OPENCODE_COMMANDS.containsMatchIn(raw.last()))
-        raw = raw.dropLast(1).dropLastWhile(String::isBlank)
+    val raw = openCodeQuestionRows(lines.takeLast(80))
     val last = raw.indexOfLast { it.trim() != "┃" }
     if (last < 0) return null
     val inset = raw[last].indexOf('┃')
@@ -4163,7 +4175,7 @@ private fun openCodeFormTabs(row: String): List<String>? =
     }
 
 private fun clippedOpenCodeForm(text: String): Prompt? {
-    val rows = text.lines().dropLastWhile(String::isBlank)
+    val rows = openCodeQuestionRows(text.lines().takeLast(80))
     val box = rows.takeLastWhile { it.trimStart().startsWith("┃") }.map(String::trim)
     val title = box.indexOf("┃  Questions")
     if (title < 0 || box.getOrNull(title + 2)?.let(::openCodeFormTabs) == null ||
@@ -4180,18 +4192,24 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
     val bar = head + 2
     val titles = rows.getOrNull(bar)?.let(::openCodeFormTabs) ?: return null
     val source = styled.lines()
-    fun prominent(row: Int, label: String): Boolean? {
+    fun prominence(row: Int, labels: List<String>): List<Boolean>? {
         val chars = styledChars(source.getOrNull(row + frame.offset) ?: return null)
         val words = chars.joinToString("") { it.ch.toString() }
-        val at = words.indexOf(label, words.indexOf('┃').coerceAtLeast(0) + 1)
-        if (at < 0 || at + label.length > chars.size) return null
-        val letters = chars.subList(at, at + label.length).filter { !it.ch.isWhitespace() }
-        if (letters.isEmpty() || letters.any { !it.colored }) return null
-        return letters.all { !it.grey && !it.faint }
+        val gutter = words.indexOf('┃')
+        if (gutter < 0) return null
+        var cursor = gutter + 1
+        return labels.map { label ->
+            val at = words.indexOf(label, cursor)
+            if (at < 0 || words.substring(cursor, at).any { !it.isWhitespace() }) return null
+            cursor = at + label.length
+            val letters = chars.subList(at, cursor).filter { !it.ch.isWhitespace() }
+            if (letters.isEmpty() || letters.any { !it.colored }) return null
+            letters.all { !it.grey && !it.faint }
+        }
     }
-    val tabStyles = titles.map { prominent(bar, it) }
-    val active = tabStyles.indices.singleOrNull { tabStyles[it] == true } ?: return null
-    if (tabStyles.any { it == null } || (active == titles.lastIndex) != (action == "submit")) return null
+    val tabStyles = prominence(bar, titles) ?: return null
+    val active = tabStyles.indices.singleOrNull { tabStyles[it] } ?: return null
+    if ((active == titles.lastIndex) != (action == "submit")) return null
     val tabs = titles.mapIndexed { i, title -> QTab(title, false, i == active, i == titles.lastIndex) }
     val body = rows.subList(bar + 1, footer)
     if (body.firstOrNull() != "┃" || body.lastOrNull() != "┃") return null
@@ -4208,27 +4226,28 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
     val question = rows.subList(bar + 2, split).joinToString(" ") { it.removePrefix("┃  ").trim() }
     if (question.isBlank()) return null
     val options = mutableListOf<Choice>()
-    val focuses = mutableListOf<Boolean?>()
-    val descriptions = mutableListOf<QBlock>()
+    val focuses = mutableListOf<Boolean>()
     var custom = false
     for (index in split + 1 until footer - 1) {
         val row = rows[index]
         if (custom) return null
         if (row.startsWith("┃     ") && options.isNotEmpty()) {
-            descriptions += QBlock(QKind.TEXT, row.removePrefix("┃").trim())
+            val last = options.last()
+            val description = listOfNotNull(last.description, row.removePrefix("┃").trim()).joinToString(" ")
+            options[options.lastIndex] = last.copy(description = description)
             continue
         }
         val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  ")) ?: return null
         val (digit, label) = option.destructured
         if (digit.toInt() != options.size + 1 || OPENCODE_QUESTION_CHECKBOX.containsMatchIn(label) != (action == "toggle")) return null
         custom = label.replace(OPENCODE_QUESTION_CHECKBOX, "") == OPENCODE_CUSTOM
-        if (!custom) options += Choice(label, digit, false)
-        focuses += prominent(index, "$digit.")
+        options += Choice(label, if (custom) OPENCODE_FORM_CUSTOM else digit, false)
+        focuses += prominence(index, listOf("$digit."))?.single() ?: return null
     }
-    if (!custom || options.isEmpty() || focuses.any { it == null }) return null
-    val focused = focuses.indices.singleOrNull { focuses[it] == true }?.let { (it + 1).toString() } ?: return null
+    if (!custom || options.size < 2) return null
+    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { (it + 1).toString() } ?: return null
     return Prompt(question, options, selected = focused, multi = action == "toggle",
-        parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, question)) + descriptions),
+        parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, question))),
         openCodeForm = true, openCodeQuestionFrame = identity)
 }
 
@@ -4854,6 +4873,7 @@ internal const val AMBIGUOUS_CHOICE_REASON =
  * cut-off start of Grok's), and Grok's unnumbered always-approve row, which no key the app sends selects.
  */
 fun blockedChoiceReason(c: Choice): String? = when {
+    c.keys == OPENCODE_FORM_CUSTOM -> "Open Terminal to type a custom answer."
     c.ambiguous || grokAlwaysCutOff(c.label) -> AMBIGUOUS_CHOICE_REASON
     c.keys == GROK_ALWAYS_APPROVE ->
         "Not sent: the app can't select this row with keys. It switches the agent to approve everything; use the terminal if you really mean to."
