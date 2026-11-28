@@ -93,6 +93,7 @@ class ExecInputNowCancellation2212Test {
                 assertTrue(waiting.isCancelled)
                 assertSame(identity, ssh.connectionIdentity)
                 assertEquals(ExecResult(0, "ready\n", ""), ssh.exec("sibling-fixture", timeoutSeconds = 5))
+                assertSame(identity, ssh.connectionIdentity)
                 assertSame(serverConnection, siblingConnection.await())
             } finally {
                 ssh.close()
