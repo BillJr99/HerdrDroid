@@ -2843,7 +2843,7 @@ class AppViewModel internal constructor(
         }
         val terminalRead = terminalWatch?.let { readTerminalAnswerViewport(it, ::isOpen) ?: return }
         val reading = if (terminalRead != null)
-            com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripAnsi(terminalRead.raw)) to (terminalRead.live.id == paneId)
+            com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(terminalRead.raw)) to (terminalRead.live.id == paneId)
         else quietly { h ->
             val waiting = pane(paneId)?.status == Status.NEEDS_YOU
             try {
@@ -2926,7 +2926,7 @@ class AppViewModel internal constructor(
                 }
                     ?.takeIf { canUpgrade() && !it.isBlank() }
             } else null
-            val liveCard = liveViewport?.let { com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripAnsi(it)) }
+            val liveCard = liveViewport?.let { com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(it)) }
             if (!isOpen()) return
             val liveCandidate = if (terminalRead != null) terminalRead.prompt else liveCard?.let {
                 if (verifyPi) activePiQuestion(it, version)
@@ -4999,7 +4999,7 @@ class AppViewModel internal constructor(
             last to raw
         } ?: return null
         if (!current()) return null
-        val text = com.billmongan.herdrdroid.herdr.stripAnsi(raw)
+        val text = com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw)
         val agent = live.agent
         val composer = if (isOpenCode(agent)) openCodeSessionComposerEmpty(raw) || openCodeEmptyComposer(raw)
             else com.billmongan.herdrdroid.herdr.inputLineOf(raw, agent, menuWrite = true)?.let {
@@ -6300,7 +6300,7 @@ class AppViewModel internal constructor(
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
                 val raw = client.readStyledViewport(pane.id, connection)
                 if (!stillCurrent()) return null
-                var plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripAnsi(raw))
+                var plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
                 var parsed = when {
                     plain.isBlank() -> null
                     agent == "pi" && !blocked -> activePiQuestion(plain, version)
@@ -6471,7 +6471,7 @@ class AppViewModel internal constructor(
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
         val raw = h.readStyledViewport(pane.id, connection)
         val text = (if (isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease) raw
-            else com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripAnsi(raw)))
+            else com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw)))
             .takeUnless { it.isBlank() } ?: return null
         if (!isCurrent(h) || guardedChoice && !foreground) return null
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI &&
@@ -6614,7 +6614,7 @@ class AppViewModel internal constructor(
                     if (!current() || !target.pane.sameCardOccupant(live) || live.scrollOffset != 0) return@read null
                     blocked = live.status == Status.NEEDS_YOU
                     val raw = h.readStyledViewport(id, target.connection)
-                    val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripAnsi(raw))
+                    val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
                     val needsClaudeRecovery = live.agent.equals("claude", true) &&
                         (shown.recoveredClaudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)
                     val text = if (needsClaudeRecovery) {

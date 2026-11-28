@@ -115,14 +115,29 @@ class Lane1Questions2212Test {
 
     @Test fun qX3CodexModelPickerHasCleanHeadingAndOptionLabels() {
         val picker = screen("codex/captured-0.172.0-model-picker/screen-134.visible.txt")
-        val card = checkNotNull(detectPrompt(picker, false, "codex", "0.172.0")).forCard()
+        val partialCard = checkNotNull(detectPrompt(picker, false, "codex", "0.172.0")).forCard()
+        assertTrue("picker with ↓ overflow must stay terminal review", partialCard.terminalReview)
+        assertTrue(partialCard.choices.isEmpty())
+        assertEquals("Select Model and Effort", partialCard.shownParts().heading)
+        assertEquals("Select Model and Effort", partialCard.question)
+        val blockText = partialCard.shownParts().blocks.joinToString("\n") { it.text }
+        assertTrue(blockText.contains("1. GPT-6.2-Sol (current)"))
+        assertTrue(blockText.contains("8. GPT-5.6-Sol"))
+        assertFalse(blockText.contains("Fast, go-to model"))
+        assertTrue(blockText.contains("More models are available in Terminal."))
+
+        val complete = picker.replace("\n↓\n", "\n")
+        val card = checkNotNull(detectPrompt(complete, false, "codex", "0.172.0")).forCard()
+        assertFalse(card.terminalReview)
+        assertFalse(card.shortcuts)
         assertEquals("Select Model and Effort", card.shownParts().heading)
-        assertEquals("Select Model and Effort", card.question)
+        assertEquals(8, card.choices.size)
         assertEquals(
             listOf("GPT-6.2-Sol (current)", "GPT-6.2-Astra", "GPT-6.1 Terra", "GPT-6.1-Sol"),
             card.choices.take(4).map { it.label },
         )
-        assertTrue(CardFormat.optionNotes(picker, card.choices).getValue("1").contains("Fast, go-to model"))
+        assertEquals(listOf("down", "enter"), menuKeys(card, card.choices[1]))
+        assertTrue(CardFormat.optionNotes(complete, card.choices).getValue("1").contains("Fast, go-to model"))
     }
 
     @Test fun s1ClaudeAndCodexNeedsYouScreenMarksPromoteAndClearCleanly() {
@@ -149,5 +164,80 @@ class Lane1Questions2212Test {
         assertTrue(claudeWake.containsMatchIn(tails.getValue("c1")))
         assertTrue(claudeWake.containsMatchIn(tails.getValue("c2")))
         assertTrue(codexWake.containsMatchIn(tails.getValue("x1")))
+    }
+
+    @Test fun claudeSingleLongQuestionWithFourDescribedOptionsRendersAt134And60AndRecoversClipped() {
+        val expectedQuestion = "Disk usage on the build host reached 88% (412 GB of 468 GB used): 94 GB sits in old " +
+            "scratch folders from completed runs (148 directories older than 7 days), and 62 GB sits in unused build " +
+            "caches (3 stale layers plus 18 GB of archived Gradle outputs). Leaving less than 60 GB free risks " +
+            "failing overnight builds (typical job peak is 28 GB) and slows container startup. Two cleanup sets are " +
+            "ready: (1) moving expired scratch runs to archive storage (reclaims ~85 GB), and (2) pruning the " +
+            "unreferenced build cache copy (reclaims ~54 GB). Which cleanup action should proceed right now?"
+        val expectedChoices = listOf(
+            "Approve both (Recommended)",
+            "Approve both + cache copy",
+            "Scratch only",
+            "Keep everything",
+            "Type something.",
+            "Chat about this",
+        )
+        val unclipped = listOf(
+            "claude/captured-2.1.332-single-longq/longq-134.visible.ansi",
+            "claude/captured-2.1.332-single-longq/longq-134.visible.txt",
+            "claude/captured-2.1.332-single-longq/longq-134.recent-unwrapped.txt",
+            "claude/captured-2.1.332-single-longq/longq-60.visible.ansi",
+            "claude/captured-2.1.332-single-longq/longq-60.visible.txt",
+            "claude/captured-2.1.332-single-longq/longq-60.recent-unwrapped.txt",
+        )
+        for (path in unclipped) {
+            val raw = screen(path)
+            val card = checkNotNull(detectPrompt(raw, false, "claude", "2.1.332")) { path }.forCard()
+            assertFalse("$path must be answerable", card.terminalReview)
+            assertTrue("$path must flag claudeAsk", card.claudeAsk)
+            assertEquals("$path choices", expectedChoices, card.choices.map { it.label })
+            assertEquals("$path selected", "1", card.selected)
+            val parts = card.shownParts()
+            assertEquals("$path chip", listOf(QTab("Disk cleanup", done = false, current = true)), parts.tabs)
+            assertNull("$path single question has no step label", parts.step)
+            assertFalse("$path single chip must not be tappable", QuestionPills.tappable("claude", card))
+            assertEquals("$path heading", expectedQuestion, parts.heading)
+            val notes = CardFormat.optionNotes(raw, card.choices)
+            assertTrue("$path note 1", notes.getValue("1").contains("148 expired scratch folders"))
+            assertTrue("$path note 2", notes.getValue("2").contains("Gradle dependency store"))
+            assertTrue("$path note 3", notes.getValue("3").contains("94 GB of expired scratch directories"))
+            assertTrue("$path note 4", notes.getValue("4").contains("next scheduled nightly job."))
+            assertTrue("$path complete", questionRead(raw, card, "claude", "2.1.332", false).complete)
+        }
+
+        // Unrecovered 60x21 where Claude's viewport omitted option 1 and the question must stay terminal-review.
+        for (clippedPath in listOf(
+            "claude/captured-2.1.332-single-longq/longq-60x21.visible.ansi",
+            "claude/captured-2.1.332-single-longq/longq-60x21.visible.txt",
+            "claude/captured-2.1.332-single-longq/longq-60x21.recent.txt",
+        )) {
+            val raw = screen(clippedPath)
+            val card = checkNotNull(detectPrompt(raw, true, "claude", "2.1.332")) { clippedPath }.forCard()
+            assertTrue("$clippedPath without full scrollback must stay terminal review", card.terminalReview)
+            assertTrue("$clippedPath must expose no partial choices", card.choices.isEmpty())
+            assertTrue("$clippedPath must mark topOffScreen", card.topOffScreen)
+        }
+
+        // When scrollback retains the top of the single long-question dialog above the clipped 60x21 frame,
+        // tall-dialog recovery rebuilds the full answerable card cleanly.
+        val visible60x21 = screen("claude/captured-2.1.332-single-longq/longq-60x21.visible.ansi")
+        val fullLines = screen("claude/captured-2.1.332-single-longq/longq-60.visible.ansi").lines()
+        val headLines = fullLines.subList(9, 28) // " ☐ Disk cleanup" .. "     and prune the unreferenced build cache layers,"
+        val history = (headLines + visible60x21.lines()).joinToString("\n")
+        val rebuilt = kotlinx.coroutines.runBlocking { completeTallDialog(visible60x21, true, "2.1.332") { history } }
+        val recovered = checkNotNull(detectPrompt(rebuilt, true, "claude", "2.1.332")).forCard()
+        assertFalse("recovered single long question at 60x21 must be answerable", recovered.terminalReview)
+        assertTrue(recovered.recoveredClaudeAsk)
+        assertEquals(listOf(QTab("Disk cleanup", done = false, current = true)), recovered.shownParts().tabs)
+        assertEquals(expectedQuestion, recovered.shownParts().heading)
+        assertEquals(expectedChoices, recovered.choices.map { it.label })
+        assertEquals("1", recovered.selected)
+        val recNotes = CardFormat.optionNotes(rebuilt, recovered.choices)
+        assertTrue(recNotes.getValue("1").contains("148 expired scratch folders"))
+        assertTrue(recNotes.getValue("4").contains("next scheduled nightly job."))
     }
 }

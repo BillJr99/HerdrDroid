@@ -60,7 +60,7 @@ internal fun claudeDialogWindow(rows: List<String>, agent: String?): List<String
 
 private val CLAUDE_FIRST_ASK_OPTION = Regex("""^\s*[❯›]?\s*1[.)]\s+\S.*$""")
 
-private fun screenRows(s: String) = sanitizeLivePaneText(stripAnsi(s)).lines()
+private fun screenRows(s: String) = sanitizeLivePaneText(stripUntrustedAnsi(s)).lines()
     .map { it.replace("\r", "").trimEnd() }
     .dropLastWhile { it.isBlank() }
 
