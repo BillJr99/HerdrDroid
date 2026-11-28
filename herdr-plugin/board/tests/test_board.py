@@ -169,6 +169,19 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(stale["error"]["code"], "incarnation_mismatch")
         stale = self.call("update", ok=False, by="Phone", id="sample", base_rev=old["rev"], set={"title": "Old"})
         self.assertEqual(stale["error"]["code"], "conflict")
+        # a note carrying the old card's revision (notes skip the revision check) is still refused
+        stale = self.call("note", ok=False, by="Phone", id="sample", text="queued earlier", base_rev=old["rev"])
+        self.assertEqual(stale["error"]["code"], "incarnation_required")
+        stale = self.call("note", ok=False, by="Phone", id="sample", text="queued earlier", base_rev=old["rev"],
+                          incarnation=new["incarnation"])
+        self.assertEqual(stale["error"]["code"], "conflict")
+        stale = self.call("move", ok=False, by="Phone", id="sample", base_rev=old["rev"], status="doing")
+        self.assertEqual(stale["error"]["code"], "conflict")
+        stale = self.call("move", ok=False, by="Phone", id="sample", base_rev=old["rev"], status="doing",
+                          incarnation=new["incarnation"])
+        self.assertEqual(stale["error"]["code"], "conflict")
+        moved = self.call("move", by="editor", id="sample", base_rev=new["rev"], status="doing")
+        self.assertEqual(moved["card"]["status"], "doing")
         self.call("note", by="editor", id="sample", text="for the new card", incarnation=new["incarnation"])
         self.assertEqual([n["text"] for n in self.call("get", id="sample")["card"]["notes"]], ["for the new card"])
         # cards that were never reused keep accepting requests without an incarnation

@@ -424,7 +424,7 @@ class Board:
             if card is None:
                 raise Failure("not_found", "The card does not exist.")
             card.pop("rev")
-            self.check_incarnation(card, data)
+            self.check_incarnation(ident, card, data, kind)
             card["updated"] = now()
             if kind == "note":
                 value = string(data.get("text"))
@@ -454,9 +454,11 @@ class Board:
         self.commit(changes, f"{by}: {kind} {ident}")
         return {"card": card | {"rev": self.rev}}
 
-    @staticmethod
-    def check_incarnation(card, data):
-        """Refuse a request meant for an earlier card with the same ID (removed, then created again)."""
+    def check_incarnation(self, ident, card, data, kind):
+        """Refuse a request meant for an earlier card with the same ID (removed, then created again).
+
+        On a reused ID a note must name the current incarnation (notes skip the revision check), every other
+        mutation must name it or carry a base_rev, and any base_rev must belong to the current incarnation."""
         current = card.get("incarnation", "legacy")
         supplied = data.get("incarnation")
         if supplied is not None:
@@ -464,8 +466,16 @@ class Board:
             if supplied != current:
                 raise Failure("incarnation_mismatch", "The card was removed and created again since this request was made.",
                               current=card | {"incarnation": current})
-        elif card.get("reincarnated") and data.get("base_rev") is None:
-            raise Failure("incarnation_required", "This card ID was reused; send the card's incarnation or base_rev.")
+        if not card.get("reincarnated"):
+            return
+        if supplied is None and (kind == "note" or data.get("base_rev") is None):
+            raise Failure("incarnation_required", "This card ID was reused; send the card's incarnation.")
+        if data.get("base_rev") is not None:
+            revision = checked_rev(data["base_rev"])
+            base = self.card(ident, revision) if self.known(revision) else None
+            if base is None or base.get("incarnation", "legacy") != current:
+                raise Failure("conflict", "The supplied revision belongs to an earlier card with this ID.",
+                              rev=self.rev, current=card | {"incarnation": current}, base=base)
 
     def frozen(self):
         return (self.root / ".board-freeze").exists()
