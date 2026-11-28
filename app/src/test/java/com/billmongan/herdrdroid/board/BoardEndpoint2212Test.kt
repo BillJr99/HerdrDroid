@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,6 +140,53 @@ class BoardEndpoint2212Test {
         assertEquals("conflict", result.code)
         assertEquals("Server title", result.current?.title)
         assertEquals("Old title", result.base?.title)
+    }
+
+    @Test fun emptyStoreUsesNullRevisionForItsFirstWait() = runBlocking {
+        val endpoint = BoardEndpoint { command, body ->
+            when (command) {
+                BoardCommand.List -> JSONObject().put("ok", true).put("rev", JSONObject.NULL)
+                    .put("cards", JSONArray()).put("next_cursor", JSONObject.NULL)
+                BoardCommand.Wait -> {
+                    assertTrue(body.isNull("since_rev"))
+                    assertTrue(body.has("since_rev"))
+                    response(nextRevision).put("cards", JSONArray(listOf(card("first", "New card", "todo"))))
+                        .put("removed", JSONArray()).put("resync", true)
+                }
+                else -> error("Unexpected command: $command")
+            }
+        }
+        val snapshot = endpoint.snapshot()
+        assertNull(snapshot.rev)
+        assertTrue(snapshot.cards.isEmpty())
+        assertEquals(nextRevision, endpoint.changes(snapshot.rev, wait = true).rev)
+    }
+
+    @Test fun staleCursorRestartsFromTheFirstPage() = runBlocking {
+        var reads = 0
+        val endpoint = BoardEndpoint { command, body ->
+            assertEquals(BoardCommand.List, command)
+            when (reads++) {
+                0 -> {
+                    assertFalse(body.has("cursor"))
+                    response(revision).put("cards", JSONArray(listOf(card("old", "Old", "doing"))))
+                        .put("next_cursor", "obsolete")
+                }
+                1 -> {
+                    assertEquals("obsolete", body.getString("cursor"))
+                    JSONObject().put("ok", false).put("rev", nextRevision)
+                        .put("error", JSONObject().put("code", "stale_cursor").put("message", "Try again"))
+                }
+                2 -> {
+                    assertFalse(body.has("cursor"))
+                    response(nextRevision).put("cards", JSONArray(listOf(card("new", "New", "doing"))))
+                }
+                else -> error("Unexpected extra page")
+            }
+        }
+        val snapshot = endpoint.snapshot()
+        assertEquals(nextRevision, snapshot.rev)
+        assertEquals(listOf("new"), snapshot.cards.map { it.id })
     }
 
     private fun response(rev: String) = JSONObject().put("ok", true).put("rev", rev)

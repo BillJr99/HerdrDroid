@@ -92,6 +92,32 @@ class BoardStore2212Test {
         assertTrue(restored.state.value.getValue("one").edits.isEmpty())
     }
 
+    @Test fun deletedCardConflictCanBeDiscardedWithoutAnyResend() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "store-one")
+        val prior = card("original", oldRev)
+        val token = store.queueUpdate("one", BoardCard(prior), JSONObject().put("title", "phone change"))
+        var sends = 0
+        val endpoint = BoardEndpoint { command, _ ->
+            assertEquals(BoardCommand.Update, command)
+            sends++
+            JSONObject().put("ok", false).put("rev", liveRev)
+                .put("error", JSONObject().put("code", "conflict").put("message", "Card was removed"))
+                .put("base", prior).put("current", JSONObject.NULL)
+        }
+
+        store.flush("one", endpoint)
+        val conflict = store.state.value.getValue("one").edits.single()
+        assertTrue(conflict.conflict)
+        assertEquals(null, conflict.current)
+        store.resolve("one", token, keepPhone = true)
+        store.flush("one", endpoint)
+        assertEquals(1, sends)
+
+        store.resolve("one", token, keepPhone = false)
+        assertTrue(store.state.value.getValue("one").edits.isEmpty())
+    }
+
     private fun accepted(card: JSONObject) = JSONObject().put("ok", true).put("rev", liveRev).put("card", card)
 
     private fun card(title: String, rev: String = liveRev) = JSONObject()
