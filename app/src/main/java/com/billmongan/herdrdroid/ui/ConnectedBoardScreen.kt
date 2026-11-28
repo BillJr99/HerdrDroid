@@ -18,7 +18,7 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
         }
         BoardSource(
             server.id, server.label, endpoint != null, vm.boardRefreshing[server.id] == true,
-            vm.boardSyncTimes[server.id], vm.boardErrors[server.id],
+            state[server.id]?.lastSync, vm.boardErrors[server.id],
         )
     }
     fun edit(server: String, change: () -> Unit) {
