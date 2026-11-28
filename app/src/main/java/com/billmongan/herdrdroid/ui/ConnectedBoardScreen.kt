@@ -32,7 +32,7 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
         onRefresh = vm::refreshBoards, onDetail = vm::boardDetail,
         onCreate = { server, fields -> edit(server) { store.queueCreate(server, fields) } },
         onEdit = { server, card, fields -> edit(server) { store.queueUpdate(server, card, fields) } },
-        onNote = { server, id, text -> edit(server) { store.queueNote(server, id, text) } },
+        onNote = { server, card, text -> edit(server) { store.queueNote(server, card, text) } },
         onResolve = { server, token, keep -> edit(server) { store.resolve(server, token, keep) } },
         handleBack = !vm.drawerOpen,
     )

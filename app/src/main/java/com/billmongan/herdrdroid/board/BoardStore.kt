@@ -19,16 +19,20 @@ internal data class BoardEdit(
     val base: BoardCard? = null,
     val conflict: Boolean = false,
     val attempted: Boolean = false,
+    val incarnation: String? = null,
+    val hardConflict: Boolean = false,
 ) {
     fun json() = JSONObject().put("token", token).put("kind", kind.name).put("id", id)
         .put("rev", rev).put("fields", fields).put("issue", issue).put("current", current?.data)
         .put("base", base?.data).put("conflict", conflict).put("attempted", attempted)
+        .put("incarnation", incarnation).put("hardConflict", hardConflict)
 
     companion object {
         fun parse(o: JSONObject) = BoardEdit(o.getString("token"), BoardEditKind.valueOf(o.getString("kind")),
             o.string("id"), o.string("rev"), o.getJSONObject("fields"), o.string("issue"),
             o.optJSONObject("current")?.let(::BoardCard), o.optJSONObject("base")?.let(::BoardCard),
-            o.optBoolean("conflict"), o.optBoolean("attempted"))
+            o.optBoolean("conflict"), o.optBoolean("attempted"),
+            o.string("incarnation"), o.optBoolean("hardConflict"))
     }
 }
 
@@ -98,20 +102,23 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
     }
 
     fun queueCreate(server: String, fields: JSONObject): String =
-        enqueue(server, BoardEditKind.Create, null, null, fields)
+        enqueue(server, BoardEditKind.Create, null, null, null, fields)
 
     fun queueUpdate(server: String, card: BoardCard, fields: JSONObject): String =
-        enqueue(server, BoardEditKind.Update, card.id, checkNotNull(card.rev), fields)
+        enqueue(server, BoardEditKind.Update, card.id, checkNotNull(card.rev), card.incarnation, fields)
 
-    fun queueNote(server: String, id: String, text: String): String =
-        enqueue(server, BoardEditKind.Note, id, null, JSONObject().put("text", text))
+    fun queueNote(server: String, card: BoardCard, text: String): String =
+        enqueue(server, BoardEditKind.Note, card.id, null, card.incarnation, JSONObject().put("text", text))
 
-    private fun enqueue(server: String, kind: BoardEditKind, id: String?, rev: String?, fields: JSONObject): String {
+    private fun enqueue(
+        server: String, kind: BoardEditKind, id: String?, rev: String?, incarnation: String?, fields: JSONObject,
+    ): String {
         check(server in mutable.value)
         val token = UUID.randomUUID().toString()
         update(server) {
             check(!it.replaced) { "The server's board was replaced." }
-            it.copy(edits = orderForReplay(it.edits + BoardEdit(token, kind, id, rev, JSONObject(fields.toString()))))
+            it.copy(edits = orderForReplay(it.edits + BoardEdit(token, kind, id, rev, JSONObject(fields.toString()),
+                incarnation = incarnation)))
         }
         return token
     }
@@ -158,24 +165,32 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
                 }
                 val accepted = when (edit.kind) {
                     BoardEditKind.Create -> endpoint.create(edit.fields, edit.token)
-                    BoardEditKind.Update -> endpoint.update(checkNotNull(edit.id), checkNotNull(edit.rev), edit.fields, edit.token)
-                    BoardEditKind.Note -> endpoint.note(checkNotNull(edit.id), edit.fields.getString("text"), edit.token)
+                    BoardEditKind.Update -> endpoint.update(checkNotNull(edit.id), checkNotNull(edit.rev),
+                        edit.fields, edit.token, edit.incarnation)
+                    BoardEditKind.Note -> endpoint.note(checkNotNull(edit.id), edit.fields.getString("text"),
+                        edit.token, edit.incarnation)
                 }
                 update(server) {
                     if (it.storeId != initial.storeId || it.edits.none { item -> item.token == token }) it
                     else it.copy(edits = it.edits.filterNot { item -> item.token == token }.map { queued ->
-                        if (queued.id == edit.id && queued.kind == BoardEditKind.Update && queued.rev == edit.rev && accepted.rev != null)
+                        if (queued.id == edit.id && queued.kind == BoardEditKind.Update && queued.rev == edit.rev &&
+                            queued.incarnation == edit.incarnation &&
+                            (accepted.incarnation == (edit.incarnation ?: "legacy")) && accepted.rev != null)
                             queued.copy(rev = accepted.rev)
                         else queued
                     })
                 }
             } catch (e: BoardFailure) {
                 if (e.code == "store_changed") throw e
+                val hardConflict = e.code in setOf("incarnation_required", "incarnation_mismatch") ||
+                    (e.code == "conflict" && e.current != null &&
+                        e.current.incarnation != (edit.incarnation ?: e.base?.incarnation ?: "legacy"))
                 update(server) {
                     if (it.storeId != initial.storeId) it
                     else it.copy(edits = it.edits.map { item ->
                         if (item.token == token) item.copy(issue = e.message, current = e.current, base = e.base,
-                            conflict = e.code in setOf("conflict", "unknown_id", "not_found")) else item
+                            conflict = hardConflict || e.code in setOf("conflict", "unknown_id", "not_found"),
+                            hardConflict = hardConflict) else item
                     })
                 }
             }
@@ -188,7 +203,7 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
             else if (board.replaced) edit.takeIf { keepPhone }
             else if (edit.issue == null) edit
             else if (!keepPhone) null
-            else if (edit.conflict && edit.current?.rev == null) edit
+            else if (edit.hardConflict || (edit.conflict && edit.current?.rev == null)) edit
             else edit.copy(token = UUID.randomUUID().toString(), rev = edit.current?.rev ?: edit.rev,
                 issue = null, current = null, base = null, conflict = false, attempted = false)
         })

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -193,6 +194,55 @@ class BoardScreen2212UiTest {
         rule.runOnIdle { assertEquals(listOf(Triple("one", edit.token, false)), resolved) }
     }
 
+    @Test fun sameIdReplacementDoesNotChangeTheCardOfAnOpenNoteOrEdit() {
+        val original = card("item", "Original", "doing").withRev("a").withIncarnation("original-card")
+        val replacement = card("item", "Replacement", "doing").withRev("b").withIncarnation("replacement-card")
+        val later = card("item", "Later", "doing").withRev("c").withIncarnation("later-card")
+        val state = mutableStateOf(boardWith(original))
+        val noteTargets = mutableListOf<String>()
+        val editTargets = mutableListOf<String>()
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First")), state = mapOf("one" to state.value),
+                onMenu = {}, onBack = {}, onRefresh = {}, onDetail = { _, _ -> null },
+                onCreate = { _, _ -> }, onEdit = { _, target, _ -> editTargets += target.incarnation },
+                onNote = { _, target, _ -> noteTargets += target.incarnation }, onResolve = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithText("Original").performClick()
+        rule.onNodeWithText("Add note").performClick()
+        rule.onNodeWithText("Note").performTextInput("Original note")
+        rule.runOnIdle { state.value = boardWith(replacement) }
+        rule.onNodeWithText("Save").performClick()
+        rule.onNodeWithText("Replacement").assertExists()
+        rule.onNodeWithText("Edit card").performClick()
+        rule.onNodeWithText("Title").performTextInput(" amended")
+        rule.runOnIdle { state.value = boardWith(later) }
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("original-card"), noteTargets)
+            assertEquals(listOf("replacement-card"), editTargets)
+        }
+    }
+
+    @Test fun anIncarnationConflictOnlyOffersDiscardEvenWhenTheNewCardHasARevision() {
+        val current = card("item", "Replacement card", "doing").withRev("b").withIncarnation("replacement-card")
+        val edit = BoardEdit("note-token", BoardEditKind.Note, current.id, null,
+            JSONObject().put("text", "Draft note"), issue = "The original card is gone.", current = current,
+            conflict = true, incarnation = "original-card", hardConflict = true)
+        val resolved = mutableListOf<Boolean>()
+        rule.setContent {
+            DetailBoard(boardWith(current).copy(edits = listOf(edit)), onDetail = { _, _ -> null },
+                onResolve = { _, _, keep -> resolved += keep })
+        }
+        rule.onNodeWithText("Change for an earlier card").assertExists()
+        rule.onNodeWithText("Phone Text: Draft note").assertExists()
+        rule.onNodeWithText("Keep phone change").assertDoesNotExist()
+        rule.onNodeWithText("Retry change").assertDoesNotExist()
+        rule.onNodeWithText("Discard change").performClick()
+        rule.runOnIdle { assertEquals(listOf(false), resolved) }
+    }
+
     @Composable
     private fun DetailBoard(
         board: BoardServer,
@@ -208,6 +258,8 @@ class BoardScreen2212UiTest {
     private fun boardWith(card: BoardCard) = BoardServer("sample-board", cards = mapOf(card.id to card))
 
     private fun BoardCard.withRev(prefix: String) = BoardCard(JSONObject(data.toString()).put("rev", prefix.repeat(40)))
+
+    private fun BoardCard.withIncarnation(id: String) = BoardCard(JSONObject(data.toString()).put("incarnation", id))
 
     private fun card(id: String, title: String, status: String) = BoardCard(
         JSONObject().put("id", id).put("title", title).put("status", status).put("owner", "editor"),
