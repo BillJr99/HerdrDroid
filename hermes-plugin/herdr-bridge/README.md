@@ -99,18 +99,19 @@ The card is already edited in one case: the turn runner's settle hook edits it i
 the buttons, but only when the wait timed out (`run_turn_runner_approval_settle.py:48-50`, edit at
 `:103-114`).
 
-Proposed minimal core change (not applied, for upstream):
+This project makes no Hermes core changes, so the chat note is the record of an outside answer.
+The stale buttons are harmless: a later tap resolves nothing and the card then shows "expired".
 
-1. In `gateway/session_pending_controls.py` `PendingControls.respond`, pass
-   `answered_by="host"` through to `resolve_gateway_approval`, and store it on the entry.
-2. In `run_turn_runner_approval_settle.register_timeout_notice`, handle `reason == "resolved"`
-   when the entry says `answered_by == "host"`. Edit the card with `_edit_card`, using a label such
-   as "Approved once from another app". That edit drops the inline keyboard, as the timeout path
-   already does.
-3. Optionally, add `answered_by` to the `post_approval_response` payload, so a plugin no longer
-   needs a mark to know an answer came from outside.
 
-Until that lands, the chat note is the record and the stale buttons are harmless.
+## Live check
+
+The plugin was run in a real `hermes gateway run` in a throwaway container, with the real Telegram
+adapter on Hermes's Bot API stand-in and its fake model. The herdr pane answered approvals (once,
+session, always, deny) and clarify questions (answer, skip). Each answer produced exactly its note
+in the Telegram chat. A Telegram tap produced no note. With the plugin disabled, `status` was absent
+and the pane stayed read and reply only. Notes matched on the conversation's `session_id`: the hook
+payload's `session_id` is the id the client attached to. The approval cards kept their buttons, as
+described above.
 
 ## Tests
 

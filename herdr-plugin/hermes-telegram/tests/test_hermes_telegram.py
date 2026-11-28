@@ -41,12 +41,14 @@ class FakeConn:
         self.responses = {
             ht.BRIDGE_STATUS: {"plugin": "herdr-bridge", "outside_answers": True},
             ht.BRIDGE_MARK: {"marked": True}, ht.BRIDGE_UNMARK: {"removed": True},
-            "session.list": {"sessions": [
+            "session.list": lambda params: {"sessions": [] if params.get("scope") == "live" else [
                 {"session_id": "cli-1", "source": "cli", "title": "local", "started_at": 5},
                 {"session_id": SID, "source": "telegram", "title": "Phone chat", "started_at": 1,
                  "last_active_at": 100, "last_reply": "hi"},
                 {"session_id": "tg-old", "source": "telegram", "title": "Old chat", "started_at": 1,
-                 "last_active_at": 10}]},
+                 "last_active_at": 10}]} if params.get("scope") != "live" else {"sessions": [
+                {"session_id": SID, "source": "telegram", "title": "Phone chat", "started_at": 1,
+                 "last_active_at": 100, "last_reply": "hi", "running": True}]},
             "session.resume": {"session_id": SID, "subscription_id": SUB, "execution_generation": 3,
                                "replay_epoch": "e1", "last_sequence": 7, "running": True,
                                "display_messages": [{"role": "user", "text": "deploy it"},
@@ -116,6 +118,9 @@ class ListingTests(Harness):
         app = self.make()
         rows = app.list_sessions()
         self.assertEqual([r["session_id"] for r in rows], [SID, "tg-old"])
+        scopes = [p.get("scope") for m, p in self.conn.calls if m == "session.list"]
+        self.assertEqual(scopes, ["live", "stored"])
+        self.assertTrue(rows[0].get("running"))  # the live row wins over its stored copy
         self.assertNotIn(SID, self.text())
         self.assertIn("[telegram]", self.text())
 
@@ -156,6 +161,25 @@ class AttachTests(Harness):
         app.on_event({"type": "message.complete", "session_id": SID, "seq": 9, "payload": {"text": "Done"}})
         app.on_event({"type": "message.delta", "session_id": "other", "seq": 10, "payload": {"text": "x"}})
         self.assertEqual(self.lines[n:], ["hermes> ", "Done", ""])
+
+    def test_telegram_typed_message_shown_live_from_transcript(self):
+        app = self.attached()
+        self.conn.responses["session.transcript"] = {"session_id": SID, "rows": [
+            {"role": "user", "content": "old", "row_id": 0},
+            {"role": "user", "content": "typed in telegram", "row_id": 9},
+            {"role": "assistant", "content": "x", "row_id": 10}]}
+        app.on_event({"type": "message.start", "session_id": SID, "seq": 8, "admission_id": "other", "payload": {}})
+        for _ in range(100):
+            if "user> typed in telegram" in self.lines:
+                break
+            threading.Event().wait(0.01)
+        self.assertIn("user> typed in telegram", self.lines)
+        self.assertNotIn("user> old", self.lines)
+        n = len(self.lines)
+        app.mine.add("own")
+        app.on_event({"type": "message.start", "session_id": SID, "seq": 9, "admission_id": "own", "payload": {}})
+        threading.Event().wait(0.05)
+        self.assertEqual([m for m, _ in self.conn.calls].count("session.transcript"), 1)
 
     def test_escape_sequences_are_stripped(self):
         app = self.attached()

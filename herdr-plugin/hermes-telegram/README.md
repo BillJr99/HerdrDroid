@@ -66,6 +66,9 @@ prompt of that kind.
 - **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
   transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
   lost is resent with the same `submission_id`.
+- **Messages typed in Telegram.** The event stream carries no user text for a turn someone else
+  started, so on `message.start` of such a turn the pane reads the newest user row with
+  `session.transcript` and shows it.
 - **Server requests.** Requests the gateway sends to clients (sudo, secret, batch clarify) are
   declined at once. Those prompts stay with their own surfaces.
 
@@ -107,19 +110,38 @@ cannot make it safe:
   interrupts the Telegram chat's async delegations by its route key
   (`gateway/session_viewer_close.py:82-86`). The fence lifts only when a viewer attaches again
   (`gateway/session_authority.py:398-399`).
-- For `new_session` (and `tui_close`), the close lifecycle also resets the route
-  (`session_viewer_close.py:45`, `:362-366`). From reading the code, a messaging session seems to
-  skip that step, because it has no local creation receipt (`gateway/session_acp_lifecycle.py:44-47`,
-  so `settle_viewer_close` stops at `:280-282`). This has not been confirmed on a running gateway.
+- For `new_session` (and `tui_close`), the close lifecycle can also reset the route
+  (`session_viewer_close.py:45`, `:362-366`). In the live check, detaching a Telegram session with
+  `end_reason` `resumed_other` and then `new_session` did not end its row, store a close or reset
+  the chat: the next Telegram turn kept the same session and history. A messaging session has no
+  local creation receipt (`gateway/session_acp_lifecycle.py:44-47`), so `settle_viewer_close`
+  stops at `:280-282`. The delegation fence above runs before that check, and it is in-process
+  state that the live check could not observe.
 - Plugin slash commands of the classic CLI run inside the gateway (`hermes_cli/gateway_plugin_commands.py:1-12`).
   A plugin `/telegram` or `/back` command therefore cannot change which session the CLI process
   views, or how it detaches.
 
-The minimal core change: when the session being left is a messaging session (its source is not a
-local client), the classic CLI's `_end_current_session` should detach without `end_reason`. The
-same applies on `/new` and on exit. With that change in place, the CLI's own approval and clarify
-handlers would already answer projected prompts with all four choices
-(`hermes_cli/gateway_agent.py:1108-1140`).
+Making the CLI switch safe would need a Hermes core change (detaching without `end_reason` when the
+session being left is a messaging session). This project makes no core changes, so the separate tab is
+the supported way in.
+
+## Live check
+
+The pane and the herdr-bridge plugin were run against a real `hermes gateway run`. The setup was a
+throwaway container with a fresh Hermes home and the real Telegram adapter, pointed at Hermes's own
+Telegram Bot API stand-in (`tests/fakes/platforms`) and its fake model (`tests/fakes/fake_llm_provider.py`).
+No real credentials were involved. That run confirmed:
+
+- a same-user ticket from `hermes gateway attach` can list and `session.resume` a Telegram session;
+- the event names the pane relies on: `message.start`, `message.delta`, `message.complete`,
+  `tool.start`, `tool.complete`, `approval.request`, `approval.settled`, `clarify.request`,
+  `clarify.settled`;
+- approvals raised by a Telegram-originated turn reach the pane and are answered with each of the
+  four choices, and clarify questions are answered and skipped;
+- a Telegram tap first makes the pane's answer come back `stale_generation`;
+- a plain detach leaves no stored close, does not end the row, and the chat keeps its session and
+  history;
+- the outside user text is not echoed into Telegram. Only the agent's reply is delivered there.
 
 ## Tests
 
