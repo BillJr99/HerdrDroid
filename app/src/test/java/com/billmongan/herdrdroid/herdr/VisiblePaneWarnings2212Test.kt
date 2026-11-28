@@ -1,0 +1,94 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private fun capture2212(name: String): String = checkNotNull(
+    VisiblePaneWarnings2212Test::class.java.getResourceAsStream("/warnings-2212/$name.txt"),
+) { "Missing fixture: $name" }.bufferedReader().use { it.readText() }
+
+class VisiblePaneWarnings2212Test {
+    @Test fun claudeLoginAndStartupHookAtBothWidths() {
+        for (width in listOf("134", "60")) {
+            val screen = capture2212("claude-warnings-$width")
+            val warnings = visiblePaneWarnings("claude", screen)
+            assertEquals(2, paneWarningCount("claude", screen))
+            assertEquals("Renew login", paneWarningGuidance("claude", warnings[0])?.label)
+            assertTrue(warnings[1].contains("The startup hook reported an error."))
+            assertTrue(paneWarningGuidance("claude", warnings[1])?.instruction.orEmpty().contains("/hooks"))
+        }
+    }
+
+    @Test fun exhaustedMuseKeepsItsResetTimeAtBothWidths() {
+        for (width in listOf("134", "60")) {
+            val screen = capture2212("muse-usage-$width")
+            val message = visiblePaneWarnings("muse", screen).single()
+            assertEquals(1, paneWarningCount("muse", screen))
+            assertTrue(message.contains("resets 12:59 PM"))
+            assertEquals("Check usage", paneWarningGuidance("muse", message)?.label)
+        }
+    }
+
+    @Test fun vibeOnlyBadgesNinetyFivePercentOrMoreOnTheActualFooter() {
+        val screen = capture2212("vibe-usage-134")
+        assertEquals(listOf("Vibe usage: 99%."), visiblePaneWarnings("vibe", screen))
+        assertEquals(1, paneWarningCount("vibe", screen.replace("99%", "95%")))
+        assertNull(paneWarningCount("vibe", screen.replace("99%", "94%")))
+        assertNull(paneWarningCount("vibe", screen + "\n unrelated output"))
+    }
+
+    @Test fun hermesUsesReadOnlyUpdateGuidanceAtThreeSizes() {
+        for (width in listOf("134", "60", "60x21")) {
+            val screen = capture2212("hermes-update-$width")
+            val message = visiblePaneWarnings("hermes", screen).single()
+            assertEquals(1, paneWarningCount("hermes", screen))
+            assertTrue(paneWarningGuidance("hermes", message)?.instruction.orEmpty().contains("a separate shell"))
+        }
+    }
+
+    @Test fun reportsOnlyAgentSpecificUpdateAndRetrySignatures() {
+        val openCode = capture2212("opencode-update-reconstructed")
+        val omp = capture2212("omp-retry-reconstructed")
+        assertEquals(1, paneWarningCount("opencode-example", openCode))
+        assertTrue(paneWarningGuidance("opencode", visiblePaneWarnings("opencode", openCode).single())
+            ?.instruction.orEmpty().contains("/update"))
+        assertEquals(1, paneWarningCount("omp", omp))
+        assertTrue(paneWarningGuidance("omp", visiblePaneWarnings("omp", omp).single())
+            ?.instruction.orEmpty().contains("F5"))
+        assertNull(paneWarningCount("hermes", omp))
+        assertNull(paneWarningCount("omp", "I pressed F5 to retry."))
+        assertNull(paneWarningCount("claude", "Your login expires in 2 days · run /login to renew"))
+    }
+}
+
+class NeedsYou2212Test {
+    @Test fun statusPromotesCapturedDialogsWithoutChangingTheSendStatus() {
+        val shapes = listOf(
+            Triple("grok", "plan-approval", Status.WORKING) to listOf("134", "60", "60x21"),
+            Triple("grok", "trust", Status.IDLE) to listOf("134", "60"),
+            Triple("kiro", "trust", Status.IDLE) to listOf("134", "60"),
+            Triple("agy", "file-access", Status.DONE) to listOf("134", "60", "60x21"),
+            Triple("copilot", "hook-permission", Status.WORKING) to listOf("60x21"),
+            Triple("pi", "gate", Status.WORKING) to listOf("134", "60", "60x21"),
+            Triple("opencode", "question-tab1", Status.DONE) to listOf("60x21"),
+        )
+        for ((case, widths) in shapes) for (width in widths) {
+            val (agent, shape, status) = case
+            val key = "$agent-$shape-$width"
+            val pane = Pane("p1", "tab", "workspace", agent, status, "", "/work/fixture")
+            val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to capture2212(key))).single()
+            assertEquals(key, Status.NEEDS_YOU, marked.status)
+            assertEquals(key, status, marked.screenNeedsYouFrom)
+            assertNotNull(screenWakeRegex(agent))
+            assertEquals(pane, markScreenNeedsYou(listOf(pane), mapOf(pane.id to "Ordinary chat output")).single())
+        }
+    }
+
+    @Test fun aProbeDoesNotPromoteNewHarnessStates() {
+        val pane = Pane("p1", "tab", "workspace", "agy", Status.DONE, "", "/work/fixture", tabLabel = "probe-sample")
+        assertEquals(pane, markScreenNeedsYou(listOf(pane), mapOf(pane.id to capture2212("agy-file-access-60x21"))).single())
+    }
+}

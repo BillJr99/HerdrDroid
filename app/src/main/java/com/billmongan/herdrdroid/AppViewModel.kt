@@ -72,6 +72,9 @@ import com.billmongan.herdrdroid.herdr.hermesUsageEnd
 import com.billmongan.herdrdroid.herdr.hermesUsageWaiting
 import com.billmongan.herdrdroid.herdr.PaneWarningResult
 import com.billmongan.herdrdroid.herdr.paneWarningCount
+import com.billmongan.herdrdroid.herdr.hasVisiblePaneWarnings
+import com.billmongan.herdrdroid.herdr.visiblePaneWarnings
+import com.billmongan.herdrdroid.herdr.paneWarningGuidance
 import com.billmongan.herdrdroid.herdr.footerModel
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.codexHooksBrowserPassive
@@ -2193,7 +2196,7 @@ class AppViewModel internal constructor(
     private var lastPreviewsAt = 0L
     private var lastWorkAt = 0L
 
-    private data class WarningReading(val pane: Pane, val count: Int, val readAt: Long)
+    private data class WarningReading(val pane: Pane, val count: Int, val readAt: Long, val texts: List<String>?)
     private data class WarningBatch(
         val server: String, val client: Herdr, val connection: Any, val readings: Map<String, WarningReading>,
     )
@@ -2202,7 +2205,9 @@ class AppViewModel internal constructor(
     private var warningRefresh: Job? = null
     private var lastWarningRefreshAt: Long? = null
 
-    data class PaneWarningDetail(val text: String, val canDiagnose: Boolean)
+    data class PaneWarningDetail(
+        val text: String, val canDiagnose: Boolean, val actionLabel: String? = null, val actionGuidance: String? = null,
+    )
     data class PaneWarningReview(
         val paneId: String,
         val warnings: List<PaneWarningDetail> = emptyList(),
@@ -2239,11 +2244,12 @@ class AppViewModel internal constructor(
 
     internal fun warningFor(pane: Pane, server: String? = current?.id): Int? {
         val serverId = server ?: return null
-        val count = warningReading(pane, serverId)?.count ?: return null
+        val reading = warningReading(pane, serverId) ?: return null
         val hidden = warningDismissals[serverId to pane.id]?.takeIf {
-            it.count == count && it.pane.sameCardOccupant(pane)
-        }?.texts?.size ?: 0
-        return (count - hidden).takeIf { it > 0 }
+            it.pane.sameCardOccupant(pane) && (reading.texts != null || it.count == reading.count)
+        }?.texts.orEmpty()
+        val count = reading.texts?.count { it !in hidden } ?: (reading.count - hidden.size)
+        return count.takeIf { it > 0 }
     }
 
     fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId) { target, allowed ->
@@ -2254,6 +2260,19 @@ class AppViewModel internal constructor(
         if (warningPanelRead?.isActive == true) return
         val target = cardTarget(paneId) ?: return
         val key = target.server to paneId
+        if (hasVisiblePaneWarnings(target.pane.agent)) {
+            val reading = warningReading(target.pane, target.server)
+            val hidden = warningDismissals[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()
+            val details = reading?.texts.orEmpty().filterNot { it in hidden }.map { text ->
+                val guide = paneWarningGuidance(target.pane.agent, text)
+                PaneWarningDetail(text, false, guide?.label, guide?.instruction)
+            }
+            warningRestart = null
+            warningReview = ReviewedWarnings(target, PaneWarningReview(
+                paneId, details, issue = "No new warnings.".takeIf { details.isEmpty() },
+            ))
+            return
+        }
         val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true))
         warningReview = loading
         warningRestart = null
@@ -2348,7 +2367,9 @@ class AppViewModel internal constructor(
         lastWarningRefreshAt = now
         fun currentRead() = foreground && !locked && link == Link.CONNECTED &&
             current?.id == server && herdr === client && client.connectionIdentity === connection
-        val candidates = snapshot.filter { it.agent == "codex" && it.scrollOffset == 0 }
+        val candidates = snapshot.filter {
+            !it.isProbe && it.scrollOffset == 0 && (it.agent == "codex" || hasVisiblePaneWarnings(it.agent))
+        }
         warningRefresh = viewModelScope.launch {
             val readings = mutableMapOf<String, WarningReading>()
             for (expected in candidates) {
@@ -2359,10 +2380,13 @@ class AppViewModel internal constructor(
                         val (before, digest) = client.cardPaneGuarded(id, connection) ?: return@withTimeoutOrNull
                         if (digest == null || !before.sameCardOccupant(expected)) return@withTimeoutOrNull
                         val viewport = client.readStyledViewport(id, connection, timeoutSeconds = 2)
-                        val count = paneWarningCount(expected.agent, viewport) ?: return@withTimeoutOrNull
+                        val texts = if (hasVisiblePaneWarnings(expected.agent))
+                            visiblePaneWarnings(expected.agent, viewport) else null
+                        val count = texts?.size?.takeIf { it > 0 }
+                            ?: paneWarningCount(expected.agent, viewport) ?: return@withTimeoutOrNull
                         val (after, afterDigest) = client.cardPaneGuarded(id, connection) ?: return@withTimeoutOrNull
                         if (digest == afterDigest && after.sameCardOccupant(expected)) {
-                            readings[id] = WarningReading(after, count, android.os.SystemClock.elapsedRealtime())
+                            readings[id] = WarningReading(after, count, android.os.SystemClock.elapsedRealtime(), texts)
                         }
                     }
                 } catch (c: CancellationException) {

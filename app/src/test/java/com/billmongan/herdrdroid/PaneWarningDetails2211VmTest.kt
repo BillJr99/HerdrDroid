@@ -52,6 +52,24 @@ class PaneWarningDetails2211VmTest {
     }
 
     @Test
+    fun visibleWarningUsesCachedTextWithoutSendingKeysAndReappearsWhenTextChanges() = fixture {
+        useClaude()
+        val first = "⚠ Your login expires in 2 days · run /login to renew"
+        val next = "⚠ Your login expires in 1 day · run /login to renew"
+        seedCount(1, listOf(first))
+        vm.openPaneWarnings(pane.id) { _, _ -> error("A visible warning does not open a panel") }
+        val warning = vm.paneWarningReview!!.warnings.single()
+        assertEquals("Renew login", warning.actionLabel)
+        assertTrue(warning.actionGuidance.orEmpty().contains("/login"))
+        vm.dismissPaneWarning(pane.id, first)
+        assertNull(vm.warningFor(pane))
+        seedCount(1, listOf(next))
+        assertEquals(1, vm.warningFor(pane))
+        vm.openPaneWarnings(pane.id)
+        assertEquals(next, vm.paneWarningReview!!.warnings.single().text)
+    }
+
+    @Test
     fun diagnosticRestartGuidanceRequiresAConfirmationAndCurrentOccupant() = fixture {
         show(diagnostic, generic)
         assertFalse(vm.confirmWarningRestart())
@@ -120,8 +138,13 @@ class PaneWarningDetails2211VmTest {
             state("panes", listOf(pane))
         }
 
-        fun seedCount(count: Int) {
-            val reading = nested("WarningReading", pane, count, android.os.SystemClock.elapsedRealtime())
+        fun useClaude() {
+            pane = pane.copy(agent = "claude")
+            state("panes", listOf(pane))
+        }
+
+        fun seedCount(count: Int, texts: List<String>? = null) {
+            val reading = nested("WarningReading", pane, count, android.os.SystemClock.elapsedRealtime(), texts)
             state("warningBatch", nested("WarningBatch", server.id, client, connection, mapOf(pane.id to reading)))
         }
 
@@ -136,7 +159,7 @@ class PaneWarningDetails2211VmTest {
             (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value
         }
 
-        private fun nested(name: String, vararg args: Any): Any = AppViewModel::class.java.declaredClasses
+        private fun nested(name: String, vararg args: Any?): Any = AppViewModel::class.java.declaredClasses
             .single { it.simpleName == name }.declaredConstructors.single().apply { isAccessible = true }.newInstance(*args)
     }
 }

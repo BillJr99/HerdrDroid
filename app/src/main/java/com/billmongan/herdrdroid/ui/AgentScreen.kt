@@ -799,6 +799,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     openWarningTerminal()
                 },
                 onRestart = { text -> vm.requestWarningRestart(paneId, text) },
+                onGuidance = { guidance ->
+                    warningGuidance = guidance
+                    openWarningTerminal()
+                },
             )
             if (vm.warningRestartConfirmation != null) {
                 WarningRestartDialog(onConfirm = {
