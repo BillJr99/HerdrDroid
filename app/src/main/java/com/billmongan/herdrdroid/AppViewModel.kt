@@ -3984,6 +3984,7 @@ class AppViewModel internal constructor(
      * input-line check.
      */
     fun stopPane(pane: Pane) {
+        if (refuseUnconfirmedSend(pane.id)) return
         val h = herdr
         val connection = h?.connectionIdentity
         if (h == null || connection == null || link != Link.CONNECTED || locked) {
@@ -4435,6 +4436,10 @@ class AppViewModel internal constructor(
                     bound: BoundSend? = null, delivered: () -> Unit = {}) {
         // 2.2.8: a bound message whose pane has another occupant already is never sent (see [BoundSend]).
         if (bound != null && !bound.occupant.sameCardOccupant(pane)) { occupantMovedDuringSend(bound); return }
+        if (refuseUnconfirmedSend(pane.id, text)) {
+            failed?.invoke(hermesUnconfirmedNote, false)
+            return
+        }
         // 2.2.7: never truncated. Text too long for one message goes as a checked .txt file.
         when (com.billmongan.herdrdroid.herdr.LongText.plan(text)) {
             is com.billmongan.herdrdroid.herdr.LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, delivered)
@@ -4612,6 +4617,13 @@ class AppViewModel internal constructor(
                 occupantMovedDuringSend(checkNotNull(bound))
                 return@act
             }
+            if (hermesUnconfirmed(pane.id)) {
+                pendingSends = pendingSends.filterNot { it.id == pendingId }
+                if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
+                keepUnconfirmedDraft(pane.id, text)
+                flash(hermesUnconfirmedNote)
+                return@act
+            }
             try {
                 val checked = openCodeRead
                 if (bound != null && h.backend == Backend.TUI) {
@@ -4727,6 +4739,7 @@ class AppViewModel internal constructor(
             cancelled = {
                 missing = if (pane(p.paneId) == null) missing + 1 else 0
                 when {
+                    hermesUnconfirmed(p.paneId) -> "hermes session unconfirmed"
                     pendingSends.none { it.id == p.id && it.waiting } -> "no longer waiting (cancelled, or the agent's log has it)"
                     current?.id != server -> "the computer changed"
                     p.hermesTarget?.let { original -> pane(p.paneId)?.let { !original.sameCardOccupant(it) } } == true -> "the pane changed"
@@ -4779,6 +4792,7 @@ class AppViewModel internal constructor(
                 }
             },
             send = {
+                if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
                 val h = herdr ?: throw IllegalStateException("not connected")
                 val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
                 val checked = openCodeRead
@@ -4815,7 +4829,12 @@ class AppViewModel internal constructor(
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
                 noteSendProblem(server, p.paneId, "Not sent to $agentName: ${outcome.why}, for 2 minutes. Tap Resend to send it anyway.")
             }
-            is com.billmongan.herdrdroid.herdr.HeldOutcome.Failed -> if (p.bound != null && outcome.error is BoundOccupantChanged) {
+            is com.billmongan.herdrdroid.herdr.HeldOutcome.Failed -> if (outcome.error is HermesSessionUnconfirmed) {
+                pendingSends = pendingSends.filterNot { it.id == p.id }
+                heldThen.remove(p.id)
+                keepUnconfirmedDraft(p.paneId, p.text)
+                flash(hermesUnconfirmedNote)
+            } else if (p.bound != null && outcome.error is BoundOccupantChanged) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
                 heldThen.remove(p.id)
                 occupantMovedDuringSend(p.bound)
@@ -4841,6 +4860,12 @@ class AppViewModel internal constructor(
                     heldThen.remove(p.id)
                     occupantMovedDuringSend(p.bound)
                 }
+                outcome.why == "hermes session unconfirmed" -> {
+                    pendingSends = pendingSends.filterNot { it.id == p.id }
+                    heldThen.remove(p.id)
+                    keepUnconfirmedDraft(p.paneId, p.text)
+                    flash(hermesUnconfirmedNote)
+                }
                 // The pane closed: reported in its own chat, and kept as not sent (from Grok's review).
                 else -> {
                     pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
@@ -4852,6 +4877,7 @@ class AppViewModel internal constructor(
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
+        if (refuseUnconfirmedSend(paneId)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
             h.sendKeys(paneId, *keys)
             readPane(paneId)
@@ -5047,6 +5073,7 @@ class AppViewModel internal constructor(
 
     /** Keys use the same verified terminal that supplied the displayed screen. */
     internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) {
+        if (refuseUnconfirmedSend(paneId)) return
         fun stillShowing(h: Herdr) = terminalFrameMatches(paneId, frame, h)
         if (frame == null || !stillShowing(frame.source.client)) {
             error = "Couldn't send the key: wait for a verified read of this terminal and try again."
@@ -5790,6 +5817,7 @@ class AppViewModel internal constructor(
     ): String? {
         val h = source.client
         fun ok() = allowed() && h.connectionIdentity === source.connection && promptLaneClear(source.server, source.pane.id)
+        if (source.server == current?.id && hermesUnconfirmed(source.pane.id)) return hermesUnconfirmedNote
         if (!ok()) return "this chat changed before the attachment went"
         // The message box's own attachment path: the file goes to ~/.herdrdroid/inbox there, its path in the message,
         // checked by size and SHA-256 first, so the message never points at a missing or partial capture.
@@ -6028,6 +6056,7 @@ class AppViewModel internal constructor(
         }
         val h = herdr ?: return held
         val connection = h.connectionIdentity ?: return held
+        if (hermesUnconfirmed(s.pane.id)) return held
         val server = s.server.id
         fun allowed() = noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
             link == Link.CONNECTED && promptLaneClear(server, s.pane.id)
@@ -6071,6 +6100,7 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun sendVoiceMessage(target: VoiceTarget, text: String, allowed: () -> Boolean): String {
+        if (hermesUnconfirmed(target.pane)) return hermesUnconfirmedNote
         fun allowedHere() = allowed() && voiceTarget() == target && promptLaneClear(target.server, target.pane)
         val refuse = "Not sent. Open the agent's chat and check that it is idle with no question, draft at the computer, or queued message."
         val h = target.client
@@ -6518,6 +6548,10 @@ class AppViewModel internal constructor(
         guard: com.billmongan.herdrdroid.herdr.CardGuard?, connection: Any, permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
         remembered: Boolean = true,
     ) {
+        if (server == current?.id && hermesUnconfirmed(paneId)) {
+            flash(hermesUnconfirmedNote)
+            throw HermesSessionUnconfirmed()
+        }
         try {
             h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
                 onShellFallback = { shellCheckFallback(server) })
@@ -6547,6 +6581,10 @@ class AppViewModel internal constructor(
         fun refuse(why: String) {
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${target?.pane?.id}: question pill ${index + 1} not moved: $why")
             flash("Not moved: $why. Refresh the question or open the terminal.")
+        }
+        if (target != null && hermesUnconfirmed(target.pane.id)) {
+            flash(hermesUnconfirmedNote)
+            return
         }
         if (target == null || !pills.tappable(target.pane.agent, shown)) { refuse("the question can't be moved from here"); return }
         val id = target.pane.id
@@ -6923,6 +6961,10 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null,
         delivered: () -> Unit,
     ) {
+        if (target != null && refuseUnconfirmedSend(target.pane.id, text)) {
+            feedback?.invoke(hermesUnconfirmedNote)
+            return
+        }
         if (prompt.guardedShortcutApproval) return
         // OpenCode's question (2.1.2): only its own answer row takes text, opened by that row's digit.
         if (prompt.openCodeQuestionFrame != null) {
@@ -6997,6 +7039,7 @@ class AppViewModel internal constructor(
     }
 
     fun answer(paneId: String, keys: String, pressEnter: Boolean, sent: () -> Unit = {}) {
+        if (refuseUnconfirmedSend(paneId, keys)) return
         act(paneId, "Couldn't answer", input = true) { h ->
             if (pressEnter) h.typeAndEnter(paneId, keys) else h.sendText(paneId, keys)
             sent()
@@ -8232,6 +8275,7 @@ class AppViewModel internal constructor(
     ): Boolean {
         val serverId = current?.id ?: return false
         if (text.isBlank()) return false
+        if (refuseUnconfirmedSend(paneId, text)) return false
         val now = pane(paneId)
         if (behindQuestion && (displayedServer != serverId || displayedPane == null ||
                 (displayedPane.terminalId.isNullOrBlank() && displayedPane.sessionId.isNullOrBlank()) ||
@@ -8255,6 +8299,7 @@ class AppViewModel internal constructor(
                     val p = pane(q.paneId)
                     if (p == null) continue
                     if (occupantChanged(q, p)) continue
+                    if (hermesUnconfirmed(p.id)) continue
                     if (q.hermesTarget?.sameCardOccupant(p) == false) continue
                     // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
                     val ready = p.status == Status.IDLE || p.status == Status.DONE ||
@@ -8276,6 +8321,12 @@ class AppViewModel internal constructor(
         if (q.inFlight() || q.serverId != current?.id) return
         if (q.mayHaveSent) { resendConfirm = q; return }
         val target = pane(q.paneId) ?: return
+        if (hermesUnconfirmed(target.id)) {
+            queued = queued.filterNot { it.id == q.id }
+            keepUnconfirmedDraft(target.id, q.text)
+            flash(hermesUnconfirmedNote)
+            return
+        }
         if (occupantChanged(q, target)) return
         if (q.hermesTarget?.sameCardOccupant(target) == false) {
             flash("Not sent: the Hermes pane changed. Cancel the queued message to remove it.")
@@ -8819,6 +8870,7 @@ class AppViewModel internal constructor(
 
     private fun applyWorkStatus() {
         panes = withBusy(rawWorkPanes, busyCounts)
+        dropExpiredHermesResumes()
         current?.let {
             trackDone(it.id, panes)
             serverPanes = serverPanes + (it.id to panes)
@@ -9098,9 +9150,29 @@ class AppViewModel internal constructor(
     /** herdr's session id when the app started a new session or switched, until herdr reports another, by "server|pane". */
     private var sessionAsked by mutableStateOf<Map<String, Pair<String?, Long>>>(emptyMap())
 
-    private data class HermesResumeWait(val requestedId: String, val reportedAtResume: String?)
+    private class HermesSessionUnconfirmed : Exception("hermes session unconfirmed")
 
-    /** An app /resume whose id herdr has not reported yet, by "server|pane": the id asked for, and the id reported then. */
+    /**
+     * An app /resume herdr has not confirmed. Bound to the occupant and connection the command was
+     * sent to, and to the agent session herdr reported then. [at] is [hermesResumeClock].
+     */
+    private data class HermesResumeWait(
+        val requestedId: String,
+        val reportedSession: String?,
+        val occupant: com.billmongan.herdrdroid.herdr.Occupant,
+        val connection: Any,
+        val at: Long,
+    )
+
+    /** How long that guess may stand in for herdr's own report. */
+    internal var hermesResumeWaitMs = 30_000L
+
+    /** Clock for the guess. Tests move it; the app uses the wall clock. */
+    internal var hermesResumeClock: () -> Long = { System.currentTimeMillis() }
+
+    private val hermesUnconfirmedNote = "Not sent: Hermes has not confirmed that session yet."
+
+    /** An app /resume whose id herdr has not reported yet, by "server|pane". */
     private var hermesResumeWait by mutableStateOf<Map<String, HermesResumeWait>>(emptyMap())
 
     fun liveSession(paneId: String): com.billmongan.herdrdroid.transcript.LiveSession? = liveSessions[ck(paneId)]
@@ -9161,6 +9233,7 @@ class AppViewModel internal constructor(
      */
     private suspend fun menuWrite(paneId: String, expected: com.billmongan.herdrdroid.herdr.Occupant, h: Herdr, connection: Any,
                                   server: String, input: MenuInput, check: ((String) -> String?)? = null): String? {
+        if (hermesUnconfirmed(paneId)) return "Hermes has not confirmed that session yet"
         fun allowed() = current?.id == server && herdr === h && h.connectionIdentity === connection &&
             link == Link.CONNECTED && promptLaneClear(server, paneId)
         var why: String? = null
@@ -9356,7 +9429,7 @@ class AppViewModel internal constructor(
             },
             sendEscape = { shown ->
                 val again = readPaneScreen(t.h, paneId, 60)
-                if (again != shown.visible) false else { t.h.sendKeys(paneId, "esc"); true }
+                if (again != shown.visible || hermesUnconfirmed(paneId)) false else { t.h.sendKeys(paneId, "esc"); true }
             },
             settle = { kotlinx.coroutines.delay(PANEL_SETTLE_MS) },
         )
@@ -9452,7 +9525,13 @@ class AppViewModel internal constructor(
                 ?: return@controlling Result.failure(IllegalStateException("Hermes can't resume that session by ID."))
             val refused = menuCommand(paneId, target, command)
             if (refused != null) return@controlling Result.failure(IllegalStateException("Couldn't switch sessions: $refused."))
-            hermesResumeWait = hermesResumeWait + (ck(paneId) to HermesResumeWait(row.ref, p.sessionId))
+            val now = pane(paneId)
+            if (now == null || com.billmongan.herdrdroid.herdr.Occupant.of(now) != target.occupant) {
+                return@controlling Result.failure(IllegalStateException("Couldn't switch sessions: the pane changed before the resume could be followed."))
+            }
+            hermesResumeWait = hermesResumeWait + (ck(paneId) to HermesResumeWait(
+                row.ref, now.sessionId, target.occupant, target.connection, hermesResumeClock(),
+            ))
             viewModelScope.launch {
                 readPane(paneId)
                 rebindSoon(paneId)
@@ -9461,24 +9540,68 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** The session the Hermes (now) mark and the open chat follow after an app /resume, or null to use herdr's report. */
+    /** True while herdr still reports the session the /resume was sent against. */
+    private fun HermesResumeWait.applies(p: Pane): Boolean {
+        if (hermesResumeClock() - at >= hermesResumeWaitMs) return false
+        if (herdr?.connectionIdentity !== connection) return false
+        if (com.billmongan.herdrdroid.herdr.Occupant.of(p) != occupant) return false
+        return p.sessionId == reportedSession
+    }
+
+    /** Drop guesses whose pane, occupant, connection, session or clock no longer match. */
+    private fun dropExpiredHermesResumes() {
+        if (hermesResumeWait.isEmpty()) return
+        val next = hermesResumeWait.filter { (key, wait) ->
+            val p = panes.firstOrNull { ck(it.id) == key }
+            p != null && wait.applies(p)
+        }
+        if (next.size != hermesResumeWait.size) hermesResumeWait = next
+    }
+
+    /**
+     * The session the Hermes mark and the open chat follow after an app /resume, or null to use
+     * herdr's report. Null once herdr names another session, the pane or connection is replaced,
+     * or [hermesResumeWaitMs] has passed. Does not write state: the open chat reads it while drawing.
+     */
     internal fun hermesPendingSession(paneId: String): String? {
         val p = pane(paneId) ?: return null
         val wait = hermesResumeWait[ck(paneId)] ?: return null
-        return if (p.sessionId != wait.reportedAtResume) p.sessionId else wait.requestedId
+        if (!wait.applies(p)) return null
+        return wait.requestedId
     }
 
-    /** Drop the resume guess once herdr's pane list moved and the open chat names that same session. */
+    /** The open chat is showing a Hermes session this pane has not confirmed, so nothing may be typed into it. */
+    internal fun hermesUnconfirmed(paneId: String): Boolean {
+        val p = pane(paneId) ?: return false
+        if (p.agent != "hermes") return false
+        val shown = hermesPendingSession(paneId) ?: return false
+        return shown != p.sessionId
+    }
+
+    /** Put [text] back in the message box. A refused send must not stay queued to go out later. */
+    private fun keepUnconfirmedDraft(paneId: String, text: String) {
+        if (text.isBlank()) return
+        val key = draftKey(current?.id.orEmpty(), paneId)
+        if (draftsInFlight[key] == text) draftsInFlight.remove(key)
+        val draft = composerDraft(paneId)
+        if (draft == text || draft.lineSequence().any { it == text }) return
+        setComposerDraft(paneId, if (draft.isBlank()) text else draft.trimEnd() + "\n" + text)
+    }
+
+    /** True when the send was refused because the open chat and the pane disagree. */
+    private fun refuseUnconfirmedSend(paneId: String, text: String? = null): Boolean {
+        if (!hermesUnconfirmed(paneId)) return false
+        if (text != null) keepUnconfirmedDraft(paneId, text)
+        flash(hermesUnconfirmedNote)
+        return true
+    }
+
+    /** Drop the resume guess once it no longer matches the pane herdr is reporting. */
     internal fun noteHermesResumeReported(paneId: String) {
-        val p = pane(paneId) ?: return
-        val wait = hermesResumeWait[ck(paneId)] ?: return
-        val reported = p.sessionId ?: return
-        if (reported == wait.reportedAtResume) return
-        val live = liveSession(paneId)
-        if (live == null || live.sid == reported) hermesResumeWait = hermesResumeWait - ck(paneId)
+        dropExpiredHermesResumes()
     }
 
-    /** The pane the log reader follows. After an app /resume, that is the resumed session until herdr reports another. */
+    /** The pane the log reader follows. After an app /resume, that is the resumed session until the guess ends. */
     internal fun paneForLogRead(p: Pane): Pane {
         if (p.agent != "hermes") return p
         val shown = hermesPendingSession(p.id) ?: return p
@@ -9654,6 +9777,7 @@ class AppViewModel internal constructor(
 
     /** The message box sends [text]: it leaves the box now, and its draft ends once delivered. */
     fun sendFromComposer(pane: Pane, text: String) {
+        if (refuseUnconfirmedSend(pane.id, text)) return
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, pane.id)
         composerDrafts.remove(key)

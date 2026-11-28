@@ -99,9 +99,12 @@ class HermesLogRead2212VmTest {
 
         fun setWait(requested: String, reported: String) {
             val type = AppViewModel::class.java.declaredClasses.first { it.simpleName == "HermesResumeWait" }
-            val ctor = type.declaredConstructors.single { it.parameterCount == 2 }
+            val ctor = type.declaredConstructors.single { it.parameterCount == 5 }
             ctor.isAccessible = true
-            state("hermesResumeWait", mapOf("example|p1" to ctor.newInstance(requested, reported)))
+            val pane = vm.pane("p1")!!
+            val occupant = com.billmongan.herdrdroid.herdr.Occupant.of(pane)
+            state("hermesResumeWait", mapOf("example|p1" to ctor.newInstance(
+                requested, reported, occupant, connection, vm.hermesResumeClock())))
         }
 
         fun texts() = vm.transcriptItems.filterIsInstance<TextItem>().map { it.text }
