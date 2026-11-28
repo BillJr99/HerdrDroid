@@ -12,10 +12,12 @@ import kotlinx.coroutines.delay
 internal fun ConnectedBoardScreen(vm: AppViewModel) {
     val store = vm.boardStore
     val state by store.state.collectAsState()
-    val sources = vm.servers.filter { it.boardAgentPane != null }.map {
-        BoardSource(it.id, state.servers[it.id]?.name ?: it.label, vm.boardAgentAvailability(it.id))
+    val sources = vm.servers.filter { it.boardAgentPane != null || it.id in state.servers }.map {
+        BoardSource(it.id, it.label,
+            if (it.boardAgentPane == null) "Choose a board agent in server settings to sync."
+            else vm.boardAgentAvailability(it.id), syncEnabled = it.boardAgentPane != null)
     }
-    for (source in sources) {
+    for (source in sources.filter(BoardSource::syncEnabled)) {
         key(source.id) {
             LaunchedEffect(source.id) {
                 while (true) {
