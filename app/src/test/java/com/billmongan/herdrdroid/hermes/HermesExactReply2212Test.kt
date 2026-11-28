@@ -130,6 +130,29 @@ class HermesExactReply2212Test {
         assertNull(receipt("selected-session").put("status", "unrecognized").hermesAdmission("selected-session"))
     }
 
+    @Test fun retryCannotReuseASubmissionIdOnAReplacementSocket() = runBlocking {
+        val gateway = FakeGateway().apply { failNextSubmit = true }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val original = checkNotNull(chat.replyTarget)
+            assertTrue(chat.send(original, "Original response"))
+            val pending = checkNotNull(chat.currentSubmission)
+            assertTrue(chat.canRetrySubmission(original, pending.id))
+            chat.reconnect()
+            val replacement = checkNotNull(chat.replyTarget)
+            assertNotSame(original.connection, replacement.connection)
+            assertFalse(chat.canRetrySubmission(replacement, pending.id))
+            chat.retrySubmission(replacement, pending.id)
+            assertEquals(1, gateway.submits.size)
+            assertEquals(SubmissionState.UNCONFIRMED, chat.currentSubmission?.state)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun attachedGatewayViewerReturnsMethodErrorsWithoutResolvingRequests() = runBlocking {
         val gateway = FakeGateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -153,6 +176,7 @@ class HermesExactReply2212Test {
 
     private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
         override var open = false
+        override var connectionIdentity: Any? = null
         override val frames = MutableSharedFlow<JSONObject>()
         val requests = mutableListOf<Pair<String, JSONObject>>()
         val declines = mutableListOf<Pair<Any, String>>()
@@ -160,8 +184,8 @@ class HermesExactReply2212Test {
         var failNextSubmit = false
         var reportUnknown = false
 
-        override suspend fun connect() { open = true }
-        override fun close() { open = false }
+        override suspend fun connect() { open = true; connectionIdentity = Any() }
+        override fun close() { open = false; connectionIdentity = null }
         override fun respond(id: Any, result: JSONObject) = error("Reply must not resolve an approval")
         override fun decline(id: Any, method: String) { declines += id to method }
 

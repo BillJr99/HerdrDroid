@@ -611,15 +611,18 @@ class HermesChat internal constructor(
             steer(text)
             return true
         }
-        dispatchSubmission(target, HermesSubmission(UUID.randomUUID().toString(), text))
+        dispatchSubmission(target, HermesSubmission(UUID.randomUUID().toString(), text, target.connection))
         return true
     }
 
+    internal fun canRetrySubmission(target: ReplyTarget, submissionId: String): Boolean =
+        sameReplyTarget(target) && submissions[target.sessionId]?.let {
+            it.id == submissionId && it.state == SubmissionState.UNCONFIRMED && it.connection === target.connection
+        } == true
+
     internal fun retrySubmission(target: ReplyTarget, submissionId: String) {
-        if (!sameReplyTarget(target)) return
-        val submission = submissions[target.sessionId]?.takeIf {
-            it.id == submissionId && it.state == SubmissionState.UNCONFIRMED
-        } ?: return
+        if (!canRetrySubmission(target, submissionId)) return
+        val submission = submissions[target.sessionId] ?: return
         dispatchSubmission(target, submission.copy(state = SubmissionState.SENDING))
     }
 

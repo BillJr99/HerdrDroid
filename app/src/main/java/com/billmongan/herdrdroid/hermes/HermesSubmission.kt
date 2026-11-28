@@ -4,16 +4,17 @@ import org.json.JSONObject
 
 internal enum class SubmissionState(val label: String) {
     SENDING("Sending"),
-    QUEUED("Queued in Hermes"),
-    SENT("Accepted by Hermes"),
+    QUEUED("Sent to Hermes (queued)"),
+    SENT("Sent to Hermes"),
     STOPPED("Hermes ended this submission."),
     REFUSED("Hermes refused the message."),
-    UNCONFIRMED("Not confirmed. Check the conversation, or retry this same message."),
+    UNCONFIRMED("Not confirmed. Check the original conversation."),
 }
 
 internal data class HermesSubmission(
     val id: String,
     val text: String,
+    val connection: Any,
     val state: SubmissionState = SubmissionState.SENDING,
     val admissionId: String? = null,
 )
