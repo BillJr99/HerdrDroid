@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 PLUGIN_ID = "herdr-bridge"
-INTERFACE_VERSION = 1
+INTERFACE_VERSION = 2  # 2: mark tokens (status says mark_tokens; mark echoes the token)
 MARK_TTL_S = 15.0  # the loopback mark-to-respond window; a leaked mark expires fast
 MAX_MARKS = 256
 
@@ -149,7 +149,7 @@ class Bridge:
     def rpc_status(self, params, *, session_id=None, **_kw) -> dict:
         """The presence gate: an outside client offers approve/answer only after this answers."""
         return {"plugin": PLUGIN_ID, "interface": INTERFACE_VERSION, "outside_answers": True,
-                "chat_note": True, "card_settle": False,
+                "mark_tokens": True, "chat_note": True, "card_settle": False,
                 "approval_choices": list(APPROVAL_CHOICES)}
 
     def _mark_args(self, params, session_id):

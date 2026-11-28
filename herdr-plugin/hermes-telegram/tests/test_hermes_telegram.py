@@ -39,8 +39,8 @@ class FakeConn:
         self.calls = []
         self.alive = True
         self.responses = {
-            ht.BRIDGE_STATUS: {"plugin": "herdr-bridge", "outside_answers": True},
-            ht.BRIDGE_MARK: {"marked": True}, ht.BRIDGE_UNMARK: {"removed": True},
+            ht.BRIDGE_STATUS: {"plugin": "herdr-bridge", "interface": 2, "outside_answers": True, "mark_tokens": True},
+            ht.BRIDGE_MARK: lambda p: {"marked": True, "token": p.get("token")}, ht.BRIDGE_UNMARK: {"removed": True},
             "session.list": lambda params: {"sessions": [] if params.get("scope") == "live" else [
                 {"session_id": "cli-1", "source": "cli", "title": "local", "started_at": 5},
                 {"session_id": SID, "source": "telegram", "title": "Phone chat", "started_at": 1,
@@ -380,7 +380,7 @@ class ReviewFixTests(Harness):
         def mark(params):
             app.on_event({"type": "approval.settled", "session_id": SID, "seq": 20,
                           "payload": {"prompt_id": "p1", "execution_generation": 3}})
-            return {"marked": True}
+            return {"marked": True, "token": params.get("token")}
         self.conn.responses[ht.BRIDGE_MARK] = mark
         self.assertEqual(app.approve(1, "once"), "changed")
         self.assertNotIn("approval.respond", self.conn.methods())
@@ -450,7 +450,7 @@ class ReviewFixTests(Harness):
 
     def test_choice_sendable(self):
         self.assertTrue(ht.choice_sendable("main (Recommended)"))
-        for bad in ("a***", "«redacted:x»", "[REDACTED", "x\u200by", "ab<U+200B>", "", "a\x1b"):
+        for bad in ("a***", "«redacted:x»", "[REDACTED", "x\u200by", "", "a\x1b"):
             self.assertFalse(ht.choice_sendable(bad), bad)
 
     def test_unconfirmed_reply_never_replayed_into_another_session(self):
@@ -514,7 +514,8 @@ class ReviewFixTests(Harness):
         self.assertNotIn("approval.respond", self.conn.methods())
         app.handle("/pending")  # resyncs on the same socket
         self.assertFalse(app.needs_resync)
-        self.assertEqual(app.approve(1, "once"), "resolved")
+        self.assertEqual(app.approve(1, "once"), "none")  # a number from before the resync
+        self.assertEqual(app.approve(None, "once"), "resolved")
         app2 = self.attached()
         app2.on_event({"type": "session.replay_gap", "session_id": SID, "seq": 9, "payload": {}})
         self.assertTrue(app2.needs_resync)
@@ -660,6 +661,139 @@ class AgyReviewTests(Harness):
             conn.request("ping", {}, timeout=5)
         self.assertEqual(cm.exception.reason, "connection_lost")
         self.assertEqual(conn._waiting, {})
+
+
+class CodexReReviewTests(Harness):
+    def test_numbers_are_monotonic_across_reconnect(self):
+        app = self.attached()
+        self.conn.responses["approval.respond"] = lambda p: {"status": "resolved", "prompt_id": p["prompt_id"]}
+        self.assertEqual(app.number_of["p1"], 1)
+        self.conn.responses["session.resume"] = dict(self.conn.responses["session.resume"],
+                                                     prompts=[approval("p2")])
+        self.conn.alive = False
+        app.ensure()
+        self.assertEqual(app.number_of["p2"], 2)  # never 1 again
+        self.assertEqual(app.approve(1, "once"), "none")
+        self.assertIn("from before a reconnect", self.text())
+        self.assertNotIn("approval.respond", self.conn.methods())
+        self.assertEqual(app.approve(2, "once"), "resolved")
+
+    def test_changed_body_same_id_and_generation_retires_the_number(self):
+        app = self.attached()
+        app.on_event({"type": "approval.request", "session_id": SID, "seq": 8,
+                      "payload": approval("p1", gen=3, command="x" * (ht.MAX_COMMAND_SHOWN + 5))})
+        self.assertEqual(app.number_of["p1"], 2)
+        self.assertEqual(app.approve(1, "once"), "none")
+        self.assertEqual(app.approve(2, "once"), "refused")  # the new body is deny-only
+        self.assertNotIn("approval.respond", self.conn.methods())
+        self.assertEqual(app.deny(2), "resolved")
+
+    def test_body_swap_between_pick_and_send_is_refused(self):
+        app = self.attached()
+
+        def ask(_p):
+            app.prompts["p1"] = approval("p1", gen=3, command="rm -rf /something-else")
+            return ht.CONFIRM_ALWAYS
+        app.ask = ask
+        self.assertEqual(app.approve(1, "always"), "changed")
+        self.assertNotIn("approval.respond", self.conn.methods())
+
+    def test_hermes_display_substitutions_are_never_sent_by_number(self):
+        altered = ["a ⟨+30 whitespace chars⟩ b", "x\n⟨+3 blank lines⟩\ny", "x\\u200by", "⟨\\u200b ×5⟩",
+                   "tok sk-abc...wxyz", "+12****34", "[redacted: nesting limit]", "«redacted-secret»",
+                   "key [REDACTED PRIVATE KEY]", "a\\U000e0100b", "a\\x7f", "trail…"]
+        for label in altered:
+            self.assertFalse(ht.choice_sendable(label), label)
+        for label in ("main (Recommended)", "dev", "use branch 2", "café"):
+            self.assertTrue(ht.choice_sendable(label), label)
+
+    def test_unsequenced_control_frames_ignored(self):
+        conn = FakeConn()
+        app = self.make(conn=conn)
+        app.list_sessions()
+        base = dict(conn.responses["session.resume"], prompts=[approval("p1")])
+
+        def resume(params):
+            app.on_event({"type": "approval.request", "session_id": SID, "payload": approval("ghost")})
+            app.on_event({"type": "approval.settled", "session_id": SID, "payload": {"prompt_id": "p1"}})
+            return base
+        conn.responses["session.resume"] = resume
+        app.open(1)
+        self.assertNotIn("ghost", app.prompts)
+        self.assertIn("p1", app.prompts)
+        app.on_event({"type": "approval.settled", "payload": {"prompt_id": "p1"}, "seq": 30})  # no session id
+        app.on_event({"type": "approval.request", "session_id": SID, "seq": 31,
+                      "payload": dict(approval("p8"), kind="clarify")})  # kind does not match the frame
+        self.assertIn("p1", app.prompts)
+        self.assertNotIn("p8", app.prompts)
+
+    def test_transcript_read_fenced_by_socket_subscription_and_epoch(self):
+        app = self.attached()
+        self.conn.responses["session.transcript"] = {"session_id": SID, "rows": [
+            {"role": "user", "content": "late row", "row_id": 50}]}
+        fence = app._fence()
+        with app.lock:
+            app._new_epoch()  # a same-session reattach happened meanwhile
+        app._show_incoming_user(fence)
+        self.assertNotIn("user> late row", self.lines)
+        self.conn.responses["session.transcript"] = {"rows": [{"role": "user", "content": "no id", "row_id": 51}]}
+        app._show_incoming_user(app._fence())
+        self.assertNotIn("user> no id", self.lines)
+        self.conn.responses["session.transcript"] = {"session_id": SID, "rows": [
+            {"role": "user", "content": "fresh row", "row_id": 52}]}
+        app._show_incoming_user(app._fence())
+        self.assertIn("user> fresh row", self.lines)
+
+    def test_bad_receipts_keep_reply_unconfirmed(self):
+        for submit, receipt in (({}, None), ({"admission_id": "a1", "status": "queued",
+                                               "ref": {"session_id": "other"}}, None),
+                                ({"admission_id": "a1", "status": "bogus"}, None),
+                                ({"admission_id": "a1", "status": "queued"}, {"admission_id": "zz", "status": "started"}),
+                                ({"admission_id": "a1", "status": "queued"}, GatewayError("not_found", "x"))):
+            conn = FakeConn({"prompt.submit": submit})
+            if receipt is not None:
+                conn.responses["prompt.receipt"] = receipt
+            app = self.attached(conn=conn)
+            n = len(self.lines)
+            self.assertEqual(app.reply("hello"), "unconfirmed")
+            self.assertEqual(len(app.unsent), 1)
+            self.assertFalse(any(l.startswith("Sent") for l in self.lines[n:]))
+
+    def test_unconfirmed_reply_resolves_as_already_sent_on_retry(self):
+        conn = FakeConn({"prompt.submit": {}, "session.events.since": {"events": []}})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.reply("hello"), "unconfirmed")
+        conn.responses["prompt.submit"] = GatewayError("admission_conflict", "dup")
+        conn.alive = False
+        app.ensure()
+        self.assertEqual(app.unsent, {})
+        self.assertIn("(already sent)", self.lines)
+
+
+class MarkTokenContractTests(Harness):
+    def test_status_without_mark_tokens_is_read_and_reply_only(self):
+        for status in ({"plugin": "herdr-bridge", "interface": 1, "outside_answers": True},
+                       {"plugin": "herdr-bridge", "interface": 2, "outside_answers": True},
+                       {"plugin": "herdr-bridge", "interface": 1, "outside_answers": True, "mark_tokens": True},
+                       {"plugin": "herdr-bridge", "interface": 2, "outside_answers": True, "mark_tokens": "yes"}):
+            conn = FakeConn({ht.BRIDGE_STATUS: status})
+            app = self.attached(conn=conn)
+            self.assertIsNone(app.bridge, status)
+            self.assertEqual(app.approve(None, "once"), "refused")
+            self.assertNotIn(ht.BRIDGE_MARK, conn.methods())
+
+    def test_status_with_mark_tokens_enables_answers(self):
+        app = self.attached()
+        self.assertTrue(app.bridge["mark_tokens"])
+        self.assertEqual(app.approve(None, "once"), "resolved")
+
+    def test_mark_echo_mismatch_refused(self):
+        for reply in ({"marked": True}, {"marked": True, "token": None}, {"marked": True, "token": "someone-elses"}):
+            conn = FakeConn({ht.BRIDGE_MARK: reply})
+            app = self.attached(conn=conn)
+            self.assertEqual(app.approve(None, "once"), "refused")
+            self.assertNotIn("approval.respond", conn.methods())
+            self.assertIn(ht.BRIDGE_UNMARK, conn.methods())
 
 
 class WsUrlTests(unittest.TestCase):

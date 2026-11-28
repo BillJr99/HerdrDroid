@@ -24,6 +24,7 @@ closed it with /quit), ``open`` (herdr action).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -289,22 +290,57 @@ class Target:
     choices: tuple
     whole: bool
     multi: bool = False
+    digest: str = ""
 
 
-# Projected text that is not what the agent asked: Hermes's redaction markers and masks, and the
-# escaped hidden characters of its display sanitizer. A clarify choice carrying one may not be sent
-# back as if it were the real choice.
-_ALTERED = re.compile(r"\*{3}|«redacted|\[REDACTED|\S\.\.\.\S|\\u[0-9a-fA-F]{4}|<U\+[0-9A-Fa-f]{4,}>|\\x[0-9a-fA-F]{2}")
+# Hermes builds every projected clarify choice with ``_redact_approval_command``
+# (gateway/run.py:564 -> agent/redact.py:941 ``redact_approval_display(force=True)``), which is
+# ``redact_sensitive_text`` followed by ``sanitize_command_for_display``
+# (agent/redact_approval_display.py:50-59). Everything those two can write into a label:
+#   - secret masks: ``***`` (also the phone mask ``****``), ``«redacted:…»`` / ``«redacted-secret»``,
+#     ``[REDACTED PRIVATE KEY]``, ``[redacted: nesting limit]``, and ``mask_secret``'s
+#     ``head...tail`` (agent/redact.py:931-951, 1041-1056, 1274, 1479-1482);
+#   - hidden code points as ``unicode_escape`` text (``\x..``, ``\u....``, ``\U........``), and runs of
+#     four or more as ``⟨\u200b ×N⟩``;
+#   - padding and blank lines as ``⟨+N whitespace chars⟩`` / ``⟨+N blank lines⟩``.
+# A label containing any of those markers, a backslash escape, or the ``⟨`` / ``⟩`` brackets cannot be
+# proved verbatim, so it is never sent by number.
+_ALTERED = re.compile(r"\*{3}|«|»|\[REDACTED|\[redacted|\.\.\.|…|⟨|⟩|\\[xuUN]")
 
 
 def choice_sendable(label) -> bool:
-    """A clarify choice may be sent by number only when the pane showed it verbatim and Hermes did
-    not alter it for display."""
-    return isinstance(label, str) and bool(label.strip()) and clean(label) == label and not _ALTERED.search(label)
+    """A clarify choice may be sent by number only when the pane can prove it shows the native label
+    verbatim: no Hermes display substitution (see above) and no change by this pane's own cleanup."""
+    return (isinstance(label, str) and bool(label.strip()) and clean(label) == label and "\n" not in label
+            and not _ALTERED.search(label))
+
+
+def prompt_digest(p) -> str:
+    """What the user was shown for a prompt; an answer is bound to it."""
+    shown = {k: p.get(k) for k in ("kind", "command", "description", "choices", "question", "multi_select", "edit")}
+    return hashlib.sha256(json.dumps(shown, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+_RECEIPT_STATUSES = frozenset({"queued", "started", "unknown", "terminal"})
+
+
+def _valid_receipt(r, sid) -> bool:
+    if not isinstance(r, dict):
+        return False
+    admission, ref = r.get("admission_id"), r.get("ref")
+    if not isinstance(admission, str) or not admission or r.get("status") not in _RECEIPT_STATUSES:
+        return False
+    if ref is not None and (not isinstance(ref, dict) or ref.get("session_id") != sid):
+        return False
+    return True
 
 
 def _positive_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+_CONTROL_EVENTS = frozenset({"approval.request", "approval.settled", "clarify.request", "clarify.settled",
+                             "session.replay_gap"})
 
 
 class App:
@@ -331,6 +367,7 @@ class App:
         self.shown: dict = {}  # display number -> Target (this attachment epoch only)
         self.number_of: dict = {}  # prompt_id -> display number (this attachment epoch only)
         self.next_number = 1
+        self.epoch_first_number = 1
         self.needs_resync = False
         # While a snapshot is being fetched, live events of that session wait here (same socket),
         # then those past the snapshot's watermark are applied in order.
@@ -351,7 +388,12 @@ class App:
             status = conn.request(BRIDGE_STATUS, {})
         except GatewayError:
             return None
-        return status if isinstance(status, dict) and status.get("outside_answers") is True else None
+        # Contract shared with HerdrDroid: interface 2 or later, outside answers, and mark tokens
+        # (mark echoes the client's token). An older bridge leaves the pane read and reply only.
+        if (isinstance(status, dict) and status.get("outside_answers") is True and status.get("mark_tokens") is True
+                and _positive_int(status.get("interface")) and status["interface"] >= 2):
+            return status
+        return None
 
     def connect(self):
         old = self.conn
@@ -492,8 +534,11 @@ class App:
         self.show_pending()
 
     def _new_epoch(self):
+        """New attachment epoch: forget the number -> prompt map, but keep numbering monotonic for the
+        whole pane session, so a number still visible from before can never name a new prompt."""
         self.attach_epoch += 1
-        self.shown, self.number_of, self.next_number = {}, {}, 1
+        self.shown, self.number_of = {}, {}
+        self.epoch_first_number = self.next_number
 
     def _adopt(self, snap):
         """Adopt a checked snapshot (lock held)."""
@@ -621,15 +666,18 @@ class App:
             self._invalidate("the event stream restarted")
             return
         seq = params.get("seq")
+        kind = params.get("type")
+        if kind in _CONTROL_EVENTS and (not isinstance(seq, int) or isinstance(seq, bool)
+                                         or params.get("session_id") != self.session_id):
+            return  # prompt state only moves on sequenced frames of exactly this session
         if isinstance(seq, int):
             if seq <= self.last_seq:
                 return  # already shown (a replay overlapping the live stream)
             self.last_seq = seq
-        kind = params.get("type")
         payload = params.get("payload") if isinstance(params.get("payload"), dict) else {}
         if kind in ("approval.request", "clarify.request"):
             pid = payload.get("prompt_id")
-            if isinstance(pid, str) and pid:
+            if isinstance(pid, str) and pid and payload.get("kind") == kind.split(".")[0]:
                 payload = dict(payload)
                 outer = params.get("execution_generation")
                 if "execution_generation" not in payload and _positive_int(outer):
@@ -649,8 +697,8 @@ class App:
             if params.get("admission_id") not in self.mine:
                 # A turn someone else started (a Telegram message): the event stream carries no
                 # user text, so read the newest user row off the transcript, off this thread.
-                threading.Thread(target=self._show_incoming_user, args=(self.session_id,),
-                                 daemon=True).start()
+                fence = (self.conn, self.session_id, self.subscription_id, self.attach_epoch)
+                threading.Thread(target=self._show_incoming_user, args=(fence,), daemon=True).start()
         else:
             self._display_only(params)
 
@@ -676,22 +724,26 @@ class App:
             self._end_stream()
             self.out(f"  [tool] {clean(payload.get('name'))[:60]}")
 
-    def _show_incoming_user(self, sid):
-        conn = self.conn
+    def _fence(self):
+        return (self.conn, self.session_id, self.subscription_id, self.attach_epoch)
+
+    def _show_incoming_user(self, fence):
+        conn, sid = fence[0], fence[1]
         if conn is None or not conn.alive or not sid:
             return
         try:
             result = conn.request("session.transcript", {"session_id": sid, "order": "latest", "limit": 6}) or {}
         except GatewayError:
             return
-        if not isinstance(result, dict) or result.get("session_id", sid) != sid:
-            return
+        if not isinstance(result, dict) or result.get("session_id") != sid:
+            return  # the read must name exactly the session it was asked for
         rows = [r for r in result.get("rows") or [] if isinstance(r, dict) and r.get("role") == "user"
                 and r.get("display_kind") not in ("hidden", "model_only")]
         rows.sort(key=lambda r: int(r.get("row_id") or 0))
         with self.lock:
-            if sid != self.session_id:
-                return
+            cur = self._fence()
+            if cur[0] is not fence[0] or cur[1:] != fence[1:]:
+                return  # a late read from another socket, subscription or attachment epoch
             for r in rows:
                 rid = int(r.get("row_id") or 0)
                 if rid > self.last_user_row:
@@ -734,16 +786,21 @@ class App:
     def _target_for(self, p):
         """Lock held: the Target for payload ``p`` in this attachment epoch (numbered once)."""
         pid = p["prompt_id"]
+        digest = prompt_digest(p)
         number = self.number_of.get(pid)
-        if number is not None and self.shown[number].generation == p.get("execution_generation"):
-            return self.shown[number]
+        if number is not None:
+            old = self.shown[number]
+            if old.generation == p.get("execution_generation") and old.digest == digest:
+                return old
+            # Same prompt id, new body or generation: the old number is retired, never re-pointed.
+            self.shown.pop(number, None)
         number = self.next_number
         self.next_number += 1
         gen = p.get("execution_generation")
         choices = tuple(c for c in (p.get("choices") or []) if isinstance(c, str))
         t = Target(number, "approval" if p.get("kind") == "approval" else "clarify", self.session_id, pid,
                    gen if _positive_int(gen) else 0, self.attach_epoch, id(self.conn), choices,
-                   self.command_whole(p), bool(p.get("multi_select")))
+                   self.command_whole(p), bool(p.get("multi_select")), digest)
         self.shown[number], self.number_of[pid] = t, number
         return t
 
@@ -811,6 +868,13 @@ class App:
                     return None
                 return live[0]
             t = self.shown.get(number)
+            if t is None and number < self.epoch_first_number:
+                self.out(f"#{number} is from before a reconnect or refresh, or its prompt changed; nothing was sent. "
+                         "/pending shows the current numbers.")
+                return None
+            if t is None and number < self.next_number:
+                self.out(f"#{number} was replaced by a changed prompt; nothing was sent. /pending.")
+                return None
             if t is None or t.kind != kind:
                 self.out(f"No {'approval' if kind == 'approval' else 'question'} #{number} in this view; /pending.")
                 return None
@@ -825,7 +889,8 @@ class App:
             return (not self.needs_resync and not self.recovering and conn is not None and conn.alive
                     and self.conn is conn and id(conn) == t.conn_id and t.attach_epoch == self.attach_epoch
                     and self.session_id == t.session_id and p is not None
-                    and p.get("execution_generation") == t.generation and _positive_int(t.generation))
+                    and p.get("execution_generation") == t.generation and _positive_int(t.generation)
+                    and prompt_digest(p) == t.digest and self.shown.get(t.number) is t)
 
     def _unmark(self, conn, token, session_id):
         """Remove our mark; if the socket is gone, keep it queued and retry on the next connection
@@ -867,7 +932,7 @@ class App:
             self._unmark(conn, token, t.session_id)
             self.out(f"! herdr-bridge did not take the mark ({clean(exc.reason)}); nothing was answered")
             return "refused"
-        if not (isinstance(marked, dict) and marked.get("marked") is True):
+        if not (isinstance(marked, dict) and marked.get("marked") is True and marked.get("token") == token):
             self._unmark(conn, token, t.session_id)
             self.out("! herdr-bridge did not confirm the mark; nothing was answered")
             return "refused"
@@ -1019,17 +1084,25 @@ class App:
             self.unsent.pop(submission, None)
             self.out(f"! not sent: {clean(exc.reason)}")
             return exc.reason
+        # The admission receipt names no submission id, so it is proved by its own fields: an
+        # admission id, a known status and, when present, our exact session; then ``prompt.receipt``
+        # must return that same admission. Anything less keeps the reply as unconfirmed.
+        if not _valid_receipt(receipt, sid):
+            self.out("! Hermes returned no valid receipt; the reply is kept as unconfirmed and retried "
+                     "with the same id when this session is reattached")
+            return "unconfirmed"
+        admission = receipt["admission_id"]
+        self.mine.add(admission)
+        try:
+            again = conn.request("prompt.receipt", {"session_id": sid, "admission_id": admission})
+        except GatewayError:
+            again = None
+        if not _valid_receipt(again, sid) or again["admission_id"] != admission:
+            self.out("! the admission was not confirmed by prompt.receipt; kept as unconfirmed")
+            return "unconfirmed"
         self.unsent.pop(submission, None)
-        status = receipt.get("status") if isinstance(receipt, dict) else None
-        admission = receipt.get("admission_id") if isinstance(receipt, dict) else None
-        if admission:
-            self.mine.add(admission)
-            try:
-                again = conn.request("prompt.receipt", {"session_id": sid, "admission_id": admission}) or {}
-                status = again.get("status") or status
-            except GatewayError:
-                pass
-        self.out(f"Sent ({clean(status or 'queued')})")
+        status = again["status"]
+        self.out(f"Sent ({clean(status)})")
         return status
 
     def _retry_unsent(self):

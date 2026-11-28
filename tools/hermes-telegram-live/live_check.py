@@ -149,7 +149,25 @@ def run_approval(app, drv, director, token, command, choice, confirm=None):
     return status, payload
 
 
+def check_choice_filter():
+    """Run Hermes's own clarify-choice projection over labels it alters; the pane must refuse every
+    altered one by number."""
+    from gateway.run import _redact_approval_command
+    raw = ["main", "use branch 2", "pad" + " " * 40 + "end", "a\n\n\n\n\nb", "zero\u200bwidth",
+           "many\u200b\u200b\u200b\u200b\u200bzw", "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz0123456789",
+           "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789", "call +15551234567 now",
+           "bidi\u202eevil", "tag\U000e0041x", "bell\x07"]
+    bad = []
+    for r in raw:
+        shown = _redact_approval_command(r)
+        if shown != r and ht.choice_sendable(shown):
+            bad.append(repr(shown)[:80])
+    check("Hermes-altered clarify choices are never sendable by number", not bad, bad)
+    check("unaltered labels stay sendable", ht.choice_sendable(_redact_approval_command("main")))
+
+
 def main():
+    check_choice_filter()
     root = Path(tempfile.mkdtemp(prefix="hd", dir="/tmp"))
     drv = TelegramDriver()
     drv.start()

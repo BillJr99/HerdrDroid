@@ -45,6 +45,8 @@ class StatusTests(Fixture):
         self.assertTrue(status["outside_answers"])
         self.assertEqual(status["approval_choices"], ["once", "session", "always", "deny"])
         self.assertFalse(status["card_settle"])
+        self.assertEqual(status["interface"], 2)
+        self.assertIs(status["mark_tokens"], True)
 
 
 class ApprovalNoteTests(Fixture):
@@ -151,6 +153,11 @@ class TokenTests(Fixture):
         self.assertTrue(self.bridge.rpc_unmark({"token": "tok-aaaaaaaa"}, session_id=SID)["removed"])
         self.assertFalse(self.bridge.rpc_unmark({"token": "tok-aaaaaaaa"}, session_id=SID)["removed"])
         self.assertEqual(len(self.bridge.store), 1)
+
+    def test_mark_echoes_the_exact_token(self):
+        r = self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr", "token": "tok-dddddddd"},
+                                 session_id=SID)
+        self.assertEqual(r, {"marked": True, "ttl_s": bridge.MARK_TTL_S, "token": "tok-dddddddd"})
 
     def test_retried_mark_with_same_token_is_not_doubled(self):
         for _ in range(2):

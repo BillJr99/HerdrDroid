@@ -13,9 +13,17 @@ execution generation and the caller's subscription.
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `plugin.herdr-bridge.status` | RPC | The presence gate. Returns `{"plugin": "herdr-bridge", "interface": 1, "outside_answers": true, "chat_note": true, "card_settle": false, "approval_choices": [...]}` |
-| `plugin.herdr-bridge.mark` | RPC | `{session_id, kind: "approval"\|"clarify", choice, surface: "herdr"\|"herdrdroid"}`, sent just before the client answers |
-| `plugin.herdr-bridge.unmark` | RPC | The same parameters. The client sends it when its answer did not land (`already_resolved`, `stale_generation`) |
+| `plugin.herdr-bridge.status` | RPC | The presence gate. Returns `{"plugin": "herdr-bridge", "interface": 2, "outside_answers": true, "mark_tokens": true, "chat_note": true, "card_settle": false, "approval_choices": [...]}` |
+| `plugin.herdr-bridge.mark` | RPC | `{session_id, kind: "approval"\|"clarify", choice, surface: "herdr"\|"herdrdroid", token, prompt_id?, execution_generation?}`, sent just before the client answers. Returns `{"marked": true, "ttl_s": 15, "token": "<the same token>"}` |
+| `plugin.herdr-bridge.unmark` | RPC | `{session_id, token}` removes exactly that mark. The older `{session_id, kind, choice}` form still works. The client sends it when its answer did not land (`already_resolved`, `stale_generation`, unknown outcome) |
+
+**Client contract (herdr pane and HerdrDroid).**
+
+- Offer approve and answer only when `status` returns `interface >= 2`, `outside_answers: true` and
+  `mark_tokens: true`.
+- Generate a fresh token for each mark. `token` is 8 to 64 characters of `[0-9A-Za-z_-]`.
+- Answer only if `mark` returns `marked: true` and echoes exactly that token.
+- A bridge with interface 1 leaves the client read and reply only.
 | `post_approval_response` | hook | Uses up a matching approval mark and posts the chat note |
 | `on_human_input_resolved` | hook | Uses up a matching clarify mark when the question was submitted, then posts the chat note |
 
