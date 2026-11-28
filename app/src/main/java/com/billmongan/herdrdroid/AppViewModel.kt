@@ -3718,7 +3718,7 @@ class AppViewModel internal constructor(
         }
         if (paneVisit != visit || herdr !== client || transcriptCursor != cursor ||
             (screen as? Screen.Agent)?.paneId != paneId ||
-            p.agent == "hermes" && pane(paneId)?.sessionId != p.sessionId) return false
+            p.agent == "hermes" && (pane(paneId)?.let { paneForLogRead(it).sessionId != reading.sessionId } != false)) return false
         applyTranscript(paneId, r)
         return r.ok
     }
@@ -3742,7 +3742,7 @@ class AppViewModel internal constructor(
                     // Switched away: end this stream now rather than let it run on for minutes.
                     if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
                         (screen as? Screen.Agent)?.paneId != paneId ||
-                        p.agent == "hermes" && pane(paneId)?.sessionId != p.sessionId)
+                        p.agent == "hermes" && (pane(paneId)?.let { paneForLogRead(it).sessionId != reading.sessionId } != false))
                         throw kotlinx.coroutines.CancellationException("switched agents or sessions")
                     got = true
                     applyTranscript(paneId, r)
