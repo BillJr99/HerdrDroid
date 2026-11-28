@@ -329,7 +329,7 @@ class HermesExactReply2212Test {
         val gateway = FakeGateway().apply {
             prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
                 .put("execution_generation", 7).put("question", "Choose an option")
-                .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩")))
+                .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩", "prefix...tail")))
                 .put("multi_select", true))
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -341,6 +341,7 @@ class HermesExactReply2212Test {
             assertEquals(listOf("Text"), prompt.choices)
             assertNotNull(prompt.description)
             chat.nativePromptAnswer(prompt.target, "«redacted:sample…»")
+            chat.nativePromptAnswer(prompt.target, "prefix...tail")
             chat.nativePromptAnswer(prompt.target, JSONArray(listOf("Text", "⟨+65 whitespace chars⟩")).toString())
             assertTrue(gateway.requests.none { it.first == "clarify.respond" })
             chat.nativePromptAnswer(prompt.target, "")

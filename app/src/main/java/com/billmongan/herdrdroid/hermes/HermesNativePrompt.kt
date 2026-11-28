@@ -76,7 +76,7 @@ internal fun JSONObject.nativeNonnegativeLong(name: String): Long? =
 
 // The gateway's labels are display text. These shapes can be substitutions rather than real labels.
 private val HERMES_PROJECTED_LABEL_MARKER = Regex(
-    """«redacted|\[REDACTED|\*{3}|⟨|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[abfnrtv])|[\p{C}\p{Zl}\p{Zp}]""",
+    """«redacted|\.\.\.|…|\[REDACTED|\*{3}|⟨|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[abfnrtv])|[\p{C}\p{Zl}\p{Zp}]""",
     RegexOption.IGNORE_CASE,
 )
 
