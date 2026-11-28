@@ -107,8 +107,8 @@ private val CLASSIC_NARROW_CHOICE_HINT = Regex("""^↑/↓ to select, Enter to l
 private val CLASSIC_TYPING_HINT = Regex("""^type your answer and press Enter(?:\s+\([0-9]+s\))?$""")
 private val CLASSIC_EMPTY_EDITOR = Regex("""^✎\s+(?:[❯›]\s+)?type your answer here and press Enter$""")
 private val CLASSIC_INPUT = Regex("""^[?✎]\s*[❯›](?:\s.*)?$""")
-private val CLASSIC_EDIT_STATUS = Regex("""^── [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ❓ .+$""")
-private val CLASSIC_NARROW_FOOTER = Regex("""^☤ .+ · .+$""")
+private val CLASSIC_EDIT_STATUS = Regex("""^──+\s+(?:[\u2800-\u28FF]\s+)?(?:❓|Clarify)(?:\s+.*)?$""")
+private val CLASSIC_NARROW_FOOTER = Regex("""^☤(?:\s+.*)?$""")
 /** The only input row under which a digit picks a choice: the waiting "? ❯", with nothing typed. */
 private val CLASSIC_CHOOSING = Regex("""^\?\s*[❯›]$""")
 private val CLASSIC_TOP = Regex("""^╭─ (.+ needs your input) ─+╮$""")
@@ -119,10 +119,16 @@ private const val CLASSIC_OTHER = "Other (type your answer)"
 private const val CLASSIC_OTHER_TYPING = "Other (type below)"
 private const val CLASSIC_GUIDANCE = "Type your answer in the prompt below, then press Enter."
 
-private fun classicNarrowInput(lines: List<String>, last: Int): Boolean =
-    last >= 2 && CLASSIC_NARROW_FOOTER.matches(lines[last].trim()) &&
-        (CLASSIC_EMPTY_EDITOR.matches(lines[last - 1].trim()) || lines[last - 1].trim() == "?") &&
-        CLASSIC_EDIT_STATUS.matches(lines[last - 2].trim())
+private fun classicNarrowInput(lines: List<String>, last: Int): Int? {
+    if (last < 0) return null
+    val foot = CLASSIC_NARROW_FOOTER.matches(lines[last].trim())
+    val input = if (foot) (last - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null else last
+    val editor = lines[input].trim()
+    if (CLASSIC_EMPTY_EDITOR.matches(editor)) return input
+    if (editor != "?") return null
+    val chrome = (input - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+    return input.takeIf { foot || CLASSIC_EDIT_STATUS.matches(lines[chrome].trim()) }
+}
 
 /**
  * Hermes's classic clarify panel at the bottom of [plain] (the screen already cut at the composer by
@@ -132,15 +138,15 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     val lines = plain.lines().takeLast(80).map { it.trimEnd() }
     val last = lines.indexOfLast { it.isNotBlank() }
     val narrow = classicNarrowInput(lines, last)
-    val input = if (narrow) last - 1 else last
+    val input = narrow ?: last
     val inputRow = lines.getOrNull(input)?.trim() ?: return null
     val emptyEditor = CLASSIC_EMPTY_EDITOR.matches(inputRow)
-    val narrowChoosing = narrow && inputRow == "?"
+    val narrowChoosing = narrow != null && inputRow == "?"
     if (input < 2 || !CLASSIC_INPUT.matches(inputRow) && !emptyEditor && !narrowChoosing) return null
-    val hint = (input - 1 downTo 0).firstOrNull {
-        lines[it].isNotBlank() && !((emptyEditor || narrowChoosing) &&
-            it == input - 1 && CLASSIC_EDIT_STATUS.matches(lines[it].trim()))
-    } ?: return null
+    val nearInput = (input - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+    val hint = if ((emptyEditor || narrowChoosing) && CLASSIC_EDIT_STATUS.matches(lines[nearInput].trim()))
+        (nearInput - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+    else nearInput
     val hintRow = lines[hint].trim()
     // Review 3 (Codex): the input row, not the hint alone, decides. The editing marker "✎", or any text in
     // the input row, means the composer takes text (a frame drawn mid-change can pair it with the older

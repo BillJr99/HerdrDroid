@@ -222,9 +222,14 @@ object OmpAsk {
             if (end != null && onlyStatusRows(screen.drop(end + 1))) {
                 val box = screen.subList(start + 1, end)
                 val rail = Regex("""[█│] ?│\s*$""")
-                if (box.count { rail.containsMatchIn(it) } >= 2 && box.any { it.trimEnd().endsWith("█ │") }) {
-                    val title = "This Ask list is scrolled. Open Terminal to see all choices."
-                    val rows = box.map { it.replace(rail, "").trim().removePrefix("│").trim() }.filter(String::isNotBlank)
+                val thumb = Regex("""█ ?│\s*$""")
+                val scrolled = box.count { rail.containsMatchIn(it) } >= 2 && box.any(thumb::containsMatchIn)
+                val validBox = box.isNotEmpty() && box.all { it.trim().let { r -> r.length >= 2 && r.startsWith("│") && r.endsWith("│") } }
+                val rows = box.map { it.replace(rail, "").trim().removePrefix("│").removeSuffix("│").trim() }
+                    .filter(String::isNotBlank)
+                if (validBox && (scrolled || rows.none(SUBMIT_ROW::matches))) {
+                    val title = if (scrolled) "This Ask list is scrolled. Open Terminal to see all choices."
+                        else "This Ask list is incomplete. Open Terminal to see all choices."
                     return Prompt(title, emptyList(), region = rows, terminalReview = true)
                 }
             }
