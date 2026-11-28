@@ -85,6 +85,43 @@ class VisiblePaneWarnings2212Test {
 }
 
 class NeedsYou2212Test {
+    @Test fun aliasesWakeAndPromoteRealKiroAndCopilotDialogs() {
+        val cases = mapOf(
+            "kiro-cli" to "kiro-trust-60",
+            "github-copilot" to "copilot-hook-permission-60",
+            "gh-copilot" to "copilot-hook-permission-60",
+        )
+        for ((agent, name) in cases) {
+            val frame = capture2212(name)
+            val pane = Pane("p1", "tab", "workspace", agent, Status.DONE, "", "/work/fixture")
+            val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to frame)).single()
+            assertEquals(agent, Status.NEEDS_YOU, marked.status)
+            assertEquals(agent, Status.DONE, marked.screenNeedsYouFrom)
+            assertTrue(agent, Regex(requireNotNull(screenWakeRegex(agent))).containsMatchIn(frame))
+        }
+    }
+
+    @Test fun alternateGrokBuildChannelKeepsTrustDialogCurrent() {
+        val frame = capture2212("grok-trust-134").replace("[stable]", "[nightly]")
+        assertTrue(frame.contains("[nightly]"))
+        assertEquals("a folder trust dialog is open", extraScreenNeedsYouReason(frame, "grok"))
+    }
+
+    @Test fun shortenedKiroTrustFooterRemainsCurrent() {
+        val frame = capture2212("kiro-trust-60").replace(
+            "esc to exit · ↑↓ to navigate · ↵ to select", "esc exit · ↑↓ navigate · ↵ select",
+        )
+        assertTrue(frame.contains("esc exit · ↑↓ navigate · ↵ select"))
+        assertEquals("a workspace trust dialog is open", extraScreenNeedsYouReason(frame, "kiro"))
+        assertNull(extraScreenNeedsYouReason(frame + "\n❯ New prompt", "kiro"))
+    }
+
+    @Test fun clippedOpenCodeFormMayEndWithItsNativeCommandHint() {
+        val frame = capture2212("opencode-question-tab1-60x21").trimEnd() + "\nctrl+p commands"
+        assertTrue(hasOpenCodeClippedForm(frame))
+        assertTrue(!hasOpenCodeClippedForm(frame + "\nNew output"))
+    }
+
     @Test fun statusPromotesCapturedDialogsWithoutChangingTheSendStatus() {
         val shapes = listOf(
             Triple("grok", "plan-approval", Status.WORKING) to listOf("134", "60", "60x21"),
