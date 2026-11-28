@@ -17,7 +17,8 @@ private const val BRIDGE_TIMEOUT_MS = 5_000L
 internal suspend fun HermesGatewayPort.hasHermesBridge(connection: Any): Boolean {
     val status = requestOnConnection(connection, BRIDGE_STATUS, JSONObject(), BRIDGE_TIMEOUT_MS)
     return status.opt("plugin") == "herdr-bridge" &&
-        status.nativeNonnegativeLong("interface") == 1L && status.opt("outside_answers") == true
+        status.nativeNonnegativeLong("interface") == 1L && status.opt("outside_answers") == true &&
+        status.opt("mark_tokens") == true
 }
 
 internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
