@@ -220,6 +220,26 @@ class HermesChat internal constructor(
     internal data class ReplyTarget(val sessionId: String, val selection: Int, val connection: Any, val external: Boolean)
     private var externalAttachment by mutableStateOf<ExternalAttachment?>(null)
     private var attachAttempt: Job? = null
+    private var pendingNativeFrames: MutableList<JSONObject>? = null
+    private var nativePromptEpoch: String? = null
+    private var nativePromptSequence = -1L
+    private var nativePromptGeneration = -1L
+    internal var externalPrompts by mutableStateOf<List<HermesNativePrompt>>(emptyList())
+        private set
+    internal var latestNativePromptStatus by mutableStateOf<HermesNativePromptStatus?>(null)
+        private set
+    private val nativePromptStatuses = mutableStateMapOf<HermesNativePromptTarget, HermesNativePromptStatus>()
+    internal var onNativePromptAnswered: ((HermesNativePrompt) -> Unit)? = null
+    internal var onNativePromptActivity: ((List<HermesNativePrompt>) -> Unit)? = null
+
+    internal fun nativePromptStatus(target: HermesNativePromptTarget): HermesNativePromptStatus? =
+        nativePromptStatuses[target]
+
+    private fun showNativePrompts(prompts: List<HermesNativePrompt>) {
+        if (externalPrompts == prompts) return
+        externalPrompts = prompts
+        onNativePromptActivity?.invoke(prompts)
+    }
     private var cliConnection: Any? = null
     private val attachmentLane = Mutex()
     private val submissions = mutableStateMapOf<String, HermesSubmission>()
@@ -403,6 +423,8 @@ class HermesChat internal constructor(
         attachAttempt = scope.launch {
             attachmentLane.withLock {
                 if (selection != selected || external !== session || gw.connectionIdentity !== connection) return@withLock
+                val frames = mutableListOf<JSONObject>()
+                pendingNativeFrames = frames
                 val snapshot = try {
                     gw.request("session.resume", JSONObject().put("session_id", session.id).put("omit_messages", true))
                 } catch (_: TimeoutCancellationException) {
@@ -411,6 +433,8 @@ class HermesChat internal constructor(
                     throw c
                 } catch (_: Exception) {
                     return@withLock
+                } finally {
+                    if (pendingNativeFrames === frames) pendingNativeFrames = null
                 }
                 val returned = (snapshot.opt("session_id") as? String)?.takeIf(String::isNotBlank) ?: return@withLock
                 val subscription = (snapshot.opt("subscription_id") as? String)?.takeIf(String::isNotBlank) ?: return@withLock
@@ -420,9 +444,154 @@ class HermesChat internal constructor(
                     return@withLock
                 }
                 externalAttachment = attached
+                nativePromptEpoch = (snapshot.opt("replay_epoch") as? String)?.takeIf(String::isNotBlank)
+                nativePromptSequence = snapshot.nativeNonnegativeLong("last_sequence") ?: -1
+                nativePromptGeneration = snapshot.nativeNonnegativeLong("execution_generation") ?: -1
+                if (nativePromptEpoch != null && nativePromptSequence >= 0 && nativePromptGeneration >= 0 &&
+                    frames.size < MAX_PENDING_NATIVE_FRAMES
+                ) {
+                    val prompts = snapshot.optJSONArray("prompts") ?: JSONArray()
+                    showNativePrompts((0 until prompts.length()).mapNotNull { i ->
+                        val data = prompts.optJSONObject(i) ?: return@mapNotNull null
+                        val kind = data.optString("kind").nativePromptKind() ?: return@mapNotNull null
+                        nativePrompt(attached, data, kind)?.takeIf {
+                            it.target.executionGeneration == nativePromptGeneration
+                        }
+                    }.distinctBy { it.target.promptId })
+                    frames.forEach(::onNativePromptFrame)
+                } else {
+                    invalidateNativePrompts()
+                }
             }
         }
     }
+
+    private fun invalidateNativePrompts() {
+        nativePromptEpoch = null
+        nativePromptSequence = -1
+        nativePromptGeneration = -1
+        showNativePrompts(emptyList())
+    }
+
+    private fun nativePrompt(
+        attachment: ExternalAttachment,
+        data: JSONObject,
+        kind: HermesNativePromptKind,
+    ): HermesNativePrompt? {
+        val id = (data.opt("prompt_id") as? String)?.takeIf(String::isNotBlank) ?: return null
+        val generation = data.nativeNonnegativeLong("execution_generation")?.takeIf { it > 0 } ?: return null
+        return parseHermesNativePrompt(
+            data, kind, HermesNativePromptTarget(attachment.sessionId, id, generation, selection, attachment.connection),
+        )
+    }
+
+    private fun onNativePromptFrame(frame: JSONObject) {
+        if (frame.opt("session_id") != external?.id || external == null) return
+        val type = frame.optString("type")
+        val kind = type.substringBefore('.').nativePromptKind()
+        val control = kind != null && type.substringAfter('.') in setOf("request", "settled")
+        val gap = type == "session.replay_gap"
+        val attachment = externalAttachment
+        if (attachment == null) {
+            if (control || gap) pendingNativeFrames?.let { frames ->
+                if (frames.size < MAX_PENDING_NATIVE_FRAMES) frames.add(frame)
+            }
+            return
+        }
+        if (gw.connectionIdentity !== attachment.connection || attachment.sessionId != frame.opt("session_id")) return
+        val epoch = nativePromptEpoch ?: return
+        val sequence = frame.nativeNonnegativeLong("seq")
+        if (gap || (control && frame.opt("replay_epoch") != epoch)) {
+            invalidateNativePrompts()
+            return
+        }
+        if (sequence == null || sequence <= nativePromptSequence || frame.opt("replay_epoch") != epoch) return
+        nativePromptSequence = sequence
+        val payload = frame.optJSONObject("payload")
+        val generation = (if (control) payload?.nativeNonnegativeLong("execution_generation") else null)
+            ?: frame.nativeNonnegativeLong("execution_generation") ?: return
+        if (generation < nativePromptGeneration) return
+        if (generation > nativePromptGeneration) {
+            nativePromptGeneration = generation
+            showNativePrompts(emptyList())
+        }
+        if (!control || kind == null || payload == null) return
+        if (type.endsWith(".request")) {
+            val prompt = nativePrompt(attachment, payload, kind) ?: return
+            showNativePrompts(externalPrompts.filterNot { it.target == prompt.target } + prompt)
+        } else {
+            val prompt = externalPrompts.firstOrNull { it.kind == kind &&
+                it.target.promptId == payload.opt("prompt_id") && it.target.executionGeneration == generation } ?: return
+            showNativePrompts(externalPrompts.filterNot { it.target == prompt.target })
+            if (nativePromptStatus(prompt.target) != HermesNativePromptStatus.SENDING) {
+                recordNativePromptStatus(prompt.target, HermesNativePromptStatus.ANSWERED_ELSEWHERE)
+            }
+        }
+    }
+
+    private fun recordNativePromptStatus(target: HermesNativePromptTarget, status: HermesNativePromptStatus) {
+        if (nativePromptStatuses.size >= MAX_PENDING_NATIVE_FRAMES && target !in nativePromptStatuses) {
+            nativePromptStatuses.keys.firstOrNull { it != target && externalPrompts.none { prompt -> prompt.target == it } }
+                ?.let(nativePromptStatuses::remove)
+        }
+        nativePromptStatuses[target] = status
+        latestNativePromptStatus = status
+    }
+
+    internal fun nativePromptAnswer(target: HermesNativePromptTarget, value: String, confirmed: Boolean = false) {
+        val prompt = externalPrompts.firstOrNull { it.target == target } ?: return
+        if (!nativePromptTargetCurrent(target) ||
+            nativePromptStatus(target)?.let { it != HermesNativePromptStatus.REFUSED } == true
+        ) return
+        val approval = prompt.kind == HermesNativePromptKind.APPROVAL
+        if (approval && (value !in prompt.choices || (value in HERMES_BROAD_APPROVAL_CHOICES && !confirmed))) return
+        if (value.length > 16_384) return
+        recordNativePromptStatus(target, HermesNativePromptStatus.SENDING)
+        scope.launch {
+            if (!nativePromptTargetCurrent(target)) return@launch
+            if (prompt !in externalPrompts) {
+                recordNativePromptStatus(target, HermesNativePromptStatus.ANSWERED_ELSEWHERE)
+                return@launch
+            }
+            val params = JSONObject().put("session_id", target.sessionId)
+                .put("execution_generation", target.executionGeneration).put("prompt_id", target.promptId)
+                .put(if (approval) "choice" else "answer", value)
+            val result = try {
+                val reply = gw.request(if (approval) "approval.respond" else "clarify.respond", params)
+                if (reply.opt("prompt_id") != target.promptId) HermesNativePromptStatus.NOT_CONFIRMED
+                else when (reply.opt("status")) {
+                    "resolved" -> HermesNativePromptStatus.ANSWERED
+                    "already_resolved" -> HermesNativePromptStatus.ANSWERED_ELSEWHERE
+                    else -> HermesNativePromptStatus.NOT_CONFIRMED
+                }
+            } catch (_: TimeoutCancellationException) {
+                HermesNativePromptStatus.NOT_CONFIRMED
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: HermesError) {
+                when {
+                    e.errorKind in setOf("already_resolved", "stale_generation") ||
+                        e.message in setOf("already_resolved", "stale_generation") -> HermesNativePromptStatus.ANSWERED_ELSEWHERE
+                    e.code != null || e.errorKind != null -> HermesNativePromptStatus.REFUSED
+                    else -> HermesNativePromptStatus.NOT_CONFIRMED
+                }
+            } catch (_: Exception) {
+                HermesNativePromptStatus.NOT_CONFIRMED
+            }
+            if (!nativePromptTargetCurrent(target)) return@launch
+            recordNativePromptStatus(target, result)
+            if (result == HermesNativePromptStatus.ANSWERED) onNativePromptAnswered?.invoke(prompt)
+            if (result in setOf(HermesNativePromptStatus.ANSWERED, HermesNativePromptStatus.ANSWERED_ELSEWHERE)) {
+                showNativePrompts(externalPrompts.filterNot { it.target == target })
+            }
+        }
+    }
+
+    private fun nativePromptTargetCurrent(target: HermesNativePromptTarget): Boolean =
+        phase == HermesPhase.CHAT && replyTarget?.let { it.external &&
+            it.selection == target.selection && it.connection === target.connection &&
+            it.sessionId == target.sessionId } == true && nativePromptEpoch != null &&
+            nativePromptGeneration == target.executionGeneration
 
     private suspend fun detachExternal(attachment: ExternalAttachment) {
         if (gw.connectionIdentity !== attachment.connection) return
@@ -441,6 +610,10 @@ class HermesChat internal constructor(
     private fun releaseExternalAttachment() {
         val attachment = externalAttachment
         externalAttachment = null
+        pendingNativeFrames = null
+        invalidateNativePrompts()
+        nativePromptStatuses.clear()
+        latestNativePromptStatus = null
         // A pending attach must be allowed to return its subscription ID so it can detach itself.
         attachAttempt = null
         if (attachment != null) scope.launch { attachmentLane.withLock { detachExternal(attachment) } }
@@ -762,6 +935,7 @@ class HermesChat internal constructor(
             return
         }
         if (external != null) {
+            if (method == "event") f.optJSONObject("params")?.let(::onNativePromptFrame)
             // The socket advertised server requests. A viewer that cannot handle one must
             // return a method error; routing it to local ask controls could answer the wrong turn.
             if (method.isNotBlank() && method != "event" && f.has("id")) gw.decline(f.get("id"), method)
