@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
+import com.billmongan.herdrdroid.board.BoardProbeRetry
 import com.billmongan.herdrdroid.board.BoardStore
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.board.BoardDetail
@@ -837,6 +838,8 @@ class AppViewModel internal constructor(
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach { transcriptCache.remove(it) }
         viewModelScope.launch(Dispatchers.IO) { chatStore?.removeServer(server.id) }
         questionLogs.keys.filter { it.startsWith("${server.id}|") }.forEach { questionLogs.remove(it) }
+        boardProbeJobs.remove(server.id)?.cancel()
+        boardProbeRetry.remove(server.id)
         boardStore.forget(server.id)
         boardConnections.remove(server.id)
         store.delete(server.id)
@@ -2006,7 +2009,7 @@ class AppViewModel internal constructor(
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
             current?.let { s -> noticeChanges(s.id, s.label, fresh,
                 complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection) { herdr } }
-            readServer?.let(::discoverBoard)
+            readServer?.let { discoverBoard(it) }
             schedulePanePrefetch(prefetchConnection)
             // Footers (each agent's model) every 30 seconds wherever you are in the app; before
             // 1.1.5 only the tab list read them, which the agent-first app rarely shows.
@@ -5179,18 +5182,21 @@ class AppViewModel internal constructor(
         }
     }
     private var boardBack: Screen = Screen.Home
-    private data class BoardConnection(val client: Herdr, val identity: Any, val endpoint: BoardEndpoint?, val present: Boolean = endpoint != null)
+    private data class BoardConnection(
+        val client: Herdr, val identity: Any, val root: String?, val endpoint: BoardEndpoint?,
+        val present: Boolean = root != null,
+    )
     private val boardConnections = mutableStateMapOf<String, BoardConnection>()
-    private val boardProbe = mutableSetOf<String>()
+    private val boardProbeJobs = mutableMapOf<String, Job>()
+    private val boardProbeRetry = mutableMapOf<String, BoardProbeRetry>()
     private val boardLocks = mutableMapOf<String, Mutex>()
     internal val boardErrors = mutableStateMapOf<String, String>()
     internal val boardRefreshing = mutableStateMapOf<String, Boolean>()
-    internal val boardSyncTimes = mutableStateMapOf<String, Long>()
 
     internal val hasBoard: Boolean get() = servers.any { boardAvailable(it.id) }
 
     internal fun boardAvailable(server: String): Boolean {
-        val cached = server in boardStore.state.value
+        val cached = boardStore.state.value[server]?.available == true
         return boardConnections[server]?.present ?: cached
     }
 
@@ -5223,36 +5229,56 @@ class AppViewModel internal constructor(
         promptLaneClear(server, pane) && composerDrafts[draftKey(server, pane)].isNullOrEmpty() &&
             draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 
-    /** One discovery per live SSH connection. Reconnect also gives persisted writes another turn. */
-    private fun discoverBoard(server: String) {
-        val client = boardClient(server) ?: return
-        val identity = client.connectionIdentity ?: return
-        if (boardConnections[server]?.identity === identity || !boardProbe.add(server)) return
-        viewModelScope.launch {
+    /** Revalidate when pulled or reconnected. Only a successful inventory can confirm absence. */
+    private fun discoverBoard(server: String, manual: Boolean = false): Job? {
+        val client = boardClient(server) ?: return null
+        val identity = client.connectionIdentity ?: return null
+        boardProbeJobs[server]?.takeIf { it.isActive }?.let { return it }
+        val retry = boardProbeRetry.getOrPut(server, ::BoardProbeRetry)
+        if (!retry.due(identity, android.os.SystemClock.elapsedRealtime(), manual)) return null
+        fun currentConnection() = boardClient(server) === client && client.connectionIdentity === identity
+        return viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                val endpoint = client.boardPlugin(identity)?.let { client.boardEndpoint(it, identity) }
-                val storeId = endpoint?.info()
-                if (boardClient(server) !== client || client.connectionIdentity !== identity) return@launch
-                if (endpoint != null && storeId != null && !boardStore.connected(server, storeId)) {
-                    boardConnections[server] = BoardConnection(client, identity, null, present = true)
+                val root = client.boardPlugin(identity)
+                if (!currentConnection()) return@launch
+                if (root == null) {
+                    boardStore.markUnavailable(server)
+                    boardConnections[server] = BoardConnection(client, identity, null, null)
+                    retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
+                    boardErrors.remove(server)
+                    return@launch
+                }
+                val prior = boardConnections[server]
+                if (prior?.identity === identity && prior.root == root && prior.endpoint != null) {
+                    retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
+                    return@launch
+                }
+                val endpoint = client.boardEndpoint(root, identity)
+                val storeId = endpoint.info()
+                if (!currentConnection()) return@launch
+                val matchingStore = boardStore.connected(server, storeId)
+                retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
+                if (!matchingStore) {
+                    boardConnections[server] = BoardConnection(client, identity, root, null)
                     boardErrors[server] = "The server's board has changed. Pending edits were kept on this device."
                     return@launch
                 }
-                boardConnections[server] = BoardConnection(client, identity, endpoint)
+                boardConnections[server] = BoardConnection(client, identity, root, endpoint)
                 boardErrors.remove(server)
-                if (endpoint != null && boardStore.state.value[server]?.edits?.isNotEmpty() == true)
+                if (!manual && screen != Screen.Board && boardStore.state.value[server]?.edits?.isNotEmpty() == true)
                     refreshBoard(server, read = screen == Screen.Board)
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
-                boardErrors[server] = "Could not connect to the Board plugin."
-                // Do not retry on every pane inventory tick on the same connection.
-                if (boardClient(server) === client && client.connectionIdentity === identity)
-                    boardConnections[server] = BoardConnection(client, identity, null, present = boardAvailable(server))
+                if (currentConnection()) {
+                    retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = false)
+                    boardErrors[server] = "Could not connect to the Board plugin. Showing the saved board."
+                    boardConnections[server] = BoardConnection(client, identity, null, null, present = boardAvailable(server))
+                }
             } finally {
-                boardProbe.remove(server)
+                if (boardProbeJobs[server] === coroutineContext[Job]) boardProbeJobs.remove(server)
             }
-        }
+        }.also { job -> boardProbeJobs[server] = job; job.start() }
     }
 
     private fun boardOperationFailed(server: String, endpoint: BoardEndpoint, failure: Exception, message: String) {
@@ -5264,7 +5290,10 @@ class AppViewModel internal constructor(
     }
 
     internal fun refreshBoards(ids: List<String>) {
-        for (id in ids) viewModelScope.launch { refreshBoard(id) }
+        for (id in ids) viewModelScope.launch {
+            discoverBoard(id, manual = true)?.join()
+            refreshBoard(id)
+        }
     }
 
     internal fun replayBoardEdits(server: String) {
@@ -5283,9 +5312,11 @@ class AppViewModel internal constructor(
                     val delta = cached?.takeIf { it.loaded }?.let { endpoint.changes(it.rev) }
                     if (delta == null || delta.resync) {
                         val snapshot = endpoint.snapshot()
-                        if (readyBoardEndpoint(server) === endpoint) boardStore.snapshot(server, snapshot)
-                    } else if (readyBoardEndpoint(server) === endpoint && !delta.unchanged) boardStore.changes(server, delta)
-                    if (readyBoardEndpoint(server) === endpoint) boardSyncTimes[server] = System.currentTimeMillis()
+                        if (readyBoardEndpoint(server) === endpoint) boardStore.snapshot(server, snapshot, System.currentTimeMillis())
+                    } else if (readyBoardEndpoint(server) === endpoint) {
+                        val now = System.currentTimeMillis()
+                        if (delta.unchanged) boardStore.markSynced(server, now) else boardStore.changes(server, delta, now)
+                    }
                 }
                 if (readyBoardEndpoint(server) === endpoint) boardErrors.remove(server)
             } catch (c: CancellationException) {
@@ -5316,8 +5347,7 @@ class AppViewModel internal constructor(
                 else if (!delta.unchanged) boardLocks.getOrPut(server) { Mutex() }.withLock {
                     if (screen == Screen.Board && readyBoardEndpoint(server) === endpoint &&
                         boardStore.state.value[server]?.rev == since) {
-                        boardStore.changes(server, delta)
-                        boardSyncTimes[server] = System.currentTimeMillis()
+                        boardStore.changes(server, delta, System.currentTimeMillis())
                     }
                 }
                 if (readyBoardEndpoint(server) === endpoint) boardErrors.remove(server)
