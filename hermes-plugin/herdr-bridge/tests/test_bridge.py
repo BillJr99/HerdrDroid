@@ -133,6 +133,27 @@ class ApprovalNoteTests(Fixture):
         self.assertEqual(self.logged, ["outside approval once from herdr: note not posted"])
 
 
+class TokenTests(Fixture):
+    def test_unmark_by_token_removes_only_that_mark(self):
+        self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr", "token": "tok-aaaaaaaa"},
+                             session_id=SID)
+        self.bridge.rpc_mark({"kind": "approval", "choice": "once", "surface": "herdr", "token": "tok-bbbbbbbb"},
+                             session_id=SID)
+        self.assertTrue(self.bridge.rpc_unmark({"token": "tok-aaaaaaaa"}, session_id=SID)["removed"])
+        self.assertFalse(self.bridge.rpc_unmark({"token": "tok-aaaaaaaa"}, session_id=SID)["removed"])
+        self.assertEqual(len(self.bridge.store), 1)
+
+    def test_retried_mark_with_same_token_is_not_doubled(self):
+        for _ in range(2):
+            self.bridge.rpc_mark({"kind": "approval", "choice": "deny", "surface": "herdr", "token": "tok-cccccccc"},
+                                 session_id=SID)
+        self.assertEqual(len(self.bridge.store), 1)
+
+    def test_bad_token_refused(self):
+        with self.assertRaises(RpcError):
+            self.bridge.rpc_mark({"kind": "approval", "choice": "once", "token": "x y"}, session_id=SID)
+
+
 class ClarifyNoteTests(Fixture):
     def payload(self, outcome):
         return {"kind": "clarify", "request_id": "r1", "session_id": SID, "session_key": "k",

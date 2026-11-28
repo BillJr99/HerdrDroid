@@ -59,8 +59,27 @@ prompt of that kind.
   what the choice does.
 - **Answered elsewhere.** `already_resolved` and `stale_generation` mean someone already answered,
   in Telegram or another client. The pane says so and removes the prompt.
-- **Exact targets.** Every answer names the exact `prompt_id` and `execution_generation`. Every
-  reply names the exact session.
+- **Exact targets.** Each prompt gets a number when it is shown, and the number is bound to the
+  prompt's exact session, `prompt_id`, `execution_generation`, attachment and socket. Numbers are
+  never reused for another prompt: `/approve 1` after #1 settled is refused, even if another prompt
+  is pending. Before an answer is sent, the pane re-proves the binding three times: after any typed
+  confirmation, before the mark and after the mark. It also re-asks `plugin.herdr-bridge.status`
+  and requires `marked: true`. It never reconnects on this path: a replaced socket refuses. The
+  answer is accepted only when Hermes replies with the same `prompt_id` and an explicit
+  `resolved` / `already_resolved`. Anything else is reported as unconfirmed and not retried.
+- **Attach checks.** `session.resume` must return exactly the chosen session id and a subscription.
+  Otherwise the pane plainly detaches what Hermes returned and opens nothing. The same rule applies
+  when reattaching after a reconnect.
+- **Event continuity.** Events that arrive while a snapshot is being fetched are buffered. Only those
+  past the snapshot's watermark are applied, in order. A replay gap or a changed `replay_epoch`
+  pauses all prompt actions until `/pending` resyncs from a fresh snapshot.
+- **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when Hermes altered
+  that choice for display: redaction markers, masked values, or escaped hidden characters. In that
+  case, type the answer or use Telegram.
+- **Transcript.** Only Hermes's display projection (`display_messages`) is shown, never the raw
+  `messages`.
+- **Replies.** A reply whose receipt was lost is retried with the same `submission_id`, but only
+  into the session it was written for. Leaving or switching sessions drops it, with a notice.
 - **Log.** Every outside answer is appended to `answers.log` in `HERDR_PLUGIN_STATE_DIR` (mode
   0600). Each line holds the time, kind, choice and result only: no command, no answer text, no ids.
 - **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
