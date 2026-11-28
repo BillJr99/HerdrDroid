@@ -145,6 +145,49 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(rejected["error"]["code"], "not_found")
         self.assertEqual(self.call("get", id=replacement["card"]["id"])["card"]["notes"], [])
 
+    def test_removed_id_reuse_requires_opt_in(self):
+        self.create(status="done")
+        self.call("remove", by="editor", id="sample", receipt="a" * 64)
+        self.assertEqual(self.call("create", ok=False, by="editor", reuse_removed_id="yes",
+                                   card={"id": "sample", "title": "Sample"})["error"]["code"], "invalid_request")
+        again = self.call("create", by="editor", reuse_removed_id=True, card={"id": "sample", "title": "Again"})
+        self.assertEqual(again["card"]["title"], "Again")
+        live = self.call("create", ok=False, by="editor", reuse_removed_id=True, card={"id": "sample", "title": "Twice"})
+        self.assertEqual(live["error"]["code"], "already_exists")
+        self.assertEqual(len(self.call("history", id="sample")["history"]), 3)
+
+    def test_queued_note_cannot_reach_a_recreated_card(self):
+        old = self.create(status="done")["card"]
+        self.call("remove", by="editor", id="sample", receipt="a" * 64)
+        new = self.call("create", by="editor", reuse_removed_id=True, card={"id": "sample", "title": "Again"})["card"]
+        self.assertTrue(new["reincarnated"])
+        self.assertNotEqual(new["incarnation"], old["incarnation"])
+        # an offline phone note queued for the removed card: no incarnation, no revision
+        stale = self.call("note", ok=False, by="Phone", id="sample", text="queued earlier", mutation_id="m-1")
+        self.assertEqual(stale["error"]["code"], "incarnation_required")
+        stale = self.call("note", ok=False, by="Phone", id="sample", text="queued earlier", incarnation=old["incarnation"])
+        self.assertEqual(stale["error"]["code"], "incarnation_mismatch")
+        stale = self.call("update", ok=False, by="Phone", id="sample", base_rev=old["rev"], set={"title": "Old"})
+        self.assertEqual(stale["error"]["code"], "conflict")
+        self.call("note", by="editor", id="sample", text="for the new card", incarnation=new["incarnation"])
+        self.assertEqual([n["text"] for n in self.call("get", id="sample")["card"]["notes"]], ["for the new card"])
+        # cards that were never reused keep accepting requests without an incarnation
+        self.create("fresh")
+        self.call("note", by="Phone", id="fresh", text="ok")
+
+    def test_freeze_refuses_every_write(self):
+        card = self.create()["card"]
+        self.assertTrue(self.call("freeze", reason="cutover")["frozen"])
+        self.assertTrue(self.call("info")["frozen"])
+        for command, data in (("create", {"card": {"id": "other", "title": "X"}}),
+                              ("update", {"id": "sample", "base_rev": card["rev"], "set": {"title": "Y"}}),
+                              ("note", {"id": "sample", "text": "n"}), ("move", {"id": "sample", "status": "doing"}),
+                              ("remove", {"id": "sample", "receipt": "a" * 64})):
+            self.assertEqual(self.call(command, ok=False, by="editor", **data)["error"]["code"], "frozen")
+        self.assertEqual(self.call("get", id="sample")["card"]["title"], "Sample")
+        self.assertFalse(self.call("thaw")["frozen"])
+        self.call("note", by="editor", id="sample", text="after thaw")
+
     def test_changes_and_wait(self):
         base = self.create()
         self.assertTrue(self.call("changes", since_rev="f" * 40)["resync"])

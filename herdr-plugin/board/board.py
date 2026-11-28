@@ -89,7 +89,7 @@ def default_card(ident, stamp):
         **dict.fromkeys(STRING_FIELDS, ""),
         **{key: [] for key in LIST_FIELDS},
         "id": ident, "status": "backlog", "created": stamp, "updated": stamp,
-        "notes": [], "extra": {},
+        "notes": [], "extra": {}, "incarnation": uuid.uuid4().hex,
     }
 
 
@@ -380,6 +380,8 @@ class Board:
             raise Failure("store_changed", "The server's Board store no longer matches this request.")
 
     def write(self, kind, data):
+        if self.frozen():
+            raise Failure("frozen", "The board is frozen for maintenance. Retry later.")
         by = actor(data)
         receipt_path, fingerprint, receipt = self.replay(kind, data)
         if receipt is not None:
@@ -392,9 +394,13 @@ class Board:
                 fields = {key: val for key, val in data.items() if key in EDITABLE or key == "id"}
             require(isinstance(fields, dict), "A card object is required.")
             requested_id = fields.get("id")
+            reuse = data.get("reuse_removed_id", False)
+            require(isinstance(reuse, bool), "reuse_removed_id must be a boolean.")
             if requested_id is not None:
                 ident = card_id(requested_id)
-                if self.rev and self.path_revision(self.path(ident)):
+                # A removed card's ID stays reserved unless the caller opts in to reusing it.
+                live = self.rev and self.blob(self.path(ident)) is not None
+                if live or (not reuse and self.rev and self.path_revision(self.path(ident))):
                     raise Failure("already_exists", "This card ID is already in use or reserved by history.")
             else:
                 title = string(fields.get("title"))
@@ -403,6 +409,9 @@ class Board:
                 while self.rev and self.path_revision(self.path(ident)):
                     ident = f"{base}-{uuid.uuid4().hex[:8]}"
             card = apply_fields(default_card(ident, now()), {key: val for key, val in fields.items() if key != "id"})
+            if requested_id is not None and self.rev and self.path_revision(self.path(ident)):
+                # A reused ID gets a fresh incarnation; requests queued for the removed card cannot reach it.
+                card["reincarnated"] = True
         else:
             ident = card_id(data.get("id"))
             card = self.card(ident)
@@ -415,6 +424,7 @@ class Board:
             if card is None:
                 raise Failure("not_found", "The card does not exist.")
             card.pop("rev")
+            self.check_incarnation(card, data)
             card["updated"] = now()
             if kind == "note":
                 value = string(data.get("text"))
@@ -443,6 +453,22 @@ class Board:
             changes[receipt_path] = {"fingerprint": fingerprint, "card": card}
         self.commit(changes, f"{by}: {kind} {ident}")
         return {"card": card | {"rev": self.rev}}
+
+    @staticmethod
+    def check_incarnation(card, data):
+        """Refuse a request meant for an earlier card with the same ID (removed, then created again)."""
+        current = card.get("incarnation", "legacy")
+        supplied = data.get("incarnation")
+        if supplied is not None:
+            require(isinstance(supplied, str) and OPAQUE_ID.fullmatch(supplied), "Invalid incarnation.")
+            if supplied != current:
+                raise Failure("incarnation_mismatch", "The card was removed and created again since this request was made.",
+                              current=card | {"incarnation": current})
+        elif card.get("reincarnated") and data.get("base_rev") is None:
+            raise Failure("incarnation_required", "This card ID was reused; send the card's incarnation or base_rev.")
+
+    def frozen(self):
+        return (self.root / ".board-freeze").exists()
 
     def path_revision(self, path):
         raw = self.git("log", "-1", "--format=%H", self.rev, "--", path)
@@ -493,7 +519,17 @@ class Board:
             counts = dict.fromkeys(STATUSES, 0)
             for card in self.card_snapshots(with_revs=False):
                 counts[card["status"]] += 1
-            return {"version": VERSION, "interface_version": 1, "store_id": self.store_id(), "counts": counts}
+            return {"version": VERSION, "interface_version": 1, "store_id": self.store_id(), "counts": counts,
+                    "frozen": self.frozen()}
+        if command in {"freeze", "thaw"}:
+            # Held under the write lock, so a freeze waits for in-flight writes and every later write sees it.
+            marker = self.root / ".board-freeze"
+            if command == "freeze":
+                reason = string(data.get("reason", "maintenance"), 200)
+                atomic_write(marker, json_bytes({"reason": reason, "at": now()}))
+            elif marker.exists():
+                marker.unlink()
+            return {"frozen": self.frozen()}
         if command == "list":
             return self.list_cards(data)
         if command == "get":
@@ -618,7 +654,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--store")
     parser.add_argument("command", choices=("startup", "locate", "info", "list", "get", "changes", "wait",
-                                            "create", "update", "note", "move", "remove", "history", "import-kanban"))
+                                            "create", "update", "note", "move", "remove", "history", "import-kanban",
+                                            "freeze", "thaw"))
     parser.add_argument("--from", dest="source")
     parser.add_argument("--git-dir")
     parser.add_argument("--source-timezone")
@@ -651,7 +688,7 @@ def main(argv=None):
                     break
                 time.sleep(min(0.2, remaining))
                 continue
-            write = args.command in {"startup", "create", "update", "note", "move", "remove"}
+            write = args.command in {"startup", "create", "update", "note", "move", "remove", "freeze", "thaw"}
             with board.locked(write=write):
                 board.verify_store(data.get("expected_store_id"))
                 if args.command == "locate":
