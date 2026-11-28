@@ -74,7 +74,7 @@ class BoardScreen2210UiTest {
                 onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
             )
         }
-        rule.onNodeWithText("Shared").performClick()
+        rule.onNodeWithTag("board-tab-server-remote").performClick()
         rule.onNodeWithText("No answer. Showing the cached board.").assertExists()
         rule.onNodeWithText("Retry").performClick()
         rule.onNodeWithContentDescription("Sync board").performClick()
@@ -105,7 +105,7 @@ class BoardScreen2210UiTest {
                 onResolveDuplicate = { _, _, _ -> },
             )
         }
-        rule.onNodeWithText("Shared").performClick()
+        rule.onNodeWithTag("board-tab-server-remote").performClick()
         rule.onNodeWithText("Plan").performClick()
         rule.onNodeWithText("Phone: Check draft").assertExists()
         rule.onNodeWithText("Server: Review changes").assertExists()
@@ -121,6 +121,21 @@ class BoardScreen2210UiTest {
         rule.onNodeWithText("Edit card").assertIsEnabled()
     }
 
+    @Test fun pullingOnTheInitialBoardStartsEveryConfiguredSync() {
+        val rounds = mutableListOf<List<String>>()
+        rule.setContent {
+            BoardScreen(
+                state = BoardState(),
+                servers = listOf(BoardSource("one", "First"), BoardSource("two", "Second")),
+                onMenu = {}, onBack = {}, onRefresh = {}, onSync = { rounds += it }, onRetry = {},
+                onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> }, onResolve = { _, _, _, _ -> },
+                onResolveDuplicate = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(listOf(listOf("one", "two")), rounds) }
+    }
+
     @Test fun pullSyncScopesToTheSelectedServerOrAll() {
         val rounds = mutableListOf<List<String>>()
         val exports = mutableListOf<List<String>>()
@@ -133,15 +148,58 @@ class BoardScreen2210UiTest {
                 onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
             )
         }
+        rule.onNodeWithTag("board-tab-phone").performClick()
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
-        rule.onNodeWithText("First").performClick()
+        rule.onNodeWithTag("board-tab-server-one").performClick()
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
-        rule.onNodeWithText("All").performClick()
+        rule.onNodeWithTag("board-tab-all").performClick()
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
         rule.runOnIdle {
             assertEquals(listOf(listOf("one", "two")), exports)
             assertEquals(listOf(listOf("one"), listOf("one", "two")), rounds)
         }
+    }
+
+    @Test fun viewsSeparatePhoneOnlyAndTargetedCardsAndShowSyncTimes() {
+        val phone = BoardCard("local", "Keep on phone")
+        val queued = BoardCard("queued", "Ready to send")
+        val synced = BoardCard("shared", "Already shared")
+        val rounds = mutableListOf<List<String>>()
+        rule.setContent {
+            BoardScreen(
+                state = BoardState(
+                    phone = mapOf(phone.id to phone, queued.id to queued),
+                    phoneTargets = mapOf(queued.id to "one"),
+                    servers = mapOf("one" to ServerBoard(entries = mapOf(synced.id to synced),
+                        lastSyncedAt = 1_750_000_000_000L)),
+                ),
+                servers = listOf(
+                    BoardSource("one", "First", "This server is unreachable."),
+                    BoardSource("two", "Second"),
+                    BoardSource("archive", "Archive", syncEnabled = false),
+                ),
+                onMenu = {}, onBack = {}, onRefresh = {}, onSync = { rounds += it }, onRetry = {},
+                onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> },
+                onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithText("Keep on phone").assertExists()
+        rule.onNodeWithText("Ready to send").assertExists()
+        rule.onNodeWithText("Already shared").assertExists()
+        rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
+        rule.onNodeWithTag("board-tab-phone").performClick()
+        rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
+        rule.onNodeWithText("Keep on phone").assertExists()
+        rule.onNodeWithText("Ready to send").assertDoesNotExist()
+        rule.onNodeWithText("Already shared").assertDoesNotExist()
+        rule.onNodeWithTag("board-tab-server-one").performClick()
+        rule.onNodeWithText("Keep on phone").assertDoesNotExist()
+        rule.onNodeWithText("Ready to send").assertExists()
+        rule.onNodeWithText("Already shared").assertExists()
+        rule.onNodeWithText("Last synced", substring = true).assertExists()
+        rule.onNodeWithTag("board-tab-server-two").performClick()
+        rule.onNodeWithText("Never synced").assertExists()
+        rule.runOnIdle { assertEquals(listOf(listOf("one", "two")), rounds) }
     }
 
     @Test
@@ -185,7 +243,7 @@ class BoardScreen2210UiTest {
                 },
             )
         }
-        rule.onNodeWithText("First").performClick()
+        rule.onNodeWithTag("board-tab-server-one").performClick()
         rule.onNodeWithText("Conflicts to resolve").assertExists()
         rule.onNodeWithText("Create separately").assertExists()
         rule.runOnIdle { assertEquals(emptyList<String?>(), selected) }

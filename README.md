@@ -79,6 +79,10 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 - **All agents at a glance.** Every herdr pane is a card with its agent and folder, its status (Needs you, Working, Done, Idle), the model it runs, its usage, and the last line it printed. A pane waiting on you has an orange border and sorts to the top. A drawer lists every agent on every saved server, grouped by status, so you can jump between them. Under the sessions, the same scrolling list has the servers, then **Usage**, **Search chats**, **Servers…**, **Settings**, **Board** and **Questions** (with its badge counting the panes waiting for you); the title, **New session** and the session search stay at the top. A pane's card and its row in the drawer also show its warning count and its quota reading when there are any (see [Usage, files and work](#usage-files-and-work)).
 - **Starting and closing sessions.** **New session** starts an agent in a folder you choose on the computer; **Close session** ends one.
 
+### Board
+
+**Board** opens on **All**, with each server's board in its own section and a separate **Phone only** view for cards without a destination. Open a server tab to see its board and the phone cards waiting to sync there. Pull down on **All** to sync every configured board, or on a server tab to sync that server. Each board shows its own progress and last successful sync. Requests go through the configured agent when its pane is idle and its composer is empty.
+
 ### Talking to an agent
 
 - **Chat view.** For agents that keep a readable session log, the app reads that log and shows the conversation as a chat: your messages, the agent's replies and thinking, and each tool call with its result, diffs and images included. Messages you send stay on screen until the agent's log shows them, with **Resend** and **Dismiss** if one never arrives. A chat can be exported as Markdown.
@@ -722,6 +726,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.12
+
+- **Board refresh and views.** Pull down from the initial **All** view or a server tab to send queued edits and fetch server changes. A busy or unreachable server keeps its own request queued while the others can sync. The **Phone only** tab shows cards with no destination. Each server shows when its last sync completed.
 
 ### 2.2.11
 

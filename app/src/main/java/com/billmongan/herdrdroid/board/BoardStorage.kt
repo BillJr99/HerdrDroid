@@ -24,6 +24,7 @@ private fun serverJson(board: ServerBoard): JSONObject = JSONObject()
     .put("request_sent_at", board.requestSentAt ?: JSONObject.NULL)
     .put("no_answer", board.noAnswer)
     .put("last_export_at", board.lastExportAt ?: JSONObject.NULL)
+    .put("last_synced_at", board.lastSyncedAt ?: JSONObject.NULL)
     .put("previous_export_at", board.previousExportAt ?: JSONObject.NULL)
     .put("attempted", board.attempted)
     .put("previously_attempted", board.previouslyAttempted)
@@ -59,6 +60,7 @@ private fun serverFromJson(json: JSONObject): ServerBoard {
         requestSentAt = json.nullableLong("request_sent_at"),
         noAnswer = json.getBoolean("no_answer"),
         lastExportAt = json.nullableLong("last_export_at"),
+        lastSyncedAt = json.nullableLong("last_synced_at"),
         previousExportAt = json.nullableLong("previous_export_at"),
         attempted = json.getBoolean("attempted"),
         previouslyAttempted = json.optBoolean("previously_attempted"),
