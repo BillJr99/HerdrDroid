@@ -75,8 +75,10 @@ prompt of that kind.
 - **Event continuity.** Prompt state changes only on sequenced control frames that name exactly
   the attached session and whose payload kind matches the frame. Events that arrive while a
   snapshot is being fetched are buffered. Only those
-  past the snapshot's watermark are applied, in order. A replay gap or a changed `replay_epoch`
-  pauses all prompt actions until `/pending` resyncs from a fresh snapshot.
+  past the snapshot's watermark are applied, in order. A changed `replay_epoch` pauses all prompt actions until `/pending` resyncs from a fresh
+  snapshot. Hermes's own `session.replay_gap` (gateway/session_events.py:93-100) has no top-level
+  `seq` and means this socket's event subscription ended. It is handled before the sequence check:
+  prompt actions pause and the pane resubscribes at once with `session.resume`.
 - **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when the label could
   have been altered by Hermes's display projection (`_redact_approval_command`): a secret mask, a
   `head...tail` mask, an escaped hidden character, or a `⟨…⟩` whitespace or blank-line marker. In
@@ -91,6 +93,9 @@ prompt of that kind.
 - **Receipts.** "Sent" is shown only after `prompt.submit` returns a valid admission and
   `prompt.receipt` returns that same admission. A valid admission has an id, a known status and,
   when the receipt names one, this exact session. Anything less keeps the reply as unconfirmed.
+  An exact retry (same id, same text) gets the original admission's receipt back. An
+  `admission_conflict` means the id was admitted with other text, so it is reported as not
+  confirmed, never as sent.
 - **Replies.** A reply whose receipt was lost is retried with the same `submission_id`, but only
   into the session it was written for. Leaving or switching sessions drops it, with a notice.
 - **Log.** Every outside answer is appended to `answers.log` in `HERDR_PLUGIN_STATE_DIR` (mode

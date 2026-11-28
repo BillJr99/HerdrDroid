@@ -149,6 +149,22 @@ def run_approval(app, drv, director, token, command, choice, confirm=None):
     return status, payload
 
 
+GAP_FLAG = "/tmp/hd-force-gap"
+
+
+def patch_fanout_for_forced_gap():
+    """Throwaway-container only: while GAP_FLAG exists, Hermes's per-peer fanout backlog limit
+    (tui_gateway/transport.py, ``_MAX_PENDING_FRAMES``) drops to 2, so a stalled viewer overflows and
+    Hermes itself sends its native ``session.replay_gap``. The limit is untouched otherwise."""
+    path = "/opt/hermes-agent/tui_gateway/transport.py"
+    src = open(path, encoding="utf-8").read()
+    old = "if (len(peer.pending) >= self._MAX_PENDING_FRAMES"
+    new = "if (len(peer.pending) >= (2 if os.path.exists(%r) else self._MAX_PENDING_FRAMES)" % GAP_FLAG
+    if new not in src:
+        assert old in src, "fanout limit line moved"
+        open(path, "w", encoding="utf-8").write(src.replace(old, new, 1))
+
+
 def check_choice_filter():
     """Run Hermes's own clarify-choice projection over labels it alters; the pane must refuse every
     altered one by number."""
@@ -168,6 +184,7 @@ def check_choice_filter():
 
 def main():
     check_choice_filter()
+    patch_fanout_for_forced_gap()
     root = Path(tempfile.mkdtemp(prefix="hd", dir="/tmp"))
     drv = TelegramDriver()
     drv.start()
@@ -347,10 +364,42 @@ def main():
         reqs = director.requests.get("after") or []
         prior = [m for m in (reqs[0]["messages"] if reqs else []) if m.get("role") == "user"]
         check("route not reset: next Telegram turn kept the history",
-              any("[in:hello]" in str(m.get("content")) for m in prior), len(prior))
+              any("[in:hello]" in str(m.get("content")) for m in prior), f"user messages in request: {len(prior)}")
 
         # K. contrast: detach WITH end_reason (what the classic CLI's /resume does)
         app.open(1)
+        # G3. forced replay gap: stall the pane's reader while Hermes streams a long reply
+        import threading as _t
+        stall = _t.Event()
+        inner = app.on_event
+
+        def stalled(params, replay=False):
+            stall.wait(20)
+            return inner(params, replay=replay)
+        app.on_event = stalled
+        app.conn.on_event = stalled
+        open(GAP_FLAG, "w").write("1")
+        director.script("gap", Text("[A-gap] " + "word " * 600 + "[/A-gap]", chunk_chars=20))
+        drv.dm("long one [in:gap]")
+        wait(lambda: has_text(drv, "A-gap"), 60)
+        os.unlink(GAP_FLAG)
+        stall.set()
+        app.on_event = inner
+        app.conn.on_event = inner
+        check("forced gap: Hermes's native session.replay_gap reached the pane",
+              wait(lambda: any("event subscription overflowed" in l for l in lines), 30),
+              [l for l in lines if "overflow" in l or "missed" in l][-2:])
+        check("forced gap: the pane resubscribed and resumed prompt actions",
+              wait(lambda: not app.needs_resync and any("reattached" in l for l in lines), 40),
+              f"needs_resync={app.needs_resync}")
+        idle(gw, drv)
+        director.script("aftergap", Text("[A-aftergap] live again [/A-aftergap]"))
+        n = len(lines)
+        drv.dm("after the gap [in:aftergap]")
+        check("forced gap: live events flow again after the resync",
+              wait(lambda: "live again" in "".join(lines[n:]), 60), "".join(lines[n:])[-200:])
+        idle(gw, drv)
+
         sid, sub = app.session_id, app.subscription_id
         r = app.conn.request("session.detach", {"session_id": sid, "subscription_id": sub, "end_reason": "resumed_other"})
         app.session_id = None

@@ -28,4 +28,10 @@ It covers:
 - a Telegram tap first (`stale_generation`);
 - the chat notes;
 - plain detach, with no stored close and no route reset;
-- for contrast, detaches with `end_reason`.
+- for contrast, detaches with `end_reason`;
+- Hermes's own choice projection run over altered clarify labels;
+- a multi-select answer decoded by Hermes as separate selections;
+- a forced replay gap. While a flag file exists, the check lowers Hermes's per-viewer fanout backlog
+  limit to 2, in the container's copy only (`patch_fanout_for_forced_gap`). It then stalls the
+  pane's reader during a long streamed reply, so Hermes itself sends its native
+  `session.replay_gap`. The pane must resubscribe and keep receiving events.

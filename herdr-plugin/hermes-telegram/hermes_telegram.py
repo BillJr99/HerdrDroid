@@ -339,8 +339,7 @@ def _positive_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-_CONTROL_EVENTS = frozenset({"approval.request", "approval.settled", "clarify.request", "clarify.settled",
-                             "session.replay_gap"})
+_CONTROL_EVENTS = frozenset({"approval.request", "approval.settled", "clarify.request", "clarify.settled"})
 
 
 class App:
@@ -369,6 +368,8 @@ class App:
         self.next_number = 1
         self.epoch_first_number = 1
         self.needs_resync = False
+        self.resync_running = False
+        self.draining = False
         # While a snapshot is being fetched, live events of that session wait here (same socket),
         # then those past the snapshot's watermark are applied in order.
         self.recovering = False
@@ -554,8 +555,12 @@ class App:
         """Apply the buffered live events past the snapshot watermark (lock held)."""
         buffered, self.buffer = self.buffer, []
         self.recovering, self.pending_sid = False, None
-        for ev in sorted(buffered, key=lambda e: e.get("seq") if isinstance(e.get("seq"), int) else 0):
-            self._apply_event(ev)
+        self.draining = True
+        try:
+            for ev in sorted(buffered, key=lambda e: e.get("seq") if isinstance(e.get("seq"), int) else 0):
+                self._apply_event(ev)
+        finally:
+            self.draining = False
 
     def _drop_unsent(self, sid, why):
         lost = [k for k, (s, _t) in self.unsent.items() if s == sid]
@@ -661,6 +666,9 @@ class App:
 
     def _apply_event(self, params):
         """Lock held."""
+        if params.get("type") == "session.replay_gap":
+            self._replay_gap(params)
+            return
         epoch = params.get("replay_epoch")
         if epoch and self.replay_epoch and epoch != self.replay_epoch:
             self._invalidate("the event stream restarted")
@@ -690,8 +698,6 @@ class App:
             if self.prompts.pop(payload.get("prompt_id"), None) is not None:
                 self._end_stream()
                 self.out("(a pending prompt was settled)")
-        elif kind == "session.replay_gap":
-            self._invalidate("missed events")
         elif kind == "message.start":
             self._end_stream()
             if params.get("admission_id") not in self.mine:
@@ -701,6 +707,35 @@ class App:
                 threading.Thread(target=self._show_incoming_user, args=(fence,), daemon=True).start()
         else:
             self._display_only(params)
+
+    def _replay_gap(self, params):
+        """Lock held. Hermes's ``session.replay_gap`` (gateway/session_events.py:93-100): this socket's
+        event subscription overflowed and ENDED. It has no top-level ``seq``; its payload carries the
+        session's ``replay_epoch`` and ``latest_seq``. Nothing more arrives until a resubscribe, so
+        prompt actions pause and a resync starts at once."""
+        if params.get("session_id") != self.session_id:
+            return
+        payload = params.get("payload") if isinstance(params.get("payload"), dict) else {}
+        epoch, latest = payload.get("replay_epoch"), payload.get("latest_seq")
+        if (self.draining and epoch == self.replay_epoch and isinstance(latest, int)
+                and latest <= self.last_seq):
+            return  # a gap of the old subscription, already covered by the snapshot just adopted
+        self._invalidate("missed events (the event subscription overflowed); refreshing")
+        conn, sid, epoch_now = self.conn, self.session_id, self.attach_epoch
+        if self.resync_running or conn is None or not conn.alive:
+            return
+        self.resync_running = True
+
+        def resync():
+            try:
+                with self.lock:
+                    current = self.conn is conn and self.session_id == sid and self.attach_epoch == epoch_now
+                if current:
+                    self._reattach(conn)
+            finally:
+                with self.lock:
+                    self.resync_running = False
+        threading.Thread(target=resync, name="replay-gap-resync", daemon=True).start()
 
     def _display_only(self, params):
         """Lock held: transcript output only; never touches prompt state or the cursor."""
@@ -1078,9 +1113,13 @@ class App:
                                                      "submission_id": submission}, timeout=60) or {}
         except GatewayError as exc:
             if exc.reason == "admission_conflict":
+                # An exact retry of an admitted reply returns its receipt (persistence/sqlite/authority/
+                # _admission_store.py:80-89); this refusal means the id was admitted with OTHER text,
+                # so ours was not confirmed. Do not retry it, and do not call it sent.
                 self.unsent.pop(submission, None)
-                self.out("(already sent)")
-                return "duplicate"
+                self.out("! Hermes refused this reply (its id was already used for different text); "
+                         "it was not confirmed. Check the chat before sending again.")
+                return "conflict"
             if exc.reason in ("connection_lost", "timeout"):
                 self.out("! not confirmed yet; it is retried with the same id when this session is reattached")
                 return "pending"
