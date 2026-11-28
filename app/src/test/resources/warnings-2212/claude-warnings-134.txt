@@ -1,0 +1,5 @@
+⚠ Your login expires in 2 days · run /login to renew
+  ⎿  SessionStart:startup hook failed
+     The startup hook reported an error.
+
+❯

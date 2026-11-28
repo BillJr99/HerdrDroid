@@ -1,0 +1,19 @@
+──────────────────────────────────────────────────────
+> Read the file /work/fixture with your file view tool
+  and tell me its contents.
+
+● Explored 1 file (hostname) (ctrl+o to expand)
+
+File access
+─────────────────────────────────────────────────────────
+
+Reason: user policy: no objection; agy rules decide
+Read: /work/fixture
+
+Allow access to this file?
+> 1. Yes, allow access
+  2. Yes, and always allow non-workspace access
+  3. No, deny access
+
+  ↑/↓ Navigate
+esc to cancel                      Gemini 3.8 Flash · low

@@ -3230,10 +3230,10 @@ internal fun parseWake(out: String): Herdr.Wake? {
  */
 internal fun screenWakeRegex(agent: String?): String? = when {
     agent == "claude" -> """(?im)Enter to select.*(?:navigate|Esc to cancel)|↑/↓ to navigate|Tab/Arrow keys to navigate|\d{1,3} awaiting input\s*$"""
-    isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required"""
+    isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required|^\s*┃\s+Questions\s*$"""
     // 2.2.7: Hermes's approval, confirm and clarify hints, drawn only while that prompt is open.
     agent == "hermes" -> """(?m)^\s*(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)"""
-    else -> null
+    else -> extraScreenWakeRegex(agent)
 }
 
 /**
@@ -3251,7 +3251,7 @@ internal fun screenWatchPanes(list: List<Pane>, herdrStates: Map<String, Status>
 internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
-        (it.agent == "agy" && !it.isProbe && it.status == Status.WORKING) ||
+        (!it.isProbe && it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING) && extraScreenAskable(it.agent)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU)
@@ -3289,11 +3289,11 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
                 else -> null
             }
             isOpenCode(p.agent) -> openCodeNeedsYouReason(tail)
-            else -> null
+            else -> extraScreenNeedsYouReason(tail, p.agent)
         }
         when {
             why == null -> p
-            isOpenCode(p.agent) || p.agent == "agy" -> {
+            isOpenCode(p.agent) || extraScreenAskable(p.agent) -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
                 p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
@@ -3337,7 +3337,7 @@ internal fun openCodeNeedsYouReason(tail: String): String? {
     val plain = stripAnsi(tail)
     if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
     // 2.1.2: OpenCode's own question dialog (the "question" tool) needs you as much as a permission.
-    if (detectOpenCodeQuestion(plain) != null) return "a question dialog is open"
+    if (detectOpenCodeQuestion(plain) != null || hasOpenCodeClippedForm(plain)) return "a question dialog is open"
     return detectOpenCodePermission(tail, plain)?.let { "a permission dialog is open" }
 }
 

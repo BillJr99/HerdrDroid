@@ -5,7 +5,7 @@ private val CODEX_WARNING_FOOTER = Regex(
 )
 
 internal fun paneWarningCount(agent: String?, viewport: String): Int? {
-    if (agent != "codex") return null
+    if (agent != "codex") return visiblePaneWarnings(agent, viewport).size.takeIf { it > 0 }
     val bottom = stripAnsi(viewport).trimEnd().substringAfterLast('\n').trimStart()
     val match = CODEX_WARNING_FOOTER.matchEntire(bottom) ?: return null
     val count = match.groupValues[1].toIntOrNull() ?: return null
