@@ -205,8 +205,8 @@ class HermesExactReply2212Test {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
-            var logged = 0
-            chat.onNativePromptAnswered = { logged++ }
+            val logged = mutableListOf<String>()
+            chat.onNativePromptAnswered = { _, action -> logged += action }
             chat.start()
             chat.open(session("telegram-example"))
             val prompt = chat.externalPrompts.single()
@@ -220,7 +220,7 @@ class HermesExactReply2212Test {
             assertEquals(7, request.getInt("execution_generation"))
             assertEquals("approval-one", request.getString("prompt_id"))
             assertEquals("always", request.getString("choice"))
-            assertEquals(1, logged)
+            assertEquals(listOf("always"), logged)
             assertEquals(HermesNativePromptStatus.ANSWERED, chat.nativePromptStatus(prompt.target))
             assertTrue(chat.externalPrompts.isEmpty())
         } finally {
@@ -270,6 +270,29 @@ class HermesExactReply2212Test {
             assertEquals(answer, gateway.only("clarify.respond").getString("answer"))
             assertEquals(HermesNativePromptStatus.ANSWERED_ELSEWHERE, chat.latestNativePromptStatus)
             assertTrue(chat.externalPrompts.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun unknownNativeAnswerIsNeverRetriedAndOldSelectionCannotRespond() = runBlocking {
+        val gateway = FakeGateway().apply {
+            prompts.put(approval("p", "printf 'ok'"))
+            answerFailure = HermesError("The connection to Hermes closed.")
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val previous = chat.externalPrompts.single().target
+            chat.open(session("other-example"))
+            val target = chat.externalPrompts.single().target
+            chat.nativePromptAnswer(previous, "deny")
+            chat.nativePromptAnswer(target, "deny")
+            chat.nativePromptAnswer(target, "deny")
+            assertEquals("other-example", gateway.only("approval.respond").getString("session_id"))
+            assertEquals(HermesNativePromptStatus.NOT_CONFIRMED, chat.nativePromptStatus(target))
         } finally {
             scope.cancel()
         }

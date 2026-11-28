@@ -229,7 +229,7 @@ class HermesChat internal constructor(
     internal var latestNativePromptStatus by mutableStateOf<HermesNativePromptStatus?>(null)
         private set
     private val nativePromptStatuses = mutableStateMapOf<HermesNativePromptTarget, HermesNativePromptStatus>()
-    internal var onNativePromptAnswered: ((HermesNativePrompt) -> Unit)? = null
+    internal var onNativePromptAnswered: ((HermesNativePrompt, String) -> Unit)? = null
     internal var onNativePromptActivity: ((List<HermesNativePrompt>) -> Unit)? = null
 
     internal fun nativePromptStatus(target: HermesNativePromptTarget): HermesNativePromptStatus? =
@@ -508,8 +508,11 @@ class HermesChat internal constructor(
         if (sequence == null || sequence <= nativePromptSequence || frame.opt("replay_epoch") != epoch) return
         nativePromptSequence = sequence
         val payload = frame.optJSONObject("payload")
-        val generation = (if (control) payload?.nativeNonnegativeLong("execution_generation") else null)
-            ?: frame.nativeNonnegativeLong("execution_generation") ?: return
+        val generation = if (control) {
+            payload?.nativeNonnegativeLong("execution_generation") ?: return
+        } else {
+            frame.nativeNonnegativeLong("execution_generation") ?: return
+        }
         if (generation < nativePromptGeneration) return
         if (generation > nativePromptGeneration) {
             nativePromptGeneration = generation
@@ -578,9 +581,11 @@ class HermesChat internal constructor(
             } catch (_: Exception) {
                 HermesNativePromptStatus.NOT_CONFIRMED
             }
+            if (result == HermesNativePromptStatus.ANSWERED) {
+                onNativePromptAnswered?.invoke(prompt, if (approval) value else "clarify")
+            }
             if (!nativePromptTargetCurrent(target)) return@launch
             recordNativePromptStatus(target, result)
-            if (result == HermesNativePromptStatus.ANSWERED) onNativePromptAnswered?.invoke(prompt)
             if (result in setOf(HermesNativePromptStatus.ANSWERED, HermesNativePromptStatus.ANSWERED_ELSEWHERE)) {
                 showNativePrompts(externalPrompts.filterNot { it.target == target })
             }
