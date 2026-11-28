@@ -57,7 +57,10 @@ before its first commit). Errors include `ok: false` and an `error` object with
   and a hexadecimal digest `receipt`. Removed cards remain in Git history.
 
 The store lock serializes writes. Each mutation commits the card and any retry
-receipt together. Pass the `store_id` from `info` as `expected_store_id` on
+receipt together. Git HEAD is authoritative. If a write is interrupted before
+refreshing the checkout, the next command rebuilds the tracked checkout from
+HEAD. Idempotency receipts remain in Git for the life of the store so an
+offline retry stays safe even after a long delay. Pass the `store_id` from `info` as `expected_store_id` on
 subsequent reads and writes to avoid using a replacement store. Read or edit
 the store through the CLI so every caller sees the same revisions.
 
