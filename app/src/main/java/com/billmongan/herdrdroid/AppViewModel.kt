@@ -5215,7 +5215,9 @@ class AppViewModel internal constructor(
     }
 
     internal fun syncBoards(ids: List<String>) {
-        forConfiguredBoards(ids) { server, now -> boardStore.startSync(server, now) }
+        forConfiguredBoards(ids) { server, now ->
+            if (boardStore.startSync(server, now)) viewModelScope.launch { serviceBoard(server) }
+        }
     }
 
     private val boardQueueRefusals = mutableStateMapOf<String, Pair<String, RelayRefusal>>()

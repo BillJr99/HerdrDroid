@@ -54,10 +54,14 @@ import com.billmongan.herdrdroid.board.BoardState
 import com.billmongan.herdrdroid.board.BoardStatus
 import com.billmongan.herdrdroid.board.BoardSyncProgress
 import com.billmongan.herdrdroid.board.ServerBoard
+import java.text.DateFormat
 import java.time.Instant
+import java.util.Date
 import java.util.UUID
 
-internal data class BoardSource(val id: String, val label: String, val availability: String? = null)
+internal data class BoardSource(
+    val id: String, val label: String, val availability: String? = null, val syncEnabled: Boolean = true,
+)
 
 private data class BoardTab(val label: String, val serverId: String? = null, val isAll: Boolean = false)
 private data class BoardSelection(val serverId: String?, val cardId: String)
@@ -90,13 +94,15 @@ internal fun BoardScreen(
     onResolveDuplicate: (String, String, String?) -> Unit,
     handleBack: Boolean = true,
 ) {
-    val serverIds = servers.map(BoardSource::id)
-    val tabs = listOf(BoardTab("Phone")) + servers.map { BoardTab(it.label, it.id) } + BoardTab("All", isAll = true)
+    val destinations = servers.filter(BoardSource::syncEnabled)
+    val serverIds = destinations.map(BoardSource::id)
+    val tabs = listOf(BoardTab("All", isAll = true), BoardTab("Phone only")) +
+        servers.map { BoardTab(it.label, it.id) }
     var tabId by rememberSaveable { mutableStateOf<String?>(null) }
-    var allTabs by rememberSaveable { mutableStateOf(false) }
+    var allTabs by rememberSaveable { mutableStateOf(true) }
     val index = tabs.indexOfFirst { it.serverId == tabId && it.isAll == allTabs }.coerceAtLeast(0)
     val tab = tabs[index]
-    val syncIds = if (tab.isAll) serverIds else listOfNotNull(tab.serverId)
+    val syncIds = if (tab.isAll) serverIds else serverIds.filter { it == tab.serverId }
     var mineOnly by rememberSaveable { mutableStateOf(false) }
     var waitingOnly by rememberSaveable { mutableStateOf(false) }
     var ownerName by rememberSaveable { mutableStateOf("") }
@@ -113,7 +119,7 @@ internal fun BoardScreen(
         selection.serverId?.let(state.servers::get)?.conflicts.orEmpty().filter { it.cardId == selection.cardId }
     }.orEmpty()
 
-    LaunchedEffect(Unit) { onRefresh(serverIds) }
+    LaunchedEffect(serverIds) { if (serverIds.isNotEmpty()) onRefresh(serverIds) }
     BackHandler(enabled = handleBack) {
         if (detail != null) detail = null else onBack()
     }
@@ -153,6 +159,13 @@ internal fun BoardScreen(
                     Tab(
                         selected = target == tab,
                         onClick = { tabId = target.serverId; allTabs = target.isAll; detail = null },
+                        modifier = Modifier.testTag(
+                            when {
+                                target.isAll -> "board-tab-all"
+                                target.serverId == null -> "board-tab-phone"
+                                else -> "board-tab-server-${target.serverId}"
+                            },
+                        ),
                         text = { Text(target.label, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
@@ -175,7 +188,7 @@ internal fun BoardScreen(
                     }
                 }
             }
-            if (!tab.isAll) {
+            if (tab.serverId == null || syncIds.isNotEmpty()) {
                 TextButton(onClick = {
                     editor = tab.serverId to BoardCard(id = UUID.randomUUID().toString(), title = "",
                         owner = ownerName.takeIf(String::isNotBlank))
@@ -186,7 +199,7 @@ internal fun BoardScreen(
             }
             if (syncIds.isEmpty()) body()
             else PullToRefreshBox(
-                isRefreshing = syncIds.any { id ->
+                isRefreshing = syncIds.all { id ->
                     when (state.servers[id]?.syncProgress) {
                         BoardSyncProgress.APPLYING, BoardSyncProgress.EXPORTING -> true
                         else -> false
@@ -225,7 +238,7 @@ internal fun BoardScreen(
                 "This card updated while you were editing. Reopen it to see the latest values."
             else -> null
         }
-        BoardEditor(card, serverId == null, blockedReason, servers, state.phoneTargets[card.id],
+        BoardEditor(card, serverId == null, blockedReason, destinations, state.phoneTargets[card.id],
             onDismiss = { editor = null }) { changed, target ->
             onSave(serverId, changed, target)
             editor = null
@@ -259,13 +272,17 @@ private fun BoardList(
         boards.forEach { source ->
             val sourceId = source?.id
             val serverBoard = sourceId?.let(state.servers::get)
-            val cards = if (source == null) state.phone else serverBoard?.cards.orEmpty()
-            val conflicts = serverBoard?.conflicts.orEmpty().groupBy(BoardConflict::cardId)
-            val openCards = cards.values.filter {
-                (!waitingOnly || it.status == BoardStatus.WAITING) &&
-                    (owner == null || it.owner.equals(owner, ignoreCase = true))
+            val cards = serverBoard?.cards.orEmpty()
+            val phoneCards = state.phone.values.filter { card ->
+                val target = state.phoneTargets[card.id]
+                if (sourceId == null) target == null || tab.isAll && servers.none { it.id == target }
+                else target == sourceId && card.id !in cards
             }
-                .sortedWith(compareBy({ it.status.ordinal }, { it.title.lowercase() }, { it.id }))
+            val conflicts = serverBoard?.conflicts.orEmpty().groupBy(BoardConflict::cardId)
+            val openCards = (cards.values.map { it to sourceId } + phoneCards.map { it to null }).filter { (card, _) ->
+                (!waitingOnly || card.status == BoardStatus.WAITING) &&
+                    (owner == null || card.owner.equals(owner, ignoreCase = true))
+            }.sortedWith(compareBy({ it.first.status.ordinal }, { it.first.title.lowercase() }, { it.first.id }))
             if (tab.isAll) item {
                 Text(serverBoard?.name ?: source?.label ?: "Phone", color = Palette.Ink, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
@@ -273,9 +290,9 @@ private fun BoardList(
             source?.availability?.let { message ->
                 item { Text(message, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp)) }
             }
-            if (sourceId != null && serverBoard != null) {
+            if (sourceId != null) {
                 item { BoardSyncStatus(serverBoard) { retry(sourceId) } }
-                items(serverBoard.duplicates) { duplicate ->
+                items(serverBoard?.duplicates.orEmpty()) { duplicate ->
                     val phone = state.phone[duplicate.phoneId]
                     val matches = duplicate.remoteIds.mapNotNull(cards::get)
                     if (phone != null && matches.isNotEmpty()) {
@@ -286,9 +303,9 @@ private fun BoardList(
             if (openCards.isEmpty() && conflicts.isEmpty()) item {
                 Text("No cards", color = Palette.Muted, modifier = Modifier.padding(16.dp))
             }
-            items(openCards) { card ->
+            items(openCards) { (card, ownerServer) ->
                 BoardListCard(card.title, card.status, card.owner, conflicts[card.id].orEmpty().isNotEmpty()) {
-                    open(BoardSelection(sourceId, card.id))
+                    open(BoardSelection(ownerServer, card.id))
                 }
             }
             items(conflicts.keys.filterNot(cards::containsKey)) { id ->
@@ -299,9 +316,14 @@ private fun BoardList(
 }
 
 @Composable
-private fun BoardSyncStatus(board: ServerBoard, retry: () -> Unit) {
+private fun BoardSyncStatus(board: ServerBoard?, retry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        board.asOf?.let { Text("Last export $it", fontSize = 12.sp, color = Palette.Muted) }
+        val lastSync = remember(board?.lastSyncedAt, board?.asOf) {
+            val time = board?.lastSyncedAt ?: board?.asOf?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+            time?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) }
+        }
+        Text(lastSync?.let { "Last synced $it" } ?: "Never synced", fontSize = 12.sp, color = Palette.Muted)
+        if (board == null) return@Column
         val status = when {
             board.noAnswer || board.syncProgress == BoardSyncProgress.NO_ANSWER -> "No answer. Showing the cached board."
             board.syncProgress == BoardSyncProgress.APPLYING -> "Sending phone changes"
