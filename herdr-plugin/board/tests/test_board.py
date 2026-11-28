@@ -152,6 +152,14 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(len(self.call("history")["history"]), 9)
         self.assertEqual(self.call("changes", since_rev=base["rev"])["removed"], [])
 
+    def test_stale_store_identity_refuses_even_an_idempotent_create(self):
+        actual = self.call("info")["store_id"]
+        arguments = dict(by="editor", client_id="queued-1", title="First")
+        mismatch = self.call("create", ok=False, **arguments, expected_store_id="0" * 32)
+        self.assertEqual(mismatch["error"]["code"], "store_changed")
+        self.assertFalse(self.call("list")["cards"])
+        self.assertTrue(self.call("create", **arguments, expected_store_id=actual)["ok"])
+
     def test_rejects_invalid_card_id_before_touching_card_files(self):
         error = self.call("create", ok=False, by="editor", card={"id": "../../escape", "title": "Sample"})
         self.assertEqual(error["error"]["code"], "invalid_request")
