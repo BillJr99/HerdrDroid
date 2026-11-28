@@ -544,6 +544,39 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun liveAndStoredResultsRetainOnlyTheFailedScopesLastGoodDataOnTheSameSocket() = runBlocking {
+        val gateway = FakeGateway()
+        var hideLive = false
+        var hideStored = false
+        gateway.sessionFeed = { feed ->
+            if (feed == "live" && !hideLive) JSONArray().put(sessionRow("live", "live", "Live", 20))
+            else if (feed == "stored" && !hideStored) JSONArray().put(sessionRow("stored", "stored", "Stored", 10))
+            else JSONArray()
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            assertEquals(listOf("live", "stored"), chat.sessions.map { it.id })
+            hideLive = true
+            gateway.malformedSessionScope = "stored"
+            chat.refreshSessions()
+            assertEquals(listOf("stored"), chat.sessions.map { it.id })
+            hideStored = true
+            gateway.malformedSessionScope = null
+            chat.refreshSessions()
+            assertTrue(chat.sessions.isEmpty())
+            hideStored = false
+            chat.refreshSessions()
+            assertEquals(listOf("stored"), chat.sessions.map { it.id })
+            gateway.malformedSessionScope = "stored"
+            chat.reconnect()
+            assertTrue(chat.sessions.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun newExternalTurnWakesTranscriptAndRepeatsNeitherOwnAdmissionNorAlreadyShownRows() = runBlocking {
         val gateway = FakeGateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -631,6 +664,7 @@ class HermesExactReply2212Test {
         var bridgeStatus: (suspend () -> JSONObject)? = null
         var bridgeMark: (suspend () -> JSONObject)? = null
         var sessionFeed: ((String) -> JSONArray)? = null
+        var malformedSessionScope: String? = null
         var readTranscript: (suspend (String) -> JSONObject)? = null
         val transcriptReads get() = requests.count { it.first == "session.transcript" }
         val answerMethods get() = requests.map { it.first }.filter {
@@ -684,7 +718,11 @@ class HermesExactReply2212Test {
                     answerFailure?.let { throw it }
                     JSONObject().put("status", "resolved").put("prompt_id", params.getString("prompt_id"))
                 }
-                "session.list" -> JSONObject().put("sessions", sessionFeed?.invoke(params.getString("scope")) ?: JSONArray())
+                "session.list" -> {
+                    val feed = params.getString("scope")
+                    JSONObject().put("sessions", if (feed == malformedSessionScope) "malformed"
+                        else sessionFeed?.invoke(feed) ?: JSONArray())
+                }
                 else -> JSONObject()
             }
         }

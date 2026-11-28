@@ -89,15 +89,16 @@ internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
     ) else session
 }
 
-internal fun mergeHermesSessionFeeds(live: JSONArray, stored: JSONArray): List<HermesSession> {
-    fun rows(feed: JSONArray) = (0 until feed.length()).mapNotNull {
-        feed.optJSONObject(it)?.let(::hermesSessionFromRow)
-    }
+private fun parseHermesSessionFeed(result: JSONObject): List<HermesSession>? {
+    val rows = result.optJSONArray("sessions") ?: return null
+    return (0 until rows.length()).map { rows.optJSONObject(it)?.let(::hermesSessionFromRow) ?: return null }
+}
+
+private fun mergeHermesSessionFeeds(live: List<HermesSession>, stored: List<HermesSession>): List<HermesSession> {
     fun activity(session: HermesSession) =
         if (session.lastActive >= 1e12) session.lastActive / 1000 else session.lastActive
-    val liveRows = rows(live)
-    val running = liveRows.filter(HermesSession::running).mapTo(hashSetOf(), HermesSession::id)
-    return (liveRows + rows(stored)).sortedByDescending(::activity).distinctBy(HermesSession::id)
+    val running = live.filter(HermesSession::running).mapTo(hashSetOf(), HermesSession::id)
+    return (live + stored).sortedByDescending(::activity).distinctBy(HermesSession::id)
         .map { it.copy(running = it.id in running) }
 }
 
@@ -239,6 +240,8 @@ class HermesChat internal constructor(
     private var externalReadWake: Channel<Unit>? = null
     private var sessionListJob: Job? = null
     private var sessionListConnection: Any? = null
+    private var liveSessionFeed = emptyList<HermesSession>()
+    private var storedSessionFeed = emptyList<HermesSession>()
     private val ownExternalAdmissions = linkedSetOf<Pair<String, String>>()
     private var externalStopped = false
     private var pendingPicker = false
@@ -316,6 +319,10 @@ class HermesChat internal constructor(
         problem = null
         try {
             gw.connect()
+            if (sessionListConnection !== gw.connectionIdentity) {
+                stopSessionListRefresh()
+                sessions = emptyList()
+            }
             listenToFrames()
             probeNativePromptCapability()
             loadCommands()
@@ -398,7 +405,7 @@ class HermesChat internal constructor(
     fun refreshSessions() {
         val connection = gw.connectionIdentity ?: return
         if (sessionListConnection === connection && loadingSessions) return
-        sessionListJob?.cancel()
+        if (sessionListConnection !== connection) stopSessionListRefresh()
         sessionListConnection = connection
         loadingSessions = true
         sessionListJob = scope.launch {
@@ -413,7 +420,9 @@ class HermesChat internal constructor(
                     if (phase == HermesPhase.PICKER) problem = "Couldn't read the Hermes session list."
                     return@launch
                 }
-                sessions = mergeHermesSessionFeeds(live ?: JSONArray(), stored ?: JSONArray())
+                if (live != null) liveSessionFeed = live
+                if (stored != null) storedSessionFeed = stored
+                sessions = mergeHermesSessionFeeds(liveSessionFeed, storedSessionFeed)
                 if (phase == HermesPhase.PICKER || problem == "Couldn't read the Hermes session list.") problem = null
             } finally {
                 if (sessionListConnection === connection) loadingSessions = false
@@ -421,10 +430,9 @@ class HermesChat internal constructor(
         }
     }
 
-    private suspend fun readSessionFeed(connection: Any, feed: String): JSONArray? = try {
-        gw.requestOnConnection(connection, "session.list",
-            JSONObject().put("scope", feed).put("picker", true).put("limit", 200), timeoutMs = 10_000)
-            .optJSONArray("sessions")
+    private suspend fun readSessionFeed(connection: Any, feed: String): List<HermesSession>? = try {
+        parseHermesSessionFeed(gw.requestOnConnection(connection, "session.list",
+            JSONObject().put("scope", feed).put("picker", true).put("limit", 200), timeoutMs = 10_000))
     } catch (_: TimeoutCancellationException) {
         null
     } catch (c: CancellationException) {
@@ -435,6 +443,8 @@ class HermesChat internal constructor(
 
     private fun stopSessionListRefresh() {
         sessionListConnection = null
+        liveSessionFeed = emptyList()
+        storedSessionFeed = emptyList()
         sessionListJob?.cancel()
         sessionListJob = null
         loadingSessions = false
@@ -775,6 +785,8 @@ class HermesChat internal constructor(
                         failures = 0
                         externalStale = items.isNotEmpty()
                         sessions = sessions.filterNot { it.id == session.id }
+                        liveSessionFeed = liveSessionFeed.filterNot { it.id == session.id }
+                        storedSessionFeed = storedSessionFeed.filterNot { it.id == session.id }
                         problem = if (items.isNotEmpty()) {
                             "This conversation is no longer available. Showing the last seen messages."
                         } else {
