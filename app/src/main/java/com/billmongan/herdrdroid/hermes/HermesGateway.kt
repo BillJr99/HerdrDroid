@@ -19,6 +19,17 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class HermesError(message: String) : Exception(message)
 
+/** Testable gateway seam for [HermesChat]. */
+internal interface HermesGatewayPort {
+    val open: Boolean
+    val frames: SharedFlow<JSONObject>
+    suspend fun connect()
+    suspend fun request(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): JSONObject
+    fun respond(id: Any, result: JSONObject)
+    fun decline(id: Any, method: String)
+    fun close()
+}
+
 /**
  * A client for Hermes's own gateway, the JSON-RPC socket its terminal UI and desktop app use.
  *
@@ -27,7 +38,7 @@ class HermesError(message: String) : Exception(message)
  * so the connection arrives from 127.0.0.1 exactly as a local client's would; nothing on the
  * computer is changed or exposed. The ticket is kept only in memory for the one connection.
  */
-class HermesGateway(private val ssh: HerdrSsh) {
+class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
     private val http = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -39,15 +50,15 @@ class HermesGateway(private val ssh: HerdrSsh) {
 
     /** Events (`method: "event"`) and questions from Hermes (approval, clarify, …). */
     private val _frames = MutableSharedFlow<JSONObject>(extraBufferCapacity = 512)
-    val frames: SharedFlow<JSONObject> = _frames
+    override val frames: SharedFlow<JSONObject> = _frames
 
-    @Volatile var open = false
+    @Volatile override var open = false
         private set
     /** Set when the socket closes on its own; the screen reconnects. */
     @Volatile var closedReason: String? = null
         private set
 
-    suspend fun connect() {
+    override suspend fun connect() {
         close()
         closedReason = null
         val r = ssh.exec(
@@ -117,7 +128,7 @@ class HermesGateway(private val ssh: HerdrSsh) {
     }
 
     /** Sends one JSON-RPC request and returns its result, or throws with Hermes's own message. */
-    suspend fun request(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): JSONObject {
+    override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
         val socket = ws ?: throw HermesError("Not connected to Hermes.")
         val id = ids.getAndIncrement()
         val d = CompletableDeferred<JSONObject>()
@@ -135,12 +146,12 @@ class HermesGateway(private val ssh: HerdrSsh) {
     }
 
     /** Answers a question Hermes asked (approval, clarify). */
-    fun respond(id: Any, result: JSONObject) {
+    override fun respond(id: Any, result: JSONObject) {
         ws?.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
     }
 
     /** Declines a question this app doesn't answer, so the agent doesn't wait out a timeout. */
-    fun decline(id: Any, method: String) {
+    override fun decline(id: Any, method: String) {
         ws?.send(
             JSONObject().put("jsonrpc", "2.0").put("id", id)
                 .put("error", JSONObject().put("code", -32601).put("message", "HerdrDroid does not answer $method"))
@@ -148,7 +159,7 @@ class HermesGateway(private val ssh: HerdrSsh) {
         )
     }
 
-    fun close() {
+    override fun close() {
         open = false
         runCatching { ws?.close(1000, "bye") }
         ws = null

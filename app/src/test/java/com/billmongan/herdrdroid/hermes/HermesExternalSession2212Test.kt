@@ -1,5 +1,13 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.TextItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +31,7 @@ class HermesExternalSession2212Test {
         assertFalse(checkNotNull(hermesSessionFromRow(row.put("source", "tui"))).readOnly())
     }
 
-    @Test fun blankSourceSessionResumesAsCliWhileUnknownStaysReadOnly() {
+    @Test fun blankSourceSessionResumesAsCliWhileUnknownStaysReadOnly() = runBlocking {
         val blank = checkNotNull(
             hermesSessionFromRow(
                 JSONObject().put("id", "fixture-blank").put("source", "").put("title", "Local prompt"),
@@ -40,6 +48,33 @@ class HermesExternalSession2212Test {
         )
         assertTrue(unknown.readOnly())
         assertFalse(unknown.title.contains("Private"))
+
+        val gw = FakeGateway { method, params ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.resume" -> {
+                    assertEquals("fixture-blank", params.getString("session_id"))
+                    JSONObject().put("session_id", "gw-1").put("stored_session_id", "fixture-blank")
+                        .put("messages", JSONArray()).put("running", false)
+                }
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            chat.start()
+            delay(50)
+            chat.open(blank)
+            delay(50)
+            assertTrue("session.resume" in gw.requests.map { it.first })
+            assertNull(chat.readOnlyReason)
+            assertEquals("fixture-blank", chat.openId)
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test fun sameSourceReadOnlySessionsHaveDistinctNonIdentifyingTitles() {
@@ -60,7 +95,7 @@ class HermesExternalSession2212Test {
         assertFalse(second.title.contains("Private"))
     }
 
-    @Test fun readsReversedExternalRowsInChronologicalOrder() = runBlocking {
+    @Test fun readsReversedExternalRowsInChronologicalOrderAndKeepsStableKeys() = runBlocking {
         val byRowId = hermesReadExternalSession("fixture-id") { _, _ ->
             JSONObject().put("session_id", "fixture-id").put(
                 "rows",
@@ -86,6 +121,37 @@ class HermesExternalSession2212Test {
             byTime.getJSONObject(0).getString("text"),
             byTime.getJSONObject(1).getString("text"),
         ))
+
+        var slide = false
+        val gw = FakeGateway { method, _ ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.transcript" -> {
+                    val arr = JSONArray()
+                    if (!slide) arr.put(JSONObject().put("role", "user").put("text", "Older").put("timestamp", 100.0))
+                    arr.put(JSONObject().put("role", "assistant").put("text", "Kept").put("timestamp", 200.0))
+                    JSONObject().put("session_id", "ext-1").put("rows", arr)
+                }
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 20L)
+            chat.start()
+            val ext = HermesSession("ext-1", "Telegram conversation", "", 200.0, "telegram", false, null)
+            chat.open(ext)
+            delay(15)
+            val keyBefore = chat.items.last().key
+            slide = true
+            delay(40)
+            val keyAfter = chat.items.single().key
+            assertEquals(keyBefore, keyAfter)
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test fun readsTheSameConversationWithoutAttachingOrSending() = runBlocking {
@@ -117,5 +183,203 @@ class HermesExternalSession2212Test {
             }
         }
         assertTrue(result.isFailure)
+    }
+
+    @Test fun approvesAndAnswersDoNothingWhileExternalAndServerRequestsAreDeclined() = runBlocking {
+        val gw = FakeGateway { method, _ ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.transcript" -> JSONObject().put("session_id", "ext-1").put("rows", JSONArray())
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            chat.start()
+            delay(20)
+            gw.frames.emit(JSONObject().put("id", "pre-1").put("method", "approval")
+                .put("params", JSONObject().put("command", "printf hi").put("description", "test")))
+            delay(20)
+            assertEquals(1, chat.asks.size)
+
+            val ext = HermesSession("ext-1", "Telegram conversation", "", 100.0, "telegram", false, null)
+            chat.open(ext)
+            delay(20)
+            assertTrue(chat.asks.isEmpty())
+            assertEquals(listOf("pre-1" to "approval"), gw.declines)
+
+            val fakeApproval = Ask.Approval("fake-a", "cmd", "desc", listOf("once", "deny"))
+            val fakeClarify = Ask.Clarify("fake-c", listOf(Ask.Question("q1", "Q?", emptyList())))
+            chat.approve(fakeApproval, "once")
+            chat.answer(fakeClarify, mapOf("q1" to "yes"))
+            chat.cancelAsk(fakeApproval)
+            assertTrue(gw.responds.isEmpty())
+
+            gw.frames.emit(JSONObject().put("id", "live-1").put("method", "approval")
+                .put("params", JSONObject().put("command", "printf cli")))
+            gw.frames.emit(JSONObject().put("id", "live-2").put("method", "clarify")
+                .put("params", JSONObject().put("questions", JSONArray())))
+            delay(20)
+            assertTrue(chat.asks.isEmpty())
+            assertEquals(listOf("pre-1" to "approval", "live-1" to "approval", "live-2" to "clarify"), gw.declines)
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun notFoundMarksLastSeenDropsSessionAndStopsWhileDisconnectKeepsClosedText() = runBlocking {
+        var missing = false
+        var transcriptReads = 0
+        val ext = HermesSession("ext-dead", "Telegram conversation", "", 100.0, "telegram", false, null)
+        val gw = FakeGateway { method, _ ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> JSONObject().put(
+                    "sessions",
+                    JSONArray().put(JSONObject().put("id", "ext-dead").put("source", "telegram").put("last_active_at", 100.0)),
+                )
+                "session.transcript" -> {
+                    transcriptReads++
+                    if (missing) throw HermesError("Session not found")
+                    JSONObject().put("session_id", "ext-dead").put(
+                        "rows",
+                        JSONArray().put(JSONObject().put("role", "assistant").put("text", "Kept message").put("row_id", 1)),
+                    )
+                }
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 25L)
+            chat.start()
+            delay(20)
+            chat.open(ext)
+            delay(15)
+            assertFalse(chat.externalStale)
+            assertEquals("Kept message", (chat.items.single() as TextItem).text)
+
+            missing = true
+            delay(120)
+            val readsAfterStop = transcriptReads
+            delay(80)
+            assertEquals(readsAfterStop, transcriptReads)
+            assertTrue(chat.externalStale)
+            assertTrue(chat.sessions.isEmpty())
+            assertEquals("Kept message", (chat.items.single() as TextItem).text)
+            assertTrue(chat.problem.orEmpty().contains("no longer available"))
+
+            missing = false
+            chat.reconnect()
+            delay(20)
+            assertFalse(chat.externalStale)
+            gw.open = false
+            gw.frames.emit(JSONObject().put("method", "_closed").put("reason", "eof"))
+            delay(20)
+            assertEquals(HermesPhase.OFFLINE, chat.phase)
+            assertEquals("The connection to Hermes closed.", chat.problem)
+            assertTrue(chat.externalStale)
+            assertTrue(chat.sessions.isEmpty())
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun showPickerWhileOfflineOpensPickerAfterReconnectAndClearsOldProblem() = runBlocking {
+        var failList = true
+        val gw = FakeGateway { method, _ ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> {
+                    if (failList) throw HermesError("temporary failure")
+                    JSONObject().put(
+                        "sessions",
+                        JSONArray().put(JSONObject().put("id", "s-1").put("source", "cli").put("title", "Fresh")),
+                    )
+                }
+                "session.resume" -> error("showPicker must not resume storedId")
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            val storedField = HermesChat::class.java.getDeclaredField("storedId").apply { isAccessible = true }
+            storedField.set(chat, "old-cli")
+            chat.showPicker()
+            chat.reconnect()
+            delay(30)
+            assertEquals(HermesPhase.PICKER, chat.phase)
+            assertEquals("Couldn't read the Hermes session list.", chat.problem)
+            assertFalse("session.resume" in gw.requests.map { it.first })
+
+            failList = false
+            chat.refreshSessions()
+            delay(30)
+            assertNull(chat.problem)
+            assertEquals(listOf("s-1"), chat.sessions.map { it.id })
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun newChatHidesRawGatewayExceptionText() = runBlocking {
+        val gw = FakeGateway { method, _ ->
+            when (method) {
+                "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.create" -> throw IllegalStateException("Secret internal socket trace xyz")
+                else -> JSONObject()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            assertEquals("Couldn't start a new chat.", chat.problem)
+            assertFalse(chat.problem.orEmpty().contains("Secret internal socket trace"))
+            chat.close()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private class FakeGateway(
+        private val onRequest: suspend (String, JSONObject) -> JSONObject,
+    ) : HermesGatewayPort {
+        override var open = false
+        override val frames = MutableSharedFlow<JSONObject>(extraBufferCapacity = 32)
+        val requests = mutableListOf<Pair<String, JSONObject>>()
+        val responds = mutableListOf<Pair<Any, JSONObject>>()
+        val declines = mutableListOf<Pair<Any, String>>()
+
+        override suspend fun connect() {
+            open = true
+        }
+
+        override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
+            requests += method to params
+            return onRequest(method, params)
+        }
+
+        override fun respond(id: Any, result: JSONObject) {
+            responds += id to result
+        }
+
+        override fun decline(id: Any, method: String) {
+            declines += id to method
+        }
+
+        override fun close() {
+            open = false
+        }
     }
 }

@@ -15,20 +15,21 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
-import com.billmongan.herdrdroid.holdReconnectForTest
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.hermes.Ask
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.HermesPhase
 import com.billmongan.herdrdroid.hermes.HermesSession
-import com.billmongan.herdrdroid.herdr.Herdr
-import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,7 +49,7 @@ class HermesExternalFollowups2212UiTest {
             rule.runOnUiThread {
                 state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
                 state<HermesSession?>(chat, "external").value = ext
-                state<String?>(chat, "storedId").value = ext.id
+                field(chat, "storedId").set(chat, ext.id)
                 state<String>(chat, "title").value = ext.title
                 state<List<Item>>(chat, "items").value = listOf(TextItem("h1", "External message"))
             }
@@ -61,25 +62,30 @@ class HermesExternalFollowups2212UiTest {
             rule.runOnUiThread { shown.value = true }
             rule.waitForIdle()
             rule.runOnUiThread {
-                assertNotNull(field(chat, "external").get(chat))
+                assertNotNull(state<HermesSession?>(chat, "external").value)
+                assertNotNull(chat.readOnlyReason)
                 assertEquals(HermesPhase.CHAT, chat.phase)
+                chat.returnToPane()
+                assertNull(state<HermesSession?>(chat, "external").value)
+                assertNull(chat.readOnlyReason)
+                assertEquals(HermesPhase.PICKER, chat.phase)
             }
-            rule.onNodeWithText("External message").assertIsDisplayed()
         } finally {
             vm.clearForTest()
         }
     }
 
-    @Test fun readOnlyConversationHidesApprovalAndClarifyFooterCards() {
+    @Test fun readOnlyConversationHidesApprovalAndClarifyFooterCardsAndMarksStaleItems() {
         val (vm, chat) = seedChat()
         val ext = HermesSession("ext-1", "Telegram conversation", "", 100.0, "telegram", false, null)
         try {
             rule.runOnUiThread {
                 state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
                 state<HermesSession?>(chat, "external").value = ext
-                state<String?>(chat, "storedId").value = ext.id
+                field(chat, "storedId").set(chat, ext.id)
                 state<String>(chat, "title").value = ext.title
                 state<List<Item>>(chat, "items").value = listOf(TextItem("h1", "Read-only reply"))
+                state<Boolean>(chat, "externalStale").value = true
                 state<List<Ask>>(chat, "asks").value = listOf(
                     Ask.Approval("a1", "printf test", "desc", listOf("once", "deny")),
                     Ask.Clarify("c1", listOf(Ask.Question("q1", "Clarify prompt?", listOf("A")))),
@@ -87,6 +93,7 @@ class HermesExternalFollowups2212UiTest {
             }
             rule.setContent { HermesLiveChat(vm, onReturnToPane = {}) }
             rule.onNodeWithText("Read-only reply").assertIsDisplayed()
+            rule.onNodeWithText("Showing last seen messages (not live).").assertIsDisplayed()
             rule.onNodeWithText("HERMES WANTS TO RUN").assertDoesNotExist()
             rule.onNodeWithText("HERMES IS ASKING").assertDoesNotExist()
         } finally {
@@ -94,7 +101,7 @@ class HermesExternalFollowups2212UiTest {
         }
     }
 
-    @Test fun liveExternalViewHidesCliPaneCommandsAndModelTap() {
+    @Test fun liveExternalViewHidesCliPaneCommandsAndRestoresThemOnThisPane() {
         val (vm, chat) = seedChat()
         val ext = HermesSession("ext-1", "Telegram conversation", "", 100.0, "telegram", false, null)
         val pane = Pane("w1:p1", "w1:t1", "w1", "hermes", Status.IDLE, "hermes", "/fixture")
@@ -104,16 +111,26 @@ class HermesExternalFollowups2212UiTest {
                 vm.openPane(pane.id)
                 state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
                 state<HermesSession?>(chat, "external").value = ext
-                state<String?>(chat, "storedId").value = ext.id
+                field(chat, "storedId").set(chat, ext.id)
                 state<String>(chat, "title").value = ext.title
                 state<List<HermesSession>>(chat, "sessions").value = listOf(ext)
             }
             rule.setContent { AgentScreen(vm, pane.id, readScreen = {}) }
             rule.onNodeWithText("Hermes · this pane  ▾").performClick()
-            rule.onNodeWithText("Live chat (streaming, approvals as buttons)").performClick()
+            rule.onNodeWithText("Live chat (streaming, approvals as buttons)", substring = true).performClick()
             rule.onNodeWithContentDescription("More").performClick()
             rule.onNodeWithText("Model…").assertDoesNotExist()
+            rule.onNodeWithText("Background task (Ctrl+B)").assertDoesNotExist()
             rule.onNodeWithText("Close session…").assertDoesNotExist()
+
+            rule.onNodeWithText("Usage history, all agents").performClick()
+            rule.runOnUiThread { vm.openPane(pane.id) }
+            rule.waitForIdle()
+            rule.onNodeWithText("Telegram conversation  ▾").performClick()
+            rule.onNodeWithText("This pane (the Hermes CLI)", substring = true).performClick()
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Model…").assertIsDisplayed()
+            rule.onNodeWithText("Close session…").assertIsDisplayed()
         } finally {
             vm.clearForTest()
         }

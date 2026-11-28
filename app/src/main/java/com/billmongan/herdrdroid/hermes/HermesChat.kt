@@ -21,6 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
 
 /** One stored Hermes conversation, as the session picker lists it. */
 data class HermesSession(
@@ -41,13 +43,24 @@ internal fun hermesSessionSourceLabel(source: String): String = when (source.tri
     "whatsapp" -> "WhatsApp"
     "matrix" -> "Matrix"
     "mattermost" -> "Mattermost"
-    "cli" -> "Hermes CLI"
+    "", "cli" -> "Hermes CLI"
     "tui", "local", "desktop" -> "Hermes app"
     "api_server" -> "API"
     else -> "Other source"
 }
 
-internal fun HermesSession.readOnly(): Boolean = source.trim().lowercase() !in setOf("cli", "tui", "local", "desktop")
+internal fun HermesSession.readOnly(): Boolean {
+    val s = source.trim().lowercase()
+    return s.isNotEmpty() && s !in setOf("cli", "tui", "local", "desktop")
+}
+
+internal fun hermesExternalTitle(source: String, lastActive: Double): String {
+    val base = "${hermesSessionSourceLabel(source)} conversation"
+    if (!lastActive.isFinite() || lastActive <= 0.0) return base
+    val ms = if (lastActive > 1e12) lastActive.toLong() else (lastActive * 1000.0).toLong()
+    val stamp = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(ms))
+    return "$base · $stamp"
+}
 
 internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
     val id = row.optString("id").takeIf { it.isNotBlank() } ?: return null
@@ -59,8 +72,15 @@ internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
         row.optBoolean("running"), row.optString("model").ifBlank { null },
     )
     return if (session.readOnly()) session.copy(
-        title = "${hermesSessionSourceLabel(source)} conversation", preview = "", model = null,
+        title = hermesExternalTitle(source, session.lastActive), preview = "", model = null,
     ) else session
+}
+
+internal fun isHermesNotFoundError(error: Throwable): Boolean {
+    val msg = error.message?.lowercase().orEmpty()
+    if (msg.isBlank() || "closed" in msg || "disconnect" in msg || "timed out" in msg) return false
+    return "not found" in msg || "no such session" in msg || "unknown session" in msg ||
+        "does not exist" in msg || "removed" in msg || "deleted" in msg || "missing" in msg
 }
 
 /** Read the recent stored messages without attaching an agent or changing the source conversation. */
@@ -70,18 +90,36 @@ internal suspend fun hermesReadExternalSession(
     val result = request("session.transcript", JSONObject().put("session_id", id).put("order", "latest").put("limit", 100))
     require(result.optString("session_id") == id) { "Hermes returned a different conversation." }
     val rows = result.optJSONArray("rows") ?: error("Hermes did not return conversation rows.")
-    return JSONArray().apply {
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            val role = row.optString("role")
-            if (row.optString("display_kind") != "hidden" && role in setOf("user", "assistant")) {
-                val safe = JSONObject().put("role", role).put("text", hermesMessageText(row))
-                if (row.has("timestamp")) safe.put("timestamp", row.opt("timestamp"))
-                row.opt("row_id")?.let { if (it is Number) safe.put("row_id", it) }
-                put(safe)
-            }
+    data class RowEntry(val index: Int, val rowId: Long?, val timestamp: Double?, val safe: JSONObject)
+    val kept = mutableListOf<RowEntry>()
+    for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: continue
+        val role = row.optString("role")
+        if (row.optString("display_kind") != "hidden" && role in setOf("user", "assistant")) {
+            val safe = JSONObject().put("role", role).put("text", hermesMessageText(row))
+            val ts = (row.opt("timestamp") as? Number)?.toDouble()?.takeIf { it.isFinite() }
+            if (row.has("timestamp")) safe.put("timestamp", row.opt("timestamp"))
+            val rowId = (row.opt("row_id") as? Number)?.toLong()
+            if (rowId != null) safe.put("row_id", row.opt("row_id"))
+            kept += RowEntry(kept.size, rowId, ts, safe)
         }
     }
+    val sorted = when {
+        kept.any { it.rowId != null } -> kept.sortedWith(
+            compareBy<RowEntry> { it.rowId == null }
+                .thenBy { it.rowId }
+                .thenBy { it.timestamp == null }
+                .thenBy { it.timestamp }
+                .thenBy { it.index },
+        )
+        kept.any { it.timestamp != null } -> kept.sortedWith(
+            compareBy<RowEntry> { it.timestamp == null }
+                .thenBy { it.timestamp }
+                .thenBy { it.index },
+        )
+        else -> kept
+    }
+    return JSONArray().apply { sorted.forEach { put(it.safe) } }
 }
 
 internal data class HermesLiveState(val sessionKey: String?, val status: String) {
@@ -119,8 +157,12 @@ enum class HermesPhase { CONNECTING, PICKER, CHAT, OFFLINE }
  * A native chat with Hermes over its gateway: real streaming, tool progress, approvals and
  * clarifying questions as buttons, Stop and Steer. State is Compose state, read by the screen.
  */
-class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
-    private val gw = HermesGateway(ssh)
+class HermesChat internal constructor(
+    private val gw: HermesGatewayPort,
+    private val scope: CoroutineScope,
+    private val pollDelayMs: Long = 5_000L,
+) {
+    constructor(ssh: HerdrSsh, scope: CoroutineScope) : this(HermesGateway(ssh), scope)
 
     var phase by mutableStateOf(HermesPhase.CONNECTING)
         private set
@@ -144,9 +186,13 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
         private set
     var commands by mutableStateOf<List<SlashCommand>>(emptyList())
         private set
+    var externalStale by mutableStateOf(false)
+        private set
 
     private var external by mutableStateOf<HermesSession?>(null)
     private var externalRead: Job? = null
+    private var externalStopped = false
+    private var pendingPicker = false
     private var selection = 0
     val readOnlyReason: String? get() = external?.let {
         val source = hermesSessionSourceLabel(it.source)
@@ -173,19 +219,28 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
             listenToFrames()
             loadCommands()
             val stillExternal = external
-            if (stillExternal != null) {
-                openExternal(stillExternal)
-            } else if (storedId != null) {
-                resume(storedId!!, title)
-            } else {
-                phase = HermesPhase.PICKER
-                refreshSessions()
+            when {
+                pendingPicker -> {
+                    pendingPicker = false
+                    storedId = null
+                    sessionId = null
+                    external = null
+                    phase = HermesPhase.PICKER
+                    refreshSessions()
+                }
+                stillExternal != null -> openExternal(stillExternal)
+                storedId != null -> resume(storedId!!, title)
+                else -> {
+                    phase = HermesPhase.PICKER
+                    refreshSessions()
+                }
             }
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
             phase = HermesPhase.OFFLINE
             problem = e.message ?: e.javaClass.simpleName
+            sessions = emptyList()
         }
     }
 
@@ -219,9 +274,13 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
                 val rows = result.optJSONArray("sessions") ?: JSONArray()
                 sessions = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::hermesSessionFromRow) }
                     .distinctBy { it.id }.sortedByDescending { it.lastActive }
+                if (phase == HermesPhase.PICKER || problem == "Couldn't read the Hermes session list.") {
+                    problem = null
+                }
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
+                if (!gw.open) sessions = emptyList()
                 if (phase == HermesPhase.PICKER) problem = "Couldn't read the Hermes session list."
             } finally {
                 loadingSessions = false
@@ -243,13 +302,18 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     }.getOrNull()
 
     fun showPicker() {
-        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return
         leaveExternal()
+        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) {
+            pendingPicker = true
+            return
+        }
+        pendingPicker = false
         phase = HermesPhase.PICKER
         refreshSessions()
     }
 
     fun open(s: HermesSession) {
+        pendingPicker = false
         if (s.readOnly()) openExternal(s)
         else {
             leaveExternal()
@@ -269,30 +333,88 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
         running = false
         liveText = null
         liveThink = null
+        asks.forEach { a ->
+            gw.decline(a.id, if (a is Ask.Approval) "approval" else "clarify")
+        }
         asks = emptyList()
         problem = null
+        externalStale = false
+        externalStopped = false
         if (!gw.open) {
             phase = HermesPhase.OFFLINE
             problem = "Reconnect to read this conversation."
             return
         }
         phase = HermesPhase.CHAT
+        startExternalPoll(session)
+    }
+
+    private fun startExternalPoll(session: HermesSession) {
+        externalRead?.cancel()
         externalRead = scope.launch {
-            while (isActive && external?.id == session.id && gw.open) {
+            var notFoundCount = 0
+            var failures = 0
+            while (isActive && external?.id == session.id && gw.open && !externalStopped) {
                 try {
                     val messages = hermesReadExternalSession(session.id) { method, params -> gw.request(method, params) }
                     if (external?.id != session.id || !isActive) break
                     val (history, times) = fromTranscript(messages)
                     items = history
                     itemTimes = times
+                    notFoundCount = 0
+                    failures = 0
+                    externalStale = false
                     problem = null
+                    delay(pollDelayMs)
                 } catch (c: CancellationException) {
                     throw c
-                } catch (_: Exception) {
-                    problem = "Couldn't read this conversation. It may have been removed."
+                } catch (e: Exception) {
+                    if (external?.id != session.id || !isActive) break
+                    if (!gw.open || phase == HermesPhase.OFFLINE || e.message?.contains("closed", ignoreCase = true) == true) {
+                        externalStale = items.isNotEmpty()
+                        if (problem == null) problem = "The connection to Hermes closed."
+                        break
+                    }
+                    if (isHermesNotFoundError(e)) {
+                        notFoundCount++
+                        failures = 0
+                        externalStale = items.isNotEmpty()
+                        sessions = sessions.filterNot { it.id == session.id }
+                        problem = if (items.isNotEmpty()) {
+                            "This conversation is no longer available. Showing the last seen messages."
+                        } else {
+                            "This conversation is no longer available."
+                        }
+                        if (notFoundCount >= 2) {
+                            externalStopped = true
+                            break
+                        }
+                        delay(pollDelayMs)
+                    } else {
+                        notFoundCount = 0
+                        failures++
+                        externalStale = items.isNotEmpty()
+                        problem = if (items.isNotEmpty()) {
+                            "Couldn't refresh this conversation. Showing the last seen messages."
+                        } else {
+                            "Couldn't refresh this conversation."
+                        }
+                        delay(pollDelayMs * minOf(failures, 4))
+                    }
                 }
-                delay(5_000)
             }
+        }
+    }
+
+    fun pauseExternalPolling() {
+        externalRead?.cancel()
+        externalRead = null
+    }
+
+    fun resumeExternalPolling() {
+        val current = external ?: return
+        if (phase == HermesPhase.CHAT && externalRead?.isActive != true && gw.open && !externalStopped) {
+            startExternalPoll(current)
         }
     }
 
@@ -307,6 +429,8 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
         selection++
         externalRead?.cancel()
         externalRead = null
+        externalStale = false
+        externalStopped = false
         if (external != null) {
             external = null
             storedId = null
@@ -340,6 +464,7 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     }
 
     fun newChat() {
+        pendingPicker = false
         leaveExternal()
         val selected = selection
         scope.launch {
@@ -355,8 +480,10 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
                 running = false
                 asks = emptyList()
                 phase = HermesPhase.CHAT
-            } catch (e: Exception) {
-                problem = "Couldn't start a chat: ${e.message}"
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                if (selected == selection) problem = "Couldn't start a new chat."
             }
         }
     }
@@ -401,11 +528,13 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     }
 
     fun approve(a: Ask.Approval, choice: String) {
+        if (external != null) return
         gw.respond(a.id, JSONObject().put("choice", choice))
         asks = asks - a
     }
 
     fun answer(c: Ask.Clarify, answers: Map<String, String?>) {
+        if (external != null) return
         val o = JSONObject()
         answers.forEach { (k, v) -> o.put(k, v ?: JSONObject.NULL) }
         gw.respond(c.id, JSONObject().put("answers", o).put("outcome", "submitted"))
@@ -413,6 +542,7 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     }
 
     fun cancelAsk(a: Ask) {
+        if (external != null) return
         when (a) {
             is Ask.Approval -> gw.respond(a.id, JSONObject().put("choice", "deny"))
             is Ask.Clarify -> gw.respond(a.id, JSONObject().put("outcome", "cancelled"))
@@ -421,6 +551,7 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     }
 
     fun close() {
+        pendingPicker = false
         leaveExternal()
         listen?.cancel()
         gw.close()
@@ -431,6 +562,10 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     private fun onFrame(f: JSONObject) {
         val method = f.optString("method")
         if (method == "_closed") {
+            externalRead?.cancel()
+            externalRead = null
+            sessions = emptyList()
+            if (external != null && items.isNotEmpty()) externalStale = true
             if (phase != HermesPhase.CONNECTING) {
                 phase = HermesPhase.OFFLINE
                 problem = "The connection to Hermes closed."
@@ -438,7 +573,10 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
             }
             return
         }
-        if (external != null) return
+        if (external != null) {
+            if (method != "event" && f.has("id")) gw.decline(f.get("id"), method)
+            return
+        }
         if (method != "event" && f.has("id")) {
             onQuestion(f.get("id"), method, f.optJSONObject("params") ?: JSONObject())
             return
@@ -546,6 +684,10 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     }
 
     private fun onQuestion(id: Any, method: String, params: JSONObject) {
+        if (external != null) {
+            gw.decline(id, method)
+            return
+        }
         when (method) {
             "approval" -> {
                 val ch = params.optJSONArray("choices")
@@ -570,13 +712,19 @@ class HermesChat(ssh: HerdrSsh, private val scope: CoroutineScope) {
     private fun fromTranscript(arr: JSONArray): Pair<List<Item>, Map<String, Long>> {
         val out = mutableListOf<Item>()
         val times = mutableMapOf<String, Long>()
+        val seenCounts = mutableMapOf<String, Int>()
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
             if (m.optString("display_kind") == "hidden") continue
-            val key = "h" + (if (m.has("row_id")) m.optLong("row_id").toString() else "i$i")
             // The words are in "text" on some paths and in "content" on others (a string, or a list
             // of parts): a stored conversation such as the Telegram one has only "content".
             val words = hermesMessageText(m)
+            val key = (m.opt("row_id") as? Number)?.let { "h${it.toLong()}" } ?: run {
+                val base = "ht${hermesMessageTime(m) ?: 0L}_${m.optString("role")}_${words.hashCode()}"
+                val n = seenCounts.getOrDefault(base, 0)
+                seenCounts[base] = n + 1
+                if (n == 0) base else "$base#$n"
+            }
             val start = out.size
             when (m.optString("role")) {
                 "user" -> words.takeIf { it.isNotBlank() }?.let { out += UserItem(key, it) }
