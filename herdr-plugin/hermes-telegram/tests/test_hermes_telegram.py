@@ -540,10 +540,6 @@ class ReviewFixTests(Harness):
         self.assertFalse(app.needs_resync)
         self.assertEqual(app.approve(1, "once"), "none")  # a number from before the resync
         self.assertEqual(app.approve(None, "once"), "resolved")
-        app2 = self.attached()
-        app2.on_event({"type": "session.replay_gap", "session_id": SID, "seq": 9, "payload": {}})
-        self.assertTrue(app2.needs_resync)
-        self.assertEqual(app2.deny(None), "none")
 
 
 class AgyReviewTests(Harness):
@@ -804,15 +800,26 @@ class CodexReReviewTests(Harness):
             self.assertEqual(len(app.unsent), 1)
             self.assertFalse(any(l.startswith("Sent") for l in self.lines[n:]))
 
-    def test_unconfirmed_reply_resolves_as_already_sent_on_retry(self):
+    def test_unconfirmed_reply_confirmed_by_exact_retry_receipt(self):
+        # Hermes answers an exact retry (same id, same text) with the original admission's receipt.
         conn = FakeConn({"prompt.submit": {}, "session.events.since": {"events": []}})
         app = self.attached(conn=conn)
         self.assertEqual(app.reply("hello"), "unconfirmed")
-        conn.responses["prompt.submit"] = GatewayError("admission_conflict", "dup")
+        conn.responses["prompt.submit"] = {"admission_id": "a1", "status": "queued"}
         conn.alive = False
         app.ensure()
         self.assertEqual(app.unsent, {})
-        self.assertIn("(already sent)", self.lines)
+        self.assertIn("Sent (started)", self.lines)
+        ids = [p["submission_id"] for m, p in conn.calls if m == "prompt.submit"]
+        self.assertEqual(len(set(ids)), 1)
+
+    def test_admission_conflict_is_not_called_sent(self):
+        conn = FakeConn({"prompt.submit": GatewayError("admission_conflict", "admission_conflict")})
+        app = self.attached(conn=conn)
+        self.assertEqual(app.reply("hello"), "conflict")
+        self.assertFalse(any(l.startswith("Sent") or "already sent" in l for l in self.lines))
+        self.assertIn("not confirmed", self.text())
+        self.assertEqual(app.unsent, {})
 
 
 class MarkTokenContractTests(Harness):
@@ -839,6 +846,62 @@ class MarkTokenContractTests(Harness):
             self.assertEqual(app.approve(None, "once"), "refused")
             self.assertNotIn("approval.respond", conn.methods())
             self.assertIn(ht.BRIDGE_UNMARK, conn.methods())
+
+
+class ReplayGapTests(Harness):
+    def native_gap(self, latest, epoch="e1"):
+        # Exactly what gateway/session_events.py:93-100 sends: no top-level seq or epoch.
+        return {"type": "session.replay_gap", "session_id": SID,
+                "payload": {"replay_epoch": epoch, "latest_seq": latest}}
+
+    def wait_for(self, pred):
+        for _ in range(200):
+            if pred():
+                return True
+            threading.Event().wait(0.01)
+        return False
+
+    def test_native_gap_pauses_actions_and_resubscribes(self):
+        app = self.attached()
+        self.conn.responses["session.resume"] = dict(self.conn.responses["session.resume"], last_sequence=40,
+                                                     prompts=[approval("p4")])
+        n_resumes = self.conn.methods().count("session.resume")
+        app.on_event(self.native_gap(40))
+        self.assertIn("event subscription overflowed", self.text())
+        self.assertTrue(self.wait_for(lambda: self.conn.methods().count("session.resume") > n_resumes
+                                      and not app.needs_resync))
+        resumes = [p for m, p in self.conn.calls if m == "session.resume"]
+        self.assertEqual(resumes[-1], {"session_id": SID, "omit_messages": True})
+        self.assertIn("p4", app.prompts)
+        self.assertEqual(app.approve(1, "once"), "none")  # #1 is from before the gap
+
+    def test_gap_without_seq_is_not_dropped_by_the_sequence_gate(self):
+        app = self.attached()
+        with app.lock:
+            app.resync_running = True  # hold the resync so the paused state can be observed
+            app._apply_event(self.native_gap(3))
+        self.assertTrue(app.needs_resync)
+        self.assertEqual(app.deny(None), "none")
+        self.assertNotIn("approval.respond", self.conn.methods())
+
+    def test_gap_for_another_session_ignored(self):
+        app = self.attached()
+        app.on_event(dict(self.native_gap(99), session_id="other"))
+        self.assertFalse(app.needs_resync)
+
+    def test_buffered_old_gap_covered_by_new_snapshot_is_ignored(self):
+        conn = FakeConn()
+        app = self.make(conn=conn)
+        app.list_sessions()
+        base = dict(conn.responses["session.resume"])
+
+        def resume(params):
+            app.on_event(self.native_gap(5))  # older than the snapshot watermark (7)
+            return base
+        conn.responses["session.resume"] = resume
+        app.open(1)
+        self.assertFalse(app.needs_resync)
+        self.assertEqual(app.approve(1, "once"), "resolved")
 
 
 class WsUrlTests(unittest.TestCase):
