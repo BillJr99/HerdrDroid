@@ -799,7 +799,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     openWarningTerminal()
                 },
                 onRestart = { text -> vm.requestWarningRestart(paneId, text) },
-                onLogin = { warning -> vm.runPaneWarningLogin(paneId, warning) },
+                onLogin = { warning -> vm.runPaneWarningLogin(paneId, warning, ::openWarningTerminal) },
                 onGuidance = { guidance ->
                     warningGuidance = guidance
                     openWarningTerminal()
