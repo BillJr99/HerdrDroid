@@ -62,7 +62,7 @@ internal data class BoardSource(
 )
 
 private data class BoardSelection(val server: String, val id: String)
-private data class BoardEditor(val server: String, val card: BoardCard? = null)
+private data class BoardEditor(val server: String, val storeId: String?, val card: BoardCard? = null)
 
 @Composable
 internal fun BoardDrawerItem(selected: Boolean, onClick: () -> Unit) {
@@ -98,6 +98,7 @@ internal fun BoardScreen(
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
     val ids = sources.map { it.id }
+    val destinations = sources.filter { state[it.id]?.replaced != true }
     val index = (servers.indexOfFirst { it.id == tab } + 1)
     val selectedBoard = active?.let { state[it.server] }
     val cached = active?.let { selectedBoard?.cards?.get(it.id) }
@@ -123,15 +124,18 @@ internal fun BoardScreen(
                 Text(if (navigation.size > 1) "Back to card" else "Back to boards")
             }
             else {
-                if (servers.isNotEmpty()) {
+                if (destinations.isNotEmpty()) {
                     TextButton(onClick = {
-                        if (sources.size == 1) editor = BoardEditor(sources.single().id) else selectingServer = true
+                        if (destinations.size == 1) {
+                            val server = destinations.single().id
+                            editor = BoardEditor(server, state[server]?.storeId)
+                        } else selectingServer = true
                     }) { Text("New card") }
                     DropdownMenu(expanded = selectingServer, onDismissRequest = { selectingServer = false }) {
-                        sources.forEach { server ->
+                        destinations.forEach { server ->
                             DropdownMenuItem(text = { Text(server.label) }, onClick = {
                                 selectingServer = false
-                                editor = BoardEditor(server.id)
+                                editor = BoardEditor(server.id, state[server.id]?.storeId)
                             })
                         }
                     }
@@ -149,7 +153,7 @@ internal fun BoardScreen(
                     val destination = BoardSelection(active.server, id)
                     if (destination != active) navigation = navigation + destination
                 },
-                onEdit = { editor = BoardEditor(active.server, it) },
+                onEdit = { editor = BoardEditor(active.server, selectedBoard?.storeId, it) },
                 onNote = { onNote(active.server, active.id, it) },
                 onResolve = { token, keep -> onResolve(active.server, token, keep) },
             )
@@ -187,9 +191,9 @@ internal fun BoardScreen(
                             status?.let { BoardText(it) }
                             source.lastSync?.let { BoardText("Last refreshed: " + DateFormat.getDateTimeInstance().format(java.util.Date(it))) }
                         }
-                        items(board?.edits.orEmpty().filter { it.id == null || it.id !in board?.cards.orEmpty() },
+                        items(board?.edits.orEmpty().filter { board?.replaced == true || it.id == null || it.id !in board?.cards.orEmpty() },
                             key = { source.id + ":edit:" + it.token }) { edit ->
-                            PendingBoardEdit(edit) { keep -> onResolve(source.id, edit.token, keep) }
+                            PendingBoardEdit(edit, discardOnly = board?.replaced == true) { keep -> onResolve(source.id, edit.token, keep) }
                         }
                         val cards = board?.cards?.values.orEmpty()
                             .filter { filter == null || it.status == filter }
@@ -212,7 +216,7 @@ internal fun BoardScreen(
             }
         }
     }
-    editor?.let { target ->
+    editor?.takeIf { state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
         BoardCardEditor(target.card, onDismiss = { editor = null }) { fields ->
             val original = target.card
             if (original == null) onCreate(target.server, fields)
@@ -227,17 +231,19 @@ private fun BoardCardDetail(
     card: BoardCard?, detail: BoardDetail?, board: BoardServer?, online: Boolean, id: String,
     onOpen: (String) -> Unit, onEdit: (BoardCard) -> Unit, onNote: (String) -> Unit, onResolve: (String, Boolean) -> Unit,
 ) {
-    var addingNote by remember(id) { mutableStateOf(false) }
+    var addingNote by remember(id, board?.storeId, board?.replaced) { mutableStateOf(false) }
+    val replaced = board?.replaced == true
     LazyColumn(Modifier.fillMaxSize()) {
         items(board?.edits.orEmpty().filter { it.id == id }, key = { it.token }) { edit ->
-            PendingBoardEdit(edit) { keep -> onResolve(edit.token, keep) }
+            PendingBoardEdit(edit, discardOnly = replaced) { keep -> onResolve(edit.token, keep) }
         }
         if (card == null) item { BoardText("This card is unavailable.") }
         else {
             item {
                 BoardText(card.title, bold = true)
                 BoardText(statusLabel(card.status))
-                if (!online) BoardText("Offline. Changes will be saved to this board when it reconnects.")
+                if (replaced) BoardText("This board was replaced. Pending changes belong to the original board.")
+                else if (!online) BoardText("Offline. Changes will be saved to this board when it reconnects.")
                 for (field in listOf("owner", "requested", "created", "updated", "goal", "next", "state", "resume_notes")) {
                     card.data.string(field)?.takeIf(String::isNotBlank)?.let { BoardText("${fieldLabel(field)}: $it") }
                 }
@@ -245,8 +251,8 @@ private fun BoardCardDetail(
                 val links = card.data.strings("links")
                 links.forEach { BoardText(it) }
                 Row {
-                    TextButton(onClick = { onEdit(card) }, enabled = card.rev != null) { Text("Edit card") }
-                    TextButton(onClick = { addingNote = true }) { Text("Add note") }
+                    TextButton(onClick = { onEdit(card) }, enabled = card.rev != null && !replaced) { Text("Edit card") }
+                    TextButton(onClick = { addingNote = true }, enabled = !replaced) { Text("Add note") }
                 }
             }
             item { BoardText("Dependencies", bold = true) }
@@ -277,7 +283,7 @@ private fun BoardCardDetail(
             if (detail == null) item { BoardText("Connect to read the full history.") }
         }
     }
-    if (addingNote) {
+    if (addingNote && !replaced) {
         var text by remember(id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addingNote = false }, title = { Text("Add note") },
@@ -289,11 +295,17 @@ private fun BoardCardDetail(
 }
 
 @Composable
-private fun PendingBoardEdit(edit: BoardEdit, onResolve: (Boolean) -> Unit) {
+private fun PendingBoardEdit(edit: BoardEdit, discardOnly: Boolean = false, onResolve: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        BoardText(if (edit.conflict) "Conflicting edit" else edit.issue ?: "Queued change", bold = true)
-        if (edit.issue != null) {
-            if (edit.conflict) BoardText(edit.issue)
+        val heading = when {
+            discardOnly -> "Change for the original board"
+            edit.conflict -> "Conflicting edit"
+            else -> edit.issue ?: "Queued change"
+        }
+        BoardText(heading, bold = true)
+        if (edit.issue != null || discardOnly) {
+            if (discardOnly) BoardText("Discard this change or reconnect to the original board.")
+            else if (edit.conflict && edit.issue != null) BoardText(edit.issue)
             for (key in edit.fields.keys().asSequence().sorted()) {
                 val label = fieldLabel(key)
                 BoardText("Phone $label: ${edit.fields.displayField(key)}")
@@ -302,7 +314,7 @@ private fun PendingBoardEdit(edit: BoardEdit, onResolve: (Boolean) -> Unit) {
             }
             Row {
                 TextButton(onClick = { onResolve(false) }) { Text("Discard change") }
-                if (!edit.conflict || edit.current?.rev != null)
+                if (!discardOnly && (!edit.conflict || edit.current?.rev != null))
                     TextButton(onClick = { onResolve(true) }) { Text(if (edit.conflict) "Keep phone change" else "Retry change") }
             }
         } else {

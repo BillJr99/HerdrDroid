@@ -176,6 +176,23 @@ class BoardScreen2212UiTest {
         rule.runOnIdle { assertEquals(listOf(Triple("one", conflict.token, true)), resolved) }
     }
 
+    @Test fun replacedStoreShowsDiscardForAnOrdinaryQueuedEditOnTheList() {
+        val current = card("item", "Original card", "doing").withRev("a")
+        val edit = BoardEdit("queued-edit", BoardEditKind.Note, current.id, null,
+            JSONObject().put("text", "Queued note"))
+        val resolved = mutableListOf<Triple<String, String, Boolean>>()
+        rule.setContent {
+            DetailBoard(boardWith(current).copy(edits = listOf(edit), replaced = true), onDetail = { _, _ -> null },
+                onResolve = { server, token, keep -> resolved += Triple(server, token, keep) })
+        }
+        rule.onNodeWithText("Change for the original board").assertExists()
+        rule.onNodeWithText("Keep phone change").assertDoesNotExist()
+        rule.onNodeWithText("Retry change").assertDoesNotExist()
+        rule.onNodeWithText("New card").assertDoesNotExist()
+        rule.onNodeWithText("Discard change").performClick()
+        rule.runOnIdle { assertEquals(listOf(Triple("one", edit.token, false)), resolved) }
+    }
+
     @Composable
     private fun DetailBoard(
         board: BoardServer,

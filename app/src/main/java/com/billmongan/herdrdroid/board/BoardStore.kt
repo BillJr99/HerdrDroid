@@ -40,15 +40,17 @@ internal data class BoardServer(
     val loaded: Boolean = false,
     val lastSync: Long? = null,
     val available: Boolean = true,
+    val replaced: Boolean = false,
 ) {
     fun json() = JSONObject().put("store", storeId).put("rev", rev)
-        .put("loaded", loaded).put("lastSync", lastSync).put("available", available)
+        .put("loaded", loaded).put("lastSync", lastSync).put("available", available).put("replaced", replaced)
         .put("cards", JSONArray(cards.values.map { it.data })).put("edits", JSONArray(edits.map { it.json() }))
 
     companion object {
         fun parse(o: JSONObject) = BoardServer(o.getString("store"), o.string("rev"),
             o.objects("cards").map(::BoardCard).associateBy(BoardCard::id), o.objects("edits").map(BoardEdit::parse),
-            o.optBoolean("loaded"), (o.opt("lastSync") as? Number)?.toLong(), o.optBoolean("available", true))
+            o.optBoolean("loaded"), (o.opt("lastSync") as? Number)?.toLong(), o.optBoolean("available", true),
+            o.optBoolean("replaced"))
     }
 }
 
@@ -70,11 +72,18 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
             set(server, BoardServer(storeId))
             return true
         }
-        if (current.storeId == storeId && !current.available) set(server, current.copy(available = true))
-        return current.storeId == storeId
+        if (current.storeId != storeId) {
+            markReplaced(server)
+            return false
+        }
+        if (!current.available || current.replaced) set(server, current.copy(available = true, replaced = false))
+        return true
     }
 
     fun markUnavailable(server: String) = update(server) { it.copy(available = false) }
+
+    /** Preserve the operation and its conflict information in case its original store reconnects. */
+    fun markReplaced(server: String) = update(server) { it.copy(available = true, replaced = true) }
 
     fun markSynced(server: String, millis: Long) = update(server) { it.copy(lastSync = millis) }
 
@@ -101,6 +110,7 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
         check(server in mutable.value)
         val token = UUID.randomUUID().toString()
         update(server) {
+            check(!it.replaced) { "The server's board was replaced." }
             it.copy(edits = orderForReplay(it.edits + BoardEdit(token, kind, id, rev, JSONObject(fields.toString()))))
         }
         return token
@@ -134,7 +144,7 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
         update(server) { it.copy(edits = orderForReplay(it.edits)) }
         val initial = mutable.value[server] ?: return
         for (token in initial.edits.map(BoardEdit::token)) {
-            val board = mutable.value[server]?.takeIf { it.storeId == initial.storeId } ?: return
+            val board = mutable.value[server]?.takeIf { it.storeId == initial.storeId && !it.replaced } ?: return
             val edit = board.edits.firstOrNull { it.token == token && it.issue == null } ?: continue
             if (edit.id != null && board.edits.takeWhile { it.token != token }.any { it.id == edit.id }) continue
             if (!canContinue()) return
@@ -174,7 +184,9 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
 
     fun resolve(server: String, token: String, keepPhone: Boolean) = update(server) { board ->
         board.copy(edits = board.edits.mapNotNull { edit ->
-            if (edit.token != token || edit.issue == null) edit
+            if (edit.token != token) edit
+            else if (board.replaced) edit.takeIf { keepPhone }
+            else if (edit.issue == null) edit
             else if (!keepPhone) null
             else if (edit.conflict && edit.current?.rev == null) edit
             else edit.copy(token = UUID.randomUUID().toString(), rev = edit.current?.rev ?: edit.rev,

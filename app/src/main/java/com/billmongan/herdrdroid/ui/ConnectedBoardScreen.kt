@@ -21,7 +21,10 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
             state[server.id]?.lastSync, vm.boardErrors[server.id],
         )
     }
+    val renderedBoardState = state
     fun edit(server: String, change: () -> Unit) {
+        val renderedStore = renderedBoardState[server]?.storeId ?: return
+        if (store.state.value[server]?.storeId != renderedStore) return
         runCatching(change).onSuccess { vm.replayBoardEdits(server) }.onFailure { vm.boardEditFailed() }
     }
     BoardScreen(
