@@ -111,6 +111,14 @@ class NativeQuestionLane32212Test {
         assertNull(hermesClassicClarify("$altered\n❯ another prompt"))
     }
 
+    @Test fun hermesNarrowTypingKeepsOnlyTheQuestionInTheHeading() {
+        val viewport = screen("hermes", "0.23.3-clarify", "clarify-free-60.txt")
+        val card = checkNotNull(detectPrompt(viewport, false, "hermes"))
+        assertTrue(card.hermesTypedClarify)
+        assertEquals("What name should I give the test file?", card.question)
+        assertEquals(listOf(card.question), card.region)
+    }
+
     @Test fun hermesGivesEmptyTypingEditorsAnAnswerCardAndKeepsOtherAtBothWidths() {
         for (name in listOf("clarify-free-134.txt", "clarify-free-60.txt", "clarify-other-134.txt")) {
             val raw = screen("hermes", "0.23.3-clarify", name)
