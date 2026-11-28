@@ -1,8 +1,13 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -134,6 +139,47 @@ class BoardScreen2210UiTest {
         }
         rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
         rule.runOnIdle { assertEquals(listOf(listOf("one", "two")), rounds) }
+    }
+
+    @Test fun legacyPhoneDefaultDoesNotDisablePullAfterUpgrade() {
+        val rounds = mutableListOf<List<String>>()
+        // The old screen restored an absent server ID followed by a saved false for "all tabs".
+        // Restore that Boolean at its former slot, leaving the new keyed selection untouched.
+        val legacy = object : SaveableStateRegistry by SaveableStateRegistry(null, { true }) {
+            private var slot = 0
+            override fun consumeRestored(key: String): Any? =
+                mutableStateOf(false).takeIf { ++slot == 2 }
+        }
+        rule.setContent {
+            CompositionLocalProvider(LocalSaveableStateRegistry provides legacy) {
+                BoardScreen(
+                    state = BoardState(),
+                    servers = listOf(BoardSource("one", "First")),
+                    onMenu = {}, onBack = {}, onRefresh = {}, onSync = { rounds += it }, onRetry = {},
+                    onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> },
+                    onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
+                )
+            }
+        }
+        rule.onNodeWithTag("board-tab-all").assertIsSelected()
+        rule.onNodeWithTag("board-cards").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(listOf(listOf("one")), rounds) }
+    }
+
+    @Test fun deliberatePhoneOnlySelectionSurvivesStateRestoration() {
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            BoardScreen(
+                state = BoardState(),
+                servers = listOf(BoardSource("one", "First")),
+                onMenu = {}, onBack = {}, onRefresh = {}, onSync = {}, onRetry = {},
+                onSave = { _, _, _ -> }, onAddNote = { _, _, _ -> },
+                onResolve = { _, _, _, _ -> }, onResolveDuplicate = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithTag("board-tab-phone").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("board-tab-phone").assertIsSelected()
     }
 
     @Test fun pullSyncScopesToTheSelectedServerOrAll() {
