@@ -1,7 +1,11 @@
 package com.billmongan.herdrdroid.hermes
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val BRIDGE_STATUS = "plugin.herdr-bridge.status"
@@ -30,6 +34,7 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
     } catch (_: TimeoutCancellationException) {
         null
     } catch (c: CancellationException) {
+        removeUnsentMark(target.connection, mark)
         throw c
     } catch (e: HermesError) {
         if (e.code != null || e.errorKind != null) false else null
@@ -40,8 +45,14 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
         if (marked != false) unmarkHermesNativePrompt(target.connection, mark)
         return HermesNativePromptStatus.REFUSED
     }
+    try {
+        currentCoroutineContext().ensureActive()
+    } catch (c: CancellationException) {
+        removeUnsentMark(target.connection, mark)
+        throw c
+    }
     if (!current()) {
-        unmarkHermesNativePrompt(target.connection, mark)
+        removeUnsentMark(target.connection, mark)
         return HermesNativePromptStatus.ANSWERED_ELSEWHERE
     }
     val params = JSONObject().put("session_id", target.sessionId)
@@ -75,6 +86,9 @@ internal suspend fun HermesGatewayPort.answerHermesNativePrompt(
     }
     return result
 }
+
+private suspend fun HermesGatewayPort.removeUnsentMark(connection: Any, params: JSONObject) =
+    withContext(NonCancellable) { unmarkHermesNativePrompt(connection, params) }
 
 private suspend fun HermesGatewayPort.unmarkHermesNativePrompt(connection: Any, params: JSONObject) {
     try {
