@@ -13,7 +13,12 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.TextItem
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,10 +68,31 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.single().contains("session-a"))
     }
 
+    @Test fun aFollowAppliesOnTheInjectedDispatcher() = fixture {
+        var checks = 0
+        vm.transcriptApplyDispatcher = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext): Boolean {
+                checks++
+                return false
+            }
+            override fun dispatch(context: CoroutineContext, block: Runnable) = error("a follow must not hop threads")
+        }
+        assertTrue(vm.followTranscript("p1"))
+        assertTrue(checks > 0)
+        assertEquals(listOf("Kept"), texts())
+    }
+
+    @Test fun aFollowThatNeverEndsIsCutOff() = fixture {
+        blockFollow = true
+        vm.transcriptFollowBoundMs = 1_000L
+        assertFalse(vm.followTranscript("p1"))
+        assertEquals(emptyList<String>(), texts())
+    }
+
     private fun fixture(test: suspend Fixture.() -> Unit) {
         val f = Fixture()
         try {
-            runBlocking { f.test() }
+            runBlocking { withTimeout(15_000) { f.test() } }
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
@@ -79,6 +105,7 @@ class HermesLogRead2212VmTest {
         val commands = mutableListOf<String>()
         var lines = listOf("Kept")
         var during: () -> Unit = {}
+        var blockFollow = false
         private var ranDuring = false
 
         init {
@@ -90,6 +117,8 @@ class HermesLogRead2212VmTest {
             setPanes("session-a")
             vm.screen = Screen.Agent("p1")
             field("transcriptPane").set(vm, "p1")
+            vm.transcriptApplyDispatcher = Dispatchers.Unconfined
+            vm.transcriptFollowBoundMs = 3_000L
         }
 
         fun setPanes(sessionId: String) {
@@ -121,6 +150,7 @@ class HermesLogRead2212VmTest {
 
         override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int {
             note(command)
+            if (blockFollow) suspendCancellableCoroutine<Unit> { }
             lines.forEachIndexed { index, text ->
                 if (index == 1) during()
                 onLine(readJson(text))

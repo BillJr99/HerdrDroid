@@ -234,18 +234,24 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         vm.resetTranscript(paneId)
         var tick = 0
         var streamFailures = 0
-        while (true) {
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val followStarted = vm.transcriptClock()
+            var followed = false
             if (!liveNow && vm.inFront && vm.hasTranscriptReader(paneId)) {
                 // Once the log is found, stream it (replies show within about a third of a
                 // second); if streaming doesn't work here, poll every 1.5 seconds instead.
+                // A follow that returns at once waits out the same gap, so a dead stream cannot spin.
                 if (vm.transcriptState == TranscriptMode.ON && streamFailures < 3) {
-                    if (vm.followTranscript(paneId)) { streamFailures = 0; continue } else streamFailures++
+                    followed = vm.followTranscript(paneId)
+                    if (followed) streamFailures = 0 else streamFailures++
                 }
                 // 2.2.2: and at once while the view waits for this visit's answer (an agent that started mid-visit).
-                if (vm.transcriptState != TranscriptMode.OFF || tick % 10 == 0 || !vm.screenViewReady(paneId)) vm.readTranscript(paneId)
+                if (!followed && (vm.transcriptState != TranscriptMode.OFF || tick % 10 == 0 || !vm.screenViewReady(paneId)))
+                    vm.readTranscript(paneId)
             }
             tick++
-            kotlinx.coroutines.delay(1_500)
+            val ran = vm.transcriptClock() - followStarted
+            kotlinx.coroutines.delay(if (followed && ran >= 1_500L) 0 else 1_500L)
         }
     }
     LaunchedEffect(pane?.sessionId, vm.liveSession(paneId)?.sid) {
@@ -1240,10 +1246,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 menu.sessions = null
                 return@LaunchedEffect
             }
-            do {
-                if (!menu.picking) menu.refresh { vm.resumableSessions(paneId) }
-                if (hermesMenu) kotlinx.coroutines.delay(5_000)
-            } while (hermesMenu)
+            pollSessionList(keepPolling = hermesMenu, picking = { menu.picking }) {
+                menu.refresh { vm.resumableSessions(paneId) }
+            }
         }
         val liveNow = vm.liveSession(paneId)
         val pendingNow = if (hermesMenu) vm.hermesPendingSession(paneId) else null

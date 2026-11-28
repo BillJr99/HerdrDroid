@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.HermesSessionGone
 import com.billmongan.herdrdroid.herdr.PastSession
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 /**
@@ -25,6 +26,27 @@ internal data class SessionMenuIdentity(
 @Composable
 internal fun rememberSessionMenu(identity: SessionMenuIdentity): SessionMenuModel =
     remember(identity) { SessionMenuModel() }
+
+/** How long an open Hermes Sessions dialog waits between list reads. Tests shorten it. */
+internal var hermesSessionPollMs = 5_000L
+
+/**
+ * Reads the session list once. When [keepPolling] is set, reads it again after each [pollMs]
+ * until the caller is cancelled. Cancellation ends the wait; the loop does not sleep on its own clock.
+ */
+internal suspend fun pollSessionList(
+    keepPolling: Boolean,
+    picking: () -> Boolean,
+    pollMs: Long = hermesSessionPollMs,
+    refresh: suspend () -> Unit,
+) {
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        if (!picking()) refresh()
+        if (!keepPolling) return
+        delay(pollMs)
+    }
+}
 
 /** The Sessions dialog's list, and the error from the last tap, for one [SessionMenuIdentity]. */
 internal class SessionMenuModel {

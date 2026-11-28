@@ -45,8 +45,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.UserItem
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -3724,33 +3728,56 @@ class AppViewModel internal constructor(
     }
 
     /**
+     * Where a followed log line is applied. Immediate, so a caller already on the main thread
+     * (a test, or the open chat) is not parked waiting for that same thread. Tests replace it.
+     */
+    internal var transcriptApplyDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+
+    /** Clock for a follow's "ended at once" check. Tests move it; the app uses the wall clock. */
+    internal var transcriptClock: () -> Long = { System.currentTimeMillis() }
+
+    /** A follow that is still open after this is stopped, and the chat polls instead. */
+    internal var transcriptFollowBoundMs = 150_000L
+
+    /**
      * Streams the open pane's log for up to two minutes (the reader's follow mode), applying each
      * change as it arrives. Only while the app is in front. True when a stream ran; false when it
-     * couldn't start, so the caller polls instead.
+     * couldn't start, so the caller polls instead. The stream is cancelled when this coroutine is,
+     * and [transcriptFollowBoundMs] stops one that never ends.
      */
     suspend fun followTranscript(paneId: String): Boolean {
         val p = pane(paneId) ?: return false
         val h = herdr ?: return false
         val visit = paneVisit
         if (!foreground || link != Link.CONNECTED || transcriptPane != paneId || (screen as? Screen.Agent)?.paneId != paneId) return false
-        val started = System.currentTimeMillis()
+        val started = transcriptClock()
         var got = false
         val reading = paneForLogRead(p)
-        val ok = runCatching {
-            h.followTranscript(reading, transcriptCursor, transcriptScript, 120) { r ->
-                withContext(Dispatchers.Main) {
-                    // Switched away: end this stream now rather than let it run on for minutes.
-                    if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
-                        (screen as? Screen.Agent)?.paneId != paneId ||
-                        p.agent == "hermes" && (pane(paneId)?.let { paneForLogRead(it).sessionId != reading.sessionId } != false))
-                        throw kotlinx.coroutines.CancellationException("switched agents or sessions")
-                    got = true
-                    applyTranscript(paneId, r)
+        val ok = try {
+            withTimeout(transcriptFollowBoundMs) {
+                h.followTranscript(reading, transcriptCursor, transcriptScript, 120) { r ->
+                    withContext(transcriptApplyDispatcher) {
+                        ensureActive()
+                        // Switched away: end this stream now rather than let it run on for minutes.
+                        if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
+                            (screen as? Screen.Agent)?.paneId != paneId ||
+                            p.agent == "hermes" && (pane(paneId)?.let { paneForLogRead(it).sessionId != reading.sessionId } != false))
+                            throw kotlinx.coroutines.CancellationException("switched agents or sessions")
+                        got = true
+                        applyTranscript(paneId, r)
+                    }
                 }
             }
-        }.isSuccess
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The session changed, or the bound fired. Leaving the screen still cancels the caller.
+            if (e is TimeoutCancellationException || e.message == "switched agents or sessions") false
+            else throw e
+        } catch (_: Exception) {
+            false
+        }
         // A stream that ended at once without any read didn't work here; poll instead.
-        return ok && (got || System.currentTimeMillis() - started > 5_000)
+        return ok && (got || transcriptClock() - started > 5_000)
     }
 
     private fun applyTranscript(paneId: String, r: com.billmongan.herdrdroid.transcript.TranscriptRead) {
