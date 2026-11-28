@@ -267,9 +267,8 @@ def replay(source, store, head, rev, log, timezone):
                 if fresh != parsed or not parity(store, imported, fresh, len(log)):
                     raise ImportFailure("Imported history failed source HEAD parity verification.")
                 git(store, "read-tree", "-u", "-m", imported)
-                git(store, "update-ref", "--stdin", data=(
-                    f"create {head} {imported}\ndelete {IMPORT_REF} {imported}\n".encode()
-                ))
+                # Keep the replay ref as an audit pointer to the verified import.
+                git(store, "update-ref", "--stdin", data=f"create {head} {imported}\n".encode())
             finally:
                 # EOF releases both pipe-backed Git helpers on success or failure.
                 writer.stdin.close()
