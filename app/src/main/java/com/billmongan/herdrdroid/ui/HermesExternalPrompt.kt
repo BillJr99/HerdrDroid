@@ -70,7 +70,7 @@ internal fun ExternalHermesApproval(
             title = { Text(if (choice == "always") "Always allow this approval?" else "Allow for this session?") },
             text = {
                 Text(if (choice == "always") {
-                    "This grants standing approval. Hermes may run matching commands in future sessions without asking again."
+                    "This adds matching commands to Hermes's permanent allowlist. Hermes may run them in future sessions without asking again."
                 } else {
                     "Hermes may run matching commands again in this session without asking."
                 })
