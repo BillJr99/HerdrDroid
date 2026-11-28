@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /** Native footers that can wake the status watcher when Herdr misses an open dialog. */
-internal fun extraScreenWakeRegex(agent: String?): String? = when (agent) {
+internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::canonicalAgent)) {
     "grok" -> """(?im)(?:a:approve(?:\s*[│|]\s*q:quit plan(?:\s*[│|].*)?)?\s*$|Yes, proceed\s+y\s*$)"""
     "agy" -> """(?im)(?:Allow access to this file\?|needs approval for|has a question)"""
     "kiro" -> """(?im)^\s*(?:❯\s*)?Trust, continue\s*$"""
@@ -19,7 +19,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
     val lower = rows.takeLast(22)
     val text = lower.joinToString(" ")
     val last = lower.lastOrNull { it.isNotBlank() }.orEmpty().trim()
-    return when (agent) {
+    return when (agent?.let(::canonicalAgent)) {
         "grok" -> when {
             GROK_PLAN.matches(last) &&
                 lower.any { it.trim() == "◆ Waiting for plan approval" } &&
@@ -32,12 +32,17 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
                 "a folder trust dialog is open"
             else -> null
         }
-        "agy" -> agyFileAccess(screen)?.let { "a file access approval is open" }
-            ?: agyClippedShellCommand(screen)?.let { "a shell approval is open" }
+        "agy" -> when {
+            agySubagentApproval(screen) != null -> "a subagent approval is open"
+            agySubagentQuestion(screen) != null -> "a subagent question needs attention"
+            agyFileAccess(screen) != null -> "a file access approval is open"
+            agyClippedShellCommand(screen) != null -> "a shell approval is open"
+            else -> null
+        }
         "kiro" -> "a workspace trust dialog is open".takeIf { hasCurrentKiroTrust(lower) }
         "copilot" -> "a hook permission dialog is open".takeIf {
             rows.any { it.contains("Hook permission request") } && "Do you want to allow this tool call?" in text &&
-                "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = agent) != null
+                "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = "copilot") != null
         }
         "pi" -> "a command approval is open".takeIf {
             "Run this shell command?" in text && "escape/ctrl+c cancel" in text &&
@@ -50,7 +55,10 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
 /** OpenCode's clipped form can lose its footer at the bottom edge of a short viewport. */
 internal fun hasOpenCodeClippedForm(screen: String): Boolean {
     val rows = stripAnsi(screen).trimEnd().lines().takeLast(28)
-    val body = rows.takeLastWhile { it.trimStart().startsWith("┃") }.map { it.trimStart().removePrefix("┃").trim() }
+    val tail = rows.lastOrNull()
+    val frame = if (tail != null && tail.none { it in "┃│" } && OPENCODE_COMMANDS.containsMatchIn(tail))
+        rows.dropLast(1).dropLastWhile(String::isBlank) else rows
+    val body = frame.takeLastWhile { it.trimStart().startsWith("┃") }.map { it.trimStart().removePrefix("┃").trim() }
     return body.any { it == "Questions" } && body.any { OPENCODE_TAB.matches(it) } &&
         body.any { OPENCODE_CHOICE.matches(it) } && body.none { it.contains("esc dismiss") } &&
         body.lastOrNull().orEmpty().isBlank()
@@ -68,9 +76,9 @@ private fun hasCurrentKiroTrust(rows: List<String>): Boolean {
 
 private val GROK_PLAN = Regex("""c:comment\s*[│|]\s*y:copy plan\s*[│|]\s*a:approve(?:\s*[│|]\s*q:quit plan(?:\s*[│|].*)?)?""")
 private val GROK_TRUST_YES = Regex("""Yes, proceed\s+y""")
-private val GROK_BUILD = Regex("""Grok Build\s+\S+\s+\[stable]""")
+private val GROK_BUILD = Regex("""Grok Build\s+\S+\s+\[[A-Za-z0-9][A-Za-z0-9._-]*]""")
 private val GROK_TRUST_NO = Regex("""No, quit\s+n""")
-private val KIRO_TRUST_FOOTER = Regex("""esc to exit · ↑↓ to navigate · ↵ to select""")
+private val KIRO_TRUST_FOOTER = Regex("""esc (?:to )?exit · ↑↓ (?:to )?navigate · ↵ (?:to )?select""")
 private val KIRO_TRUST_PATH_FRAGMENT = Regex("""[A-Za-z0-9_./~%+\-]+""")
 private val KIRO_TRUST_YES = Regex("""(?:❯\s*)?Trust, continue""")
 private val KIRO_TRUST_NO = Regex("""(?:❯\s*)?Don't trust, exit""")

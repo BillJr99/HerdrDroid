@@ -3300,13 +3300,6 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             tail == null -> null
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "vibe" -> detectVibeRelease(tail)?.let { "a release dialog is open" }
-            p.agent == "agy" -> when {
-                agySubagentApproval(tail) != null -> "a subagent approval is open"
-                agySubagentQuestion(tail) != null -> "a subagent question needs attention"
-                agyFileAccess(tail) != null -> "a file access approval is open"
-                agyClippedShellCommand(tail) != null -> "a shell approval is open"
-                else -> null
-            }
             isOpenCode(p.agent) -> openCodeNeedsYouReason(tail)
             else -> extraScreenNeedsYouReason(tail, p.agent)
         }
@@ -3763,7 +3756,7 @@ internal fun openCodeBackgroundDrawer(agent: String?, screen: String): Boolean {
         rows.dropLast(1).any(OPENCODE_DRAWER_TABS::containsMatchIn)
 }
 
-private val OPENCODE_COMMANDS = Regex("""\bctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
+internal val OPENCODE_COMMANDS = Regex("""\bctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
 private val OPENCODE_MODE = Regex("""^[┃│]\s+(Build|Plan)(?:\s+·)?\s+[^┃│]+[┃│]?.*$""")
 private val OPENCODE_EMPTY_HINT = Regex("""^\s*[┃│]\s+Ask anything(?:\.\.\.|…)\s*(?:[┃│].*)?$""")
 private val OPENCODE_SLASH_QUERY = Regex("""^/[\w.-]*$""")
