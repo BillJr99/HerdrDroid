@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.hermes.Ask
+import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
+import com.billmongan.herdrdroid.hermes.HermesNativePromptStatus
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.HermesPhase
 import com.billmongan.herdrdroid.hermes.HermesSession
@@ -226,6 +229,26 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                             }
                         }
                     }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        chat.externalPrompts.forEach { prompt ->
+                            key(prompt.target) {
+                                val status = chat.nativePromptStatus(prompt.target)
+                                val enabled = status == null || status == HermesNativePromptStatus.REFUSED
+                                when (prompt.kind) {
+                                    HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
+                                        prompt.title, prompt.command, prompt.description, prompt.choices, enabled, status?.displayText(),
+                                    ) { choice, confirmed -> chat.nativePromptAnswer(prompt.target, choice, confirmed) }
+                                    HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
+                                        prompt.title, prompt.description, prompt.choices, prompt.multiSelect, enabled, status?.displayText(),
+                                    ) { response -> chat.nativePromptAnswer(prompt.target, response) }
+                                }
+                            }
+                        }
+                        if (chat.externalPrompts.isEmpty()) {
+                            chat.latestNativePromptStatus?.let { Text(it.displayText(), color = Palette.Muted) }
+                        }
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -274,6 +297,14 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             )
         }
     }
+}
+
+private fun HermesNativePromptStatus.displayText() = when (this) {
+    HermesNativePromptStatus.SENDING -> "Sending answer…"
+    HermesNativePromptStatus.ANSWERED -> "Answer confirmed"
+    HermesNativePromptStatus.ANSWERED_ELSEWHERE -> "Answered elsewhere"
+    HermesNativePromptStatus.NOT_CONFIRMED -> "Answer not confirmed. Check the original conversation."
+    HermesNativePromptStatus.REFUSED -> "Hermes refused the answer."
 }
 
 private fun approvalLabel(c: String) = when (c) {
