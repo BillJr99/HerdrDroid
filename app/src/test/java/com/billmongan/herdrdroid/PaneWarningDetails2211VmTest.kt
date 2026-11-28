@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -67,6 +68,40 @@ class PaneWarningDetails2211VmTest {
         assertEquals(1, vm.warningFor(pane))
         vm.openPaneWarnings(pane.id)
         assertEquals(next, vm.paneWarningReview!!.warnings.single().text)
+    }
+
+    @Test
+    fun refreshKeepsDismissedVisibleWarningWhenAnotherWarningDisappears() = fixture {
+        useClaude()
+        val login = "⚠ Your login expires in 2 days · run /login to renew"
+        val hook = "⎿ SessionStart:startup hook failed"
+        seedCount(2, listOf(login, hook))
+        vm.openPaneWarnings(pane.id)
+        vm.dismissPaneWarning(pane.id, login)
+
+        refreshViewport(login)
+        assertEquals(1, vm.rawWarningFor(pane))
+        assertNull(vm.warningFor(pane))
+        vm.openPaneWarnings(pane.id)
+        assertTrue(vm.paneWarningReview!!.warnings.isEmpty())
+    }
+
+    @Test
+    fun nativeWarningActionDoesNotReplaceAnActiveWarningJob() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        val active = Job()
+        try {
+            warningJob(active)
+            var submitted = false
+            vm.runPaneWarningAction(pane.id, warning) { _, _ -> submitted = true; true }
+            assertFalse(submitted)
+            assertTrue(active.isActive)
+        } finally {
+            active.cancel()
+        }
     }
 
     @Test
@@ -164,9 +199,30 @@ class PaneWarningDetails2211VmTest {
             state("warningBatch", nested("WarningBatch", server.id, client, connection, mapOf(pane.id to reading)))
         }
 
+        private var viewport: String? = null
+
+        fun refreshViewport(text: String) {
+            viewport = text
+            field("lastWarningRefreshAt").set(vm, null)
+            AppViewModel::class.java.getDeclaredMethod("refreshWarnings", String::class.java, Herdr::class.java, Collection::class.java)
+                .apply { isAccessible = true }.invoke(vm, server.id, client, listOf(pane))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun warningJob(job: Job) = field("warningPanelRead").set(vm, job)
+
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
-            error("Unexpected command")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            val text = checkNotNull(viewport) { "Unexpected command" }
+            val data = when {
+                "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",
+                    "tab_id":"tab","agent":"${pane.agent}","agent_status":"idle","cwd":".","terminal_id":"${pane.terminalId}",
+                    "scroll":{"offset_from_bottom":0}}}}"""
+                "'pane' 'read'" in command -> text
+                else -> error("Unexpected command: $command")
+            }
+            return ExecResult(0, data, "")
+        }
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
 
