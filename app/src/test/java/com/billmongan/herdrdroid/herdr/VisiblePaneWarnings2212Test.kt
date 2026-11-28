@@ -21,6 +21,33 @@ class VisiblePaneWarnings2212Test {
         }
     }
 
+    @Test fun realClaudeHookWarningKeepsItsNonBreakingSpace() {
+        val screen = capture2212("claude-warnings-captured-134")
+        assertTrue(screen.contains("⎿ \u00a0SessionStart:startup hook failed"))
+        val warnings = visiblePaneWarnings("claude", screen)
+        assertEquals(2, warnings.size)
+        assertEquals("Review hooks", paneWarningGuidance("claude", warnings.last())?.label)
+        assertEquals("/hooks", paneWarningCommand("claude", warnings.last()))
+    }
+
+    @Test fun claudeLoginSupportsMinutesAndThreeScreenRows() {
+        for ((quantity, unit) in listOf(1 to "minute", 15 to "minutes")) {
+            val warning = "⚠ Your login expires in $quantity $unit · run /login to renew"
+            val screen = "⚠ Your login expires in\n $quantity $unit · run\n /login to renew"
+            assertEquals(listOf(warning), visiblePaneWarnings("claude", screen))
+            assertEquals("/login", paneWarningCommand("claude", warning))
+            assertTrue(visiblePaneWarnings("claude", screen.replace(" · run\n", " · run\n\n")).isEmpty())
+        }
+    }
+
+    @Test fun museUsageKeepsTheResetTimeAcrossThreeScreenRows() {
+        val screen = "⚠ Usage exhausted (last reported) ·\n 5h: 0% left · resets\n 12:59 PM · /usage"
+        val expected = "⚠ Usage exhausted (last reported) · 5h: 0% left · resets 12:59 PM · /usage"
+        assertEquals(listOf(expected), visiblePaneWarnings("muse", screen))
+        assertEquals("/usage", paneWarningCommand("muse", expected))
+        assertTrue(visiblePaneWarnings("muse", screen.replace(" resets\n", " resets\n\n")).isEmpty())
+    }
+
     @Test fun claudeLoginOnlyUsesItsCurrentWarningAndVerifiedEmptyComposer() {
         val screen = capture2212("claude-warnings-134")
         val warning = visiblePaneWarnings("claude", screen).first()
@@ -56,6 +83,18 @@ class VisiblePaneWarnings2212Test {
         assertEquals(1, paneWarningCount("vibe", screen.replace("99%", "95%")))
         assertNull(paneWarningCount("vibe", screen.replace("99%", "94%")))
         assertNull(paneWarningCount("vibe", screen + "\n unrelated output"))
+    }
+
+    @Test fun vibeRecognizesItsFullStartupAtBothWidths() {
+        for (width in listOf("134", "60")) {
+            val screen = capture2212("vibe-startup-captured-$width")
+            assertTrue(screen.contains("Mistral Vibe v3.1.5"))
+            assertTrue(screen.contains("Vibe Pro plan"))
+            assertEquals(listOf("Vibe usage: 99%."), visiblePaneWarnings("vibe", screen))
+            assertEquals(1, paneWarningCount("vibe", screen.replace("99%", "95%")))
+            assertNull(paneWarningCount("vibe", screen.replace("99%", "94%")))
+            assertNull(paneWarningCount("vibe", screen + "\nNew output"))
+        }
     }
 
     @Test fun hermesUsesReadOnlyUpdateGuidanceAtThreeSizes() {
