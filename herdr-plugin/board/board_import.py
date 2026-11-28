@@ -116,6 +116,45 @@ def source_tree(repo, rev):
     return files
 
 
+
+def changed_cards(repo, commits):
+    """Read every linear-commit delta in one Git process."""
+    if not commits:
+        return {}
+    raw = git(repo, "diff-tree", "--stdin", "--raw", "-r", "--no-abbrev", "--no-renames", "-z",
+              "--root", "--", "cards/", bare=True, data=b"\n".join(commits) + b"\n")
+    deltas = {}
+    revision = None
+    records = iter(raw.split(b"\0"))
+    for record in records:
+        if not record:
+            continue
+        if not record.startswith(b":"):
+            revision = record
+            deltas[revision] = {}
+            continue
+        path = next(records).decode("utf-8")
+        match = CARD_PATH.fullmatch(path)
+        if not match:
+            continue
+        _, mode, _, blob, status = record.split()
+        if status != b"D" and mode not in {b"100644", b"100755"}:
+            raise ImportFailure("A legacy card is not a regular file.")
+        deltas[revision][match[1]] = None if status == b"D" else blob
+    return deltas
+
+
+def ordered_history(source, revision):
+    log = git(source, "log", "--topo-order", "--reverse",
+              "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%aI%x00%cn%x00%ce%x00%ct%x00%cI%x00%s",
+              revision, bare=True)
+    return [row.split(b"\0", 10) for row in log.split(b"\n") if row]
+
+
+def zone_suffix(iso):
+    return iso[-6:].replace(b":", b"")
+
+
 def read_blob(process, oid):
     process.stdin.write(oid + b"\n")
     process.stdin.flush()
@@ -142,9 +181,7 @@ def import_history(source, store, timezone=None):
     if source == store or source.is_relative_to(store) or store.is_relative_to(source):
         raise ImportFailure("The legacy repository and new store must be separate.")
     rev = git(source, "rev-parse", "--verify", "HEAD^{commit}", bare=True).decode().strip()
-    log = git(source, "log", "--topo-order", "--reverse",
-              "--format=%H%x00%an%x00%ae%x00%at%x00%ai%x00%cn%x00%ce%x00%ct%x00%ci%x00%s",
-              rev, bare=True).splitlines()
+    log = ordered_history(source, rev)
     store.mkdir(parents=True, exist_ok=True)
     fd = os.open(store / ".board.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "rb+") as lock:
@@ -171,18 +208,36 @@ def replay(source, store, head, rev, log, timezone):
     old_files = {}
     parsed = {}
     fallback = {}
+    previous = b""
+    linear = []
+    for oid, parents, *_ in log:
+        if parents == previous:
+            linear.append(oid)
+        previous = oid
+    deltas = changed_cards(source, linear)
+    previous = b""
     with subprocess.Popen(["git", "--git-dir", str(source), "cat-file", "--batch"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as reader:
         with subprocess.Popen(["git", "-C", str(store), "fast-import", "--quiet"],
                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as writer:
             try:
-                for row in log:
-                    oid, an, ae, at, ai, cn, ce, ct, ci, subject = row.split(b"\0", 9)
-                    tree = source_tree(source, oid.decode("ascii"))
+                for oid, parents, an, ae, at, ai, cn, ce, ct, ci, subject in log:
+                    if parents == previous:
+                        tree = dict(old_files)
+                        for card_id, blob in deltas.get(oid, {}).items():
+                            if blob is None:
+                                tree.pop(card_id, None)
+                            else:
+                                tree[card_id] = blob
+                    else:
+                        # A non-linear history still replays every original snapshot in
+                        # topological order. Only the unusual steps need full tree reads.
+                        tree = source_tree(source, oid.decode("ascii"))
+                    previous = oid
                     stream = writer.stdin
                     stream.write(b"commit " + IMPORT_REF.encode() + b"\n")
-                    stream.write(b"author " + an + b" <" + ae + b"> " + at + b" " + ai.rsplit(b" ", 1)[1] + b"\n")
-                    stream.write(b"committer " + cn + b" <" + ce + b"> " + ct + b" " + ci.rsplit(b" ", 1)[1] + b"\n")
+                    stream.write(b"author " + an + b" <" + ae + b"> " + at + b" " + zone_suffix(ai) + b"\n")
+                    stream.write(b"committer " + cn + b" <" + ce + b"> " + ct + b" " + zone_suffix(ci) + b"\n")
                     stream.write(fast_data(subject + b"\n"))
                     for card_id in sorted(old_files.keys() - tree.keys()):
                         stream.write(f"D cards/{card_id}.json\n".encode())
