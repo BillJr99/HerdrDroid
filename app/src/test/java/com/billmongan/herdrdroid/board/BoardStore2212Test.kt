@@ -280,6 +280,25 @@ class BoardStore2212Test {
         assertEquals(second, store.state.value.getValue("one").edits.single().token)
     }
 
+    @Test fun savedDraftsKeepTheCardSelectedBeforeASameIdRefresh() {
+        val store = BoardStore()
+        store.connected("one", "store-one")
+        val first = BoardCard(card("Original", oldRev).put("incarnation", "original-card"))
+        store.snapshot("one", BoardSnapshot(oldRev, listOf(first)))
+        val draftCard = store.state.value.getValue("one").cards.getValue("item")
+        val replacement = BoardCard(card("Replacement", liveRev).put("incarnation", "replacement-card"))
+        store.changes("one", BoardChanges(liveRev, listOf(replacement), emptyList(), false, false))
+        assertEquals("replacement-card", store.state.value.getValue("one").cards.getValue("item").incarnation)
+
+        store.queueNote("one", draftCard, "Note started before refresh")
+        store.queueUpdate("one", draftCard, JSONObject().put("title", "Edit started before refresh"))
+
+        val edits = store.state.value.getValue("one").edits.associateBy(BoardEdit::kind)
+        assertEquals("original-card", edits.getValue(BoardEditKind.Note).incarnation)
+        assertEquals("original-card", edits.getValue(BoardEditKind.Update).incarnation)
+        assertEquals(oldRev, edits.getValue(BoardEditKind.Update).rev)
+    }
+
     @Test fun updateAndNoteRetainTheirCapturedIncarnationAcrossReplacementAndRestart() = runBlocking {
         for (kind in listOf(BoardEditKind.Update, BoardEditKind.Note)) {
             for (code in listOf("incarnation_required", "incarnation_mismatch")) {

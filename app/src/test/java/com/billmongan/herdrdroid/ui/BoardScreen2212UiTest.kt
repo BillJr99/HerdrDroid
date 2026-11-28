@@ -2,17 +2,12 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -198,39 +193,24 @@ class BoardScreen2212UiTest {
         rule.runOnIdle { assertEquals(listOf(Triple("one", edit.token, false)), resolved) }
     }
 
-    @Test fun sameIdReplacementDoesNotChangeTheCardOfAnOpenNoteOrEdit() {
+    @Test fun sameIdReplacementDoesNotShowTheEarlierCardsLoadedDetails() {
         val original = card("item", "Original", "doing").withRev("a").withIncarnation("original-card")
-        val replacement = card("item", "Replacement", "doing").withRev("b").withIncarnation("replacement-card")
-        val later = card("item", "Later", "doing").withRev("c").withIncarnation("later-card")
+        val replacement = card("item", "Replacement", "doing").withRev("a").withIncarnation("replacement-card")
+        val oldDetail = BoardCard(JSONObject(original.data.toString())
+            .put("notes", JSONArray().put(JSONObject().put("text", "Previous card note"))))
         val state = mutableStateOf(boardWith(original))
-        val noteTargets = mutableListOf<String>()
-        val editTargets = mutableListOf<String>()
         rule.setContent {
-            BoardScreen(
-                servers = listOf(BoardSource("one", "First")), state = mapOf("one" to state.value),
-                onMenu = {}, onBack = {}, onRefresh = {}, onDetail = { _, _ -> null },
-                onCreate = { _, _ -> }, onEdit = { _, target, _ -> editTargets += target.incarnation },
-                onNote = { _, target, _ -> noteTargets += target.incarnation }, onResolve = { _, _, _ -> },
-            )
+            DetailBoard(state.value, onDetail = { _, _ ->
+                if (state.value.cards.getValue("item").incarnation == original.incarnation)
+                    BoardDetail(oldDetail, emptyList(), emptyList())
+                else null
+            })
         }
-        rule.onNodeWithText("Original").performClick()
-        rule.onNodeWithText("Add note").performClick()
-        rule.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) {
-            it(AnnotatedString("Original note"))
-        }
+        rule.onNodeWithText(original.title).performClick()
+        rule.onNodeWithText("Previous card note").assertExists()
         rule.runOnIdle { state.value = boardWith(replacement) }
-        rule.onNodeWithText("Save").performClick()
-        rule.onNodeWithText("Replacement").assertExists()
-        rule.onNodeWithText("Edit card").performClick()
-        rule.onNode(hasText("Title") and hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) {
-            it(AnnotatedString("Replacement amended"))
-        }
-        rule.runOnIdle { state.value = boardWith(later) }
-        rule.onNodeWithText("Save").performClick()
-        rule.runOnIdle {
-            assertEquals(listOf("original-card"), noteTargets)
-            assertEquals(listOf("replacement-card"), editTargets)
-        }
+        rule.onNodeWithText(replacement.title).assertExists()
+        rule.onNodeWithText("Previous card note").assertDoesNotExist()
     }
 
     @Test fun anIncarnationConflictOnlyOffersDiscardEvenWhenTheNewCardHasARevision() {
