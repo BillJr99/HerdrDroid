@@ -703,6 +703,27 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun interfaceOneCannotMarkOrAnswerEvenWhenItAdvertisesTokens() = runBlocking {
+        val gateway = FakeGateway().apply {
+            prompts.put(approval("p", "printf sample"))
+            bridgeStatus = { readyBridge().put("interface", 1) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val prompt = chat.externalPrompts.single()
+            assertFalse(chat.nativePromptActionsAvailable)
+            chat.nativePromptAnswer(prompt.target, "deny")
+            assertTrue(gateway.answerMethods.isEmpty())
+            assertTrue(chat.send(checkNotNull(chat.replyTarget), "Ordinary reply"))
+            assertEquals("Ordinary reply", gateway.only("prompt.submit").getString("text"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun unexpectedMarkerAcknowledgementRemovesOnlyThisAttemptsToken() = runBlocking {
         val gateway = FakeGateway().apply {
             prompts.put(approval("p", "printf sample"))
@@ -881,7 +902,7 @@ class HermesExactReply2212Test {
     }
 
     private companion object {
-        fun readyBridge() = JSONObject().put("plugin", "herdr-bridge").put("interface", 1).put("outside_answers", true)
+        fun readyBridge() = JSONObject().put("plugin", "herdr-bridge").put("interface", 2).put("outside_answers", true)
             .put("mark_tokens", true)
 
         fun snapshot(id: String, prompts: JSONArray) = JSONObject().put("session_id", id)
