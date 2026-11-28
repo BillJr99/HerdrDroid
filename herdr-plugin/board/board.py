@@ -6,6 +6,7 @@ import contextlib
 import datetime
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -55,7 +56,7 @@ def string(value, maximum=MAX_TEXT):
 
 
 def now():
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    return datetime.datetime.now().astimezone().isoformat(timespec="microseconds")
 
 
 def checked_rev(value):
@@ -150,37 +151,91 @@ class Board:
         return result.stdout
 
     @contextlib.contextmanager
-    def locked(self):
+    def locked(self, *, write=False):
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with open(self.root / ".board.lock", "a+b", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            if not (self.root / ".git").exists():
-                self.git("init", "--quiet")
+            fcntl.flock(lock, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+            if self.needs_repair():
+                if not write:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                if not (self.root / ".git").is_dir():
+                    self.git("init", "--quiet")
+                identity = self.root / ".board-id"
+                if not identity.exists():
+                    atomic_write(identity, (uuid.uuid4().hex + "\n").encode())
+                if self.mirror_pending():
+                    self.repair_checkout()
             current = self.git("rev-parse", "--verify", "HEAD", optional=True)
             self.rev = current.decode().strip() if current else None
             yield
 
+    def mirror_pending(self):
+        marker = self.root / ".board-mirror"
+        return marker.exists() and marker.read_bytes() == b"pending\n"
+
+    def needs_repair(self):
+        return not (self.root / ".git").is_dir() or not (self.root / ".board-id").exists() or self.mirror_pending()
+
+    def repair_checkout(self):
+        if self.git("rev-parse", "--verify", "HEAD", optional=True):
+            self.git("read-tree", "--reset", "-u", "HEAD")
+        atomic_write(self.root / ".board-mirror", b"synced\n")
+
     def store_id(self):
-        path = self.root / ".board-id"
-        if not path.exists():
-            with open(path, "x", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as stream:
-                stream.write(uuid.uuid4().hex + "\n")
-        with open(path, opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW)) as stream:
+        with open(self.root / ".board-id", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW)) as stream:
             ident = stream.read(34).strip()
         if not re.fullmatch(r"[0-9a-f]{32}", ident):
             raise Failure("store_error", "Invalid board store identity.")
         return ident
+
+    def store_stamp(self):
+        base = self.root / ".git"
+        head = base / "HEAD"
+        paths = [self.root, self.root / ".board-id", head, base / "packed-refs", base / "reftable/tables.list"]
+        try:
+            symbolic = head.read_text().strip().removeprefix("ref: ")
+            if re.fullmatch(r"refs/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+", symbolic) and ".." not in symbolic:
+                paths.append(base / symbolic)
+        except FileNotFoundError:
+            pass
+        stamps = []
+        for path in paths:
+            try:
+                stat = path.stat()
+                stamps.append((stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size))
+            except FileNotFoundError:
+                stamps.append(None)
+        return tuple(stamps)
 
     @staticmethod
     def path(ident):
         return f"cards/{ident}.json"
 
     def blob(self, path, rev=None):
-        revision = self.rev if rev is None else rev
-        if not revision:
-            return None
-        raw = self.git("show", f"{revision}:{path}", optional=True)
-        return json.loads(raw) if raw is not None else None
+        return self.blobs([(rev or self.rev, path)])[0]
+
+    def blobs(self, locations):
+        if not locations or not any(revision for revision, _ in locations):
+            return [None] * len(locations)
+        requests = [f"{revision}:{path}".encode() for revision, path in locations if revision]
+        stream = io.BytesIO(self.git("cat-file", "--batch", data=b"\n".join(requests) + b"\n"))
+        result = []
+        for revision, _ in locations:
+            if revision is None:
+                result.append(None)
+                continue
+            fields = stream.readline().split()
+            if len(fields) == 2 and fields[1] == b"missing":
+                result.append(None)
+                continue
+            if len(fields) != 3 or fields[1] != b"blob":
+                raise Failure("store_error", "Could not read a Board card from Git.")
+            size = int(fields[2])
+            content = stream.read(size)
+            if len(content) != size or stream.read(1) != b"\n":
+                raise Failure("store_error", "Could not read a complete Board card.")
+            result.append(json.loads(content))
+        return result
 
     def card(self, ident, rev=None):
         path = self.path(ident)
@@ -200,11 +255,42 @@ class Board:
             if (match := CARD_FILE.fullmatch(name))
         ]
 
-    def live_card(self, ident):
-        current = self.card(ident)
-        if current is None:
-            raise Failure("not_found", "The card does not exist.")
-        return current
+    def card_snapshots(self, ids=None, *, include_removed=False, with_revs=True, since=None):
+        ids = self.card_ids() if ids is None else ids
+        if not self.rev:
+            return []
+        locations = {ident: (self.rev, self.path(ident)) for ident in ids}
+        revisions = {}
+        removed = set()
+        if with_revs and (ids or include_removed):
+            scope = f"{since}..{self.rev}" if since else self.rev
+            raw = self.git("log", "--format=%H", "--name-status", "--no-renames", scope, "--", "cards/")
+            active = set(ids)
+            commit = None
+            for row in raw.decode().splitlines():
+                if REVISION.fullmatch(row):
+                    commit = row
+                    continue
+                status, _, path = row.partition("\t")
+                match = CARD_FILE.fullmatch(path)
+                if not match or not commit:
+                    continue
+                ident = match[1]
+                if ident in active or ident in removed:
+                    revisions.setdefault(ident, commit)
+                elif include_removed and status == "D":
+                    removed.add(ident)
+                    locations[ident] = (commit + "^", path)
+        cards = []
+        for ident, data in zip(locations, self.blobs(list(locations.values())), strict=True):
+            if data is None:
+                continue
+            if with_revs:
+                data["rev"] = revisions.get(ident)
+            if ident in removed:
+                data["removed"] = True
+            cards.append(data)
+        return cards
 
     def known(self, revision):
         return self.rev is not None and self.git("merge-base", "--is-ancestor", revision, self.rev, optional=True) is not None
@@ -238,10 +324,14 @@ class Board:
             tree = self.git("write-tree", env=env).decode().strip()
             parents = ["-p", self.rev] if self.rev else []
             commit = self.git("commit-tree", tree, *parents, "-m", subject).decode().strip()
+            atomic_write(self.root / ".board-mirror", b"pending\n")
             self.git("update-ref", "HEAD", commit, self.rev or "0" * len(commit))
             self.rev = commit
-        # Keep the checkout readable. HEAD is committed even if the mirror needs repair.
-        self.git("restore", "--source=HEAD", "--staged", "--worktree", "--", *changes, optional=True)
+        # HEAD is authoritative. The next command repairs an interrupted checkout.
+        try:
+            self.repair_checkout()
+        except (Failure, OSError, subprocess.SubprocessError):
+            pass
 
     def waiting_dependencies(self, card):
         if card["status"] != "waiting":
@@ -287,6 +377,8 @@ class Board:
         by = actor(data)
         receipt_path, fingerprint, receipt = self.replay(kind, data)
         if receipt is not None:
+            if "removed" in receipt:
+                return {"removed": receipt["removed"]}
             return {"card": receipt["card"] | {"rev": self.path_revision(receipt_path)}}
         if kind == "create":
             fields = data.get("card")
@@ -333,8 +425,12 @@ class Board:
                 token = data.get("receipt")
                 require(isinstance(token, str) and re.fullmatch(r"[0-9a-f]{64}", token), "Invalid removal receipt.")
                 require(card["status"] == "done", "Only a done card can be reported.")
-                self.commit({self.path(ident): None}, f"{by}: reported done {ident} [receipt:{token}]")
-                return {"removed": [ident]}
+                result = {"removed": [ident]}
+                changes = {self.path(ident): None}
+                if receipt_path:
+                    changes[receipt_path] = {"fingerprint": fingerprint, **result}
+                self.commit(changes, f"{by}: reported done {ident} [receipt:{token}]")
+                return result
         self.waiting_dependencies(card)
         changes = {self.path(ident): card}
         if receipt_path:
@@ -362,8 +458,8 @@ class Board:
                 if status == "D":
                     removed.append(match[1])
                 else:
-                    cards.append(self.live_card(match[1]))
-        return {"cards": cards, "removed": removed, "resync": False, "unchanged": False}
+                    cards.append(match[1])
+        return {"cards": self.card_snapshots(cards, since=since), "removed": removed, "resync": False, "unchanged": False}
 
     def list_cards(self, data):
         statuses = data.get("status", list(STATUSES))
@@ -375,21 +471,7 @@ class Board:
         if owner is not None:
             owner = string(owner).casefold()
         cap, offset = pagination(data, self.rev)
-        cards = [self.live_card(ident) for ident in self.card_ids()]
-        if include_removed and self.rev:
-            known_ids = {card["id"] for card in cards}
-            # Only latest removal per ID; re-created cards are already in the live set.
-            deleted = self.git("log", "--diff-filter=D", "--no-renames", "--name-only",
-                               "--format=%H", self.rev, "--", "cards/").decode().splitlines()
-            commit = None
-            for line in deleted:
-                if REVISION.fullmatch(line):
-                    commit = line
-                elif (match := CARD_FILE.fullmatch(line)) and match[1] not in known_ids:
-                    previous = self.card(match[1], commit + "^")
-                    if previous:
-                        cards.append(previous | {"removed": True})
-                        known_ids.add(match[1])
+        cards = self.card_snapshots(include_removed=include_removed)
         matched = sorted((
             summary(card) for card in cards
             if card["status"] in statuses and (owner is None or card.get("owner", "").casefold() == owner)
@@ -403,20 +485,21 @@ class Board:
     def execute(self, command, data):
         if command == "info":
             counts = dict.fromkeys(STATUSES, 0)
-            for ident in self.card_ids():
-                counts[self.blob(self.path(ident))["status"]] += 1
+            for card in self.card_snapshots(with_revs=False):
+                counts[card["status"]] += 1
             return {"version": VERSION, "interface_version": 1, "store_id": self.store_id(), "counts": counts}
         if command == "list":
             return self.list_cards(data)
         if command == "get":
             ident = card_id(data.get("id"))
             history_limit = limit(data.get("history_limit", 30), 100)
-            dependents = []
-            for candidate in self.card_ids():
-                raw = self.blob(self.path(candidate))
-                if ident in raw.get("depends_on", []) or ident in raw.get("waiting_on", []):
-                    dependents.append(summary(self.live_card(candidate)))
-            return {"card": self.live_card(ident), "dependents": dependents,
+            cards = self.card_snapshots()
+            current = next((card for card in cards if card["id"] == ident), None)
+            if current is None:
+                raise Failure("not_found", "The card does not exist.")
+            dependents = [summary(card) for card in cards
+                          if ident in card.get("depends_on", []) or ident in card.get("waiting_on", [])]
+            return {"card": current, "dependents": dependents,
                     "history": self.history(ident, history_limit, 0)}
         if command == "history":
             ident = card_id(data["id"]) if data.get("id") is not None else None
@@ -492,13 +575,25 @@ def store_path(explicit):
     raise Failure("unavailable", "The Board plugin has not finished startup.")
 
 
+def atomic_write(path, content):
+    with tempfile.TemporaryDirectory(prefix=".board-write-", dir=path.parent) as temporary:
+        pending = Path(temporary) / "value"
+        with open(pending, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        pending.replace(path)
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
 def record_store_location(root):
     directory = config_dir()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".board-state-", dir=directory) as temporary:
-        pending = Path(temporary) / "state.json"
-        pending.write_bytes(json_bytes({"store": str(root)}))
-        pending.replace(directory / "board-state.json")
+    atomic_write(directory / "board-state.json", json_bytes({"store": str(root)}))
 
 
 def reject_nonfinite(_):
@@ -541,8 +636,18 @@ def main(argv=None):
         wait_seconds = data.get("timeout_s", 25) if args.command == "wait" else 0
         require(type(wait_seconds) in {int, float} and 0 <= wait_seconds <= 25, "Wait must be between 0 and 25 seconds.")
         deadline = time.monotonic() + wait_seconds
+        stamp = None
         while True:
-            with board.locked():
+            sampled = board.store_stamp() if args.command == "wait" else None
+            if sampled is not None and sampled == stamp:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.2, remaining))
+                continue
+            write = args.command in {"startup", "create", "update", "note", "move", "remove"}
+            with board.locked(write=write):
+                start_stamp = board.store_stamp() if sampled is not None else None
                 board.verify_store(data.get("expected_store_id"))
                 if args.command == "locate":
                     payload = {"plugin_root": str(Path(__file__).resolve().parent), "store": str(root)}
@@ -551,6 +656,10 @@ def main(argv=None):
                 if args.command == "startup" and not args.store:
                     record_store_location(root)
                 result = {"ok": True, "rev": board.rev, **payload}
+                if sampled is not None:
+                    # If an external maintenance process changed a ref during the read,
+                    # resample once more instead of waiting on an already outdated answer.
+                    stamp = start_stamp if start_stamp == board.store_stamp() else None
             remaining = deadline - time.monotonic()
             if args.command != "wait" or not result["unchanged"] or remaining <= 0:
                 break
