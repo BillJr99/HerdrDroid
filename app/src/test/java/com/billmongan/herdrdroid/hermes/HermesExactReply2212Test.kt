@@ -198,6 +198,83 @@ class HermesExactReply2212Test {
 
     private fun session(id: String) = HermesSession(id, "Telegram conversation", "", 100.0, "telegram", false, null)
 
+    @Test fun pendingNativeApprovalRequiresConfirmedBroadChoiceAndExactPrompt() = runBlocking {
+        val gateway = FakeGateway().apply {
+            prompts.put(approval("approval-one", "printf 'first line\nsecond line'"))
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            var logged = 0
+            chat.onNativePromptAnswered = { logged++ }
+            chat.start()
+            chat.open(session("telegram-example"))
+            val prompt = chat.externalPrompts.single()
+            assertEquals("printf 'first line\nsecond line'", prompt.command)
+            assertEquals(listOf("once", "session", "always", "deny"), prompt.choices)
+            chat.nativePromptAnswer(prompt.target, "always")
+            assertTrue(gateway.requests.none { it.first == "approval.respond" })
+            chat.nativePromptAnswer(prompt.target, "always", confirmed = true)
+            val request = gateway.only("approval.respond")
+            assertEquals("telegram-example", request.getString("session_id"))
+            assertEquals(7, request.getInt("execution_generation"))
+            assertEquals("approval-one", request.getString("prompt_id"))
+            assertEquals("always", request.getString("choice"))
+            assertEquals(1, logged)
+            assertEquals(HermesNativePromptStatus.ANSWERED, chat.nativePromptStatus(prompt.target))
+            assertTrue(chat.externalPrompts.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun livePromptSettlementAndReplayGapCannotAnswerReplacement() = runBlocking {
+        val gateway = FakeGateway().apply { prompts.put(approval("old", "printf 'old'")) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val old = chat.externalPrompts.single()
+            gateway.event("approval.request", approval("foreign", "echo nope"), 11, "other-example")
+            gateway.event("approval.settled", approval("old", ""), 12)
+            assertEquals(HermesNativePromptStatus.ANSWERED_ELSEWHERE, chat.nativePromptStatus(old.target))
+            gateway.event("approval.request", approval("clipped", "printf …"), 13)
+            val clipped = chat.externalPrompts.single()
+            assertNull(clipped.command)
+            assertEquals(listOf("deny"), clipped.choices)
+            chat.nativePromptAnswer(clipped.target, "once", confirmed = true)
+            chat.nativePromptAnswer(old.target, "deny")
+            gateway.event("session.replay_gap", JSONObject(), 14)
+            assertTrue(chat.externalPrompts.isEmpty())
+            chat.nativePromptAnswer(clipped.target, "deny")
+            assertTrue(gateway.requests.none { it.first.endsWith(".respond") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun clarificationUsesCanonicalChoiceArrayAndStaleGenerationIsHandled() = runBlocking {
+        val gateway = FakeGateway().apply { answerFailure = HermesError("stale_generation", 4001) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            gateway.event("clarify.request", JSONObject().put("kind", "clarify").put("prompt_id", "question")
+                .put("execution_generation", 7).put("question", "Choose colors")
+                .put("choices", JSONArray(listOf("Green", "Blue"))).put("multi_select", true), 11)
+            val prompt = chat.externalPrompts.single()
+            val answer = JSONArray(listOf("Green", "Blue")).toString()
+            chat.nativePromptAnswer(prompt.target, answer)
+            assertEquals(answer, gateway.only("clarify.respond").getString("answer"))
+            assertEquals(HermesNativePromptStatus.ANSWERED_ELSEWHERE, chat.latestNativePromptStatus)
+            assertTrue(chat.externalPrompts.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
         override var open = false
         override var connectionIdentity: Any? = null
@@ -205,6 +282,15 @@ class HermesExactReply2212Test {
         val requests = mutableListOf<Pair<String, JSONObject>>()
         val declines = mutableListOf<Pair<Any, String>>()
         val submits get() = requests.filter { it.first == "prompt.submit" }.map { it.second }
+        val prompts = JSONArray()
+        var answerFailure: HermesError? = null
+
+        suspend fun event(type: String, payload: JSONObject, sequence: Int, sessionId: String = "telegram-example") {
+            frames.emit(JSONObject().put("method", "event").put("params", JSONObject().put("type", type)
+                .put("session_id", sessionId).put("replay_epoch", "epoch").put("seq", sequence).put("payload", payload)))
+            yield()
+        }
+
         var failNextSubmit = false
         var reportUnknown = false
         var terminalOutcome: String? = null
@@ -221,7 +307,8 @@ class HermesExactReply2212Test {
             val id = params.optString("session_id")
             return when (method) {
                 "session.resume" -> JSONObject().put("session_id", resumeAs ?: id)
-                    .put("subscription_id", "subscription-${resumeAs ?: id}")
+                    .put("subscription_id", "subscription-${resumeAs ?: id}").put("replay_epoch", "epoch")
+                    .put("last_sequence", 10).put("execution_generation", 7).put("prompts", prompts)
                 "session.transcript" -> JSONObject().put("session_id", id).put("rows", JSONArray())
                 "prompt.submit" -> {
                     if (failNextSubmit) {
@@ -232,6 +319,10 @@ class HermesExactReply2212Test {
                 }
                 "prompt.receipt" -> terminalOutcome?.let { receipt(id, "terminal").put("outcome", it) }
                     ?: receipt(id, if (reportUnknown) "unknown" else "started")
+                "approval.respond", "clarify.respond" -> {
+                    answerFailure?.let { throw it }
+                    JSONObject().put("status", "resolved").put("prompt_id", params.getString("prompt_id"))
+                }
                 "session.list" -> JSONObject().put("sessions", JSONArray())
                 else -> JSONObject()
             }
@@ -239,6 +330,10 @@ class HermesExactReply2212Test {
     }
 
     private companion object {
+        fun approval(id: String, command: String) = JSONObject().put("kind", "approval").put("prompt_id", id)
+            .put("execution_generation", 7).put("command", command)
+            .put("choices", JSONArray(listOf("once", "deny", "session", "always")))
+
         fun receipt(id: String, status: String = "started") = JSONObject().put("admission_id", "receipt-example")
             .put("ref", JSONObject().put("session_id", id)).put("status", status)
     }
