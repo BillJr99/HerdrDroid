@@ -8,6 +8,7 @@ internal enum class SubmissionState(val label: String) {
     SENT("Sent to Hermes"),
     STOPPED("Hermes ended this submission."),
     REFUSED("Hermes refused the message."),
+    FAILED("Hermes ended this submission without confirming success."),
     UNCONFIRMED("Not confirmed. Check the original conversation."),
 }
 
@@ -28,8 +29,12 @@ internal fun JSONObject.hermesAdmission(sessionId: String): HermesAdmission? {
     val state = when (opt("status")) {
         "queued" -> SubmissionState.QUEUED
         "started" -> SubmissionState.SENT
-        "terminal" -> if (opt("outcome") in setOf("cancelled", "abandoned", "interrupted"))
-            SubmissionState.STOPPED else SubmissionState.SENT
+        "terminal" -> when (opt("outcome")) {
+            "completed", "steered" -> SubmissionState.SENT
+            "cancelled", "interrupted" -> SubmissionState.STOPPED
+            "rejected" -> SubmissionState.REFUSED
+            else -> SubmissionState.FAILED
+        }
         "unknown" -> SubmissionState.UNCONFIRMED
         else -> return null
     }

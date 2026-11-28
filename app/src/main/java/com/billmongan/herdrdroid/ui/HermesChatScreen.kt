@@ -238,7 +238,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 if (!submitting && target != null)
                     TextButton(onClick = { chat.dismissSubmission(target, pending.id) }) { Text("Dismiss") }
             }
-            if (pending.state in setOf(SubmissionState.UNCONFIRMED, SubmissionState.REFUSED)) {
+            if (pending.state in setOf(SubmissionState.UNCONFIRMED, SubmissionState.REFUSED, SubmissionState.FAILED)) {
                 Text(pending.text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     color = Palette.Muted, fontSize = 12.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }

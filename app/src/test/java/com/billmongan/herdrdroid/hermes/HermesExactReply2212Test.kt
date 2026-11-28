@@ -130,6 +130,30 @@ class HermesExactReply2212Test {
         assertNull(receipt("selected-session").put("status", "unrecognized").hermesAdmission("selected-session"))
     }
 
+    @Test fun terminalFailureDisplaysAnErrorAndCannotReplayTheAdmission() = runBlocking {
+        val gateway = FakeGateway().apply { terminalOutcome = "failed" }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val target = checkNotNull(chat.replyTarget)
+            assertTrue(chat.send(target, "Example reply"))
+            val pending = checkNotNull(chat.currentSubmission)
+            assertEquals(SubmissionState.FAILED, pending.state)
+            assertFalse(chat.canRetrySubmission(target, pending.id))
+            chat.retrySubmission(target, pending.id)
+            assertEquals(1, gateway.submits.size)
+            assertEquals(1, gateway.requests.count { it.first == "prompt.receipt" })
+            assertEquals(SubmissionState.FAILED,
+                receipt(target.sessionId, "terminal").put("outcome", "future-outcome").hermesAdmission(target.sessionId)?.state)
+            assertEquals(SubmissionState.SENT,
+                receipt(target.sessionId, "terminal").put("outcome", "completed").hermesAdmission(target.sessionId)?.state)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun retryCannotReuseASubmissionIdOnAReplacementSocket() = runBlocking {
         val gateway = FakeGateway().apply { failNextSubmit = true }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -183,6 +207,7 @@ class HermesExactReply2212Test {
         val submits get() = requests.filter { it.first == "prompt.submit" }.map { it.second }
         var failNextSubmit = false
         var reportUnknown = false
+        var terminalOutcome: String? = null
 
         override suspend fun connect() { open = true; connectionIdentity = Any() }
         override fun close() { open = false; connectionIdentity = null }
@@ -205,7 +230,8 @@ class HermesExactReply2212Test {
                     }
                     receipt(id, if (reportUnknown) "unknown" else "queued")
                 }
-                "prompt.receipt" -> receipt(id, if (reportUnknown) "unknown" else "started")
+                "prompt.receipt" -> terminalOutcome?.let { receipt(id, "terminal").put("outcome", it) }
+                    ?: receipt(id, if (reportUnknown) "unknown" else "started")
                 "session.list" -> JSONObject().put("sessions", JSONArray())
                 else -> JSONObject()
             }
