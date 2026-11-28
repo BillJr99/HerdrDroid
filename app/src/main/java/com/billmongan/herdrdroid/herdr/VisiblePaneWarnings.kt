@@ -6,29 +6,37 @@ internal data class WarningGuidance(val label: String, val instruction: String)
 internal fun hasVisiblePaneWarnings(agent: String?): Boolean =
     agent in VISIBLE_WARNING_AGENTS || isOpenCode(agent)
 
+private fun warningRow(row: String): String = row.trim().trim('│', '┃').trim()
+
+private fun wrappedWarning(rows: List<String>, start: Int, pattern: Regex): String? {
+    var message = ""
+    for (row in rows.drop(start).take(3).map(::warningRow)) {
+        if (row.isEmpty() || message.isNotEmpty() && row.startsWith('⚠')) break
+        message = if (message.isEmpty()) row else "$message $row"
+        if (pattern.matches(message)) return message
+    }
+    return null
+}
+
 internal fun visiblePaneWarnings(agent: String?, viewport: String): List<String> {
     if (!hasVisiblePaneWarnings(agent)) return emptyList()
-    val plain = stripAnsi(viewport)
+    val plain = stripAnsi(viewport).replace(' ', ' ')
     val rows = plain.lines()
     if (agent == "vibe") return vibeFooterUsage(rows.lastOrNull { it.isNotBlank() }.orEmpty())
         .filter { it.usedPercent >= 95 }.map { "Vibe usage: ${it.usedPercent.toString().removeSuffix(".0")}%." }
     val warnings = linkedSetOf<String>()
     for ((index, raw) in rows.withIndex()) {
-        val row = raw.trim().trim('│', '┃').trim()
-        val next = rows.getOrNull(index + 1)?.trim().orEmpty()
+        val row = warningRow(raw)
         when {
-            agent == "claude" && CLAUDE_LOGIN.matches("$row $next".trim()) ->
-                warnings.add("$row $next".trim())
-            agent == "claude" && CLAUDE_LOGIN.matches(row) -> warnings.add(row)
+            agent == "claude" && row.startsWith('⚠') ->
+                wrappedWarning(rows, index, CLAUDE_LOGIN)?.let(warnings::add)
             agent == "claude" && CLAUDE_HOOK.matches(row) -> {
                 val details = rows.drop(index + 1).take(3)
                     .takeWhile { it.startsWith("     ") && it.isNotBlank() }.map(String::trim)
                 warnings.add((listOf(row) + details).joinToString("\n"))
             }
-            agent == "muse" && row.startsWith("⚠ Usage exhausted (last reported) · ") -> {
-                val message = if (row.endsWith("/usage")) row else "$row $next"
-                if (MUSE_USAGE.matches(message)) warnings.add(message)
-            }
+            agent == "muse" && row.startsWith('⚠') ->
+                wrappedWarning(rows, index, MUSE_USAGE)?.let(warnings::add)
             agent == "hermes" && row == "⚠ update available" ->
                 warnings.add("Hermes update available.")
             isOpenCode(agent) && OPENCODE_UPDATE.matches(row) ->
@@ -76,7 +84,7 @@ internal fun checkedWarningCommand(pane: Pane, viewport: String, warning: String
 }
 
 private val VISIBLE_WARNING_AGENTS = setOf("claude", "muse", "vibe", "hermes", "omp")
-private val CLAUDE_LOGIN = Regex("""⚠ Your login expires in \d+ (?:day|hour)s? · run /login to renew""")
+private val CLAUDE_LOGIN = Regex("""⚠ Your login expires in \d+ (?:day|hour|minute)s? · run /login to renew""")
 private val CLAUDE_HOOK = Regex("""⎿\s*[A-Za-z][A-Za-z0-9]*:[\w.-]+ hook failed""")
 private val MUSE_USAGE = Regex("""⚠ Usage exhausted \(last reported\) · .+ · resets .+ · /usage""")
 private val OPENCODE_UPDATE = Regex("""(?:⚠\s*)?(?=.*(?:[Uu]pdate|[Nn]ew version))(?=.*(?:^|\s)/update(?:\s|$))(?=.*\bv?\d+\.\d+\.\d+\b).+""")
