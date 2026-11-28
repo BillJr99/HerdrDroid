@@ -48,6 +48,44 @@ class BoardStore2212Test {
         assertTrue(store.state.value.getValue("two").edits.isEmpty())
     }
 
+    @Test fun replacementKeepsQueuedEditsDiscardableButCannotReplayThem() = runBlocking {
+        var disk: String? = null
+        val store = BoardStore(save = { disk = it })
+        store.connected("one", "original")
+        val create = store.queueCreate("one", JSONObject().put("title", "Original draft"))
+        val note = store.queueNote("one", "item", "Original note")
+        store.markReplaced("one")
+
+        val restored = BoardStore(load = { disk })
+        assertTrue(restored.state.value.getValue("one").replaced)
+        restored.flush("one", BoardEndpoint { _, _ -> error("Queued edit escaped its original store") })
+        restored.resolve("one", create, keepPhone = true)
+        assertEquals(listOf(create, note), restored.state.value.getValue("one").edits.map { it.token })
+        restored.resolve("one", create, keepPhone = false)
+        assertFalse(restored.connected("one", "replacement"))
+        restored.resolve("one", note, keepPhone = false)
+        assertTrue(restored.connected("one", "replacement"))
+        assertEquals(BoardServer("replacement"), restored.state.value.getValue("one"))
+    }
+
+    @Test fun queuedEditsResumeWhenTheOriginalStoreReturns() = runBlocking {
+        val store = BoardStore()
+        store.connected("one", "original")
+        val token = store.queueCreate("one", JSONObject().put("title", "Original draft"))
+        assertFalse(store.connected("one", "replacement"))
+        assertTrue(store.connected("one", "original"))
+        assertFalse(store.state.value.getValue("one").replaced)
+        var writes = 0
+        store.flush("one", BoardEndpoint { command, body ->
+            assertEquals(BoardCommand.Create, command)
+            assertEquals(token, body.getString("client_id"))
+            writes++
+            accepted(card("Original draft"))
+        })
+        assertEquals(1, writes)
+        assertTrue(store.state.value.getValue("one").edits.isEmpty())
+    }
+
     @Test fun conflictPersistsAndOnlyUserResolutionCanResubmit() = runBlocking {
         var disk: String? = null
         val store = BoardStore(save = { disk = it })

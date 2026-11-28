@@ -5286,6 +5286,7 @@ class AppViewModel internal constructor(
         if (failure is BoardFailure && failure.code == "store_changed") {
             boardConnections[server] = source.copy(endpoint = null)
             boardProbeRetry[server]?.invalidate(source.identity)
+            boardStore.markReplaced(server)
             boardErrors[server] = "The server's board has changed. The saved board and pending edits were kept on this device."
         } else boardErrors[server] = message
     }
@@ -5298,7 +5299,14 @@ class AppViewModel internal constructor(
     }
 
     internal fun replayBoardEdits(server: String) {
-        viewModelScope.launch { refreshBoard(server, read = screen == Screen.Board) }
+        viewModelScope.launch {
+            val board = boardStore.state.value[server]
+            if (board?.replaced == true && board.edits.isEmpty()) {
+                boardConnections[server]?.identity?.let { boardProbeRetry[server]?.invalidate(it) }
+                discoverBoard(server, manual = true)?.join()
+            }
+            refreshBoard(server, read = screen == Screen.Board)
+        }
     }
 
     internal suspend fun refreshBoard(server: String, read: Boolean = true) {
