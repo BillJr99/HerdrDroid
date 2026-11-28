@@ -3,11 +3,14 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -19,10 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
+import com.billmongan.herdrdroid.hermes.encodeHermesClarification
 
 private val approvalLabels = linkedMapOf(
     "once" to "Allow once",
@@ -116,38 +121,39 @@ internal fun ExternalHermesClarify(
             return@ExternalHermesPromptSurface
         }
         for (choice in choices.distinct()) {
-            FilterChip(
-                selected = choice in selected,
-                enabled = enabled,
-                label = { Text(choice) },
-                onClick = {
-                    typed = ""
-                    selected = when {
-                        !multiSelect -> setOf(choice)
-                        choice in selected -> selected - choice
-                        else -> selected + choice
-                    }
-                },
-            )
+            if (multiSelect) {
+                val checked = choice in selected
+                Row(
+                    Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox) { selectedNow ->
+                        typed = ""
+                        selected = if (selectedNow) selected + choice else selected - choice
+                    }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+                    Text(choice, modifier = Modifier.padding(start = 8.dp))
+                }
+            } else {
+                FilterChip(
+                    selected = choice in selected,
+                    enabled = enabled,
+                    label = { Text(choice) },
+                    onClick = { typed = ""; selected = setOf(choice) },
+                )
+            }
         }
-        if (!multiSelect || choices.isEmpty()) {
-            OutlinedTextField(
-                value = typed,
-                onValueChange = { typed = it; selected = emptySet() },
-                label = { Text("Your answer") },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it; selected = emptySet() },
+            label = { Text("Your answer") },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Button(
             enabled = enabled && (selected.isNotEmpty() || typed.isNotBlank()),
             onClick = {
-                val value = when {
-                    typed.isNotBlank() -> typed
-                    multiSelect -> JSONArray(choices.distinct().filter { it in selected }).toString()
-                    else -> selected.single()
-                }
-                answer(value)
+                val answers = if (typed.isNotBlank()) listOf(typed) else choices.distinct().filter { it in selected }
+                answer(encodeHermesClarification(multiSelect, answers))
             },
         ) { Text("Answer") }
         TextButton(enabled = enabled, onClick = { answer("") }) { Text("Skip") }

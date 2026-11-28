@@ -1,9 +1,13 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -88,10 +92,29 @@ class HermesExternalPrompt2212UiTest {
             ) { answers += it }
         }
         rule.onNodeWithText("Answer").assertIsNotEnabled()
-        rule.onNodeWithText("Links").performClick()
-        rule.onNodeWithText("Style").performClick()
+        rule.onNodeWithText("Links").assertIsOff().performClick().assertIsOn()
+        rule.onNodeWithText("Style").performClick().assertIsOn()
+        rule.onNodeWithText("Unit tests").performClick().assertIsOn().performClick().assertIsOff()
         rule.onNodeWithText("Answer").performClick()
         rule.onNodeWithText("Skip").performClick()
         rule.runOnIdle { assertEquals(listOf("[\"Style\",\"Links\"]", ""), answers) }
+    }
+    @Test fun typingInMultiSelectClearsCheckboxesAndSubmitsOneLiteralAnswer() {
+        val answers = mutableListOf<String>()
+        val typed = """["literal","text"]"""
+        rule.setContent {
+            ExternalHermesClarify(
+                title = "Choose or type", description = null,
+                choices = listOf("Style", "Links"), multiSelect = true, enabled = true, status = null,
+            ) { answers += it }
+        }
+        rule.onNodeWithText("Style").performClick().assertIsOn()
+        rule.onNode(hasSetTextAction()).performTextInput(typed)
+        rule.onNodeWithText("Style").assertIsOff()
+        rule.onNodeWithText("Links").assertIsOff()
+        rule.onNodeWithText("Answer").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(org.json.JSONArray(listOf(typed)).toString()), answers)
+        }
     }
 }
