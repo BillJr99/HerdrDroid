@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -293,6 +294,57 @@ class HermesExactReply2212Test {
             chat.nativePromptAnswer(target, "deny")
             assertEquals("other-example", gateway.only("approval.respond").getString("session_id"))
             assertEquals(HermesNativePromptStatus.NOT_CONFIRMED, chat.nativePromptStatus(target))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun replayGapReattachesExactSessionAndRejectsEarlierCardActions() = runBlocking {
+        val gateway = FakeGateway().apply { prompts.put(approval("pending", "printf 'ok'")) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val old = chat.externalPrompts.single().target
+            gateway.event("session.replay_gap", JSONObject(), 11)
+            assertTrue(chat.externalPrompts.isEmpty())
+            chat.nativePromptAnswer(old, "deny")
+            val fresh = withTimeout(3_000) {
+                while (chat.externalPrompts.isEmpty()) delay(10)
+                chat.externalPrompts.single().target
+            }
+            assertNotEquals(old, fresh)
+            assertEquals(listOf("telegram-example", "telegram-example"), gateway.requests
+                .filter { it.first == "session.resume" }.map { it.second.getString("session_id") })
+            chat.nativePromptAnswer(old, "deny")
+            chat.nativePromptAnswer(fresh, "deny")
+            assertEquals("pending", gateway.only("approval.respond").getString("prompt_id"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun projectedClarificationLabelsCannotBeSelectedButSkipIsAvailable() = runBlocking {
+        val gateway = FakeGateway().apply {
+            prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
+                .put("execution_generation", 7).put("question", "Choose an option")
+                .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩")))
+                .put("multi_select", true))
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val prompt = chat.externalPrompts.single()
+            assertEquals(listOf("Text"), prompt.choices)
+            assertNotNull(prompt.description)
+            chat.nativePromptAnswer(prompt.target, "«redacted:sample…»")
+            chat.nativePromptAnswer(prompt.target, JSONArray(listOf("Text", "⟨+65 whitespace chars⟩")).toString())
+            assertTrue(gateway.requests.none { it.first == "clarify.respond" })
+            chat.nativePromptAnswer(prompt.target, "")
+            assertEquals("", gateway.only("clarify.respond").getString("answer"))
         } finally {
             scope.cancel()
         }
