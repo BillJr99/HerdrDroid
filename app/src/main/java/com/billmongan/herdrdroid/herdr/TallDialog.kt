@@ -172,8 +172,7 @@ internal suspend fun completeClippedDialog(
                 }
                 if (!hasPriorFooter && !agentWentOn(before.drop(1))) {
                     val restored = rows.drop(head).joinToString("\n")
-                    val actionable = "$LIVE_APPROVAL_MARK${visible.size}\n" +
-                        rows.subList(head, start).joinToString("\n") + "\n" + screen
+                    val actionable = "$LIVE_APPROVAL_MARK${visible.size}\n$restored"
                     if (rebuiltLiveApproval(actionable, blocked, agent, version) != null) return actionable
                     val candidate = "$TALL_CLIPPED_MARK\n$restored"
                     if (rebuiltClippedDialog(candidate, blocked, agent, version) != null) return candidate
@@ -202,20 +201,42 @@ internal fun rebuiltLiveApproval(text: String, blocked: Boolean, agent: String?,
         else -> false
     }
     if (!validTitle || !clippedDialogFooter(body, agent)) return null
-    val liveChoices = rows.takeLast(count).mapNotNull { row ->
-        LIVE_APPROVAL_OPTION.matchEntire(row.trim().trim('│', '┃').trim())
+    val live = rows.takeLast(count).map { rowBody(it).second }
+    val starts = live.mapIndexedNotNull { index, row ->
+        LIVE_APPROVAL_OPTION.matchEntire(row)?.let { index to it }
     }
-    val focused = liveChoices.singleOrNull { it.groupValues[1].isNotEmpty() }?.groupValues?.get(2) ?: return null
+    val focused = starts.singleOrNull { it.second.groupValues[1].isNotEmpty() }?.second?.groupValues?.get(2) ?: return null
     val parsed = detectPrompt(body, blocked, agent, version) ?: return null
     if (parsed.terminalReview || parsed.historyReviewOnly || parsed.selected != focused ||
-        parsed.choices.size < 2 || parsed.choices.size != liveChoices.size ||
-        parsed.choices.zip(liveChoices).any { (choice, live) ->
-            choice.keys != live.groupValues[2] || choice.label != live.groupValues[3]
+        parsed.choices.size < 2 || parsed.choices.size != starts.size) return null
+    if (parsed.choices.withIndex().any { (i, choice) ->
+            val (at, first) = starts[i]
+            val next = starts.getOrNull(i + 1)?.first ?: live.size
+            choice.keys != first.groupValues[2] ||
+                !liveApprovalLabelMatches(choice.label, first.groupValues[3], live.subList(at + 1, next))
         }) return null
     val command = parsed.shownParts().blocks.firstOrNull { it.kind == QKind.COMMAND } ?: return null
+    val beforeOptions = rows.take(rows.size - count + starts.first().first)
     if (command.text.isBlank() || rows.dropLast(count).size < 2 ||
-        command.text.lineSequence().any { it.trim() in setOf("…", "...") }) return null
+        beforeOptions.any { LIVE_APPROVAL_ABBREVIATION.containsMatchIn(rowBody(it).second) } ||
+        command.text.lineSequence().any { LIVE_APPROVAL_ABBREVIATION.containsMatchIn(it.trimEnd()) }) return null
     return parsed.copy(recoveredClippedApproval = true, approvalIdentity = rows.joinToString("\n"))
+}
+
+private val LIVE_APPROVAL_ABBREVIATION = Regex(
+    """\[(?:…|\.\.\.)\s*\d+\s+lines?]|(?:…|\.\.\.)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The already parsed label may wrap, but every continuation must be present in the live viewport. */
+private fun liveApprovalLabelMatches(expected: String, first: String, continuations: List<String>): Boolean {
+    var actual = first
+    for (part in continuations) {
+        if (expected == actual) return true
+        if (part.isBlank() || !expected.startsWith("$actual ")) return false
+        actual += " $part"
+    }
+    return expected == actual
 }
 
 /** Recovered text is display-only. A marker can never make an old question answerable. */
