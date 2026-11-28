@@ -7742,7 +7742,7 @@ class AppViewModel internal constructor(
                 refuse("${initial.pane.agentName}'s usage screen is open. Close it before answering.")
                 return
             }
-            if (now == null || now.terminalReview || now.historyReviewOnly || now.clipped || now.guardedShortcutApproval) {
+            if (now == null || now.terminalReview || now.historyReviewOnly || now.clipped || now.guardedShortcutApproval || now.openCodeForm) {
                 refuse("The active question could not be verified.")
                 return
             }
