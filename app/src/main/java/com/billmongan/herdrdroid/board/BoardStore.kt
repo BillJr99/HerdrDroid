@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val BOARD_WATCH_REPLAY_INTERVAL_MS = 25_000L
+
 internal enum class BoardEditKind { Create, Update, Note }
 
 internal data class BoardEdit(
@@ -146,14 +148,22 @@ internal class BoardStore(load: () -> String? = { null }, private val save: (Str
         return edits.map { edit -> perCard[edit.id]?.next() ?: edit }
     }
 
+    fun replayDueAfterWatch(server: String, now: Long, lastAttemptAt: Long): Boolean {
+        if (now - lastAttemptAt < BOARD_WATCH_REPLAY_INTERVAL_MS) return false
+        val board = mutable.value[server]?.takeIf { it.available && !it.replaced } ?: return false
+        return board.edits.any { board.canReplay(it) }
+    }
+
+    private fun BoardServer.canReplay(edit: BoardEdit): Boolean =
+        edit.issue == null && (edit.id == null || edits.takeWhile { it.token != edit.token }.none { it.id == edit.id })
+
     suspend fun flush(server: String, endpoint: BoardEndpoint, canContinue: () -> Boolean = { true }) {
         if (!canContinue()) return
         update(server) { it.copy(edits = orderForReplay(it.edits)) }
         val initial = mutable.value[server] ?: return
         for (token in initial.edits.map(BoardEdit::token)) {
             val board = mutable.value[server]?.takeIf { it.storeId == initial.storeId && !it.replaced } ?: return
-            val edit = board.edits.firstOrNull { it.token == token && it.issue == null } ?: continue
-            if (edit.id != null && board.edits.takeWhile { it.token != token }.any { it.id == edit.id }) continue
+            val edit = board.edits.firstOrNull { it.token == token }?.takeIf { board.canReplay(it) } ?: continue
             if (!canContinue()) return
             try {
                 if (edit.kind == BoardEditKind.Note && !edit.attempted) {

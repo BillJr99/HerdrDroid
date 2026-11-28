@@ -414,10 +414,13 @@ class BoardStore2212Test {
         assertEquals(listOf(note, create), queued.map(BoardEdit::token))
         assertTrue(queued.all { it.issue == null && !it.conflict && !it.attempted })
 
+        assertFalse(restored.replayDueAfterWatch("one", now = 24_999, lastAttemptAt = 0))
         frozen = false
+        assertTrue(restored.replayDueAfterWatch("one", now = 25_000, lastAttemptAt = 0))
         restored.flush("one", endpoint)
         assertEquals(listOf(BoardCommand.Note, BoardCommand.Changes, BoardCommand.Note, BoardCommand.Create), commands)
         assertTrue(restored.state.value.getValue("one").edits.isEmpty())
+        assertFalse(restored.replayDueAfterWatch("one", now = 55_000, lastAttemptAt = 25_000))
     }
 
     private fun accepted(card: JSONObject) = JSONObject().put("ok", true).put("rev", liveRev).put("card", card)
