@@ -393,6 +393,85 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun nativeReplayGapWithoutTopLevelSequenceInvalidatesOnlyItsOwnSession() = runBlocking {
+        val gateway = FakeGateway().apply { prompts.put(approval("pending", "printf sample")) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val original = chat.externalPrompts.single().target
+            val reply = checkNotNull(chat.replyTarget)
+
+            gateway.nativeReplayGap("other-example", latest = 12)
+            assertEquals(original, chat.externalPrompts.single().target)
+            assertEquals(reply, chat.replyTarget)
+            gateway.nativeReplayGap("telegram-example", latest = 12)
+            assertTrue(chat.externalPrompts.isEmpty())
+            assertNull(chat.replyTarget)
+            chat.nativePromptAnswer(original, "deny")
+            assertFalse(chat.send(reply, "Old reply action"))
+            assertTrue(gateway.answerMethods.isEmpty())
+            assertTrue(gateway.submits.isEmpty())
+
+            val refreshed = withTimeout(3_000) {
+                while (chat.externalPrompts.isEmpty()) delay(10)
+                chat.externalPrompts.single().target
+            }
+            assertNotEquals(original, refreshed)
+            assertEquals(listOf("telegram-example", "telegram-example"), gateway.requests
+                .filter { it.first == "session.resume" }.map { it.second.getString("session_id") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aBufferedReplayGapAtTheSnapshotWatermarkDoesNotReattachAgain() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val resume = CompletableDeferred<JSONObject>()
+        gateway.resumeResponse = { resume.await() }
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            gateway.nativeReplayGap("other-example", latest = 100)
+            gateway.nativeReplayGap("telegram-example", latest = 10)
+            resume.complete(snapshot("telegram-example", JSONArray().put(approval("pending", "printf sample"))))
+            withTimeout(3_000) { while (chat.externalPrompts.isEmpty()) yield() }
+            assertEquals("pending", chat.externalPrompts.single().target.promptId)
+            assertEquals(1, gateway.requests.count { it.first == "session.resume" })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun nativeAdmissionConflictIsARefusalAndCannotBeReplayed() = runBlocking {
+        val gateway = FakeGateway().apply {
+            nextSubmitError = JSONObject().put("code", 4001).put("message", "admission_conflict")
+                .put("data", JSONObject().put("reason", "admission_conflict").put("field", "request_id"))
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val target = checkNotNull(chat.replyTarget)
+            assertTrue(chat.send(target, "One reply"))
+            val refused = checkNotNull(chat.currentSubmission)
+            assertEquals(SubmissionState.REFUSED, refused.state)
+            assertFalse(chat.canRetrySubmission(target, refused.id))
+            chat.retrySubmission(target, refused.id)
+            chat.open(session("other-example"))
+            chat.retrySubmission(checkNotNull(chat.replyTarget), refused.id)
+            assertEquals(1, gateway.submits.size)
+            assertEquals("telegram-example", gateway.submits.single().getString("session_id"))
+            assertTrue(gateway.requests.none { it.first == "prompt.receipt" })
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun projectedClarificationLabelsCannotBeSelectedButSkipIsAvailable() = runBlocking {
         val gateway = FakeGateway().apply {
             prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
@@ -891,6 +970,16 @@ class HermesExactReply2212Test {
             yield()
         }
 
+        /** Hermes gateway/session_events.py's overflow frame has no top-level seq or epoch. */
+        suspend fun nativeReplayGap(sessionId: String, latest: Int) {
+            val socket = checkNotNull(connectionIdentity)
+            frames.emit(HermesSocketFrame(socket).put("jsonrpc", "2.0").put("method", "event")
+                .put("params", JSONObject().put("type", "session.replay_gap").put("session_id", sessionId)
+                    .put("payload", JSONObject().put("replay_epoch", "epoch").put("latest_seq", latest))))
+            yield()
+        }
+
+        var nextSubmitError: JSONObject? = null
         var failNextSubmit = false
         var reportUnknown = false
         var terminalOutcome: String? = null
@@ -914,6 +1003,10 @@ class HermesExactReply2212Test {
                 "session.resume" -> resumeResponse?.invoke(id) ?: snapshot(resumeAs ?: id, prompts)
                 "session.transcript" -> readTranscript?.invoke(id) ?: transcript(id)
                 "prompt.submit" -> {
+                    nextSubmitError?.let {
+                        nextSubmitError = null
+                        throw hermesErrorFromJson(it, method)
+                    }
                     if (failNextSubmit) {
                         failNextSubmit = false
                         throw HermesError("Connection lost")
