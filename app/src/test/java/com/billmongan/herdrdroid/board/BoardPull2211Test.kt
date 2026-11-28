@@ -97,6 +97,63 @@ class BoardPull2211Test {
     }
 
     @Test
+    fun newPullReplacesATimedOutManualExportWithAnApply() {
+        assertTrue(store.startSync(first, 1))
+        val staleExport = request()
+        assertTrue(store.markSent(first, staleExport.id, 1))
+        assertTrue(store.markNoAnswer(first, staleExport.id))
+        val phone = BoardCard("new-phone", "Draw a circle")
+        assertTrue(store.saveCard(null, phone, first))
+
+        assertTrue(store.startSync(first, 2))
+        val apply = request()
+        assertEquals(BoardRequestKind.APPLY, apply.kind)
+        assertEquals(phone.id, (apply.changes.single() as BoardChange.Create).clientId)
+        assertFalse(store.receive(first, BoardReply(staleExport.id, "Board", time, emptyList(), emptyList(), emptyList())))
+        assertTrue(store.canSend(first, 2))
+    }
+
+    @Test
+    fun settlingATimedOutApplyStagesPhoneCardsAddedBeforeTheNewPull() {
+        val firstPhone = BoardCard("draft-a", "Draw a circle")
+        assertTrue(store.saveCard(null, firstPhone, first))
+        assertTrue(store.startSync(first, 1))
+        val original = request()
+        assertTrue(store.markSent(first, original.id, 1))
+        assertTrue(store.markNoAnswer(first, original.id))
+        val nextPhone = BoardCard("draft-b", "Draw a square")
+        assertTrue(store.saveCard(null, nextPhone, first))
+
+        assertTrue(store.startSync(first, 2))
+        assertEquals(original, request())
+        val saved = firstPhone.copy(id = "saved-a")
+        assertTrue(store.receive(first, BoardReply(original.id, "Board", time,
+            listOf(saved), emptyList(), listOf(BoardResult(true, saved.id)))))
+        val next = request()
+        assertEquals(BoardRequestKind.APPLY, next.kind)
+        assertEquals(nextPhone.id, (next.changes.single() as BoardChange.Create).clientId)
+        assertTrue(store.canSend(first, 2))
+    }
+
+    @Test
+    fun replacingATimedOutAutomaticExportDoesNotThrottleOrRepeatTheManualExport() {
+        assertTrue(store.queueExport(first, 1))
+        val oldExport = request()
+        assertTrue(store.markSent(first, oldExport.id, 1))
+        assertTrue(store.markNoAnswer(first, oldExport.id))
+
+        assertTrue(store.startSync(first, 2))
+        val manual = request()
+        assertEquals(BoardRequestKind.EXPORT, manual.kind)
+        assertNotEquals(oldExport.id, manual.id)
+        assertTrue(store.canSend(first, 2))
+        assertTrue(store.markSent(first, manual.id, 2))
+        assertTrue(store.receive(first, BoardReply(manual.id, "Board", time, emptyList(), emptyList(), emptyList())))
+        assertNull(board().request)
+        assertEquals(BoardSyncProgress.SYNCED, board().syncProgress)
+    }
+
+    @Test
     fun lastSyncTimeRecordsAnAcceptedExportAndSurvivesRestart() {
         assertTrue(store.startSync(first, 1))
         val export = request()

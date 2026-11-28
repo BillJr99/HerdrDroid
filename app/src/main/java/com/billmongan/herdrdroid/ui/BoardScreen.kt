@@ -284,7 +284,7 @@ private fun BoardList(
                     (owner == null || card.owner.equals(owner, ignoreCase = true))
             }.sortedWith(compareBy({ it.first.status.ordinal }, { it.first.title.lowercase() }, { it.first.id }))
             if (tab.isAll) item {
-                Text(serverBoard?.name ?: source?.label ?: "Phone", color = Palette.Ink, fontWeight = FontWeight.Bold,
+                Text(source?.label ?: "Phone", color = Palette.Ink, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
             }
             source?.availability?.let { message ->
