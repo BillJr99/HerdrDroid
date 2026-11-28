@@ -81,6 +81,38 @@ class BoardPull2211Test {
     }
 
     @Test
+    fun anotherPullRetriesATimedOutApplyWithoutChangingItsPayload() {
+        val phone = BoardCard("draft", "Draw a circle")
+        assertTrue(store.saveCard(null, phone, first))
+        assertTrue(store.startSync(first, 1))
+        val apply = request()
+        assertTrue(store.markSent(first, apply.id, 1))
+        assertTrue(store.markNoAnswer(first, apply.id))
+        assertTrue(store.saveCard(null, phone.copy(next = "Find a compass"), first))
+        assertTrue(store.startSync(first, 2))
+        assertEquals(apply, request())
+        assertTrue(board().attempted)
+        assertEquals(BoardSyncProgress.QUEUED, board().syncProgress)
+        assertNull(board().requestSentAt)
+    }
+
+    @Test
+    fun lastSyncTimeRecordsAnAcceptedExportAndSurvivesRestart() {
+        assertTrue(store.startSync(first, 1))
+        val export = request()
+        assertTrue(store.markSent(first, export.id, 1))
+        assertNull(board().lastSyncedAt)
+        assertTrue(store.receive(first, BoardReply(export.id, "Board", time, listOf(existing),
+            emptyList(), emptyList()), now = 2L))
+        assertEquals(2L, board().lastSyncedAt)
+        val json = boardStateJson(store.state.value)
+        assertEquals(2L, boardStateFromJson(json).servers.getValue(first).lastSyncedAt)
+        // Older installed versions did not store a local completion timestamp.
+        json.getJSONObject("servers").getJSONObject(first).remove("last_synced_at")
+        assertNull(boardStateFromJson(json).servers.getValue(first).lastSyncedAt)
+    }
+
+    @Test
     fun normalizedDuplicateRequiresADecisionBeforeAnyCreation() {
         export(existing.copy(next = null))
         val local = BoardCard(UUID.randomUUID().toString(), "  Ｆold  a paper boat ", notes =

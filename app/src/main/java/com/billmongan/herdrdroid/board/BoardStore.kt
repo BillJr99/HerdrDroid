@@ -40,6 +40,7 @@ data class ServerBoard(
     val requestSentAt: Long? = null,
     val noAnswer: Boolean = false,
     val lastExportAt: Long? = null,
+    val lastSyncedAt: Long? = null,
     internal val previousExportAt: Long? = null,
     internal val attempted: Boolean = false,
     internal val previouslyAttempted: Boolean = false,
@@ -180,10 +181,15 @@ class BoardStore internal constructor(
 
     fun startSync(serverId: String, @Suppress("UNUSED_PARAMETER") now: Long): Boolean = mutate { state ->
         val board = state.servers[serverId] ?: ServerBoard()
-        if (board.manualRound || board.noAnswer) return@mutate state
+        if (board.manualRound && !board.noAnswer) return@mutate state
         val requested = board.copy(manualRound = true, manualFinished = false, exportWanted = false)
-        val started = if (board.request != null && board.attempted) requested
-            else state.beginManualSync(serverId, requested)
+        // A timed-out apply may have gone through. Keep its ID and exact payload on a new pull.
+        val started = when {
+            board.request != null && board.noAnswer ->
+                requested.copy(requestSentAt = null, noAnswer = false, issue = board.refusal)
+            board.request != null && board.attempted -> requested
+            else -> state.beginManualSync(serverId, requested)
+        }
         state.copy(servers = state.servers + (serverId to started))
     }
 
@@ -340,7 +346,7 @@ class BoardStore internal constructor(
         } else board
     }
 
-    fun receive(serverId: String, reply: BoardReply): Boolean = mutate { state ->
+    fun receive(serverId: String, reply: BoardReply, now: Long = System.currentTimeMillis()): Boolean = mutate { state ->
         val board = state.servers[serverId] ?: return@mutate state
         val request = board.request ?: return@mutate state
         if (!board.attempted || !BoardProtocol.validReply(reply, request)) return@mutate state
@@ -366,7 +372,8 @@ class BoardStore internal constructor(
             request.kind == BoardRequestKind.APPLY -> accepted.withManualExport()
             else -> accepted.copy(manualRound = false, manualFinished = true, manualRequestId = null)
         }
-        remaining.copy(servers = state.servers + (serverId to updated))
+        val observed = if (request.kind == BoardRequestKind.EXPORT) updated.copy(lastSyncedAt = now) else updated
+        remaining.copy(servers = state.servers + (serverId to observed))
     }
 }
 
