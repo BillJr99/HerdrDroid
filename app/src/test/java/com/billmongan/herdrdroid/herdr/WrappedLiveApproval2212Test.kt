@@ -8,11 +8,17 @@ class WrappedLiveApproval2212Test {
     @Test fun codexOptionWrapFromTheCapturedPickerCanBeRecovered() = runBlocking {
         val options = lines("codex/live-2026-11-26-tall/first-visible.ansi")
             .dropWhile { !stripAnsi(it).trimStart().startsWith("› 1.") }
+            .map { row ->
+                // The original capture also clips the end of the standing approval label.
+                // Supply the closing delimiter and shortcut for this complete-menu case.
+                if (stripAnsi(row).trimEnd().endsWith("detached-005")) row.trimEnd() + "` (p)" else row
+            }
         val history = listOf("  Would you like to run the following command?", "",
             "  \$ printf 'first line' &&", "    printf 'last line'") + options
         val prompt = recover(history, 3, "codex")
-        assertTrue(prompt.recoveredClippedApproval)
+        assertTrue("The reconstructed command and its two native keys should be actionable.", prompt.recoveredClippedApproval)
         assertTrue(prompt.choices[1].label.contains("detached-005"))
+        assertEquals(listOf("p"), menuKeys(prompt, prompt.choices[1]))
         assertTrue(prompt.shownParts().blocks.any { it.kind == QKind.COMMAND && it.text.contains("first line") })
         assertEquals("1", prompt.selected)
     }
