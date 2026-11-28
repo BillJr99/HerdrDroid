@@ -81,7 +81,8 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 
 ### Talking to an agent
 
-- **Hermes sessions (2.2.12).** The Hermes **Sessions** list refreshes while it is open and checks a session again before switching. Open **Gateway conversations** from that menu or from the Hermes title menu to read Telegram and other external conversations. Those conversations update while open. Reply in the originating service. **This pane** returns to the terminal session.
+- **Hermes sessions (2.2.12).** The Hermes **Sessions** list refreshes while it is open and checks a session again before switching. Open **Gateway conversations** from that menu or from the Hermes title menu to read Telegram and other external conversations. Those conversations update while open. Where Hermes can attach to that exact conversation, reply from the app through its existing gateway connection. If the original service has moved on to a new conversation, replies to the old conversation may only appear in the app. Run slash commands and answer approvals or tool questions in the original service. **This pane** returns to the terminal session.
+- **Hermes reply receipts (2.2.12).** Each send has one submission ID. The receipt confirms whether Hermes queued or accepted that turn on the selected conversation. An unconfirmed send stays in the app until you dismiss it or tap **Retry**, which checks the receipt or reuses the same submission ID. The app never resends automatically.
 
 - **Chat view.** For agents that keep a readable session log, the app reads that log and shows the conversation as a chat: your messages, the agent's replies and thinking, and each tool call with its result, diffs and images included. Messages you send stay on screen until the agent's log shows them, with **Resend** and **Dismiss** if one never arrives. A chat can be exported as Markdown.
 - **Screen view.** For agents without a readable log, the app turns the terminal screen into a readable page: it rejoins lines the agent wrapped at the terminal's width, keeps tables and boxes in a monospace strip that scrolls sideways, and moves the agent's own input box and status line to a footer.
@@ -697,7 +698,7 @@ To keep a new test class safe:
 ### 2.2.12
 
 - **Board plugin.** Browse and edit each server's git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
-- **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
+- **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open and support replies through their exact gateway session. The app shows admission receipts and offers a same-ID manual retry if it cannot confirm a reply. Choose **This pane** to return to the terminal session.
 
 ### 2.2.11
 

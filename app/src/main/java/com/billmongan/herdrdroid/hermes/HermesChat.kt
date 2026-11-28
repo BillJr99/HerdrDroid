@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.hermes
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -18,11 +19,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
+import java.util.UUID
 
 /** One stored Hermes conversation, as the session picker lists it. */
 data class HermesSession(
@@ -211,7 +216,15 @@ class HermesChat internal constructor(
     private var externalStopped = false
     private var pendingPicker = false
     private var selection = 0
-    val readOnlyReason: String? get() = external?.let {
+    private data class ExternalAttachment(val sessionId: String, val subscriptionId: String, val connection: Any)
+    internal data class ReplyTarget(val sessionId: String, val selection: Int, val connection: Any, val external: Boolean)
+    private var externalAttachment by mutableStateOf<ExternalAttachment?>(null)
+    private var attachAttempt: Job? = null
+    private var cliConnection: Any? = null
+    private val attachmentLane = Mutex()
+    private val submissions = mutableStateMapOf<String, HermesSubmission>()
+    val externalSourceLabel: String? get() = external?.let { hermesSessionSourceLabel(it.source) }
+    val readOnlyReason: String? get() = external?.takeIf { replyTarget == null }?.let {
         val source = hermesSessionSourceLabel(it.source)
         if (source == "Other source" || source == "API") "Read-only. Reply in the original service to continue this conversation."
         else "Read-only. Reply in $source to continue this conversation."
@@ -223,6 +236,20 @@ class HermesChat internal constructor(
     private var liveText: String? = null
     private var liveThink: String? = null
     private var seq = 0
+
+    internal val replyTarget: ReplyTarget? get() {
+        if (phase != HermesPhase.CHAT) return null
+        val connection = gw.connectionIdentity ?: return null
+        val selected = external
+        if (selected != null) return externalAttachment?.takeIf {
+            it.sessionId == selected.id && it.connection === connection && !externalStopped
+        }?.let { ReplyTarget(it.sessionId, selection, connection, external = true) }
+        val id = sessionId?.takeIf { cliConnection === connection } ?: return null
+        return ReplyTarget(id, selection, connection, external = false)
+    }
+
+    internal val currentSubmission: HermesSubmission? get() =
+        (external?.id ?: sessionId)?.let(submissions::get)
 
     fun start() {
         scope.launch { connectAndList() }
@@ -241,6 +268,7 @@ class HermesChat internal constructor(
                     pendingPicker = false
                     storedId = null
                     sessionId = null
+                    cliConnection = null
                     external = null
                     phase = HermesPhase.PICKER
                     refreshSessions()
@@ -339,10 +367,10 @@ class HermesChat internal constructor(
     }
 
     private fun openExternal(session: HermesSession) {
-        externalRead?.cancel()
-        selection++
+        leaveExternal()
         external = session
         sessionId = null
+        cliConnection = null
         storedId = session.id
         title = session.title
         items = emptyList()
@@ -364,6 +392,58 @@ class HermesChat internal constructor(
         }
         phase = HermesPhase.CHAT
         startExternalPoll(session)
+        attachExternal(session)
+    }
+
+    private fun attachExternal(session: HermesSession) {
+        if (session.source.trim().lowercase() in setOf("api_server", "webhook", "msgraph_webhook")) return
+        val connection = gw.connectionIdentity ?: return
+        if (externalAttachment != null || attachAttempt?.isActive == true) return
+        val selected = selection
+        attachAttempt = scope.launch {
+            attachmentLane.withLock {
+                if (selection != selected || external !== session || gw.connectionIdentity !== connection) return@withLock
+                val snapshot = try {
+                    gw.request("session.resume", JSONObject().put("session_id", session.id).put("omit_messages", true))
+                } catch (_: TimeoutCancellationException) {
+                    return@withLock
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    return@withLock
+                }
+                val returned = (snapshot.opt("session_id") as? String)?.takeIf(String::isNotBlank) ?: return@withLock
+                val subscription = (snapshot.opt("subscription_id") as? String)?.takeIf(String::isNotBlank) ?: return@withLock
+                val attached = ExternalAttachment(returned, subscription, connection)
+                if (selection != selected || external !== session || gw.connectionIdentity !== connection || returned != session.id) {
+                    detachExternal(attached)
+                    return@withLock
+                }
+                externalAttachment = attached
+            }
+        }
+    }
+
+    private suspend fun detachExternal(attachment: ExternalAttachment) {
+        if (gw.connectionIdentity !== attachment.connection) return
+        try {
+            gw.request("session.detach", JSONObject().put("session_id", attachment.sessionId)
+                .put("subscription_id", attachment.subscriptionId), timeoutMs = 5_000)
+        } catch (_: TimeoutCancellationException) {
+            // A dropped connection detaches the viewer too; never end the conversation.
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // The gateway may already have detached this subscription.
+        }
+    }
+
+    private fun releaseExternalAttachment() {
+        val attachment = externalAttachment
+        externalAttachment = null
+        // A pending attach must be allowed to return its subscription ID so it can detach itself.
+        attachAttempt = null
+        if (attachment != null) scope.launch { attachmentLane.withLock { detachExternal(attachment) } }
     }
 
     private fun startExternalPoll(session: HermesSession) {
@@ -404,6 +484,7 @@ class HermesChat internal constructor(
                         }
                         if (notFoundCount >= 2) {
                             externalStopped = true
+                            releaseExternalAttachment()
                             break
                         }
                         delay(pollDelayMs)
@@ -426,12 +507,17 @@ class HermesChat internal constructor(
     fun pauseExternalPolling() {
         externalRead?.cancel()
         externalRead = null
+        if (external != null) {
+            selection++
+            releaseExternalAttachment()
+        }
     }
 
     fun resumeExternalPolling() {
         val current = external ?: return
         if (phase == HermesPhase.CHAT && externalRead?.isActive != true && gw.open && !externalStopped) {
             startExternalPoll(current)
+            attachExternal(current)
         }
     }
 
@@ -445,6 +531,7 @@ class HermesChat internal constructor(
 
     private fun leaveExternal() {
         selection++
+        releaseExternalAttachment()
         externalRead?.cancel()
         externalRead = null
         externalStale = false
@@ -459,11 +546,13 @@ class HermesChat internal constructor(
 
     private suspend fun resume(id: String, name: String) {
         val selected = ++selection
+        val connection = gw.connectionIdentity ?: return
         problem = null
         try {
             val r = gw.request("session.resume", JSONObject().put("session_id", id).put("cols", 72), timeoutMs = 60_000)
-            if (selected != selection) return
+            if (selected != selection || gw.connectionIdentity !== connection) return
             sessionId = r.optString("session_id").ifBlank { id }
+            cliConnection = connection
             storedId = r.optString("stored_session_id").ifBlank { id }
             title = name.ifBlank { "Hermes" }
             val (history, times) = fromTranscript(r.optJSONArray("messages") ?: JSONArray())
@@ -485,12 +574,14 @@ class HermesChat internal constructor(
         pendingPicker = false
         leaveExternal()
         val selected = selection
+        val connection = gw.connectionIdentity ?: return
         scope.launch {
             problem = null
             try {
                 val r = gw.request("session.create", JSONObject().put("cols", 72), timeoutMs = 60_000)
-                if (selected != selection) return@launch
+                if (selected != selection || gw.connectionIdentity !== connection) return@launch
                 sessionId = r.optString("session_id")
+                cliConnection = connection
                 storedId = r.optString("stored_session_id").ifBlank { null }
                 title = "New chat"
                 items = emptyList()
@@ -506,26 +597,100 @@ class HermesChat internal constructor(
         }
     }
 
-    fun send(text: String) {
-        val sid = sessionId ?: return
-        if (running) {
-            steer(text)
-            return
+    fun send(text: String) { replyTarget?.let { send(it, text) } }
+
+    internal fun send(target: ReplyTarget, text: String): Boolean {
+        if (!sameReplyTarget(target) || text.isBlank()) return false
+        if (target.external && text.trimStart().startsWith('/')) {
+            problem = "Enter a message here. Send Hermes slash commands from the original conversation."
+            return false
         }
-        appendLive(UserItem("u${seq++}", text))
-        running = true
-        status = ""
-        liveText = null
-        liveThink = null
+        val last = submissions[target.sessionId]
+        if (last?.state in setOf(SubmissionState.SENDING, SubmissionState.UNCONFIRMED)) return false
+        if (running && !target.external) {
+            steer(text)
+            return true
+        }
+        dispatchSubmission(target, HermesSubmission(UUID.randomUUID().toString(), text))
+        return true
+    }
+
+    internal fun retrySubmission(target: ReplyTarget, submissionId: String) {
+        if (!sameReplyTarget(target)) return
+        val submission = submissions[target.sessionId]?.takeIf {
+            it.id == submissionId && it.state == SubmissionState.UNCONFIRMED
+        } ?: return
+        dispatchSubmission(target, submission.copy(state = SubmissionState.SENDING))
+    }
+
+    internal fun dismissSubmission(target: ReplyTarget, submissionId: String) {
+        if (!sameReplyTarget(target)) return
+        if (submissions[target.sessionId]?.let { it.id == submissionId && it.state != SubmissionState.SENDING } == true)
+            submissions.remove(target.sessionId)
+    }
+
+    private fun sameReplyTarget(target: ReplyTarget): Boolean =
+        replyTarget?.let { it == target && it.connection === target.connection } == true
+
+    private fun dispatchSubmission(target: ReplyTarget, submission: HermesSubmission) {
+        submissions[target.sessionId] = submission
+        val transcriptPosition = items.size
         scope.launch {
-            try {
-                gw.request("prompt.submit", JSONObject().put("session_id", sid).put("text", text), timeoutMs = 60_000)
-            } catch (e: Exception) {
-                running = false
-                appendLive(NoteItem("n${seq++}", "Not sent: ${e.message}"))
+            if (!sameReplyTarget(target)) {
+                submissions[target.sessionId] = submission.copy(state = SubmissionState.UNCONFIRMED)
+                return@launch
+            }
+            val response = try {
+                if (submission.admissionId != null) readSubmissionReceipt(target, submission.admissionId)
+                else gw.request("prompt.submit", JSONObject().put("session_id", target.sessionId)
+                    .put("text", submission.text).put("submission_id", submission.id), timeoutMs = 60_000)
+            } catch (_: TimeoutCancellationException) {
+                JSONObject()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: HermesError) {
+                if (submission.admissionId == null && e.errorKind in setOf("permission_denied", "invalid_params", "not_found", "admission_conflict")) {
+                    submissions[target.sessionId] = submission.copy(state = SubmissionState.REFUSED)
+                    return@launch
+                }
+                JSONObject()
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            if (!target.external && response.opt("voice_stopped") == true) {
+                submissions[target.sessionId] = submission.copy(state = SubmissionState.STOPPED)
+                return@launch
+            }
+            val admitted = response.hermesAdmission(target.sessionId)?.takeIf {
+                submission.admissionId == null || submission.admissionId == it.id
+            }
+            val latest = admitted?.takeIf { submission.admissionId == null && gw.connectionIdentity === target.connection }
+                ?.let { receipt ->
+                    try {
+                        readSubmissionReceipt(target, receipt.id).hermesAdmission(target.sessionId)
+                            ?.takeIf { it.id == receipt.id }
+                    } catch (_: TimeoutCancellationException) {
+                        null
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (_: Exception) {
+                        null
+                    }
+                } ?: admitted
+            submissions[target.sessionId] = submission.copy(admissionId = latest?.id ?: submission.admissionId,
+                state = latest?.state ?: SubmissionState.UNCONFIRMED)
+            if (!target.external && latest?.state in setOf(SubmissionState.QUEUED, SubmissionState.SENT) &&
+                sameReplyTarget(target)) {
+                val user = UserItem("u${seq++}", submission.text)
+                val position = transcriptPosition.coerceAtMost(items.size)
+                items = items.take(position) + user + items.drop(position)
             }
         }
     }
+
+    private suspend fun readSubmissionReceipt(target: ReplyTarget, admissionId: String): JSONObject =
+        gw.request("prompt.receipt", JSONObject().put("session_id", target.sessionId).put("admission_id", admissionId),
+            timeoutMs = 5_000)
 
     /** Guidance the agent sees at its next tool boundary, without stopping the turn. */
     fun steer(text: String) {
@@ -580,6 +745,8 @@ class HermesChat internal constructor(
     private fun onFrame(f: JSONObject) {
         val method = f.optString("method")
         if (method == "_closed") {
+            releaseExternalAttachment()
+            cliConnection = null
             externalRead?.cancel()
             externalRead = null
             sessions = emptyList()
@@ -592,7 +759,8 @@ class HermesChat internal constructor(
             return
         }
         if (external != null) {
-            if (method != "event" && f.has("id")) gw.decline(f.get("id"), method)
+            if (externalAttachment == null && attachAttempt?.isActive != true && method != "event" && f.has("id"))
+                gw.decline(f.get("id"), method)
             return
         }
         if (method != "event" && f.has("id")) {
