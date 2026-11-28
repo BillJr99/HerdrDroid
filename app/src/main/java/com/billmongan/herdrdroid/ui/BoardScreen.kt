@@ -240,8 +240,11 @@ private fun BoardCardDetail(
                 TextButton(onClick = { onOpen(target) }) { Text(board?.cards?.get(target)?.title ?: target) }
             }
             item { BoardText("Dependents", bold = true) }
-            val dependents = detail?.dependents.orEmpty().associate { it.id to it.title } +
-                board?.cards?.values.orEmpty().filter { id in it.dependsOn || id in it.waitingOn }.associate { it.id to it.title }
+            val dependents = if (board?.loaded == true) {
+                board.cards.values.filter { id in it.dependsOn || id in it.waitingOn }.associate { it.id to it.title }
+            } else {
+                detail?.dependents.orEmpty().associate { it.id to it.title }
+            }
             items(dependents.entries.toList()) { target ->
                 TextButton(onClick = { onOpen(target.key) }) { Text(target.value.ifBlank { target.key }) }
             }

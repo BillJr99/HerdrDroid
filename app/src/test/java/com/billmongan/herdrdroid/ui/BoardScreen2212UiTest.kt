@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -92,6 +93,31 @@ class BoardScreen2212UiTest {
         rule.runOnIdle {
             assertEquals(listOf("one" to primary.id, "one" to dependent.id), opened)
         }
+    }
+
+    @Test fun aLiveUnlinkRemovesTheDependentWithoutChangingTheOpenCard() {
+        val primary = card("sketch", "Sketch layout", "doing")
+        val dependent = card("review", "Review the layout", "review")
+        dependent.data.put("depends_on", JSONArray(listOf(primary.id)))
+        val current = mutableStateOf(BoardServer("first-store", loaded = true,
+            cards = listOf(primary, dependent).associateBy(BoardCard::id)))
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First", online = true)),
+                state = mapOf("one" to current.value),
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> BoardDetail(primary, listOf(dependent), emptyList()) },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithText(primary.title).performClick()
+        rule.onNodeWithText(dependent.title).assertExists()
+        rule.runOnIdle {
+            current.value = current.value.copy(cards = current.value.cards +
+                (dependent.id to card(dependent.id, dependent.title, dependent.status)))
+        }
+        rule.onNodeWithText(dependent.title).assertDoesNotExist()
+        rule.onNodeWithText(primary.title).assertExists()
     }
 
     private fun card(id: String, title: String, status: String) = BoardCard(
