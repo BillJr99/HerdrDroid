@@ -38,6 +38,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,8 @@ import com.billmongan.herdrdroid.hermes.Ask
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.HermesPhase
 import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
+import kotlinx.coroutines.delay
 import com.billmongan.herdrdroid.transcript.rowsOf
 
 /**
@@ -62,8 +66,9 @@ import com.billmongan.herdrdroid.transcript.rowsOf
  * "Live chat" switch is on. It brings its own message box; the pane's keys are not used here.
  */
 @Composable
-fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier) {
+fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier, onReturnToPane: () -> Unit) {
     val chat = vm.hermesChat() ?: return
+    DisposableEffect(chat) { onDispose { chat.returnToPane() } }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -80,6 +85,7 @@ fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier) {
                 "  $label", color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = onReturnToPane) { Text("This pane") }
             if (chat.phase == HermesPhase.CHAT) {
                 IconButton(onClick = { chat.showPicker() }) { Icon(Icons.Filled.Menu, contentDescription = "Conversations", tint = Palette.Ink) }
             }
@@ -110,6 +116,12 @@ fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SessionPicker(chat: HermesChat, modifier: Modifier) {
+    LaunchedEffect(chat) {
+        while (true) {
+            chat.refreshSessions()
+            delay(5_000)
+        }
+    }
     LazyColumn(
         modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -168,16 +180,17 @@ private fun SessionCard(s: HermesSession, onClick: () -> Unit) {
             if (s.preview.isNotBlank()) {
                 Text(s.preview.replace('\n', ' '), color = Palette.Preview, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(listOfNotNull(s.source.ifBlank { null }, s.model).joinToString(" · "), color = Palette.Muted, fontSize = 11.5.sp)
+            Text(listOfNotNull(hermesSessionSourceLabel(s.source), s.model).joinToString(" · "), color = Palette.Muted, fontSize = 11.5.sp)
         }
     }
 }
 
 @Composable
 private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Modifier) {
-    var message by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable(chat.openId) { mutableStateOf("") }
     val state = rememberLazyListState()
     val rows = remember(chat.items) { rowsOf(chat.items) }
+    val readOnly = chat.readOnlyReason
     Column(modifier) {
         Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes) { TranscriptChat(
             itemTimes = chat.itemTimes,
@@ -189,7 +202,10 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             more = false,
             size = vm.current?.textSize ?: 13.5f,
             family = vm.readingFont.family,
-            actions = ChatActions(onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" }, onStop = { chat.interrupt() }),
+            actions = if (readOnly != null) ChatActions(onQuote = {}, onStop = null) else ChatActions(
+                onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
+                onStop = { chat.interrupt() },
+            ),
             state = state,
             footer = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -203,7 +219,10 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             },
             modifier = Modifier.fillMaxSize(),
         ) } }
-        Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
+        if (readOnly != null) {
+            Text(readOnly, color = Palette.Muted, fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+        } else Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
             ChatComposer(
                 value = message,
                 onValueChange = { message = it },
