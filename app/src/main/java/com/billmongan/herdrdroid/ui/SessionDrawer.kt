@@ -147,7 +147,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                     vm.screen = Screen.Settings(back)
                 }
             }
-            item(key = "board") {
+            if (vm.hasBoard) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
             item(key = "questions") {

@@ -1,10 +1,9 @@
 package com.billmongan.herdrdroid
 
-import com.billmongan.herdrdroid.board.BoardProtocol
+import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardStore
 import com.billmongan.herdrdroid.herdr.PromptRelay
-import com.billmongan.herdrdroid.board.BoardRequestKind
-import com.billmongan.herdrdroid.board.BoardTranscript
+import com.billmongan.herdrdroid.board.BoardDetail
 
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.withRead
@@ -837,6 +836,8 @@ class AppViewModel internal constructor(
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach { transcriptCache.remove(it) }
         viewModelScope.launch(Dispatchers.IO) { chatStore?.removeServer(server.id) }
         questionLogs.keys.filter { it.startsWith("${server.id}|") }.forEach { questionLogs.remove(it) }
+        boardStore.forget(server.id)
+        boardConnections.remove(server.id)
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
@@ -2004,7 +2005,7 @@ class AppViewModel internal constructor(
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
             current?.let { s -> noticeChanges(s.id, s.label, fresh,
                 complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection) { herdr } }
-            readServer?.let(::servicePendingBoardFromInventory)
+            readServer?.let(::discoverBoard)
             schedulePanePrefetch(prefetchConnection)
             // Footers (each agent's model) every 30 seconds wherever you are in the app; before
             // 1.1.5 only the tab list read them, which the agent-first app rarely shows.
@@ -2255,7 +2256,7 @@ class AppViewModel internal constructor(
         val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true))
         warningReview = loading
         warningRestart = null
-        fun allowed() = foreground && target.isCurrent(target.client) && boardLaneClear(target.server, paneId) &&
+        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId) &&
             !writeGate.isClosing(key)
         fun show(review: PaneWarningReview) {
             if (warningReview === loading && target.isCurrent(target.client)) warningReview = ReviewedWarnings(target, review)
@@ -2333,7 +2334,7 @@ class AppViewModel internal constructor(
     fun confirmWarningRestart(): Boolean {
         val (target, _) = warningRestart ?: return false
         val confirmedCurrent = warningRestartConfirmation != null && foreground &&
-            boardLaneClear(target.server, target.pane.id) && !writeGate.isClosing(target.server to target.pane.id)
+            terminalLaneClear(target.server, target.pane.id) && !writeGate.isClosing(target.server to target.pane.id)
         warningRestart = null
         return confirmedCurrent
     }
@@ -5170,27 +5171,36 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal val boardStore by lazy { BoardStore(getApplication<Application>()) }
+    internal val boardStore by lazy {
+        val storage = getApplication<Application>().getSharedPreferences("plugin-boards", android.content.Context.MODE_PRIVATE)
+        BoardStore({ storage.getString("boards", null) }) {
+            check(storage.edit().putString("boards", it).commit()) { "Could not save the Board queue." }
+        }
+    }
     private var boardBack: Screen = Screen.Home
-    private val boardExchangeLocks = mutableMapOf<String, Mutex>()
+    private data class BoardConnection(val client: Herdr, val identity: Any, val endpoint: BoardEndpoint?, val present: Boolean = endpoint != null)
+    private val boardConnections = mutableStateMapOf<String, BoardConnection>()
+    private val boardProbe = mutableSetOf<String>()
+    private val boardLocks = mutableMapOf<String, Mutex>()
+    internal val boardErrors = mutableStateMapOf<String, String>()
+    internal val boardRefreshing = mutableStateMapOf<String, Boolean>()
+    internal val boardSyncTimes = mutableStateMapOf<String, Long>()
+
+    internal val hasBoard: Boolean get() = servers.any { boardAvailable(it.id) }
+
+    internal fun boardAvailable(server: String): Boolean {
+        val cached = server in boardStore.state.value
+        return boardConnections[server]?.present ?: cached
+    }
 
     internal fun openBoard() {
+        if (!hasBoard) return
         if (screen != Screen.Board) boardBack = screen
         drawerOpen = false
         screen = Screen.Board
     }
 
     internal fun leaveBoard() { screen = boardBack }
-
-    private fun boardPanes(serverId: String): List<Pane> =
-        if (serverId == current?.id) panes else fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
-
-    internal fun boardAgentChoices(serverId: String): List<Pane> = boardPanes(serverId).filter {
-        hasStableOccupant(it) && com.billmongan.herdrdroid.herdr.ruleAgent(it.agent) in readers
-    }
-
-    internal fun boardPaneKey(pane: Pane): String =
-        org.json.JSONArray(listOf(pane.id, pane.agent, pane.terminalId ?: pane.sessionId)).toString()
 
     private fun boardClient(server: String): Herdr? {
         if (locked || !foreground) return null
@@ -5201,138 +5211,128 @@ class AppViewModel internal constructor(
         return clientFor(server)?.takeIf { it.backend != Backend.CORE }
     }
 
-    private fun boardLaneClear(server: String, pane: String): Boolean =
+    internal fun readyBoardEndpoint(server: String): BoardEndpoint? {
+        val source = boardConnections[server] ?: return null
+        return source.endpoint?.takeIf {
+            boardClient(server) === source.client && source.client.connectionIdentity === source.identity
+        }
+    }
+
+    private fun terminalLaneClear(server: String, pane: String): Boolean =
         promptLaneClear(server, pane) && composerDrafts[draftKey(server, pane)].isNullOrEmpty() &&
             draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 
-    private val boardRelay by lazy {
-        PromptRelay(paneDispatch, { server -> boardClient(server)?.relayPort(transcriptScript) }, writeGate,
-            clearToSend = ::boardLaneClear)
-    }
-
-    private fun forConfiguredBoards(ids: List<String>, action: (String, Long) -> Unit) {
-        val now = System.currentTimeMillis()
-        com.billmongan.herdrdroid.board.boardSyncTargets(ids, servers).forEach { action(it, now) }
+    /** One discovery per live SSH connection. Reconnect also gives persisted writes another turn. */
+    private fun discoverBoard(server: String) {
+        val client = boardClient(server) ?: return
+        val identity = client.connectionIdentity ?: return
+        if (boardConnections[server]?.identity === identity || !boardProbe.add(server)) return
+        viewModelScope.launch {
+            try {
+                val endpoint = client.boardPlugin(identity)?.let { client.boardEndpoint(it, identity) }
+                val storeId = endpoint?.info()
+                if (boardClient(server) !== client || client.connectionIdentity !== identity) return@launch
+                if (endpoint != null && storeId != null && !boardStore.connected(server, storeId)) {
+                    boardConnections[server] = BoardConnection(client, identity, null, present = true)
+                    boardErrors[server] = "The server's board has changed. Pending edits were kept on this device."
+                    return@launch
+                }
+                boardConnections[server] = BoardConnection(client, identity, endpoint)
+                boardErrors.remove(server)
+                if (endpoint != null && boardStore.state.value[server]?.edits?.isNotEmpty() == true)
+                    refreshBoard(server, read = screen == Screen.Board)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                boardErrors[server] = "Could not connect to the Board plugin."
+                // Do not retry on every pane inventory tick on the same connection.
+                if (boardClient(server) === client && client.connectionIdentity === identity)
+                    boardConnections[server] = BoardConnection(client, identity, null, present = boardAvailable(server))
+            } finally {
+                boardProbe.remove(server)
+            }
+        }
     }
 
     internal fun refreshBoards(ids: List<String>) {
-        forConfiguredBoards(ids) { server, now -> boardStore.queueExport(server, now) }
+        for (id in ids) viewModelScope.launch { refreshBoard(id) }
     }
 
-    internal fun syncBoards(ids: List<String>) {
-        forConfiguredBoards(ids) { server, now ->
-            if (boardStore.startSync(server, now)) viewModelScope.launch { serviceBoard(server) }
-        }
+    internal fun replayBoardEdits(server: String) {
+        viewModelScope.launch { refreshBoard(server, read = screen == Screen.Board) }
     }
 
-    private val boardQueueRefusals = mutableStateMapOf<String, Pair<String, RelayRefusal>>()
-
-    internal fun boardAgentAvailability(server: String): String? {
-        val selection = servers.firstOrNull { it.id == server }?.boardAgentPane ?: return null
-        val pending = boardStore.state.value.servers[server]
-        return when {
-            boardClient(server)?.connectionIdentity == null -> "Connect to this server to sync."
-            boardAgentChoices(server).none { boardPaneKey(it) == selection } -> "The board agent is unavailable. Check the server settings."
-            pending != null && pending.requestSentAt == null && !pending.noAnswer ->
-                boardQueueRefusals[server]?.takeIf { it.first == pending.request?.id }
-                    ?.second?.let { "Queued: ${it.why}." }
-            else -> null
-        }
-    }
-
-    internal fun boardEditFailed() = flash("The board change could not be saved.")
-
-    // Outside Board, existing foreground inventory updates give queued edits another opportunity.
-    private fun servicePendingBoardFromInventory(server: String) {
-        if (!foreground || locked || screen == Screen.Board ||
-            servers.none { it.id == server && it.boardAgentPane != null }) return
-        val pending = boardStore.state.value.servers[server] ?: return
-        if (pending.noAnswer || pending.request?.kind == BoardRequestKind.EXPORT) return
-        if (boardExchangeLocks[server]?.isLocked == true) return
-        viewModelScope.launch { serviceBoard(server) }
-    }
-
-    /** An idle board does not read a transcript or send a prompt. */
-    internal suspend fun serviceBoard(server: String) {
-        val lock = boardExchangeLocks.getOrPut(server) { Mutex() }
-        lock.withLock { serviceBoardLocked(server) }
-    }
-
-    private suspend fun serviceBoardLocked(server: String) {
-        if (locked || !foreground) return
-        val selected = servers.firstOrNull { it.id == server }?.boardAgentPane ?: return
-        val state = boardStore.state.value.servers[server]
-        if (state?.noAnswer == true) return
-        if (state?.request == null) boardStore.queueApply(server)
-        val pending = boardStore.state.value.servers[server] ?: return
-        val request = pending.request ?: return
-        val now = System.currentTimeMillis()
-        val sentAt = pending.requestSentAt
-        val pane = boardAgentChoices(server).singleOrNull { boardPaneKey(it) == selected }
-        fun enabled(): Boolean = (screen == Screen.Board || request.kind == BoardRequestKind.APPLY) &&
-            foreground && !locked &&
-            servers.firstOrNull { it.id == server }?.boardAgentPane == selected &&
-            boardStore.state.value.servers[server]?.request?.id == request.id
-        if (!enabled()) return
-        if (sentAt != null && now - sentAt >= BoardProtocol.NO_ANSWER_MS) {
-            boardStore.markNoAnswer(server, request.id)
-            return
-        }
-        if (pane == null) return
-        val target = boardRelay.bind(server, pane) ?: return
-        if (!enabled()) return
-        if (sentAt != null) {
-            if (target.pane.status !in setOf(Status.IDLE, Status.DONE)) return
-            val reply = readBoardReply(target, request)
-            if (enabled() && boardRelay.isCurrent(target) && reply != null) boardStore.receive(server, reply)
-            return
-        }
-        if (!boardStore.canSend(server, now)) return
-        // A manual retry first looks for an answer that arrived after the timeout.
-        if (pending.attempted && target.pane.status in setOf(Status.IDLE, Status.DONE)) {
-            val reply = readBoardReply(target, request)
-            if (!enabled() || !boardRelay.isCurrent(target)) return
-            if (reply != null && boardStore.receive(server, reply)) return
-        }
-        val message = BoardProtocol.message(request)
-        if (com.billmongan.herdrdroid.herdr.LongText.plan(message) !is com.billmongan.herdrdroid.herdr.LongText.Plan.Single) {
-            boardStore.markNoAnswer(server, request.id, "The queued changes are too large for one board request.")
-            return
-        }
-        val permit = WritePermit { enabled() && boardLaneClear(server, pane.id) && boardRelay.isCurrent(target) }
-        try {
-            val result = boardRelay.send(target, message, authorizedWrite = permit, boardRequest = true,
-                refused = { if (enabled()) boardQueueRefusals[server] = request.id to it },
-                beforeBoardWrite = {
-                    enabled() && boardStore.markSent(server, request.id, System.currentTimeMillis())
-                }) { enabled() }
-            if (result == RelayResult.REFUSED || result == RelayResult.DRAFT) boardStore.markQueued(server, request.id)
-            else boardQueueRefusals.remove(server)
-        } catch (c: CancellationException) {
-            if (!permit.submitted) boardStore.markQueued(server, request.id)
-            throw c
+    internal suspend fun refreshBoard(server: String, read: Boolean = true) {
+        val lock = boardLocks.getOrPut(server) { Mutex() }
+        lock.withLock {
+            val endpoint = readyBoardEndpoint(server) ?: return@withLock
+            boardRefreshing[server] = true
+            try {
+                boardStore.flush(server, endpoint)
+                if (read && screen == Screen.Board && inFront && !locked) {
+                    val since = boardStore.state.value[server]?.rev
+                    val delta = since?.let { endpoint.changes(it) }
+                    if (delta == null || delta.resync) {
+                        val snapshot = endpoint.snapshot()
+                        if (readyBoardEndpoint(server) === endpoint) boardStore.snapshot(server, snapshot)
+                    } else if (readyBoardEndpoint(server) === endpoint && !delta.unchanged) boardStore.changes(server, delta)
+                    if (readyBoardEndpoint(server) === endpoint) boardSyncTimes[server] = System.currentTimeMillis()
+                }
+                boardErrors.remove(server)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                boardErrors[server] = "Could not refresh. Showing the saved board."
+            } finally {
+                boardRefreshing.remove(server)
+            }
         }
     }
 
-    private suspend fun readBoardReply(target: PromptRelay.Target, request: com.billmongan.herdrdroid.board.BoardRequest):
-        com.billmongan.herdrdroid.board.BoardReply? {
+    /** The effect that calls this is cancelled when Board leaves the screen or goes behind. */
+    internal suspend fun watchBoard(server: String, endpoint: BoardEndpoint) {
+        refreshBoard(server)
+        while (screen == Screen.Board && readyBoardEndpoint(server) === endpoint) {
+            try {
+                val since = boardStore.state.value[server]?.rev
+                if (since == null) {
+                    delay(5_000)
+                    refreshBoard(server)
+                    continue
+                }
+                val delta = endpoint.changes(since, wait = true)
+                if (readyBoardEndpoint(server) !== endpoint || screen != Screen.Board) return
+                if (delta.resync) refreshBoard(server)
+                else if (!delta.unchanged) boardLocks.getOrPut(server) { Mutex() }.withLock {
+                    if (screen == Screen.Board && readyBoardEndpoint(server) === endpoint &&
+                        boardStore.state.value[server]?.rev == since) {
+                        boardStore.changes(server, delta)
+                        boardSyncTimes[server] = System.currentTimeMillis()
+                    }
+                }
+                boardErrors.remove(server)
+                if (delta.unchanged) delay(250)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                boardErrors[server] = "Could not follow changes. Showing the saved board."
+                delay(5_000)
+            }
+        }
+    }
+
+    internal suspend fun boardDetail(server: String, id: String): BoardDetail? {
+        val endpoint = readyBoardEndpoint(server) ?: return null
         return try {
-            suspend fun current() = boardRelay.isCurrent(target) &&
-                target.port.pane(target.pane.id, target.connection)?.let { sameOccupant(it, target.pane) } == true
-            if (!current()) return null
-            // The empty cursor reads the tail. "More" means there is older history before it.
-            val read = target.port.noticeHistory(target.pane, "", target.connection) ?: return null
-            val live = read.live ?: return null
-            if (!read.ok || live.herdrStale ||
-                target.pane.sessionId?.let { it != live.sid } == true || !current()) return null
-            val transcript = BoardTranscript(request)
-            transcript.append(read.items) ?: transcript.result()
+            endpoint.get(id).takeIf { readyBoardEndpoint(server) === endpoint }
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
             null
         }
     }
+
+    internal fun boardEditFailed() = flash("The board change could not be saved.")
 
     internal data class RemotePromptTarget(
         val route: com.billmongan.herdrdroid.herdr.PromptRelay.Target,
@@ -7259,7 +7259,7 @@ class AppViewModel internal constructor(
             keystoreKey = SshKeyVault::provider,
             onSeen = { st ->
                 trackDone(st.server.id, st.panes)
-                servicePendingBoardFromInventory(st.server.id)
+                discoverBoard(st.server.id)
                 noticeChanges(st.server.id, st.server.label, st.panes, complete = st.complete) { fleet?.herdr(st.server.id) }
             },
             // 1.2.8: watched servers get the same work sweep as the open one, so an agent with a
