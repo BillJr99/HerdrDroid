@@ -152,6 +152,8 @@ def ordered_history(source, revision):
 
 
 def zone_suffix(iso):
+    if iso.endswith(b"Z"):
+        return b"+0000"
     return iso[-6:].replace(b":", b"")
 
 
