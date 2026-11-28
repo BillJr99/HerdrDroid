@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,10 +89,11 @@ class NeedsYou2212Test {
             val (agent, shape, status) = case
             val key = "$agent-$shape-$width"
             val pane = Pane("p1", "tab", "workspace", agent, status, "", "/work/fixture")
-            val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to capture2212(key))).single()
+            val frame = capture2212(key)
+            val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to frame)).single()
             assertEquals(key, Status.NEEDS_YOU, marked.status)
             assertEquals(key, status, marked.screenNeedsYouFrom)
-            assertNotNull(screenWakeRegex(agent))
+            assertTrue(key, Regex(requireNotNull(screenWakeRegex(agent))).containsMatchIn(frame))
             assertEquals(pane, markScreenNeedsYou(listOf(pane), mapOf(pane.id to "Ordinary chat output")).single())
         }
     }
