@@ -288,6 +288,8 @@ class App:
         self.prompts: dict = {}  # prompt_id -> payload, in arrival order
         self.unsent: dict = {}  # submission_id -> text (kept for a retry after a reconnect)
         self.streaming = False
+        self.mine: set = set()  # admission ids of replies sent from this pane
+        self.last_user_row = 0  # newest user transcript row shown
         self.lock = threading.RLock()
         self.closing = False
 
@@ -332,8 +334,19 @@ class App:
     # ---- listing and attach -----------------------------------------------------------------
     def list_sessions(self):
         conn = self.ensure()
-        result = conn.request("session.list", {"picker": True, "limit": 200}) or {}
-        rows = [r for r in result.get("sessions", []) if isinstance(r, dict) and is_messaging(r)]
+        # The default (live) scope lists only sessions the gateway has mounted since it started; a
+        # chat with no message since a gateway restart is only in the stored scope. Merge both.
+        rows, seen = [], set()
+        for scope in ("live", "stored"):
+            try:
+                result = conn.request("session.list", {"picker": True, "limit": 200, "scope": scope}) or {}
+            except GatewayError:
+                continue
+            for r in result.get("sessions", []):
+                sid = isinstance(r, dict) and (r.get("session_id") or r.get("id"))
+                if sid and sid not in seen and is_messaging(r):
+                    seen.add(sid)
+                    rows.append(r)
         rows.sort(key=lambda r: float(r.get("last_active_at") or r.get("started_at") or 0), reverse=True)
         self.listing = rows
         if not rows:
@@ -366,6 +379,8 @@ class App:
         rows = snap.get("display_messages") or snap.get("messages") or []
         for m in rows[-40:]:
             self._print_message(m)
+        self.last_user_row = max([int(m.get("row_id") or 0) for m in rows if isinstance(m, dict)
+                                  and m.get("role") == "user"] + [0])
         if snap.get("running"):
             self.out("(a turn is running)")
         self.show_pending()
@@ -449,6 +464,11 @@ class App:
                     self.out("(a pending prompt was settled)")
             elif kind == "message.start":
                 self._end_stream()
+                if params.get("admission_id") not in self.mine and not replay:
+                    # A turn someone else started (a Telegram message): the event stream carries no
+                    # user text, so read the newest user row off the transcript, off this thread.
+                    threading.Thread(target=self._show_incoming_user, args=(self.session_id,),
+                                     daemon=True).start()
             elif kind == "message.delta":
                 text = clean(payload.get("text"))
                 if text:
@@ -463,17 +483,35 @@ class App:
                     text = clean(payload.get("text"))
                     if text:
                         self.out(f"hermes> {text}")
-            elif kind == "user.message" or kind == "message.user":
-                text = clean(payload.get("text"))
-                if text:
-                    self._end_stream()
-                    self.out(f"user> {text}")
             elif kind == "tool.start":
                 self._end_stream()
                 self.out(f"  [tool] {clean(payload.get('name'))[:60]}")
             elif kind == "session.replay_gap":
                 self._end_stream()
                 self.out("(missed events; /back and /open again to refresh)")
+
+    def _show_incoming_user(self, sid):
+        conn = self.conn
+        if conn is None or not conn.alive or not sid:
+            return
+        try:
+            result = conn.request("session.transcript", {"session_id": sid, "order": "latest", "limit": 6}) or {}
+        except GatewayError:
+            return
+        rows = [r for r in result.get("rows") or [] if isinstance(r, dict) and r.get("role") == "user"
+                and r.get("display_kind") != "hidden"]
+        rows.sort(key=lambda r: int(r.get("row_id") or 0))
+        with self.lock:
+            if sid != self.session_id:
+                return
+            for r in rows:
+                rid = int(r.get("row_id") or 0)
+                if rid > self.last_user_row:
+                    self.last_user_row = rid
+                    text = clean(message_text(r))
+                    if text:
+                        self._end_stream()
+                        self.out(f"user> {text}")
 
     def _end_stream(self):
         if self.streaming:
@@ -678,6 +716,7 @@ class App:
         self.unsent.pop(submission, None)
         status = receipt.get("status")
         if receipt.get("admission_id"):
+            self.mine.add(receipt["admission_id"])
             try:
                 again = conn.request("prompt.receipt", {"session_id": self.session_id,
                                                         "admission_id": receipt["admission_id"]}) or {}
