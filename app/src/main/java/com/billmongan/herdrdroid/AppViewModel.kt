@@ -2234,7 +2234,7 @@ class AppViewModel internal constructor(
         target.isCurrent(target.client) && paneWarningReview?.warnings?.contains(warning) == true
     }?.second
 
-    internal fun rawWarningFor(pane: Pane): Int? = warningReading(pane, current?.id)?.count
+    internal fun rawWarningFor(pane: Pane): Int? = warningReading(pane, current?.id)?.count?.takeIf { it > 0 }
 
     private fun warningReading(pane: Pane, server: String?): WarningReading? {
         if (server != current?.id || link != Link.CONNECTED || locked || pane.scrollOffset != 0) return null
@@ -2332,6 +2332,7 @@ class AppViewModel internal constructor(
         paneId: String, warning: String, onSubmitted: () -> Unit = {},
         submit: suspend (CardTarget, () -> Boolean) -> Boolean,
     ) {
+        if (warningPanelRead?.isActive == true) return
         val reviewed = warningReview ?: return
         val target = reviewed.target
         if (target.pane.id != paneId || reviewed.review.warnings.none { it.text == warning && it.canSubmitAction }) return
@@ -2434,8 +2435,7 @@ class AppViewModel internal constructor(
                         val viewport = client.readStyledViewport(id, connection, timeoutSeconds = 2)
                         val texts = if (hasVisiblePaneWarnings(expected.agent))
                             visiblePaneWarnings(expected.agent, viewport) else null
-                        val count = (if (texts == null) paneWarningCount(expected.agent, viewport) else texts.size)
-                            ?.takeIf { it > 0 } ?: return@withTimeoutOrNull
+                        val count = texts?.size ?: paneWarningCount(expected.agent, viewport) ?: return@withTimeoutOrNull
                         val (after, afterDigest) = client.cardPaneGuarded(id, connection) ?: return@withTimeoutOrNull
                         if (digest == afterDigest && after.sameCardOccupant(expected)) {
                             readings[id] = WarningReading(after, count, android.os.SystemClock.elapsedRealtime(), texts)
@@ -2448,11 +2448,18 @@ class AppViewModel internal constructor(
                 }
             }
             if (currentRead()) {
-                warningDismissals = warningDismissals.filterNot { (key, dismissed) ->
-                    val revised = readings[key.second]
-                    key.first == server && revised != null &&
-                        (revised.count != dismissed.count || !revised.pane.sameCardOccupant(dismissed.pane))
-                }
+                warningDismissals = warningDismissals.mapNotNull { (key, dismissed) ->
+                    val revised = readings[key.second]?.takeIf { key.first == server }
+                        ?: return@mapNotNull key to dismissed
+                    if (!revised.pane.sameCardOccupant(dismissed.pane)) return@mapNotNull null
+                    val texts = revised.texts
+                    if (texts == null) {
+                        (key to dismissed).takeIf { revised.count == dismissed.count }
+                    } else {
+                        val remaining = dismissed.texts.intersect(texts.toSet())
+                        (key to WarningDismissal(revised.pane, revised.count, remaining)).takeIf { remaining.isNotEmpty() }
+                    }
+                }.toMap()
                 warningBatch = WarningBatch(server, client, connection, readings)
             }
         }
