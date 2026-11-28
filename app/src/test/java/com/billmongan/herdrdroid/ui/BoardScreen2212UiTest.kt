@@ -2,13 +2,17 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -211,12 +215,16 @@ class BoardScreen2212UiTest {
         }
         rule.onNodeWithText("Original").performClick()
         rule.onNodeWithText("Add note").performClick()
-        rule.onNodeWithText("Note").performTextInput("Original note")
+        rule.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) {
+            it(AnnotatedString("Original note"))
+        }
         rule.runOnIdle { state.value = boardWith(replacement) }
         rule.onNodeWithText("Save").performClick()
         rule.onNodeWithText("Replacement").assertExists()
         rule.onNodeWithText("Edit card").performClick()
-        rule.onNodeWithText("Title").performTextInput(" amended")
+        rule.onNode(hasText("Title") and hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) {
+            it(AnnotatedString("Replacement amended"))
+        }
         rule.runOnIdle { state.value = boardWith(later) }
         rule.onNodeWithText("Save").performClick()
         rule.runOnIdle {
@@ -235,6 +243,7 @@ class BoardScreen2212UiTest {
             DetailBoard(boardWith(current).copy(edits = listOf(edit)), onDetail = { _, _ -> null },
                 onResolve = { _, _, keep -> resolved += keep })
         }
+        rule.onNodeWithText(current.title).performClick()
         rule.onNodeWithText("Change for an earlier card").assertExists()
         rule.onNodeWithText("This card was recreated on the server.").assertExists()
         rule.onNodeWithText("Phone Text: Draft note").assertExists()
