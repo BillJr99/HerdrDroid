@@ -166,10 +166,14 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     // "│ " + text + padding + " │": the text keeps its own indent.
     val body = framed.map { it.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd() }
     val count = body.firstOrNull()?.let(CLASSIC_HEADER::matchEntire)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+    // The free-text panel appends its own guidance, which can wrap at the same indent as a question.
+    val guidanceRows = if (typingHint) (1..minOf(3, body.size - 1)).firstOrNull { size ->
+        body.takeLast(size).joinToString(" ") { it.trim() } == CLASSIC_GUIDANCE
+    } ?: 0 else 0
 
     data class Q(val marker: String, val text: MutableList<String>, val rows: MutableList<String> = mutableListOf())
     val questions = mutableListOf<Q>()
-    for (row in body.drop(1)) {
+    for (row in body.drop(1).dropLast(guidanceRows)) {
         val m = CLASSIC_MARKER.matchEntire(row)
         when {
             m != null -> questions += Q(m.groupValues[1], mutableListOf(m.groupValues[2]))
