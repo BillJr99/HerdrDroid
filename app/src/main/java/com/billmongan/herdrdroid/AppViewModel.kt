@@ -6416,7 +6416,7 @@ class AppViewModel internal constructor(
         val text = com.billmongan.herdrdroid.herdr.completeTallDialog(raw, blocked, versionOf(pane.id)) { n ->
             if (isCurrent(h)) h.readCardHistory(pane.id, n, connection) else null
         }
-        if (!com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(text) ||
+        if (text == raw || !com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(text) ||
             !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
         return text
     }
@@ -6588,7 +6588,8 @@ class AppViewModel internal constructor(
                     val plain = com.billmongan.herdrdroid.herdr.stripAnsi(raw)
                     val text = if (shown.recoveredClaudeAsk) {
                         if (occupant == null || !foreground || h.backend != Backend.TUI) return@read null
-                        target.recoverClaudeAsk(h, raw, blocked) ?: plain
+                        target.recoverClaudeAsk(h, raw, blocked) ?:
+                            plain.takeUnless { com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(it) } ?: return@read null
                     } else plain
                     // Each pill key goes under the check of the live viewport read.
                     pillGuard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it, com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent)) }

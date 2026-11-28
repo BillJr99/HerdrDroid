@@ -55,4 +55,22 @@ class ClaudeRecoveredAsk2212Test {
         val rebuilt = completeTallDialog(focusAbove.lines().takeLast(9).joinToString("\n"), true, null) { focusAbove }
         assertTrue(checkNotNull(detectPrompt(rebuilt, true, "claude")).forCard().terminalReview)
     }
+
+    @Test fun recoveredQuestionPillsUseVerifiedTabAndRefuseChangedHistory() = runBlocking {
+        val history = frame(tab)
+        val live = history.lines().takeLast(9).joinToString("\n")
+        val rebuilt = completeTallDialog(live, true, null) { history }
+        val card = checkNotNull(detectPrompt(rebuilt, true, "claude")).forCard()
+
+        assertEquals(QuestionPills.Plan.Send(listOf("right", "right", "right"), 0, 3),
+            QuestionPills.plan("claude", card, 3, "Submit", rebuilt, card))
+
+        val changed = completeTallDialog(live, true, null) {
+            history.replace("expected result for condition 1", "expected time for condition 1")
+        }
+        val replacement = checkNotNull(detectPrompt(changed, true, "claude")).forCard()
+        assertFalse(cardAnswerStillFits(card, replacement))
+        assertEquals(QuestionPills.Plan.Refuse("the question changed"),
+            QuestionPills.plan("claude", card, 3, "Submit", changed, replacement))
+    }
 }
