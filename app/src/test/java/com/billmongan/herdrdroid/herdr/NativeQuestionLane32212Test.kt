@@ -68,6 +68,46 @@ class NativeQuestionLane32212Test {
         }
     }
 
+    @Test fun openCodeTabsWithOverlappingNamesKeepFocusAndShowCustomRow() {
+        val viewport = openCode("question-tab1-60.ansi").replace("Favorite season", "Favorite")
+        val p = checkNotNull(detectPrompt(viewport, false, "opencode"))
+        assertFalse(p.terminalReview)
+        assertEquals(listOf("Favorite color", "Favorite", "Submit"), p.shownParts().tabs.map(QTab::title))
+        assertTrue(p.shownParts().tabs.first().current)
+        val custom = p.choices.last()
+        assertEquals("Type your own answer", custom.label)
+        assertNotNull(blockedChoiceReason(custom))
+        assertNull(menuKeys(p, custom))
+    }
+
+    @Test fun clippedOpenCodeFormIsDetectedWithStatusUnderTheFrame() {
+        val viewport = openCode("question-tab1-60x21.txt").trimEnd() + "\n /work/demo  12K (6%)  ctrl+p commands"
+        val p = checkNotNull(detectPrompt(viewport, false, "opencode"))
+        assertTrue(p.terminalReview && p.openCodeForm)
+        assertEquals(Status.NEEDS_YOU,
+            markScreenNeedsYou(listOf(pane("opencode", Status.DONE)), mapOf("pane" to viewport)).single().status)
+    }
+
+    @Test fun ompScrollbarOrMissingSubmitKeepsTruncatedOptionsInTerminalReview() {
+        val viewport = screen("omp", "19.1.1-ask", "ask2-q1-60x21.txt")
+        for (partial in listOf(viewport.replace("█ │", "█│"), viewport.replace('█', ' '))) {
+            val p = checkNotNull(detectPrompt(partial, false, "omp"))
+            assertTrue(p.terminalReview)
+            assertTrue(p.choices.isEmpty())
+        }
+    }
+
+    @Test fun hermesNarrowTypingUsesTheLiveEditorEvenWhenStatusChromeDiffers() {
+        val viewport = screen("hermes", "0.23.3-clarify", "clarify-free-60.txt")
+        val altered = viewport.replace(Regex("(?m)^── [^\n]*❓ "), "── ❓ ")
+            .replace(Regex("(?m)^ *☤[^\n]*$"), " ☤ Ready")
+        val p = checkNotNull(detectPrompt(altered, false, "hermes"))
+        assertTrue(p.hermesTypedClarify && !p.terminalReview)
+        assertTrue(checkNotNull(screenWakeRegex("hermes")).let(::Regex)
+            .containsMatchIn("  type your answer and press Enter  (45s)"))
+        assertNull(hermesClassicClarify("$altered\n❯ another prompt"))
+    }
+
     @Test fun hermesGivesEmptyTypingEditorsAnAnswerCardAndKeepsOtherAtBothWidths() {
         for (name in listOf("clarify-free-134.txt", "clarify-free-60.txt", "clarify-other-134.txt")) {
             val raw = screen("hermes", "0.23.3-clarify", name)
