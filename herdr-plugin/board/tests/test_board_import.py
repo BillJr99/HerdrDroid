@@ -77,11 +77,18 @@ class BoardImportTest(unittest.TestCase):
 
     def run_cli(self, source=None):
         return subprocess.run(
-            [sys.executable, "-I", "-B", str(PLUGIN / "board_import.py"), "--store",
-             str(self.store), "--from", str(source or self.copy), "--git-dir", str(self.copy),
+            [sys.executable, "-I", "-B", str(PLUGIN / "board.py"), "--store",
+             str(self.store), "import-kanban", "--from", str(source or self.copy), "--git-dir", str(self.copy),
              "--source-timezone", "UTC"],
             capture_output=True, text=True, check=False,
         )
+
+    def query(self, name, **request):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(PLUGIN / "board.py"), "--store", str(self.store), name],
+            capture_output=True, text=True, input=json.dumps(request), check=True, timeout=10,
+        )
+        return json.loads(result.stdout)
 
     def clone(self):
         subprocess.run(["git", "clone", "--bare", "--quiet", "--no-hardlinks", str(self.source),
@@ -119,6 +126,10 @@ class BoardImportTest(unittest.TestCase):
         self.assertEqual(card["waiting_on"], [])
         self.assertEqual(card["state"], "")
         self.assertEqual(card["notes"][0]["text"], "Started drawing.\nContinues here.")
+        self.assertEqual(self.query("get", id="sample-other")["card"]["extra"], card["extra"])
+        self.assertEqual(len(self.query("history")["history"]), 5)
+        historical = self.query("list", include_removed=True)["cards"]
+        self.assertEqual([entry["id"] for entry in historical if entry.get("removed")], ["sample-task"])
         self.assertNotEqual(self.run_cli().returncode, 0)
 
     def test_refuses_source_git_directory_mismatch(self):
