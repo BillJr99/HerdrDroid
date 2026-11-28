@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -181,7 +182,7 @@ class HermesSessionMenu2212VmTest {
     private fun fixture(test: suspend Fixture.() -> Unit) {
         val f = Fixture()
         try {
-            runBlocking { f.test() }
+            runBlocking { withTimeout(15_000) { f.test() } }
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()

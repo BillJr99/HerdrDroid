@@ -13,6 +13,8 @@ import com.billmongan.herdrdroid.herdr.PastSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -82,6 +84,28 @@ class SessionMenu2212Test {
         assertEquals(fresh, menu.sessions)
         assertEquals(gone.message, menu.pickProblem)
         assertFalse(menu.takeFailure(IllegalStateException("Hermes is working. Switch sessions once it's done.")))
+    }
+
+    @Test fun oneSessionReadDoesNotWaitForTheNextPoll() = runBlocking {
+        withTimeout(1_000) {
+            var reads = 0
+            pollSessionList(keepPolling = false, picking = { false }, pollMs = 60_000) { reads++ }
+            assertEquals(1, reads)
+        }
+    }
+
+    @Test fun cancellingTheOpenSessionPollStopsIt() = runBlocking {
+        withTimeout(2_000) {
+            var reads = 0
+            val job = launch {
+                pollSessionList(keepPolling = true, picking = { false }, pollMs = 60_000) { reads++ }
+            }
+            while (reads < 1) yield()
+            job.cancel()
+            job.join()
+            assertEquals(1, reads)
+            assertTrue(job.isCancelled)
+        }
     }
 
     @Test fun aTapDropsTheListReadAlreadyInFlight() = runBlocking {
