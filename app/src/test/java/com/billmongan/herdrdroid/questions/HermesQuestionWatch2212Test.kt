@@ -5,10 +5,6 @@ import com.billmongan.herdrdroid.hermes.HermesNativePrompt
 import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesNativePromptTarget
 import com.billmongan.herdrdroid.hermes.HermesSession
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -75,34 +71,63 @@ class HermesQuestionWatch2212Test {
         assertEquals("Answered a Telegram question", HermesPromptActivity(0, "Telegram", false, "clarify").text)
     }
 
-    @Test fun watchSkipsTheAttachedConversationDeclinesServerRequestsAndNeverAnswers() = runBlocking {
+    @Test fun suppressedPromptRemainsEligibleWhenAlertsBecomeVisible() {
+        val card = mergeHermesPromptCards("server", listOf(summary(other, "p")), null, emptyList(), emptyList(), 1).single()
+        assertTrue(hermesPromptAlerts(emptySet(), listOf(card)) { false }.added.isEmpty())
+        assertEquals(listOf(card), hermesPromptAlerts(emptySet(), listOf(card)) { true }.added)
+        assertTrue(hermesPromptAlerts(setOf(card.id), listOf(card)) { true }.added.isEmpty())
+        assertEquals(listOf(card.id), hermesPromptAlerts(setOf(card.id), emptyList()) { false }.gone)
+    }
+
+    @Test fun onlyIssuedOpaqueHandlesOpenTheExactServerSessionAndGeneration() {
+        var now = 1_000L
+        var serial = 0
+        val tokens = HermesPromptOpenTokens(mint = { "opaque-${++serial}" }, clock = { now })
+        val card = mergeHermesPromptCards("server", listOf(summary(other, "p")), null, emptyList(), emptyList(), 1).single()
+        val open = tokens.issue(card)
+        assertNull(tokens.take(card.key.sessionId))
+        assertNull(tokens.take("fake"))
+        // Knowing the handle while locked doesn't consume it. Another server cannot replace its target.
+        assertTrue(tokens.recognized(open))
+        val another = tokens.issue(card.copy(serverId = "another"))
+        assertEquals("another", tokens.take(another)?.serverId)
+        assertEquals(HermesPromptOpenTokens.Target("server", card.key, card.session), tokens.take(open))
+        assertNull(tokens.take(open))
+        val expired = tokens.issue(card)
+        now += 24 * 60 * 60 * 1_000L
+        assertFalse(tokens.recognized(expired))
+        assertNull(tokens.take(expired))
+    }
+
+    @Test fun notificationReadRequiresTheExactPendingGenerationAndId() = runBlocking {
         val gateway = Gateway()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            val watch = HermesQuestionWatch(gateway, scope)
-            val read = checkNotNull(watch.read(setOf("tg-one")))
-            assertEquals(listOf("tg-two"), read.map { it.key.sessionId })
-            assertTrue(gateway.calls.none { it.second.optString("session_id") == "tg-one" })
-            gateway.frames.emit(JSONObject().put("method", "approval.request").put("id", 41))
-            yield()
-            assertEquals(listOf(41 to "approval.request"), gateway.declines)
-            assertTrue(gateway.calls.none { it.first.endsWith(".respond") || it.first.contains("herdr-bridge") })
-            watch.close()
-            assertFalse(gateway.open)
-        } finally {
-            scope.cancel()
-        }
+        val watch = HermesQuestionWatch(gateway)
+        assertTrue(watch.contains(other, GatewayPromptKey(other.id, "p", 2)))
+        assertFalse(watch.contains(other, GatewayPromptKey(other.id, "p", 1)))
+        assertFalse(watch.contains(other, GatewayPromptKey(other.id, "older", 2)))
+        watch.close()
+        assertFalse(watch.contains(other, GatewayPromptKey(other.id, "p", 2)))
+        assertFalse(gateway.open)
+    }
+
+    @Test fun watchSkipsTheAttachedConversationIgnoresServerRequests() = runBlocking {
+        val gateway = Gateway()
+        val watch = HermesQuestionWatch(gateway)
+        val read = checkNotNull(watch.read(setOf("tg-one")))
+        assertEquals(listOf("tg-two"), read.map { it.key.sessionId })
+        assertTrue(gateway.calls.none { it.second.optString("session_id") == "tg-one" })
+        gateway.frames.emit(JSONObject().put("method", "approval.request").put("id", 41))
+        yield()
+        assertTrue(gateway.declines.isEmpty())
+        assertTrue(gateway.calls.none { it.first.endsWith(".respond") || it.first.contains("herdr-bridge") })
+        watch.close()
+        assertFalse(gateway.open)
     }
 
     @Test fun aFailedReadClosesOnlyTheWatchSocketAndReportsUnknown() = runBlocking {
         val gateway = Gateway().apply { failList = true }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            assertNull(HermesQuestionWatch(gateway, scope).read(emptySet()))
-            assertFalse(gateway.open)
-        } finally {
-            scope.cancel()
-        }
+        assertNull(HermesQuestionWatch(gateway).read(emptySet()))
+        assertFalse(gateway.open)
     }
 
     private class Gateway : HermesGatewayPort {
