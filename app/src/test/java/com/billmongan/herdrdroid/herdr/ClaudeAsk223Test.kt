@@ -70,7 +70,7 @@ class ClaudeAsk223Test {
             for (e in c.explanation) assertTrue("$where \"$e\" in $details", context.contains(squash(e)))
             // Nothing from the chat above the dialog, and no frame, footer or rule rows.
             val all = parts.blocks.joinToString("\n") { it.text } + "\n" + p.question
-            for (bad in listOf("Claude tab", "grep -q", "kanban", "Esc to cancel", "Session", "╌", "──", "│", "❯"))
+            for (bad in listOf("Claude tab", "grep -q", "boards", "Esc to cancel", "Session", "╌", "──", "│", "❯"))
                 assertFalse("$where: \"$bad\" in ${parts.blocks}", all.contains(bad))
             // The card shows the command as a code block and the explanation as text.
             val blocks = CardFormat.format(parts, screen(c.path))
@@ -128,7 +128,7 @@ class ClaudeAsk223Test {
                     val r = questionRead(text, p, "claude", null, b)
                     if ((1..10).any { gate.decide("k", r).shows == CardShows.CARD }) {
                         val all = listOf(p.question) + p.choices.map { it.label } + p.shownParts().blocks.map { it.text }
-                        assertFalse("${c.path} from $from: chat in a shown card $all", all.any { it.contains("grep") || it.contains("kanban") || it.contains("Claude tab") })
+                        assertFalse("${c.path} from $from: chat in a shown card $all", all.any { it.contains("grep") || it.contains("boards") || it.contains("Claude tab") })
                     }
                 }
             }

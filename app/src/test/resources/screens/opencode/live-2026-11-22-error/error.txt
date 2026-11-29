@@ -15,8 +15,8 @@
   ┃  ABCDEFGHJKMNPQRSTUVWXYZ23456789. <destination> is one name from the list below,
   ┃  exactly as written. The message must be nonblank, at most 1024 UTF-8 bytes, with no
   ┃  controls except line feeds and no secrets. Do not run a remote command.
-  ┃  Agents on other servers: Claude on AWS ServerAB, Claude · CLAUDE2 on AWS ServerAB,
-  ┃  Claude · usage-read on AWS ServerAB. The phone shows your frame to the user on a
+  ┃  Agents on other servers: Claude on ServerAB, Claude · CLAUDE2 on ServerAB,
+  ┃  Claude · usage-read on ServerAB. The phone shows your frame to the user on a
   ┃  card, and it is delivered only if the user types the code back on the phone; you
   ┃  will not see that reply.
   ┃

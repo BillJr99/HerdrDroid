@@ -1,7 +1,7 @@
 ────────────────────────────────────────────────────────────────────────────────────────────
 ←  ☐ Close 537  ☐ Stop hook  ☐ Revise 329  ☐ Markup line  ✔ Submit  →
 
-Close residue 537 (the duplicate stop hook entry)? Both differences were repaired in the
+Close listing 537 (the duplicate stop hook entry)? Both differences were repaired in the
 working copy, so closing it only updates the tracker.
 
 ❯ 1. Close it

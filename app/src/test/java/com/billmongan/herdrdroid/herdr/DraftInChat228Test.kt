@@ -31,7 +31,7 @@ class DraftInChat228Test {
         fun last(marker: String) = rows.indexOfLast { it.contains(marker) }
         when (agent) {
             // The placeholder after the prompt goes; the typed text takes its place.
-            "claude" -> put(last("❯"), "❯ $e[0m$e[2mstatus of the kanban cards and eta?", "❯ $e[0m$typed")
+            "claude" -> put(last("❯"), "❯ $e[0m$e[2mstatus of the boards cards and eta?", "❯ $e[0m$typed")
             "codex" -> put(last("›"), "$e[2mAsk Codex to do anything", "$e[0m$typed")
             "hermes" -> put(last("❯"), "$e[3m$e[38;5;136mPlan a feature, then build it step by step", "$e[0m$typed")
             "kiro" -> put(last("›"), "$e[7m $e[0m$e[38;2;158;158;158mask a question or describe a task ↵", "$typed$e[7m $e[0m")

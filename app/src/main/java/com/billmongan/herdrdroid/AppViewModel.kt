@@ -2907,7 +2907,7 @@ class AppViewModel internal constructor(
             val verifyVibeRelease = agent == "vibe" && (preview?.vibeRelease == true || blocked)
             val verifyHermesUsage = agent == "hermes"
             val verifyPi = paneNow != null && requiresLivePiQuestion(paneNow)
-            // 2.2.8 (Bill: "the AWS Cloud session failed to render a question ... make that more robust"): a
+            // 2.2.8 (Bill: "the remote Claude session failed to render a question ... make that more robust"): a
             // question the recent read shows but whose dialog that read can't prove (its top, or rows above it,
             // in the scrollback) is read again from the live screen, which shows the dialog alone.
             val unprovenPreview = blocked && preview != null && preview.choices.isNotEmpty() && !preview.terminalReview &&

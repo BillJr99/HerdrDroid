@@ -6,12 +6,12 @@
  [0m[38;2;126;126;126mPi can explain its own features and look up its docs. Ask it how to use or extend Pi.[0m                                                
 
 [0m[38;2;190;150;67m[Skills][0m                                                                                                                              
-[0m[38;2;126;126;126m  avoid-ai-writing, bill-kanban, bill-writing-style, council, coursegen, elements-of-style, execplan, herdr-gpui-browser,             [0m
+[0m[38;2;126;126;126m  avoid-ai-writing, team-boards, tool-writing-style, council, coursegen, elements-of-style, execplan, herdr-gpui-browser,             [0m
 [0m[38;2;126;126;126mread-the-damn-docs, example-course-repo-lifecycle, example-semester-calendar, verified-finish, webide-exercise-gen,                   [0m
 [0m[38;2;126;126;126mwriting-for-clarity[0m                                                                                                                   
 
 [0m[38;2;190;150;67m[Extensions][0m                                                                                                                          
-[0m[38;2;126;126;126m  @billjr99/pi-openai-compat, bill-approval-gate.ts, bill-rm-gate.ts, herdr-agent-state.ts[0m                                            
+[0m[38;2;126;126;126m  @billjr99/pi-openai-compat, tool-approval-gate.ts, tool-rm-gate.ts, herdr-agent-state.ts[0m                                            
 
 
  [0m[38;2;126;126;126mOpenAI-compat: Vercel AI Gateway, Fireworks AI, B.AI, Atria ASI, Unbiased AI, Kilo AI, ModelScope, Aion Labs, Agnes AI, TokenRouter, [0m

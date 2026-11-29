@@ -71,7 +71,7 @@ class AgyChatTest {
     @Test fun liveScreenKeepsTheRepliesWordForWord() {
         val segs = Reflow.parse(live, antigravity = true)
         val paras = segs.filterIsInstance<Seg.Para>().map { it.text }
-        assertTrue(paras.contains("Acknowledged: stopping the kanban-32748 herdrdroid-2.1.0 lane now, leaving scratch untouched for Claude, and staying idle."))
+        assertTrue(paras.contains("Acknowledged: stopping the boards-32748 herdrdroid-2.1.0 lane now, leaving scratch untouched for Claude, and staying idle."))
         assertTrue(paras.contains("ack-agy"))
         assertTrue(paras.any { it.startsWith("Check 1 (Exact delivery on Instance Alpha w2:p1): HD210_AGY_FIXTURE_ALPHA_P1_20261120 delivered") })
         assertTrue(segs.filterIsInstance<Seg.You>().any { it.text.startsWith("From claude (tab: claude): Herdr routing test approved by Bill.") })

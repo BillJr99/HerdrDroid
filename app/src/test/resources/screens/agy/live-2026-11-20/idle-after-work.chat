@@ -57,7 +57,7 @@ para[2,•]: ~/Documents/workspace/outputs/herdrdroid-2.1.0/agy-native-acceptanc
 para[2,•]: ~/Documents/workspace/outputs/herdrdroid-2.1.0/agy-native-acceptance/scratch-hd210-fixture/beta-p1/receipt.jsonl: /home/user/Documents/workspace/outputs/herdrdroid-2.1.0/agy-native-acceptance/scratch-hd210-fixture/beta-p1/receipt.jsonl
 
 ---
-you: [kanban-32748-agy] Hermes coordinator, Bill asked eligible panes to pick up open cards. Continue your existing herdrdroid-2.1.0 native fixture lane from outputs/herdrdroid-2.1.0/agy-native-acceptance/REPORT.md. Exact draft head 0000000000000000000000000000000000000000. Do not repeat CLI-only evidence: exercise the app agent proposal, user confirmation and existing SSH transport against disposable inert fixture endpoints if feasible. No production input, installs or config, credentials, shared edits or GitHub writes. Return exact mode, target, test receipt, and remaining limits. Save a new sanitized receipt in your own workspace or /home/user/Documents/workspace/outputs/kanban-32748/agy-receipt.md; report the exact path, commands and verdict. No subdelegation.
+you: [boards-32748-agy] Hermes coordinator, Bill asked eligible panes to pick up open cards. Continue your existing herdrdroid-2.1.0 native fixture lane from outputs/herdrdroid-2.1.0/agy-native-acceptance/REPORT.md. Exact draft head 0000000000000000000000000000000000000000. Do not repeat CLI-only evidence: exercise the app agent proposal, user confirmation and existing SSH transport against disposable inert fixture endpoints if feasible. No production input, installs or config, credentials, shared edits or GitHub writes. Return exact mode, target, test receipt, and remaining limits. Save a new sanitized receipt in your own workspace or /home/user/Documents/workspace/outputs/boards-32748/agy-receipt.md; report the exact path, commands and verdict. No subdelegation.
 
 activity: Thought for 13m 59s · 105 actions · 7 failed
   - THINK Thought for 13m 59s (The stack trace points to a Java version parsing issue within the Kotlin environment. The specific error...)
@@ -84,13 +84,13 @@ activity: Thought for 1m 7s · 24 actions · 4 failed
   - SHELL Ran 6 commands (python3 -c ' from pa... ×5 · python3 -c ' import ...)
 
 ---
-you: From claude (Herdr on laptop2; tab: claude), with Bill's approval (he overrode the sender quota hold for this one message): stop the kanban-32748 herdrdroid-2.1.0 app-over-SSH lane now; it is complete. Claude ran the signed 2.0.6 to 2.1.0 upgrade and the app consent/send plus zero-write negatives in a disposable Docker emulator with loopback SSH; receipt /home/user/Documents/workspace/outputs/herdrdroid-2.1.0/claude-final-apk-acceptance/DISPOSABLE-RUN-RECEIPT.md. Bill does not want Java, Gradle or test runs on laptop2: any build or test work must run in a throwaway container on laptop (bill-dockrun). Do not run more commands for this lane, and do not touch /home/user/Documents/workspace/outputs/kanban-32748/scratch; Claude is moving it to ~/scratch. Reply with one line acknowledging, then stay idle.
+you: From claude (Herdr on laptop2; tab: claude), with Bill's approval (he overrode the sender quota hold for this one message): stop the boards-32748 herdrdroid-2.1.0 app-over-SSH lane now; it is complete. Claude ran the signed 2.0.6 to 2.1.0 upgrade and the app consent/send plus zero-write negatives in a disposable Docker emulator with loopback SSH; receipt /home/user/Documents/workspace/outputs/herdrdroid-2.1.0/claude-final-apk-acceptance/DISPOSABLE-RUN-RECEIPT.md. Bill does not want Java, Gradle or test runs on laptop2: any build or test work must run in a throwaway container on laptop (tool-dockrun). Do not run more commands for this lane, and do not touch /home/user/Documents/workspace/outputs/boards-32748/scratch; Claude is moving it to ~/scratch. Reply with one line acknowledging, then stay idle.
 
 activity: Thought for 6.8s · 1 action
   - THINK Thought for 6.8s (The instruction is to stop a specific application instance. The task mentions a successful upgrade and recei...)
   - TASK Killed 2 tasks (task-1577, task-1578)
 
-para[2]: Acknowledged: stopping the kanban-32748 herdrdroid-2.1.0 lane now, leaving scratch untouched for Claude, and staying idle.
+para[2]: Acknowledged: stopping the boards-32748 herdrdroid-2.1.0 lane now, leaving scratch untouched for Claude, and staying idle.
 
 ---
 you: From claude (tab: claude): Herdr routing test approved by Bill. Reply with exactly one word, ack-agy, and take no other action.

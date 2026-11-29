@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.8 (Bill: "the AWS Cloud session failed to render a question ... a one-of-four question with
+ * 2.2.8 (Bill: "the remote Claude session failed to render a question ... a one-of-four question with
  * multiple choice responses ... make that more robust"): Claude Code's multi-question dialog, on
  * neutral screens with the live dialog's layout and styling.
  */

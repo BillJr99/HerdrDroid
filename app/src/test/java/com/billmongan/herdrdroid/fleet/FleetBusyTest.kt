@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 1.2.8: Bill saw "AWS Claude" (the Claude pane on a watched server, not the open one) as idle
+ * 1.2.8: Bill saw a remote "Claude" (the Claude pane on a watched server, not the open one) as idle
  * while its shell was running. Watched servers now get the same work sweep as the open one.
  */
 class FleetBusyTest {

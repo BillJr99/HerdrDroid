@@ -185,7 +185,7 @@ OPTION Yes
 OPTION Yes, and don't ask again for mkdir commands in /tmp/t
 OPTION No, and tell Claude what to do differently ~ (esc)~
 ##### claude/captured-2026-11-13/multi-question.txt
-HEADLINE Close residue 537 (the duplicate stop hook entry)?
+HEADLINE Close listing 537 (the duplicate stop hook entry)?
 PROSE Both differences were repaired in the working copy, so closing it only updates the tracker.
 OPTION Close it
   NOTE Mark 537 resolved now.
@@ -400,11 +400,11 @@ OPTION Type something.
 ##### codex/captured-2026-11-13/run-command.txt
 HEADLINE Would you like to run the following command?
 CODE wrap
-  | bill-pane-send.py --list | head -2
+  | tool-pane-send.py --list | head -2
 LABEL Environment = local
 LABEL Reason = May I rerun this setup check outside the sandbox because sandbox restrictions prevented it from running normally?
 OPTION Yes, proceed ~ (y)~
-OPTION Yes, and don't ask again for commands that start with `bill-pane-send.py --list` ~ (p)~
+OPTION Yes, and don't ask again for commands that start with `tool-pane-send.py --list` ~ (p)~
 OPTION No, and tell Codex what to do differently ~ (esc)~
 ##### codex/captured-2026-11-14/edit-approval.txt
 HEADLINE Would you like to make the following edits?
@@ -700,7 +700,7 @@ PROSE Each file is compiled on its own today, so one bad file stops the loop bef
 OPTION Keep the loop
 OPTION Use compileall
 OPTION Other (type your own answer)
-##### grok/live-2026-11-21/bill-example.txt
+##### grok/live-2026-11-21/user-example.txt
 HEADLINE Retry removal of temporary CI files
 CODE wrap
   | rm -f /tmp/hd-ui-attempt1.log /tmp/hd-ui-attempt1.err /tmp/hd-ci-a.zip /tmp/hd-ci-b.zip; rmdir /tmp/hd-ci-a /tmp/hd-ci-b 2>/dev/null; ls /tmp/hd-ui-attempt1.log /tmp/hd-ci-a.zip 2>&1 | head

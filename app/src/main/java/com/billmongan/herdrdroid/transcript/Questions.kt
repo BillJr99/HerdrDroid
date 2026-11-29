@@ -237,7 +237,7 @@ object QuestionLog {
         if (steps.size < 2) return listOf(here.copy(answer = old.firstOrNull()?.answer))
         val reviewing = qp.tabs.any { it.submit && it.current }
         // The review step lists "Step: answer" lines: answers given in the terminal, read off the screen.
-        // They name each step by its title or by its question ("Close residue 537?: Close it").
+        // They name each step by its title or by its question ("Close listing 537?: Close it").
         val shown = if (reviewing) qp.details.mapNotNull { d -> d.split(": ", limit = 2).takeIf { it.size == 2 }?.let { norm(it[0]) to it[1].trim() } }.toMap() else emptyMap()
         return steps.map { t ->
             val prev = old.firstOrNull { it.title == t.title }

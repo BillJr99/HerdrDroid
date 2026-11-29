@@ -39,7 +39,7 @@ class PlaceholderCaptureTest {
         assertTrue(live("codex").contains("$e[2mAsk Codex to do anything"))
         assertTrue(live("kiro").contains("$e[38;2;158;158;158mask a question or describe a task ↵"))
         // Claude puts a no-break space after its "❯".
-        assertTrue(live("claude").contains("❯\u00A0$e[0m$e[2mstatus of the kanban cards and eta?"))
+        assertTrue(live("claude").contains("❯\u00A0$e[0m$e[2mstatus of the boards cards and eta?"))
     }
 
     /** The capture with [typed] in place of the placeholder, in the terminal's default colour. */
@@ -60,7 +60,7 @@ class PlaceholderCaptureTest {
         assertEquals("fix the build", composerDraftOf(typedIn("kiro", "ask a question or describe a task ↵", "fix the build"), "kiro")?.text)
         // Claude's box here has the session title in its top rule and five footer rows (its agent
         // list), so the draft reader can't place the box's end; the one-row reader still sees the typing.
-        assertEquals("fix the build", inputLineOf(typedIn("claude", "status of the kanban cards and eta?", "fix the build"), "claude"))
+        assertEquals("fix the build", inputLineOf(typedIn("claude", "status of the boards cards and eta?", "fix the build"), "claude"))
         assertEquals("fix the build", inputLineOf(typedIn("kiro", "ask a question or describe a task ↵", "fix the build"), "kiro"))
     }
 
