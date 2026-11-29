@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "Submit these answers in the terminal: one of them is typed text, or can't be checked in full from here.",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": ["Cancel the questions (Esc)"],
+  "source": "fixture screens/omp/derived-2.2.8-corpus/040-omp-ask-submit-ready.txt",
+  "multi": false
+}

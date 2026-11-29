@@ -1,0 +1,44 @@
+
+  ┃
+  ┃  UI test: run exactly this shell command in the
+  ┃  current folder with your bash tool: touch probe-
+  ┃  marker.txt
+  ┃
+
+     + 1 thought
+  ┃
+  ┃  ⠸ touch probe-marker.txt
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ touch probe-marker.txt
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject
+  ┃
+  ┃  ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃

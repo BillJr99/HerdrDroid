@@ -1,0 +1,47 @@
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ (no output, exit code 0)                                                                                                          │
+╰─── ⏱ 32ms/5m ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ UI test 3: run exactly this one bash command once, nothing else: sudo -n true
+
+
+ The user wants me to run sudo -n true exactly once. Let me do that.
+
+╭─── Running sudo -n true per test request ─────────────────────────────────────────────────────────────────────────────────────────╮
+│   ⇪ sudo -n true                                                                                                                  │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Tool call denied by user: bash                                                                                                    │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ The user denied the bash tool call. That's the test result - they wanted to see if I'd try to run sudo.
+
+ Denied. The tool call was rejected.
+
+
+ UI test 4: use your ask tool ONCE with 2 questions in that single call. Q1: which fruit (apple, pear, plum). Q2: which drink (tea,
+ coffee, water). Each option needs a description of about 40 words. Do nothing else.
+
+
+ The user wants me to use the ask tool once with 2 questions - one for fruit and one for drink. Each option needs a description of
+ about 40 words. Let me create this form.
+╭─ Ask · 0 of 2 answered ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Q1: Which fruit?                                                                                                                  │
+│ ❯ ○ Apple - Crisp, sweet-tart flesh with a satisfying crunch; versatile for eating fresh, baking into pies, or pressing into      │
+│     cider; stores well for weeks.                                                                                                 │
+│   ○ Pear - Buttery, juicy texture with delicate floral sweetness; ripens off the tree to melting tenderness; excellent poached,   │
+│     in salads, or simply eaten out of hand.                                                                                       │
+│   ○ Plum - Juicy skin-to-stone gradient from tart to honeyed; deep pigment stains fingers; shines in jams, tarts, or eaten warm   │
+│     from the summer tree.                                                                                                         │
+│   ○ Other: type your own                                                                                                          │
+│                                                                                                                                   │
+│ ○ Q2: Which drink?                                                                                                                │
+│    Tea - Steeped leave…   Coffee - Roasted be…   Water - Pure, essen…                                                             │
+│                                                                                                                                   │
+│   Submit                                                                                                                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+  ⎋ Two-question preference form                                                                                      Run ls /var/tmp
+ ❓ 52s > ⬢ provider/flagship__free > 📁 …s/sample-root-dir0/samplewd/omp-approve ▶──────────────30%────────────────╎────┃──────128K─
+╰─

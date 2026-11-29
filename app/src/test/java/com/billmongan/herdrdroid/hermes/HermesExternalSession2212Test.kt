@@ -213,7 +213,8 @@ class HermesExternalSession2212Test {
             chat.open(ext)
             delay(20)
             assertTrue(chat.asks.isEmpty())
-            assertEquals(listOf("pre-1" to "approval"), gw.declines)
+            assertTrue(gw.declines.isEmpty())
+            assertTrue(gw.responds.isEmpty())
 
             val fakeApproval = Ask.Approval("fake-a", "cmd", "desc", listOf("once", "deny"))
             val fakeClarify = Ask.Clarify("fake-c", listOf(Ask.Question("q1", "Q?", emptyList())))
@@ -226,9 +227,11 @@ class HermesExternalSession2212Test {
                 .put("params", JSONObject().put("command", "printf cli")))
             gw.frames.emit(JSONObject().put("id", "live-2").put("method", "clarify")
                 .put("params", JSONObject().put("questions", JSONArray())))
+            gw.frames.emit(JSONObject().put("id", "rpc-1").put("method", "secret"))
             delay(20)
             assertTrue(chat.asks.isEmpty())
-            assertEquals(listOf("pre-1" to "approval", "live-1" to "approval", "live-2" to "clarify"), gw.declines)
+            assertTrue(gw.responds.isEmpty())
+            assertEquals(listOf("rpc-1" to "secret"), gw.declines)
             chat.close()
         } finally {
             scope.cancel()

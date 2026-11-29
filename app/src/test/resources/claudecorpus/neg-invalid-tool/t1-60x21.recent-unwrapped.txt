@@ -1,0 +1,19 @@
+
+  ⎿  Invalid tool parameters
+
+● The AskUserQuestion call failed validation, so no
+  question was shown to you. The JSON in
+  q1-nodesc-2opt.json leaves out description on both
+  options (Yes and No), and the tool requires it. I sent
+  the file's contents exactly as written, as you asked, so
+  I didn't add descriptions.
+
+  Should I add a short description to each option and send
+  it again, or would you rather fix the file yourself?
+
+✻ Worked for 3s · done 5:37 PM
+
+──────────────────────────────────────────────────────────
+❯ Add descriptions and try again.
+──────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

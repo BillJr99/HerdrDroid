@@ -21,8 +21,8 @@ class HermesQuestion228Test {
             "clarify-single-no-deadline" to "2")) {
             val p = checkNotNull(card(name)) { name }
             assertEquals(name, "Which branch should the demo build use?", p.question)
-            assertEquals(name, listOf("main", "release/demo"), p.choices.map { it.label })
-            assertEquals(name, listOf("1", "2"), p.choices.map { it.keys })
+            assertEquals(name, listOf("main", "release/demo", "Other"), p.choices.map { it.label })
+            assertEquals(name, listOf("1", "2", "3"), p.choices.map { it.keys })
             assertEquals(name, focus, p.selected)
             assertTrue(name, p.hermesClarify && p.numberKeys && !p.terminalReview)
             // A digit locks the choice at once in Hermes: the card types only that digit.
@@ -31,22 +31,22 @@ class HermesQuestion228Test {
         }
     }
 
-    @Test fun theWholeQuestionShowsAndOtherIsLeftToTerminal() {
+    @Test fun theWholeQuestionShowsAndOtherOpensTheNativeEditor() {
         val p = checkNotNull(card("clarify-long-question"))
         assertEquals("Before I publish the demo notes, which of the two prepared summaries should go at the top of the page that readers see first?",
             p.question)
-        assertEquals(listOf("The short summary", "The detailed summary"), p.choices.map { it.label })
-        assertTrue(p.choices.none { isTypedAnswerChoice(it.label) })
+        assertEquals(listOf("The short summary", "The detailed summary", "Other"), p.choices.map { it.label })
+        assertEquals(listOf("3"), menuKeys(p, p.choices.last()))
     }
 
     @Test fun inABatchOnlyTheActiveQuestionIsAsked() {
         val p = checkNotNull(card("clarify-batch-second"))
         assertEquals("Run the demo tests first?", p.question)
-        assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+        assertEquals(listOf("Yes", "No", "Other"), p.choices.map { it.label })
         assertEquals("1", p.selected)
     }
 
-    @Test fun typingMultiSelectAndOpenQuestionsShowTheQuestionAndLeaveTheAnswerToTerminal() {
+    @Test fun onlyAnEmptyNativeEditorAllowsAFreeTextAnswer() {
         for ((name, q) in listOf("clarify-freetext" to "What should the demo release be called?",
             "clarify-single-other-typing" to "Which branch should the demo build use?",
             "clarify-multi-select" to "Which demo checks should run?",
@@ -56,7 +56,10 @@ class HermesQuestion228Test {
             "clarify-input-text" to "Which branch should the demo build use?")) {
             val p = checkNotNull(card(name)) { "$name renders a card" }
             assertEquals(name, q, p.question)
-            assertTrue(name, p.choices.isEmpty() && p.terminalReview && p.hermesClarify)
+            val emptyEditor = name in setOf("clarify-freetext", "clarify-single-other-typing")
+            assertTrue(name, p.choices.isEmpty() && p.hermesClarify)
+            assertEquals(name, emptyEditor, p.hermesTypedClarify)
+            assertEquals(name, !emptyEditor, p.terminalReview)
             assertNull("$name: no keys from the card", menuKeys(p, Choice("1", "1", false)))
         }
     }

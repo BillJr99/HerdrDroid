@@ -1,0 +1,43 @@
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which branch should the fix land on? [0m
+     [0m[38;2;153;153;153m(release/2.2.12 (Recommended) / main)[0m
+     [0m[38;2;153;153;153m· Which platforms should the smoke test cover? [0m
+     [0m[38;2;153;153;153m(Android 14 / Android 15 / Android 16)[0m
+  
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q3-longdesc.json in this folder, then call the [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+     
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+←  ☐ Layout  ☐ Notify  ☐ Details [0m[38;2;0;0;0m[48;2;177;185;249m ✔ Submit [0m[38;2;153;153;153m →[0m
+
+[0m[1m[38;2;255;255;255mReview your answers[0m
+
+[0m[38;2;255;193;7m⚠[0m [0m[38;2;255;193;7mSome questions are unanswered[0m
+         
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSubmit answers[0m
+  [0m[38;2;153;153;153m2. [0mCancel
+         
+
+        
+         
+
+         
+         
+ 
+        
+         
+
+         
+         
+
+     
+
+  
+         
