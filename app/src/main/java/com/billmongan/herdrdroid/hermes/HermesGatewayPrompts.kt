@@ -72,9 +72,38 @@ internal data class GatewayPrompt(
         return if (!commandWhole) listOf("deny") else offered.ifEmpty { listOf("deny") }
     }
 
-    /** Clarify choices that can be sent as typed: shown verbatim, no Hermes redaction mark in them. */
-    fun clarifyChoiceSendable(label: String): Boolean = !isApproval && !multiSelect && clarifyLabelVerbatim(label)
+    /** Clarify choices that can be sent as they are: shown verbatim, no Hermes redaction mark in them. */
+    fun clarifyChoiceSendable(label: String): Boolean = !isApproval && label in choices && clarifyLabelVerbatim(label)
 }
+
+/**
+ * The answer to send for the clarify [p] with [labels] picked, or null when it can't be sent. A
+ * single-select question takes one label as it is. 2.2.12 (Bill: multi-select "Yes, in 2.2.12"): a
+ * multi-select one takes the JSON array of the picked labels, which Hermes decodes as its selections
+ * (tools/clarify_tool.py _clean_answer; hermes_telegram.py sends json.dumps(labels)). Every label must
+ * be one Hermes offered, shown verbatim.
+ */
+internal fun gatewayClarifyAnswer(p: GatewayPrompt, labels: List<String>): String? {
+    if (p.isApproval || labels.isEmpty() || labels.any { !p.clarifyChoiceSendable(it) }) return null
+    if (!p.multiSelect) return labels.singleOrNull()
+    return JSONArray(labels.distinct()).toString()
+}
+
+/**
+ * Typed text as the answer to the clarify [p], or null when blank. On a multi-select question it is
+ * wrapped as a one-item JSON array, so text that looks like an array never turns into several selections.
+ */
+internal fun gatewayTypedAnswer(p: GatewayPrompt, text: String): String? {
+    val t = text.trim()
+    if (p.isApproval || t.isEmpty()) return null
+    return if (p.multiSelect) JSONArray(listOf(t)).toString() else t
+}
+
+/** A multi-select answer as Hermes takes it: a JSON array of strings, at least one. */
+private fun multiAnswerValid(answer: String): Boolean = runCatching {
+    val a = JSONArray(answer)
+    a.length() > 0 && (0 until a.length()).all { a.get(it) is String }
+}.getOrDefault(false)
 
 /** What a tap on [choice] costs: the phrase to type first, or null for none (once, deny). */
 internal fun confirmPhraseFor(choice: String): String? = when (choice) {
@@ -208,8 +237,9 @@ internal suspend fun answerGatewayPrompt(
         if (choice !in shown.allowedChoices) return GatewayAnswer.REFUSED
         confirmPhraseFor(choice)?.let { phrase -> if (confirmed?.trim()?.lowercase() != phrase) return GatewayAnswer.REFUSED }
     } else {
-        // A multi-select answer is a JSON array of labels in Hermes; the card leaves those to the chat.
-        if (choice != "answer" || answer == null || answer.isBlank() || shown.multiSelect) return GatewayAnswer.REFUSED
+        if (choice != "answer" || answer == null || answer.isBlank()) return GatewayAnswer.REFUSED
+        // A multi-select answer is a JSON array of labels in Hermes ([gatewayClarifyAnswer], [gatewayTypedAnswer]).
+        if (shown.multiSelect && !multiAnswerValid(answer)) return GatewayAnswer.REFUSED
     }
     val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }.getOrNull()
     if (!bridgeAllowsAnswers(status)) return GatewayAnswer.NO_BRIDGE

@@ -6457,7 +6457,9 @@ class AppViewModel internal constructor(
      * forgotten when it is hidden.
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
-        visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED })
+        visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
+        // 2.2.12: and each prompt a Hermes messaging conversation waits on (on no pane's screen).
+        hermesGatewayPrompts.size
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 

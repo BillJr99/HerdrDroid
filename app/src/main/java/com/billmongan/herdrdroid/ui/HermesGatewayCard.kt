@@ -27,12 +27,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.hermes.GatewayPrompt
 import com.billmongan.herdrdroid.hermes.confirmPhraseFor
+import com.billmongan.herdrdroid.hermes.gatewayClarifyAnswer
+import com.billmongan.herdrdroid.hermes.gatewayTypedAnswer
 import com.billmongan.herdrdroid.hermes.gatewayChoiceLabel
 import com.billmongan.herdrdroid.hermes.gatewayChoiceWarning
 
@@ -44,7 +47,7 @@ internal fun gatewayPromptHeading(p: GatewayPrompt): String =
 internal fun gatewayPromptNote(p: GatewayPrompt): String? = when {
     p.generation <= 0 -> "This question can only be answered in ${p.sourceLabel}."
     p.isApproval && !p.commandWhole -> "The whole command can't be shown, so the card offers Deny only."
-    !p.isApproval && p.multiSelect -> "This question takes several choices. Answer it in ${p.sourceLabel}."
+    !p.isApproval && p.multiSelect -> "Pick one or more, then Answer."
     else -> null
 }
 
@@ -58,6 +61,7 @@ internal fun gatewayPromptNote(p: GatewayPrompt): String? = when {
 internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit) {
     var confirming by remember(p.promptId) { mutableStateOf<String?>(null) }
     var typedAnswer by remember(p.promptId) { mutableStateOf("") }
+    var picked by remember(p.promptId) { mutableStateOf(emptySet<String>()) }
     val canAnswer = p.generation > 0 && !sending
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,14 +92,30 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
                         }
                     }
                 }
-            } else if (!p.multiSelect) {
-                p.choices.filter { p.clarifyChoiceSendable(it) }.forEach { c ->
-                    OutlinedButton(onClick = { onAnswer("answer", c, null) }, enabled = canAnswer, shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(c, color = Palette.Ink, textAlign = TextAlign.Center) }
+            } else {
+                val offered = p.choices.filter { p.clarifyChoiceSendable(it) }
+                if (p.multiSelect) {
+                    offered.forEach { c ->
+                        val on = c in picked
+                        OutlinedButton(onClick = { picked = if (on) picked - c else picked + c }, enabled = canAnswer,
+                            shape = RoundedCornerShape(14.dp), border = BorderStroke(if (on) 2.dp else 1.dp, if (on) Palette.Blue else Palette.Line),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(c, color = if (on) Palette.Blue else Palette.Ink, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                textAlign = TextAlign.Center)
+                        }
+                    }
+                    val answer = gatewayClarifyAnswer(p, offered.filter { it in picked })
+                    Button(onClick = { answer?.let { onAnswer("answer", it, null) } }, enabled = canAnswer && answer != null) { Text("Answer") }
+                } else {
+                    offered.forEach { c ->
+                        OutlinedButton(onClick = { onAnswer("answer", c, null) }, enabled = canAnswer, shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(c, color = Palette.Ink, textAlign = TextAlign.Center) }
+                    }
                 }
                 OutlinedTextField(value = typedAnswer, onValueChange = { typedAnswer = it },
-                    placeholder = { Text("Type an answer") }, modifier = Modifier.fillMaxWidth())
-                Button(onClick = { onAnswer("answer", typedAnswer.trim(), null) }, enabled = canAnswer && typedAnswer.isNotBlank()) { Text("Answer") }
+                    placeholder = { Text("Type an answer") }, modifier = Modifier.fillMaxWidth().testTag("gateway-typed-answer"))
+                val typed = gatewayTypedAnswer(p, typedAnswer)
+                TextButton(onClick = { typed?.let { onAnswer("answer", it, null) } }, enabled = canAnswer && typed != null) { Text("Send typed answer") }
             }
         }
     }
@@ -109,7 +129,7 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     gatewayChoiceWarning(c, p.source)?.let { Text(it) }
                     Text("Type \"$phrase\" to confirm.")
-                    OutlinedTextField(value = typed, onValueChange = { typed = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = typed, onValueChange = { typed = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("gateway-confirm-phrase"))
                 }
             },
             confirmButton = {
