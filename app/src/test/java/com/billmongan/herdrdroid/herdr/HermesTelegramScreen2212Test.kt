@@ -113,6 +113,12 @@ class HermesTelegramScreen2212Test {
         assertEquals(Seg.Footer(listOf(">")), equal.last())
     }
 
+    @Test fun aComparisonAtTheEndOfAClippedReplyIsStillProse() {
+        val segs = Reflow.parse("hermes> Check the comparison.\nvalue > threshold", hermesTelegramPane = true)
+        assertEquals(listOf("Check the comparison.", "value > threshold"), paras(segs).map { it.text })
+        assertTrue(segs.none { it is Seg.Footer })
+    }
+
     @Test fun aDetachedPaneDoesNotReuseAnOlderPromptTitle() {
         val text = "--- attached: [telegram] An older session ---\n--- detached ---\nhermes> reply\nAn older session> visible text\n>"
         val segs = Reflow.parse(text, hermesTelegramPane = true)

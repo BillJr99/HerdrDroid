@@ -256,14 +256,16 @@ object Reflow {
             } ?: window.lastOrNull { PROMPT_ONLY.matches(raw[it]) } ?: raw.size
         // Anchor Hermes's input to the status below it. At 40 columns a working
         // composer's rule can be identical to a message edge, so its width proves nothing.
+        fun hermesComposerTop(row: String): Boolean = row.trim().let { it.startsWith("──") && it.endsWith('─') }
         val hermesInput = if (hermes && boxAt == null) window.lastOrNull { i ->
             val active = raw[i].trim().startsWith("☤ ❯")
             val idle = PROMPT_ONLY.matches(raw[i])
-            (active || idle) && (active || raw.getOrNull(i - 1)?.let(::isRule) == true) &&
+            (active || idle) && (active || raw.getOrNull(i - 1)?.let(::hermesComposerTop) == true) &&
                 raw.subList(i + 1, raw.size).any { it.trim().startsWith("☤ ") && '·' in it }
         } else null
+        val hermesTop = hermesInput?.minus(1)?.takeIf { it >= 0 && hermesComposerTop(raw[it]) }
         val footerAt = when {
-            hermesInput != null -> (hermesInput - 1).takeIf { it >= 0 && isRule(raw[it]) } ?: hermesInput
+            hermesInput != null -> hermesTop ?: hermesInput
             hermes -> boxAt ?: raw.size
             else -> footerAt0
         }
@@ -274,7 +276,7 @@ object Reflow {
         val footer = (footerAt until raw.size)
             // The rule over Claude's or Hermes's box may carry the session's title: an edge, not text.
             // Grok's composer border carries the model ("─ Grok 4.7 (high) · auto-review ─╯"): keep it (2.1.2).
-            .filterNot { (isRule(raw[it]) && !(grokComposer != null && it == grokComposer + 1)) || it == boxAt }
+            .filterNot { (isRule(raw[it]) && !(grokComposer != null && it == grokComposer + 1)) || it == boxAt || it == hermesTop }
             .map { i ->
                 if (i == agyComposer) raw[i].trimStart().removePrefix(">").trim()
                 else if (antigravity) AgyMeta.footerLine(raw[i].filterNot { it in BOX }.trim().removePrefix("❯").removePrefix("›").trim())

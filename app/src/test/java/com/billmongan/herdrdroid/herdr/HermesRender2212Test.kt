@@ -107,6 +107,13 @@ class HermesRender2212Test {
         assertEquals(listOf(line, "immediately after a hard break"), texts.takeLast(2))
     }
 
+    @Test fun theNarrowTitledComposerDoesNotTurnItsPlaceholderIntoAMessage() {
+        val segs = chat("long-reply-60.txt")
+        assertTrue(you(segs).none { "Find and fix a failing test" in it })
+        assertTrue(paras(segs).none { "Find and fix a failing test" in it.text })
+        assertTrue(segs.last() is Seg.Footer)
+    }
+
     @Test fun aFortyColumnWorkingComposerRemainsOutsideMessages() {
         val rule = "─".repeat(40)
         val screen = listOf(rule, "☤ Hermes", "The whole answer.", rule, "", rule,

@@ -93,7 +93,14 @@ internal object HermesTelegramScreen {
             val known = title.orEmpty()
             val typed = r.takeIf { it == "$known>" || it.startsWith("$known> ") }
                 ?.removePrefix("$known>")?.removePrefix(" ")
-            val clipped = if (title == null && typed == null && !MESSAGE.matches(r)) CLIPPED_PROMPT.matchEntire(r) else null
+            val clipped = if (title == null && typed == null && !MESSAGE.matches(r)) {
+                CLIPPED_PROMPT.matchEntire(r)?.takeIf {
+                    // A title may have been clipped at a space in column 20. A shorter
+                    // prefix ending in a space is prose such as "value > threshold".
+                    val prefix = it.groupValues[1]
+                    prefix.length == 20 || !prefix.last().isWhitespace()
+                }
+            } else null
             val suffix = typed ?: clipped?.groupValues?.get(2)
             if (suffix != null) {
                 if (MESSAGE.matches(suffix) || BLOCK.matches(suffix) || isStatus(suffix) || TOOL.matches(suffix)) r = suffix
