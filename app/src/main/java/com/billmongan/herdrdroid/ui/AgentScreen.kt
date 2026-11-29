@@ -2304,7 +2304,7 @@ private fun FullMessage(text: String, size: Float, family: FontFamily, onQuote: 
  * Pi's Ask (2.2.12, Codex's review): there text goes only into its Other row, which its own button opens.
  */
 internal fun offersUnboundTypedAnswer(p: com.billmongan.herdrdroid.herdr.Prompt): Boolean =
-    !p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null && p.ompAsk == null && p.ompForm == null
+    !p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null && p.ompAsk == null && p.ompForm == null && !p.ompApproval
 
 /** The keys a question-box choice sends, as its button says them: "sends ↓ ↓ Enter", "sends Esc". */
 internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Choice): String {

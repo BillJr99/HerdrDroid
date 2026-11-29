@@ -729,12 +729,82 @@ class SuccessiveCardAnswerTest {
         assertTrue(sent.isEmpty())
     }
 
-    /** 2.2.7: the questions can always be left: Esc from the card. */
-    @Test fun ompAskCanBeCancelled() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+    private fun ompCancel() = com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL
+    private fun ompUnfocused() = ompScreen("ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave")
+
+    /** 2.2.12: Cancel, the Ask closed by the first Esc: one Esc, nothing more. */
+    @Test fun ompAskCancelClosedByTheFirstEscSendsOne() = fixture("omp", ompScreen("ask-open-first.ansi")) {
         readSelectedPane()
         val card = displayed()
-        answer(card, index = card.choices.indexOfFirst { it.label == com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL })
+        afterSend = "  ⎋ done\n"
+        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
         assertEquals(listOf("esc"), sent)
+    }
+
+    /** 2.2.12: the first Esc only handed the keys to the composer and the pane is idle: the second Esc cancels. */
+    @Test fun ompAskCancelIdleSendsTheSecondEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val card = displayed()
+        afterSend = ompUnfocused()
+        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        assertEquals(listOf("esc", "esc"), sent)
+    }
+
+    /** 2.2.12: the same, but the pane is working: a second Esc would interrupt the agent, so the card says to tap again. */
+    @Test fun ompAskCancelWhileWorkingSendsOnlyTheFirstEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        afterSend = ompUnfocused()
+        status(Status.WORKING)
+        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
+    }
+
+    /** 2.2.12: the Ask is unchanged after the first Esc (the highlight still on it): no second Esc. */
+    @Test fun ompAskCancelThatChangedNothingSendsOnlyTheFirstEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val card = displayed()
+        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
+    }
+
+    /** 2.2.12 (review of omp-ask2): an approval card offers no unbound "Type a different answer"; typing there denies the tool. */
+    @Test fun ompApprovalBoxTakesNoUnboundTypedAnswer() {
+        val box = checkNotNull(javaClass.getResource("/screens/omp/synthetic-2.2.8-approval/approval-three.ansi")).readText()
+        fixture("omp", box) {
+            status(Status.WORKING)
+            readSelectedPane()
+            val card = checkNotNull(detectPrompt(vm.paneText, false, "omp")).forCard()
+            assertTrue(card.ompApproval)
+            assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
+            vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, null, "no thanks") { error("Typed reply sent") }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.toString(), sent.isEmpty())
+        }
+    }
+
+    /** 2.2.12 (review of omp-ask2): a form button never types its internal id into the field. */
+    @Test fun ompFormButtonNeverTypesItsIdWhenTappedAsAChoice() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        for (keys in listOf("omp-form:edit", "omp-form:skip")) {
+            answer(card, index = card.choices.indexOfFirst { it.keys == keys })
+        }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12: Skip on a form that already shows no focus sends no Esc: the composer already has the keys. */
+    @Test fun ompFormSkipWithNoFocusSendsNoEsc() = fixture("omp", ompFormScreen().replace("❯ message", "  message")) {
+        readSelectedPane()
+        val card = displayed()
+        val skip = card.choices.single { it.keys == "omp-form:skip" }
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, skip, "not now, carry on") {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:not now, carry on", "enter"), sent)
     }
 
     /** 2.2.7: the pane's occupant changed after the card's last read: nothing typed. */

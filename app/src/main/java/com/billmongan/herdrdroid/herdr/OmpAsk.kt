@@ -344,7 +344,22 @@ object OmpAsk {
     }
 
     /** The card for the dialog on [plain], or null when there is none (or it isn't all on screen). */
-    fun prompt(plain: String): Prompt? {
+    fun prompt(plain: String): Prompt? = promptCore(plain)?.also { it.dialogRows = boxRows(plain) }
+
+    /**
+     * 2.2.12 (review of omp-ask2): the box's own rows under its header, as the approval box has them
+     * ([Prompt.dialogRows]), so the send guard reads those and the rows under them, not the header's
+     * "(30s)" countdown. The header's answered count shows again in the rows (the ticks on the questions).
+     */
+    private fun boxRows(plain: String): DialogRows? {
+        val lines = plain.lines()
+        val top = lines.indexOfLast { HEADER.matches(it) }
+        if (top < 0) return null
+        val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("╰") } ?: return null
+        return DialogRows((top + 1..bottom).map { cardRegionRow(lines[it]) }, emptyList())
+    }
+
+    private fun promptCore(plain: String): Prompt? {
         val screen = plain.lines()
         val start = screen.indexOfLast { HEADER.matches(it) }
         if (start >= 0) {
@@ -426,7 +441,9 @@ object OmpAsk {
     private val FORM_VALUE = Regex("""^  │(?: (.*))?$""")
 
     /** The form on [plain], or null when the screen holds no such form whole and live. */
-    fun form(plain: String): Prompt? {
+    fun form(plain: String): Prompt? = formCore(plain)?.also { it.dialogRows = boxRows(plain) }
+
+    private fun formCore(plain: String): Prompt? {
         val lines = plain.lines()
         val top = lines.indexOfLast { HEADER.matches(it) }
         if (top < 0) return null

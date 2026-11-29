@@ -6789,6 +6789,10 @@ class AppViewModel internal constructor(
             answerCardInput(target, prompt, choice.label, onGuard = { guard = it }, feedback = feedback) { h, t, fresh -> submitOmpAsk(h, t, prompt, fresh, guard) }
             return
         }
+        if (prompt.ompAsk != null && choice.keys == "esc" && choice.label == com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL && voiceAllowed == null) {
+            cancelOmpAsk(target, prompt, choice, feedback)
+            return
+        }
         if (choice.keys.startsWith("grok-privacy:") && voiceAllowed == null) {
             answerCardInput(target, prompt, choice.label, feedback = feedback) { h, t, fresh ->
                 if (choice !in fresh.choices) return@answerCardInput false
@@ -6864,8 +6868,8 @@ class AppViewModel internal constructor(
             }
             // 2.2.12: Oh My Pi's Ask and tool approval take only arrows and Enter: typed text in the
             // approval box denies the tool, and the Ask's Other row is answered by typing.
-            if (keys == null && (fresh.ompAsk != null || !com.billmongan.herdrdroid.herdr.cardMayTypeChoice(fresh, choice))) {
-                report(if (fresh.ompAsk != null) "Not sent. Type your answer for this choice." else "Not sent. Open Terminal to verify the highlighted choice.")
+            if (keys == null && (fresh.ompAsk != null || fresh.ompForm != null || !com.billmongan.herdrdroid.herdr.cardMayTypeChoice(fresh, choice))) {
+                report(if (fresh.ompAsk != null || fresh.ompForm != null) "Not sent. Type your answer for this choice." else "Not sent. Open Terminal to verify the highlighted choice.")
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
@@ -7009,6 +7013,12 @@ class AppViewModel internal constructor(
             }
             return
         }
+        // 2.2.12 (review of omp-ask2): text typed into Oh My Pi's approval box denies the tool, so it goes
+        // only through the card's own labelled "Type to deny and steer" row, never unbound.
+        if (prompt.ompApproval && choice == null) {
+            val why = "Not sent. Use the Type to deny and steer row to type into this approval."
+            flash(why); feedback?.invoke(why); return
+        }
         // 2.2.12 (Bill: omp's form Ask showed as an odd "Ask" card): its one text field, or a reply instead.
         if (prompt.ompForm != null) { answerOmpForm(target, prompt, choice, text, feedback, delivered); return }
         // 2.2.12 (Codex's review): Oh My Pi's Ask takes typed text only in its Other row's empty field.
@@ -7044,6 +7054,37 @@ class AppViewModel internal constructor(
                 }
             }
             sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            true
+        }
+    }
+
+    /**
+     * 2.2.12 (card hd2212-omp-ask-fix): Cancel on Oh My Pi's Ask. Its first Esc may only hand the keys to the
+     * composer, so Esc goes, a fresh read follows, and the second Esc goes only when the same Ask is still
+     * drawn, the highlight was on it before and is gone now (the composer holds the keys), and the pane is not
+     * working (a second Esc there would interrupt the agent). Otherwise the card says to tap Cancel again.
+     */
+    private fun cancelOmpAsk(target: CardTarget?, prompt: Prompt, choice: Choice, feedback: ((String) -> Unit)?) {
+        val asked = prompt.ompAsk ?: return
+        fun same(a: Prompt, b: Prompt) = b.ompAsk?.questions == asked.questions && !b.terminalReview
+        var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+        answerCardInput(target, prompt, choice.label, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+            if (choice !in fresh.choices) return@answerCardInput false
+            val id = t.pane.id
+            val focused = fresh.selected != null || fresh.ompAsk?.onSubmit == true
+            sendCheckedCardInput(h, t.server, id, fresh, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("esc")), guard, t.connection, remembered = false)
+            delay(300)
+            // The Ask is gone (or the screen is no longer it): the first Esc cancelled it.
+            val next = t.freshAnswerGuarded(h, prompt, ::same) ?: return@answerCardInput true
+            val live = next.first
+            val working = h.cardPaneGuarded(id, t.connection)?.first?.status == Status.WORKING
+            val composerHolds = focused && live.selected == null && live.ompAsk?.onSubmit != true
+            if (!composerHolds || working) {
+                val why = "Ask still open; tap Cancel again when omp is idle"
+                flash(why); feedback?.invoke(why)
+                return@answerCardInput true
+            }
+            sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("esc")), next.second, t.connection, remembered = false)
             true
         }
     }
@@ -7085,7 +7126,8 @@ class AppViewModel internal constructor(
                 if (live.ompForm?.value?.isNotEmpty() == true &&
                     !step(listOf("ctrl+e", "ctrl+u")) { it.selected == omp.FORM_EDIT && it.ompForm?.value?.isEmpty() == true }) return@answerCardInput false
             } else {
-                if (!step(listOf("esc")) { it.selected == null }) return@answerCardInput false
+                // The form already shows no focus: the composer holds the keys, and a second Esc could do more.
+                if (live.selected != null && !step(listOf("esc")) { it.selected == null }) return@answerCardInput false
             }
             sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
             true
