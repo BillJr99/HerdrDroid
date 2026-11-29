@@ -1,0 +1,14 @@
+{
+  "blocked": false,
+  "question": "shell requires approval: for f in src/*.py; do",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "kiro",
+  "options": [
+    "Yes, single permission",
+    "Trust, always allow in this session",
+    "No (Tab to edit)"
+  ],
+  "source": "fixture screens/kiro/derived-2.2.8-format/long-command-approval.txt",
+  "multi": false
+}

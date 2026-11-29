@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Which database should demo-box use?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": [
+    "SQLite (Recommended)",
+    "Postgres",
+    "Other (type your own)",
+    "Chat about this"
+  ],
+  "source": "fixture screens/omp/derived-1.4.9/0602-ask-dialog-questions-tabs-multi-select.txt",
+  "multi": false
+}

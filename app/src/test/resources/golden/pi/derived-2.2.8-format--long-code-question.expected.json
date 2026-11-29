@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "1. Should I keep the loop as it is, or replace it with one compileall call?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "pi",
+  "options": [
+    "Keep the loop",
+    "Use compileall",
+    "Other: type your own",
+    "Cancel the questions (Esc)"
+  ],
+  "source": "fixture screens/pi/derived-2.2.8-format/long-code-question.txt",
+  "multi": false
+}

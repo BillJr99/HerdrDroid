@@ -1,0 +1,10 @@
+{
+  "blocked": false,
+  "question": "Review the full command",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": ["Show full command"],
+  "source": "fixture screens/hermes/derived-2.2.7/approval-modern-hidden.txt",
+  "multi": false
+}

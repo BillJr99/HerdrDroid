@@ -1,0 +1,17 @@
+{
+  "_comment": "Harness versions the golden captures were taken from. cmd prints the installed version; re is a regex whose first group is the version.",
+  "harnesses": {
+    "claude":   {"version": "2.1.332", "cmd": "claude --version",   "re": "^([0-9]+(?:\\.[0-9]+)*)"},
+    "codex":    {"version": "0.172.0", "cmd": "codex --version",    "re": "codex-cli ([0-9]+(?:\\.[0-9]+)*)"},
+    "pi":       {"version": "1.6.0",   "cmd": "pi --version",       "re": "^([0-9]+(?:\\.[0-9]+)*)"},
+    "omp":      {"version": "19.1.1",  "cmd": "omp --version",      "re": "omp/([0-9]+(?:\\.[0-9]+)*)"},
+    "hermes":   {"version": "0.23.3",  "cmd": "hermes --version",   "re": "Hermes Agent v([0-9]+(?:\\.[0-9]+)*)"},
+    "opencode": {"version": "2.3.2",   "cmd": "opencode --version", "re": "opencode v([0-9]+(?:\\.[0-9]+)*)"},
+    "grok":     {"version": "1.0.92",  "cmd": "grok --version",     "re": "grok ([0-9]+(?:\\.[0-9]+)*)"},
+    "kiro":     {"version": "3.6.2",   "cmd": "kiro-cli --version", "re": "kiro-cli ([0-9]+(?:\\.[0-9]+)*)"},
+    "vibe":     {"version": "3.1.5",   "cmd": "vibe --version",     "re": "vibe ([0-9]+(?:\\.[0-9]+)*)"},
+    "copilot":  {"version": "1.0.117", "cmd": "copilot --version",  "re": "Copilot CLI ([0-9]+(?:\\.[0-9]+)*)"},
+    "agy":      {"version": "1.5.19",  "cmd": "agy --version",      "re": "^([0-9]+(?:\\.[0-9]+)*)"},
+    "muse":     {"version": "1.4.24",  "cmd": "muse --version",     "re": "Muse Code ([0-9]+(?:\\.[0-9]+)*)"}
+  }
+}

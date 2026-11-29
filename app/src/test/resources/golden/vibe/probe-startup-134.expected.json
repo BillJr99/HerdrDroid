@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "",
+  "review": true,
+  "kind": "NO_CARD",
+  "harness": "vibe",
+  "options": [],
+  "source": "live probe capture (vibe/startup-134.visible.txt)",
+  "multi": false
+}

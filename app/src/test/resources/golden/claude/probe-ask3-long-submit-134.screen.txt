@@ -1,0 +1,34 @@
+
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/Documents/workspace/outputs/probe-root-dir00/probe-wd/claude-ask
+
+⚠ Your login expires in 2 days · run /login to renew
+  ⎿  SessionStart:startup hook failed
+     rm guard: rm needs User's OK in agent panes (AGENTS.md). Use git rm / git clean for tracked files, or mv the files into
+     ~/scratch instead; after User approves an …
+
+❯ This is a UI test. Do not use any tool except AskUserQuestion. Call AskUserQuestion exactly once with 3 questions (headers:
+  Storage, Testing, Deploy). Each question text must be two full sentences. Each question gets 3 options, and every option
+  description must be about 45 words long, explaining tradeoffs in detail. Do nothing else.
+
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Storage  ☐ Testing  ☐ Deploy  ✔ Submit  →
+
+Review your answers
+
+⚠ Some questions are unanswered
+
+❯ 1. Submit answers
+  2. Cancel
