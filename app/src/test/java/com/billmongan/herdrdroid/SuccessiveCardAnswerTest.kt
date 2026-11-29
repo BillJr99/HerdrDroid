@@ -627,30 +627,18 @@ class SuccessiveCardAnswerTest {
      */
     @Test fun aLiveComposerOutranksAStaleUnprovenRecentDialog() = fixture("claude",
         "Earlier reply line.\n\n" + "─".repeat(40) + "\n❯ \n" + "─".repeat(40) + "\n  ? for shortcuts\n") {
-        val dialog = checkNotNull(javaClass.getResource("/screens/claude/synthetic-2.2.8-multiq/four-tabs-first.ansi")).readText()
-        val plain = com.billmongan.herdrdroid.herdr.stripAnsi(dialog).replace("\r", "").lines()
-        val tabs = plain.indexOfFirst { it.startsWith("←") }
-        val box = plain.indexOfFirst { it.startsWith("│") }
-        // Recent reads that show the options but can't prove the dialog: its top gone by in the
-        // scrollback, or a row of the chat in between. Either a review card or an unproven
-        // read with options must defer to the live composer.
-        val shapes = listOf(
-            listOf("❯ a stray echoed message") + plain.dropWhile { !it.startsWith("❯ 1.") },
-            listOf("❯ a stray echoed message") + plain.drop(box),
-            plain.take(tabs + 1) + "❯ a stray echoed message" + plain.drop(tabs + 1),
-            plain.take(box) + "❯ a stray echoed message" + plain.drop(box),
-        ).map { it.joinToString("\n") }
-        val stale = checkNotNull(shapes.firstOrNull { r ->
-            val p = detectPrompt(r, true, "claude")?.forCard()
-            p != null && (p.terminalReview ||
-                p.choices.isNotEmpty() && !com.billmongan.herdrdroid.herdr.questionRead(r, p, "claude", null, true).topped)
-        }) { "no unproven recent shape" }
+        val path = "/screens/claude/captured-2.1.332-ask3-long/tab1-60x21.visible.txt"
+        val stale = checkNotNull(javaClass.getResource(path)).readText()
+        val unproven = checkNotNull(detectPrompt(stale, true, "claude", "2.1.332")).forCard()
+        assertTrue(unproven.terminalReview)
+        assertTrue(unproven.choices.isEmpty())
+        val composer = frame
         recentResult = ExecResult(0, stale, "")
         repeat(com.billmongan.herdrdroid.herdr.FALLBACK_READS + 4) {
             readSelectedPane()
             val card = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude")
             assertTrue("no card from the stale recent dialog (read ${it + 1})", card == null || card.choices.isEmpty())
-            assertFalse("the live screen, not the recent read (read ${it + 1})", vm.paneText.contains("stray echoed"))
+            assertEquals("the live screen, not the recent read (read ${it + 1})", composer.trimEnd(), vm.paneText.trimEnd())
         }
         assertTrue(guardedVisibleReads > 0)
         assertTrue(sent.isEmpty())
