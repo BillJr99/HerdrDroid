@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Edit file src/app.py 13 - return \"hi \" + name 13 + return f\"Hello, {name}!\" Do you want to edit app.py?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "copilot",
+  "options": [
+    "Yes",
+    "Yes, and don't ask again for file operations in this repo (demo)",
+    "No, and tell Copilot what to do differently (Esc to stop)"
+  ],
+  "source": "fixture screens/copilot/derived-1.4.9/0401-file-create-edit-delete-move.txt",
+  "multi": false
+}

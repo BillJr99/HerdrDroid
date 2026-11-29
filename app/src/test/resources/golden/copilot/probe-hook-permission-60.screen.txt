@@ -1,0 +1,45 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+                                                         ┃
+ ● Permission policy: Manual Approval for this session.  ┃
+   All permissions have been disabled. Tool, path, and   ┃
+   URL requests will require approval. Execution mode:   ┃
+   Interactive. Defaults for future sessions: unchanged. ┃
+                                                         ┃
+ ❯ Run exactly this shell command in the current   12:18 ┃
+   folder: touch probe-marker.txt                        ┃
+                                                         ┃
+ $ Shell Create the requested probe marker f… No Content ┃
+   touch probe-marker.txt                                ┃
+                                                         ┃
+ ● Created  probe-marker.txt .                           ┃
+                                                         ┃
+ ❯ Run exactly this shell command in the current   12:18 ┃
+   folder: rm probe-marker.txt                           ┃
+                                                         ┃
+ ○ Shell Remove the requested probe marker file          ┃
+   rm probe-marker.txt                                   ┃
+                                                         ┃
+╭────────────────────────────────────────────────────────╮
+│ Hook permission request                                │
+│ ────────────────────────────────────────────────────── │
+│ user policy: core list 2: rm or sudo                   │
+│                                                        │
+│                                                        │
+│ ╭────────────────────────────────────────────────────╮ │
+│ │ Tool: bash                                         │ │
+│ │ Args: {                                            │ │
+│ │   "command": "rm probe-marker.txt",                │ │
+│ │   "description": "Remove the requested probe       │ │
+│ │ marker file"                                       │ │
+│ │ }                                                  │ │
+│ ╰────────────────────────────────────────────────────╯ │
+│                                                        │
+│ Do you want to allow this tool call?                   │
+│                                                        │
+│ ❯ 1. Yes                                               │
+│   2. No (Esc to stop)                                  │
+│                                                        │
+│ ↑/↓ to navigate · enter to select · esc to cancel      │
+│                                                        │
+╰────────────────────────────────────────────────────────╯

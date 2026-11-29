@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Bash command · from the general-purpose agent Rework forced in-flight gap scenario: cd ~/Documents/workspace/agent-wt/feat-2212-telegram-tools/tools/hermes-telegram-live && python3 - <<'EOF' p='live_check.py'; s=open(p).read() def rep(a,b): global s assert a in s, a[:80] s=s.replace(a,b,1) rep(''', ",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "claude",
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "source": "claude-live capture live-20261128-175503-ec0d402d55.visible.txt",
+  "multi": false
+}
