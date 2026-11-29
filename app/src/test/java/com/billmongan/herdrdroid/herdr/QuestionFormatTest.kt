@@ -81,7 +81,7 @@ class QuestionFormatTest {
         assertFalse(cardAnswerStillFits(fallback, fallback.copy(region = listOf("Pick?", "other prompt"))))
     }
 
-    @Test fun hermesTruncatedApprovalRequiresTerminalReview() {
+    @Test fun hermesTruncatedApprovalOnlyOffersExpansionWhenProved() {
         val screen = """
             ╭───────────────────────────────────────────╮
             │ ⚠️  Dangerous Command                     │
@@ -99,8 +99,10 @@ class QuestionFormatTest {
         """.trimIndent()
         val card = requireNotNull(detectPrompt(screen, blocked = true, agent = "hermes"))
         assertEquals("Review the full command", card.question)
-        assertTrue(card.terminalReview)
-        assertTrue(card.choices.isEmpty())
+        assertFalse(card.terminalReview)
+        assertTrue(card.hermesExpandCommand)
+        assertEquals(listOf("Show full command"), card.choices.map { it.label })
+        assertEquals(listOf("Show full command"), com.billmongan.herdrdroid.notify.alertPlan(card).buttons.map { it.title })
         assertEquals("execute_code <<'PY'\nprint('preview')", card.shownParts().command)
         val oldEsc = com.billmongan.herdrdroid.notify.NotifyAction("demo", "p1", "esc", false, card.question, isKey = true)
         assertFalse(com.billmongan.herdrdroid.notify.notificationAnswerStillFits(card, oldEsc))
