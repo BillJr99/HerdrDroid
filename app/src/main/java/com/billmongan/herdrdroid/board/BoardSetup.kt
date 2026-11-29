@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 internal const val BOARD_PLUGIN_ID = "herdrdroid.board"
 internal const val BOARD_SETUP_FOLDER = "~/.local/share/herdrdroid/plugins/board"
-internal val boardSetupFiles = listOf("board.py", "board_import.py", "herdr-plugin.toml", "README.md")
+internal val boardSetupFiles = listOf("board.py", "herdr-plugin.toml", "README.md")
 
 internal data class BoardInventory(val installed: Boolean, val root: String?)
 

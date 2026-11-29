@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 PLUGIN_ID = "herdrdroid.board"
-FILES = ("board.py", "board_import.py", "herdr-plugin.toml", "README.md")
+FILES = ("board.py", "herdr-plugin.toml", "README.md")
 LIMIT = 2_000_000
 
 
