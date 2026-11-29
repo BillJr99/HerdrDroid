@@ -15,16 +15,22 @@ internal fun claudeExitDialog(screen: String): Prompt? {
     val content = rows.drop(top + 1).filterNot(String::isBlank)
     val footerRow = "  $EXIT_FOOTER"
     if (top == -1) {
-        // Title scrolled off: only a bottom of option rows (and the footer) that carry the real labels counts.
+        // Title scrolled off: only a bottom of distinct, natively ordered, correctly labelled options counts,
+        // and only with a native focus marker or the exact footer (plain quoted options are just text).
         val tail = content.takeLastWhile { EXIT_OPTION.matches(it) || it == footerRow }
-        val labelled = tail.mapNotNull(EXIT_OPTION::matchEntire)
-            .count { EXIT_LABELS[it.groupValues[1].toInt() - 1] == it.groupValues[2] }
-        if (labelled < 2 || tail.dropLast(1).any { it == footerRow }) return null
+        val opts = tail.mapNotNull(EXIT_OPTION::matchEntire)
+        val nums = opts.map { it.groupValues[1].toInt() }
+        val ok = opts.size >= 2 &&
+            opts.all { EXIT_LABELS[it.groupValues[1].toInt() - 1] == it.groupValues[2] } &&
+            nums.zipWithNext().all { (x, y) -> x < y } &&
+            !tail.dropLast(1).any { it == footerRow } &&
+            (opts.any { it.value.startsWith("  ❯ ") } || tail.last() == footerRow)
+        if (!ok) return null
     } else {
         // The title is only the dialog under its rule line, and everything below it must be dialog rows.
         if (top == 0 || !EXIT_RULE.matches(rows[top - 1])) return null
         val inner = content.drop(1)
-        val sane = (content.isEmpty() || content[0] == "  $EXIT_WARNING") &&
+        val sane = content.firstOrNull() == "  $EXIT_WARNING" &&
             inner.withIndex().all { (i, row) ->
                 EXIT_TASK.matches(row) || EXIT_OPTION.matches(row) || (row == footerRow && i == inner.lastIndex)
             }
