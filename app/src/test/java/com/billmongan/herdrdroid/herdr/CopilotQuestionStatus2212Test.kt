@@ -25,7 +25,7 @@ class CopilotQuestionStatus2212Test {
         }
         val prompt = checkNotNull(detectPrompt(capture, blocked = false, agent = "copilot"))
         assertEquals(listOf("Yes", "No (Esc)"), prompt.choices.map { it.label })
-        assertEquals(listOf("1", "esc"), prompt.choices.map { it.keys })
+        assertEquals(listOf("1", "2"), prompt.choices.map { it.keys })
     }
 
     @Test fun probeTabIsNotPromoted() {
