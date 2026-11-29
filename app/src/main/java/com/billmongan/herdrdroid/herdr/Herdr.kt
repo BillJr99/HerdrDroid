@@ -3096,6 +3096,9 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    // 2.2.12: in Oh My Pi's one-question Ask, Enter on an empty "Other" row submits the "◉" choice
+    // instead (omp's html-form dialog): that row is only ever answered by typing into it.
+    if (prompt.ompAsk?.total == 1 && isTypedAnswerChoice(choice.label)) return null
     if (prompt.claudeModelControl) return claudeModelKeys(prompt, choice)
     if (prompt.openCodeForm) {
         if (choice !in prompt.choices) return null
@@ -3135,7 +3138,9 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
 }
 
 /** The arrows that move the highlight to [choice], without the Enter (a typed answer goes there next), 1.4.0. */
-fun moveKeys(prompt: Prompt, choice: Choice): List<String>? = menuKeys(prompt, choice)?.dropLast(1)
+fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
+    if (prompt.ompAsk != null && isTypedAnswerChoice(choice.label)) menuKeys(prompt.copy(ompAsk = null), choice)?.dropLast(1)
+    else menuKeys(prompt, choice)?.dropLast(1)
 
 /**
  * Looks at the bottom of a pane for a question the agent is waiting on:

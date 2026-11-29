@@ -31,7 +31,11 @@ object OmpAsk {
     data class Question(val number: Int, val text: String, val answered: Boolean, val options: List<String>,
         val chosen: String?, val expanded: Boolean, val cursor: Int?, val chosenAt: Int? = null)
 
-    data class Dialog(val lead: List<String>, val questions: List<Question>, val answered: Int, val total: Int, val onSubmit: Boolean)
+    data class Dialog(val lead: List<String>, val questions: List<Question>, val answered: Int, val total: Int, val onSubmit: Boolean,
+        /** 2.2.12: text under the questions ("Reason: ..."), shown on the card after them. */
+        val notes: List<String> = emptyList(),
+        /** 2.2.12: false for the html-form layout, whose questions carry no "Q1:" or "1." number. */
+        val numbered: Boolean = true)
 
     /**
      * The same answers in two reads (Grok's review: strictly). Each question's choice must sit at
@@ -56,7 +60,16 @@ object OmpAsk {
     /** A typed answer (or one the app can't place) is never submitted from the card. */
     const val TERMINAL_SUBMIT = "Submit these answers in the terminal: one of them is typed text, or can't be checked in full from here."
 
-    private val HEADER = Regex("""^\s*╭─+\s*Ask\s*·\s*(\d+)\s+of\s+(\d+)\s+answered\s*─*╮\s*$""")
+    /**
+     * 2.2.12: "Ask · N of M answered" over several questions; a single question's box is headed
+     * "Ask" alone (omp 19.1.1's html-form dialog), either with a "(30s)" countdown when it has a
+     * timeout. The finished tool's own box ("╭─── ? Ask ───") is history and never matches.
+     */
+    private val HEADER = Regex("""^\s*╭─+\s*Ask(?:\s*·\s*(\d+)\s+of\s+(\d+)\s+answered)?(?:\s*\(\d+s\))?\s*─*╮\s*$""")
+    /** 2.2.12, the html-form layout: an option row, its "❯" focus or two spaces, then "◉"/"○". */
+    private val FORM_OPTION = Regex("""^(❯ |  )([◉○])\s+(.+)$""")
+    /** 2.2.12, the html-form layout: a folded question at the margin, "✓" answered or "○" not yet. */
+    private val FORM_FOLDED = Regex("""^([✓○])\s+(.+)$""")
     private val QUESTION = Regex("""^([✓○]\s+)?(?:Q(\d+):|(\d+)\.)\s+(.+)$""")
     private val OPTION = Regex("""^(❯\s+)?([◉○])\s+(.+)$""")
     private val SUBMIT_ROW = Regex("""^(❯\s+)?Submit$""")
@@ -74,7 +87,8 @@ object OmpAsk {
      * under the box (a lone path, other text with a gauge in it) makes the box history.
      */
     private val DIALOG_ROW = Regex("""^⎋ \S.*$""")
-    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ ▶─[─0-9%K╎┃]*$""")
+    // 2.2.12: the gauge shows a decimal while the context is nearly empty ("▶─0.0%───").
+    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ ▶─[─0-9.%K╎┃]*$""")
     private val OMP_CORNER = Regex("""^╰─$""")
     // pi's token row, with its optional ↑/↓/R/CH stats first: "↑2.5M ↓94k R10M CH0.0% 36.4%/128k (auto) …".
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
@@ -94,8 +108,9 @@ object OmpAsk {
         val top = lines.indexOfLast { HEADER.matches(it) }
         if (top < 0) return null
         val h = HEADER.matchEntire(lines[top])!!
-        val answeredCount = h.groupValues[1].toIntOrNull() ?: return null
-        val total = h.groupValues[2].toIntOrNull() ?: return null
+        val counted = h.groupValues[1].isNotEmpty()
+        val answeredCount = if (counted) h.groupValues[1].toIntOrNull() ?: return null else -1
+        val total = if (counted) h.groupValues[2].toIntOrNull() ?: return null else 1
         val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("╰") } ?: return null
         // Grok's review: only a live dialog, the bottom-most thing on screen: under it only blank
         // rows and the agent's own status rows. An old box above newer output is history.
@@ -105,6 +120,12 @@ object OmpAsk {
             if (!t.startsWith("│") || !t.endsWith("│") || t.length < 2) return null
             t.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd()
         }
+        return parseNumbered(rows, answeredCount, total) ?: parseForm(rows, answeredCount, total)
+    }
+
+    /** The dialog whose questions are numbered ("Q1:", "1."), as 2.2.7 and 2.2.8 read it. */
+    private fun parseNumbered(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+        if (answeredCount < 0) return null
         val lead = mutableListOf<String>()
         var para = StringBuilder()
         val questions = mutableListOf<Question>()
@@ -213,6 +234,109 @@ object OmpAsk {
         return Dialog(lead, questions, answeredCount, total, onSubmit)
     }
 
+    /**
+     * 2.2.12 (Bill: the omp Ask card showed only the last line of the question): omp 19.1.1's
+     * html-form dialog. A question is its legend at the margin, wrapped over as many rows as it
+     * takes, then its options ("❯ ◉ …" / "  ○ …", a wrapped option going on four columns in), the
+     * last one "Other: type your own" (drawn "Other:  type your own", with its empty field's cursor,
+     * while it has the focus). Another question is folded to "○ <question>" or "✓ <question>" over a
+     * row of its shortened options. Text at the margin after a blank row is a note ("Reason: …").
+     * "Submit" ends the box. Rows of any other shape (a checkbox list, a text field) are refused.
+     */
+    private fun parseForm(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+        // A numbered dialog the numbered reading refused is never read again without its numbers.
+        if (rows.any { !it.startsWith(" ") && QUESTION.matches(it.trim()) }) return null
+        val lead = mutableListOf<String>()
+        val notes = mutableListOf<String>()
+        val questions = mutableListOf<Question>()
+        val para = mutableListOf<String>()
+        var onSubmit = false
+        var submitSeen = false
+        // The open question being read.
+        var text: String? = null
+        var options = mutableListOf<String>(); var cursor: Int? = null; var chosen: String? = null; var chosenAt: Int? = null
+        var lastOption = false
+        // A folded question waiting for its row of shortened options.
+        var foldedText: StringBuilder? = null; var foldedDone = false
+        fun flushPara() {
+            if (para.isEmpty()) return
+            (if (questions.isEmpty() && text == null && foldedText == null) lead else notes) += clean(para.joinToString(" "))
+            para.clear()
+        }
+        fun closeOpen() {
+            val q = text ?: return
+            questions += Question(questions.size + 1, clean(q), chosen != null, options.map(::clean), chosen?.let(::clean), true, cursor, chosenAt)
+            text = null; options = mutableListOf(); cursor = null; chosen = null; chosenAt = null; lastOption = false
+        }
+        fun closeFolded(summary: List<String>) {
+            val q = foldedText ?: return
+            var pick: String? = null; var at: Int? = null
+            val opts = summary.map { p -> val c = p.removePrefix("✓").trim(); if (p.startsWith("✓")) { pick = c; at = summary.indexOf(p) }; c }
+            questions += Question(questions.size + 1, clean(q.toString()), foldedDone, opts.map(::clean), pick?.let(::clean), false, null, at)
+            foldedText = null
+        }
+        for (row in rows) {
+            val t = row.trim()
+            if (submitSeen) { if (t.isEmpty()) continue else return null }
+            if (t.isEmpty()) {
+                if (foldedText != null) closeFolded(emptyList())
+                if (text != null && options.isNotEmpty()) closeOpen()
+                flushPara()
+                lastOption = false
+                continue
+            }
+            val submit = SUBMIT_ROW.matchEntire(t)
+            if (submit != null && (row.startsWith("  ") || row.startsWith("❯ "))) {
+                if (foldedText != null) closeFolded(emptyList())
+                closeOpen(); flushPara()
+                submitSeen = true; onSubmit = submit.groupValues[1].isNotEmpty()
+                continue
+            }
+            val o = FORM_OPTION.matchEntire(row)
+            if (o != null) {
+                if (foldedText != null) return null
+                if (text == null) {
+                    if (para.isEmpty()) return null
+                    text = para.joinToString(" "); para.clear()
+                } else if (para.isNotEmpty()) return null
+                if (o.groupValues[1] == "❯ ") { if (cursor != null) return null; cursor = options.size }
+                if (o.groupValues[2] == "◉") { chosen = o.groupValues[3]; chosenAt = options.size }
+                options += o.groupValues[3]
+                lastOption = true
+                continue
+            }
+            if (row.startsWith("    ") && lastOption && options.isNotEmpty()) {
+                // A wrapped option label (the chosen one included, by its place).
+                options[options.size - 1] = options.last() + " " + t
+                if (chosenAt == options.size - 1) chosen = options.last()
+                continue
+            }
+            if (row.startsWith("   ") && !row.startsWith("    ") && foldedText != null) {
+                closeFolded(t.split(Regex("""\s{3,}""")))
+                continue
+            }
+            if (row.startsWith(" ")) return null
+            val f = FORM_FOLDED.matchEntire(row)
+            if (f != null) {
+                if (foldedText != null) closeFolded(emptyList())
+                closeOpen(); flushPara()
+                foldedText = StringBuilder(f.groupValues[2]); foldedDone = f.groupValues[1] == "✓"
+                continue
+            }
+            if (foldedText != null) { foldedText!!.append(' ').append(t); continue }
+            if (text != null && options.isNotEmpty()) {
+                // Text right under the options, with no blank row: refused rather than guessed at.
+                return null
+            }
+            para += t
+        }
+        if (foldedText != null) closeFolded(emptyList())
+        closeOpen(); flushPara()
+        if (questions.isEmpty() || !submitSeen || questions.count { it.expanded } > 1) return null
+        val answered = if (answeredCount >= 0) answeredCount else questions.count { it.chosen != null }
+        return Dialog(lead, questions, answered, total, onSubmit, notes, numbered = false)
+    }
+
     /** The card for the dialog on [plain], or null when there is none (or it isn't all on screen). */
     fun prompt(plain: String): Prompt? {
         val screen = plain.lines()
@@ -241,8 +365,9 @@ object OmpAsk {
             d.questions.map { it.chosen }, d.questions.map { it.chosenAt })
         val tabs = d.questions.map { QTab(it.text, it.answered, current == it && !d.onSubmit) } +
             QTab("Submit", false, d.onSubmit, submit = true)
+        fun title(q: Question) = if (d.numbered) "${q.number}. ${q.text}" else q.text
         val others = d.questions.filter { it != current }.map { q ->
-            "${if (q.answered) "✓ " else ""}${q.number}. ${q.text}" + when {
+            "${if (q.answered) "✓ " else ""}${title(q)}" + when {
                 q.answered && q.chosen != null -> ": ${q.chosen}"
                 q.expanded -> " (" + q.options.joinToString(" / ") + ")"
                 else -> ""
@@ -261,12 +386,12 @@ object OmpAsk {
                 else -> "Answer the remaining questions in the terminal, or cancel them."
             }
             return Prompt(heading, extra, parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, heading)) +
-                d.lead.map { QBlock(QKind.TEXT, it) } + others.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
+                d.lead.map { QBlock(QKind.TEXT, it) } + others.map { QBlock(QKind.TEXT, it) } + d.notes.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
         }
-        val heading = "${current.number}. ${current.text}"
+        val heading = title(current)
         val choices = current.options.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) } + extra
         return Prompt(heading, choices, selected = (current.cursor!! + 1).toString(),
             parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, heading)) + d.lead.map { QBlock(QKind.TEXT, it) } +
-                others.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
+                others.map { QBlock(QKind.TEXT, it) } + d.notes.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
     }
 }
