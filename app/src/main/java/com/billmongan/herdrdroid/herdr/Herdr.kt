@@ -175,6 +175,10 @@ class Herdr internal constructor(
         suspend fun beforeAdmit(command: String, expectedConnection: Any?) {}
         suspend fun input(command: String, input: ByteArray, expectedConnection: Any): com.billmongan.herdrdroid.ssh.ExecResult =
             error("Unexpected command with stdin")
+
+        /** The transcript reader's follow mode. Production uses [HerdrSsh.execStream]. */
+        suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int =
+            error("Unexpected follow")
     }
     // The path is the user's setting; "~" stays unquoted so the remote shell expands it.
     // Left at the default, herdr is looked up the way hc is: on the PATH, else in ~/.local/bin, where
@@ -249,9 +253,13 @@ class Herdr internal constructor(
     suspend fun followTranscript(pane: Pane, cursor: String, script: ByteArray, seconds: Int, onRead: suspend (TranscriptRead) -> Unit) {
         val agent = pane.agent ?: return
         val live = Transcript.withLive(cursor, pane.id, pane.sessionId)
-        ssh.execStream("$PYZ __follow__ ${shq(agent)} ${shq(pane.cwd)} ${shq(live)} $seconds", z(script)) { line ->
+        val command = "$PYZ __follow__ ${shq(agent)} ${shq(pane.cwd)} ${shq(live)} $seconds"
+        val scriptBytes = z(script)
+        val deliver: suspend (String) -> Unit = { line ->
             runCatching { Transcript.parseRead(line) }.getOrNull()?.let { onRead(it) }
         }
+        val seam = commands
+        if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
     }
 
     private suspend fun run(command: String): String {
@@ -1142,7 +1150,11 @@ class Herdr internal constructor(
 
     private suspend fun transcriptRead(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? {
         val agent = pane.agent ?: return null
-        val r = ssh.execInput("$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId))}", z(script))
+        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId))}"
+        val scriptBytes = z(script)
+        val seam = commands
+        val r = if (seam != null) seam.input(command, scriptBytes, checkNotNull(seam.connection))
+            else ssh.execInput(command, scriptBytes)
         if (r.exit != 0 || r.out.isBlank()) {
             val why = r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "the reader exited ${r.exit}"
             return TranscriptRead(false, why, "", false, false, null, emptyList())
