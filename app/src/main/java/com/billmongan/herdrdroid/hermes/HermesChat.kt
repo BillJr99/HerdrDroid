@@ -280,8 +280,8 @@ class HermesChat internal constructor(
     internal fun nativePromptStatus(target: HermesNativePromptTarget): HermesNativePromptStatus? =
         nativePromptStatuses[target]
 
-    private fun showNativePrompts(prompts: List<HermesNativePrompt>) {
-        if (externalPrompts == prompts) return
+    private fun showNativePrompts(prompts: List<HermesNativePrompt>, notifyEvenIfUnchanged: Boolean = false) {
+        if (externalPrompts == prompts && !notifyEvenIfUnchanged) return
         externalPrompts = prompts
         onNativePromptActivity?.invoke(prompts)
     }
@@ -291,6 +291,23 @@ class HermesChat internal constructor(
     val externalSourceLabel: String? get() = external?.let { hermesSessionSourceLabel(it.source) }
     /** 2.2.12: the messaging conversation this chat shows now; its prompts are [externalPrompts]. */
     internal val externalSession: HermesSession? get() = external
+    /** Only an authoritative snapshot, including an empty one, may replace a feed summary. */
+    internal val externalPromptSnapshotSession: HermesSession?
+        get() = external?.takeIf { nativePromptEpoch != null && replyTarget?.external == true }
+
+    internal fun showExternalQuestion(session: HermesSession): String? {
+        val connecting = phase == HermesPhase.CONNECTING
+        if (external?.id != session.id) open(session)
+        if (connecting) {
+            if (!gw.open) phase = HermesPhase.CONNECTING
+            return "Connecting to Hermes. The question remains listed while it loads."
+        }
+        if (!gw.open) {
+            reconnect()
+            return "Hermes is offline. The question remains listed."
+        }
+        return null
+    }
     val readOnlyReason: String? get() = external?.takeIf { replyTarget == null }?.let {
         val source = hermesSessionSourceLabel(it.source)
         if (source == "Other source" || source == "API") "Read-only. Reply in the original service to continue this conversation."
@@ -568,10 +585,11 @@ class HermesChat internal constructor(
                 nativePromptSequence = snapshot.nativeNonnegativeLong("last_sequence") ?: -1
                 nativePromptGeneration = snapshot.nativeNonnegativeLong("execution_generation") ?: -1
                 val buffered = frames.map { it to bufferedPromptFrameOrder(it, epoch, nativePromptSequence) }
+                val prompts = snapshot.optJSONArray("prompts")
                 if (epoch != null && nativePromptSequence >= 0 && nativePromptGeneration >= 0 &&
-                    frames.size < MAX_PENDING_NATIVE_FRAMES && buffered.none { it.second == BufferedPromptFrame.UNCERTAIN }
+                    prompts != null && frames.size < MAX_PENDING_NATIVE_FRAMES &&
+                    buffered.none { it.second == BufferedPromptFrame.UNCERTAIN }
                 ) {
-                    val prompts = snapshot.optJSONArray("prompts") ?: JSONArray()
                     val parsedPrompts = (0 until prompts.length()).mapNotNull { i ->
                         val data = prompts.optJSONObject(i) ?: return@mapNotNull null
                         val kind = data.optString("kind").nativePromptKind() ?: return@mapNotNull null
@@ -590,7 +608,7 @@ class HermesChat internal constructor(
                             }
                         }
                     }
-                    showNativePrompts(freshPrompts)
+                    showNativePrompts(freshPrompts, notifyEvenIfUnchanged = true)
                     buffered.filter { it.second == BufferedPromptFrame.LATER }.forEach { onNativePromptFrame(it.first) }
                 } else {
                     invalidateNativePrompts()
@@ -620,10 +638,11 @@ class HermesChat internal constructor(
     }
 
     private fun invalidateNativePrompts() {
+        val hadSnapshot = nativePromptEpoch != null
         nativePromptEpoch = null
         nativePromptSequence = -1
         nativePromptGeneration = -1
-        showNativePrompts(emptyList())
+        showNativePrompts(emptyList(), notifyEvenIfUnchanged = hadSnapshot)
     }
 
     private fun nativePrompt(

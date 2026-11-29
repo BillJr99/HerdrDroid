@@ -135,7 +135,11 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
         if (closed) return@withLock null
         try {
             if (!gateway.open) gateway.connect()
-            if (!closed) read() else null
+            if (closed) {
+                gateway.close()
+                return@withLock null
+            }
+            read()
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
             gateway.close()
             null
