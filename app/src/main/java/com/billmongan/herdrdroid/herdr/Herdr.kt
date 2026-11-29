@@ -2,7 +2,8 @@ package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.board.BoardCommand
 import com.billmongan.herdrdroid.board.BoardEndpoint
-import com.billmongan.herdrdroid.board.boardPluginRoot
+import com.billmongan.herdrdroid.board.BoardInventory
+import com.billmongan.herdrdroid.board.parseBoardInventory
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.TranscriptRead
@@ -1433,24 +1434,20 @@ class Herdr internal constructor(
         return parseDir(r.out)
     }
 
-    internal suspend fun boardPlugin(connection: Any): String? {
-        if (core) return null
+    internal suspend fun boardInventory(connection: Any): BoardInventory {
+        check(!core)
         val command = cmd("plugin", "list", "--json")
         val result = commands?.immediate(command, 10, connection) ?: ssh.execNow(command, 10, connection)
         if (result.exit != 0) throw HerdrError("The Board plugin inventory could not be read.", result.exit)
-        val response = JSONObject(result.out)
-        val plugins = response.getJSONObject("result").getJSONArray("plugins")
-        var boardEnabled = false
-        for (index in 0 until plugins.length()) {
-            val plugin = plugins.getJSONObject(index)
-            val id = plugin.get("plugin_id")
-            val enabled = plugin.get("enabled")
-            check(id is String && enabled is Boolean) { "Invalid Board plugin inventory." }
-            if (id == "herdrdroid.board" && enabled) boardEnabled = true
-        }
-        val root = boardPluginRoot(response)
-        check(!boardEnabled || root != null) { "Invalid Board plugin location." }
-        return root
+        return parseBoardInventory(JSONObject(result.out))
+    }
+
+    internal suspend fun installBoardPlugin(connection: Any, script: String, bundle: ByteArray): JSONObject {
+        check(!core)
+        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}"
+        val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
+        if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
+        return JSONObject(result.out)
     }
 
     internal fun boardEndpoint(root: String, connection: Any) = BoardEndpoint { operation, body ->

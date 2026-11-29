@@ -193,6 +193,46 @@ class BoardScreen2212UiTest {
         rule.runOnIdle { assertEquals(listOf(Triple("one", edit.token, false)), resolved) }
     }
 
+    @Test fun sameIdReplacementDoesNotShowTheEarlierCardsLoadedDetails() {
+        val original = card("item", "Original", "doing").withRev("a").withIncarnation("original-card")
+        val replacement = card("item", "Replacement", "doing").withRev("a").withIncarnation("replacement-card")
+        val oldDetail = BoardCard(JSONObject(original.data.toString())
+            .put("notes", JSONArray().put(JSONObject().put("text", "Previous card note"))))
+        val state = mutableStateOf(boardWith(original))
+        rule.setContent {
+            DetailBoard(state.value, onDetail = { _, _ ->
+                if (state.value.cards.getValue("item").incarnation == original.incarnation)
+                    BoardDetail(oldDetail, emptyList(), emptyList())
+                else null
+            })
+        }
+        rule.onNodeWithText(original.title).performClick()
+        rule.onNodeWithText("Previous card note").assertExists()
+        rule.runOnIdle { state.value = boardWith(replacement) }
+        rule.onNodeWithText(replacement.title).assertExists()
+        rule.onNodeWithText("Previous card note").assertDoesNotExist()
+    }
+
+    @Test fun anIncarnationConflictOnlyOffersDiscardEvenWhenTheNewCardHasARevision() {
+        val current = card("item", "Replacement card", "doing").withRev("b").withIncarnation("replacement-card")
+        val edit = BoardEdit("note-token", BoardEditKind.Note, current.id, null,
+            JSONObject().put("text", "Draft note"), issue = "The original card is gone.", current = current,
+            conflict = true, incarnation = "original-card", hardConflict = true)
+        val resolved = mutableListOf<Boolean>()
+        rule.setContent {
+            DetailBoard(boardWith(current).copy(edits = listOf(edit)), onDetail = { _, _ -> null },
+                onResolve = { _, _, keep -> resolved += keep })
+        }
+        rule.onNodeWithText(current.title).performClick()
+        rule.onNodeWithText("Change for an earlier card").assertExists()
+        rule.onNodeWithText("This card was recreated on the server.").assertExists()
+        rule.onNodeWithText("Phone Text: Draft note").assertExists()
+        rule.onNodeWithText("Keep phone change").assertDoesNotExist()
+        rule.onNodeWithText("Retry change").assertDoesNotExist()
+        rule.onNodeWithText("Discard change").performClick()
+        rule.runOnIdle { assertEquals(listOf(false), resolved) }
+    }
+
     @Composable
     private fun DetailBoard(
         board: BoardServer,
@@ -208,6 +248,8 @@ class BoardScreen2212UiTest {
     private fun boardWith(card: BoardCard) = BoardServer("sample-board", cards = mapOf(card.id to card))
 
     private fun BoardCard.withRev(prefix: String) = BoardCard(JSONObject(data.toString()).put("rev", prefix.repeat(40)))
+
+    private fun BoardCard.withIncarnation(id: String) = BoardCard(JSONObject(data.toString()).put("incarnation", id))
 
     private fun card(id: String, title: String, status: String) = BoardCard(
         JSONObject().put("id", id).put("title", title).put("status", status).put("owner", "editor"),
