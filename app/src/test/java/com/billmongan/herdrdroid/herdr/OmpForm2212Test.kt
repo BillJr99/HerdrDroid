@@ -24,6 +24,17 @@ class OmpForm2212Test {
         }
     }
 
+    /** The form proves its own box whole, so its card shows after the usual two reads, never "could not be read". */
+    @Test fun theFormCardShowsAfterTwoReadsAndIsNeverUnread() {
+        val text = res("form-text-field.visible.txt")
+        val p = checkNotNull(detectPrompt(text, blocked = false, agent = "omp"))
+        assertNotNull(p.ompForm)
+        val r = questionRead(text, p, "omp", null, false)
+        assertTrue(r.topped && r.complete && !r.refused)
+        val gate = QuestionConfirm()
+        assertEquals(CardShows.CARD, (1..2).map { gate.decide("k", r).shows }.last())
+    }
+
     @Test fun theEmptyBoxOfAnEarlierAskIsNotASecondQuestion() {
         val plain = stripAnsi(res("form-text-field.visible.txt"))
         assertTrue(plain.contains("╭─── ? Ask"))
