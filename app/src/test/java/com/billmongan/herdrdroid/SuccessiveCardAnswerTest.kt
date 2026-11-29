@@ -354,13 +354,14 @@ class SuccessiveCardAnswerTest {
         readSelectedPane()
         val card = displayed()
         val other = card.choices.single { it.label == "Other: type your own" }
-        afterSend = ompScreen("ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave").replace("  ○ Other", "❯ ○ Other")
+        val moved = ompScreen("ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave").replace("  ○ Other", "❯ ○ Other")
+        afterSend = moved
+        afterText = moved.replace("❯ ○ Other:  type your own", "❯ ◉ Other: look at the logs first")
         var delivered = false
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "look at the logs first") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("down down down", "text:look at the logs first", "enter"), sent)
         assertTrue(delivered)
-        assertEquals("the move and the typed answer each went through the check", 2, shellChecks + pythonChecks)
     }
 
     private fun ompForm(name: String) = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-28-ask/$name")) { name }.readText()
@@ -396,11 +397,46 @@ class SuccessiveCardAnswerTest {
         val card = displayed()
         val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
         afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-other-typed.txt")
         var delivered = false
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("down down", "text:keep it for now", "enter"), sent)
         assertTrue(delivered)
+    }
+
+    /** 2.2.12 (Codex's review of omp-ask2): blank text for Other is refused: nothing is moved or typed. */
+    @Test fun ompAskOtherRefusesBlankText() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        for (blank in listOf("", "   ")) vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, blank) { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12: the pasted text did not show in Other (ignored input): Enter is never sent. */
+    @Test fun ompAskOtherWithIgnoredTextSendsNoEnter() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-on-other.txt")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:keep it for now"), sent)
+    }
+
+    /** 2.2.12: the dialog changed after the paste (another text shows): Enter is never sent. */
+    @Test fun ompAskOtherWithAnotherTextSendsNoEnter() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-other-typed.txt")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "something else") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:something else"), sent)
     }
 
     private fun ompFormScreen() = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-29-form/form-text-field.visible.txt")).readText()
@@ -2499,6 +2535,8 @@ class SuccessiveCardAnswerTest {
         val sent = mutableListOf<String>()
         var failAfterSend = false
         var afterSend: String? = null
+        /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
+        var afterText: String? = null
         var ansiRows = false
         var terminal = "t1"
         var liveScrollOffset = 0
@@ -2756,6 +2794,7 @@ class SuccessiveCardAnswerTest {
                 }
                 command.contains("'pane' 'send-text' 'p1' ") -> {
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
+                    afterText?.let { frame = it }
                     ok("")
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
