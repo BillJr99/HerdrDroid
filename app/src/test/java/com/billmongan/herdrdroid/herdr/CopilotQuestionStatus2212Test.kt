@@ -48,4 +48,32 @@ class CopilotQuestionStatus2212Test {
         for (s in listOf(Status.WORKING, Status.DONE))
             assertEquals(s, markScreenNeedsYou(listOf(pane(s)), mapOf("p1" to later)).single().status)
     }
+
+    private fun reason(t: String) = copilotNeedsYouReason(t)
+    private val rule = "╰" + "─".repeat(20) + "╯"
+    private val nav = "↑/↓ navigate · esc"
+
+    @Test fun realCaptureGivesReason() = assertNotNull(reason(capture))
+
+    @Test fun codexFalseTailGivesNothing() =
+        assertNull(reason("Previous output\n1. Is this done?\n$nav\n╰ continued output\n"))
+
+    @Test fun clippedOneOptionCaptureGivesNothing() =
+        assertNull(reason("Do you want to allow this tool call?\n\n❯ 1. Yes\n$nav\n$rule\n"))
+
+    @Test fun questionMarkOnlyOnOptionRowGivesNothing() =
+        assertNull(reason("Previous output\n❯ 1. Is this done?\n  2. No\n$nav\n$rule\n"))
+
+    @Test fun incompleteBorderGivesNothing() {
+        assertNull(reason("Do you want to allow this?\n❯ 1. Yes\n  2. No\n$nav\n╰────────\n"))
+        assertNull(reason("Do you want to allow this?\n❯ 1. Yes\n  2. No\n$nav\n╰ more\n"))
+    }
+
+    @Test fun outOfOrderOptionsOrNoFocusMarkerGivesNothing() {
+        assertNull(reason("Do you want to allow this?\n❯ 2. Yes\n  3. No\n$nav\n$rule\n"))
+        assertNull(reason("Do you want to allow this?\n  1. Yes\n  2. No\n$nav\n$rule\n"))
+    }
+
+    @Test fun wellFormedSyntheticBoxGivesReason() =
+        assertNotNull(reason("Do you want to allow this?\n❯ 1. Yes\n  2. No\n$nav\n$rule\n"))
 }
