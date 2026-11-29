@@ -1,0 +1,11 @@
+user@devbox2:~/Documents/workspace/outputs/probe-root-dir00/probe-wd/muse-approve$ MUSE_NO_AUTO_UPDATE=1 muse --disable-sandbox --app
+roval-mode untrusted --approval-judge off --no-session-log
+Do you trust this workspace?
+Workspace: /home/user/Documents/workspace/outputs/probe-root-dir00/probe-wd/muse-approve
+
+Trusting allows project-local skills, rules, hooks, and plugin config to load before the model runs.
+Only trust this workspace when you trust its contents.
+⟩ 1  Trust and continue
+  2  Quit
+
+Use Up/Down or 1/2, then Enter. Esc quits.

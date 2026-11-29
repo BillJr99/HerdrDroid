@@ -359,9 +359,6 @@ class HermesChat internal constructor(
         running = false
         liveText = null
         liveThink = null
-        asks.forEach { a ->
-            gw.decline(a.id, if (a is Ask.Approval) "approval" else "clarify")
-        }
         asks = emptyList()
         problem = null
         externalStale = false
@@ -586,6 +583,8 @@ class HermesChat internal constructor(
 
     // ---- Frames --------------------------------------------------------------------------------
 
+    private val PROMPT_METHODS = setOf("approval", "clarify")
+
     private fun onFrame(f: JSONObject) {
         val method = f.optString("method")
         if (method == "_closed") {
@@ -601,7 +600,7 @@ class HermesChat internal constructor(
             return
         }
         if (external != null) {
-            if (method != "event" && f.has("id")) gw.decline(f.get("id"), method)
+            if (method != "event" && f.has("id") && method !in PROMPT_METHODS) gw.decline(f.get("id"), method)
             return
         }
         if (method != "event" && f.has("id")) {
@@ -712,7 +711,7 @@ class HermesChat internal constructor(
 
     private fun onQuestion(id: Any, method: String, params: JSONObject) {
         if (external != null) {
-            gw.decline(id, method)
+            if (method !in PROMPT_METHODS) gw.decline(id, method)
             return
         }
         when (method) {
