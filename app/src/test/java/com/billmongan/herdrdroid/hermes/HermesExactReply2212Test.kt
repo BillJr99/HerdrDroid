@@ -537,7 +537,8 @@ class HermesExactReply2212Test {
             prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
                 .put("execution_generation", 7).put("question", "Choose an option")
                 .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩", "prefix...tail",
-                    "Uncertain » label", "Uncertain ⟩ label", "Escaped \\N label")))
+                    "Uncertain » label", "Uncertain ⟩ label", "Escaped \\N label",
+                    "Escaped \\x1B", "Escaped \\u200B", "Escaped \\U0001F600", "Control \u0007")))
                 .put("multi_select", true))
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -555,6 +556,29 @@ class HermesExactReply2212Test {
             chat.nativePromptAnswer(prompt.target, "")
             assertEquals("", gateway.only("clarify.respond").getString("answer"))
             assertEquals("skip", gateway.only("plugin.herdr-bridge.mark").getString("choice"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun pathLikeLabelsWithIncompleteEscapePrefixesRemainSelectableAndUnchanged() = runBlocking {
+        val labels = listOf("""C:\Users\Sample""", """\xml""", """\u12-only""", """\U0012-short""")
+        val gateway = FakeGateway().apply {
+            prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
+                .put("execution_generation", 7).put("question", "Choose paths")
+                .put("choices", JSONArray(labels)).put("multi_select", true))
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            val prompt = chat.externalPrompts.single()
+            assertEquals(labels, prompt.choices)
+            val wireAnswer = encodeHermesClarification(prompt.multiSelect, prompt.choices)
+            chat.nativePromptAnswer(prompt.target, wireAnswer)
+            val received = JSONArray(gateway.only("clarify.respond").getString("answer"))
+            assertEquals(labels, (0 until received.length()).map(received::getString))
         } finally {
             scope.cancel()
         }
