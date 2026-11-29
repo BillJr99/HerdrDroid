@@ -226,6 +226,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         hermesChat?.returnToPane()
         hermesLive = false
     }
+    // 2.2.12: a Hermes prompt opened from the Questions view or an alert shows in the live chat.
+    val hermesOpen = vm.pendingHermesOpen
+    LaunchedEffect(isHermes, hermesOpen) {
+        if (isHermes && hermesOpen != null) {
+            vm.pendingHermesOpen = null
+            hermesLive = true
+            vm.hermesChat(externalFirst = true)?.let { if (it.externalSession?.id != hermesOpen.id) it.open(hermesOpen) }
+        }
+    }
     LaunchedEffect(hermesMenu, hermesChat) {
         if (hermesMenu && hermesChat != null) while (true) {
             hermesChat.refreshSessions()
@@ -653,7 +662,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
             }
             PaneTitleLines(
-                name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.readOnlyReason != null } ?: "Hermes · live chat"
+                name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
                 else identity.title,
                 server = vm.current?.name,

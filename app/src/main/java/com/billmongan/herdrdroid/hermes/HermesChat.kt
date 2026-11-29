@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.hermes
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -15,14 +16,23 @@ import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.SlashCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
+import java.util.UUID
 
 /** One stored Hermes conversation, as the session picker lists it. */
 data class HermesSession(
@@ -63,17 +73,34 @@ internal fun hermesExternalTitle(source: String, lastActive: Double): String {
 }
 
 internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
-    val id = row.optString("id").takeIf { it.isNotBlank() } ?: return null
-    val source = row.optString("source")
+    fun value(name: String) = (row.opt(name) as? String)?.takeIf(String::isNotBlank)
+    // The live and stored feeds both expose the gateway's actual openable session id.
+    val id = value("session_id") ?: value("id") ?: return null
+    val source = value("source").orEmpty()
+    val lastActive = listOf("last_active_at", "started_at").firstNotNullOfOrNull { name ->
+        row.optDouble(name).takeIf { it.isFinite() && it > 0.0 }
+    } ?: 0.0
     val session = HermesSession(
-        id, row.optString("title").ifBlank { row.optString("preview").take(60).ifBlank { "Untitled" } },
-        row.optString("last_reply").ifBlank { row.optString("preview") },
-        row.optDouble("last_active_at", row.optDouble("started_at", 0.0)), source,
-        row.optBoolean("running"), row.optString("model").ifBlank { null },
+        id, value("title") ?: value("preview")?.take(60) ?: "Untitled",
+        value("last_reply") ?: value("preview").orEmpty(),
+        lastActive, source, row.opt("running") == true, value("model"),
     )
     return if (session.readOnly()) session.copy(
         title = hermesExternalTitle(source, session.lastActive), preview = "", model = null,
     ) else session
+}
+
+private fun parseHermesSessionFeed(result: JSONObject): List<HermesSession>? {
+    val rows = result.optJSONArray("sessions") ?: return null
+    return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::hermesSessionFromRow) }
+}
+
+private fun mergeHermesSessionFeeds(live: List<HermesSession>, stored: List<HermesSession>): List<HermesSession> {
+    fun activity(session: HermesSession) =
+        if (session.lastActive >= 1e12) session.lastActive / 1000 else session.lastActive
+    val running = live.filter(HermesSession::running).mapTo(hashSetOf(), HermesSession::id)
+    return (live + stored).sortedByDescending(::activity).distinctBy(HermesSession::id)
+        .map { it.copy(running = it.id in running) }
 }
 
 private val HERMES_NOT_FOUND_KINDS = setOf(
@@ -136,7 +163,10 @@ internal suspend fun hermesReadExternalSession(
         )
         else -> kept
     }
-    return JSONArray().apply { sorted.forEach { put(it.safe) } }
+    return JSONArray().apply {
+        val seen = hashSetOf<Long>()
+        sorted.forEach { if (it.rowId == null || seen.add(it.rowId)) put(it.safe) }
+    }
 }
 
 internal data class HermesLiveState(
@@ -184,11 +214,33 @@ enum class HermesPhase { CONNECTING, PICKER, CHAT, OFFLINE }
  * clarifying questions as buttons, Stop and Steer. State is Compose state, read by the screen.
  */
 class HermesChat internal constructor(
-    private val gw: HermesGatewayPort,
+    private var gw: HermesGatewayPort,
     private val scope: CoroutineScope,
     private val pollDelayMs: Long = 5_000L,
+    private val gatewayFactory: ((Boolean) -> HermesGatewayPort)? = null,
+    private var passive: Boolean = false,
 ) {
-    constructor(ssh: HerdrSsh, scope: CoroutineScope) : this(HermesGateway(ssh), scope)
+    constructor(ssh: HerdrSsh, scope: CoroutineScope, externalFirst: Boolean = false) : this(
+        if (externalFirst) HermesGateway.observer(ssh) else HermesGateway(ssh), scope,
+        gatewayFactory = { external -> if (external) HermesGateway.observer(ssh) else HermesGateway(ssh) },
+        passive = externalFirst,
+    )
+
+    private var connectJob: Job? = null
+    private var pendingCreate = false
+
+    private fun selectGateway(external: Boolean): Boolean {
+        if (passive == external) return false
+        passive = external
+        val replacement = gatewayFactory?.invoke(external) ?: return false
+        connectJob?.cancel()
+        listen?.cancel()
+        stopSessionListRefresh()
+        clearNativePromptCapability()
+        gw.close()
+        gw = replacement
+        return true
+    }
 
     var phase by mutableStateOf(HermesPhase.CONNECTING)
         private set
@@ -217,10 +269,78 @@ class HermesChat internal constructor(
 
     private var external by mutableStateOf<HermesSession?>(null)
     private var externalRead: Job? = null
+    private var externalReadWake: Channel<Unit>? = null
+    private var sessionListJob: Job? = null
+    private var sessionListConnection: Any? = null
+    private var liveSessionFeed = emptyList<HermesSession>()
+    private var storedSessionFeed = emptyList<HermesSession>()
+    private val ownExternalAdmissions = linkedSetOf<Pair<String, String>>()
     private var externalStopped = false
     private var pendingPicker = false
     private var selection = 0
-    val readOnlyReason: String? get() = external?.let {
+    private data class ExternalAttachment(
+        val sessionId: String, val subscriptionId: String, val connection: Any, val proof: Any = Any(),
+    )
+    internal data class ReplyTarget(
+        val sessionId: String, val selection: Int, val connection: Any, val external: Boolean,
+        val attachmentProof: Any? = null,
+    )
+    private var externalAttachment by mutableStateOf<ExternalAttachment?>(null)
+    private var externalAttachmentNeedsRefresh by mutableStateOf(false)
+    private var attachAttempt: Job? = null
+    private var pendingNativeFrames: MutableList<JSONObject>? = null
+    private var nativePromptRefresh: Job? = null
+    private val nativeAnswerLane = Mutex()
+    private var probedPromptConnection: Any? = null
+    private var enabledPromptConnection by mutableStateOf<Any?>(null)
+    private var nativePromptCapabilityJob: Job? = null
+    internal val nativePromptActionsAvailable: Boolean get() =
+        enabledPromptConnection?.let { it === gw.connectionIdentity } == true
+    private var nativePromptEpoch: String? = null
+    private var lastNativePromptEpoch: String? = null
+    private val retiredNativePromptEpochs = linkedSetOf<String>()
+    private var nativePromptSequence = -1L
+    private var nativePromptGeneration = -1L
+    internal var externalPrompts by mutableStateOf<List<HermesNativePrompt>>(emptyList())
+        private set
+    internal var latestNativePromptStatus by mutableStateOf<HermesNativePromptStatus?>(null)
+        private set
+    private val nativePromptStatuses = mutableStateMapOf<HermesNativePromptTarget, HermesNativePromptStatus>()
+    internal var onNativePromptAnswered: ((HermesNativePrompt, String) -> Unit)? = null
+    internal var onNativePromptActivity: ((List<HermesNativePrompt>) -> Unit)? = null
+
+    internal fun nativePromptStatus(target: HermesNativePromptTarget): HermesNativePromptStatus? =
+        nativePromptStatuses[target]
+
+    private fun showNativePrompts(prompts: List<HermesNativePrompt>, notifyEvenIfUnchanged: Boolean = false) {
+        if (externalPrompts == prompts && !notifyEvenIfUnchanged) return
+        externalPrompts = prompts
+        onNativePromptActivity?.invoke(prompts)
+    }
+    private var cliConnection: Any? = null
+    private val attachmentLane = Mutex()
+    private val submissions = mutableStateMapOf<String, HermesSubmission>()
+    val externalSourceLabel: String? get() = external?.let { hermesSessionSourceLabel(it.source) }
+    /** 2.2.12: the messaging conversation this chat shows now; its prompts are [externalPrompts]. */
+    internal val externalSession: HermesSession? get() = external
+    /** Only an authoritative snapshot, including an empty one, may replace a feed summary. */
+    internal val externalPromptSnapshotSession: HermesSession?
+        get() = external?.takeIf { nativePromptEpoch != null && replyTarget?.external == true }
+
+    internal fun showExternalQuestion(session: HermesSession): String? {
+        val connecting = phase == HermesPhase.CONNECTING
+        if (external?.id != session.id) open(session)
+        if (connecting) {
+            if (!gw.open) phase = HermesPhase.CONNECTING
+            return "Connecting to Hermes. The question remains listed while it loads."
+        }
+        if (!gw.open) {
+            reconnect()
+            return "Hermes is offline. The question remains listed."
+        }
+        return null
+    }
+    val readOnlyReason: String? get() = external?.takeIf { replyTarget == null }?.let {
         val source = hermesSessionSourceLabel(it.source)
         if (source == "Other source" || source == "API") "Read-only. Reply in the original service to continue this conversation."
         else "Read-only. Reply in $source to continue this conversation."
@@ -233,29 +353,51 @@ class HermesChat internal constructor(
     private var liveThink: String? = null
     private var seq = 0
 
-    fun start() {
-        scope.launch { connectAndList() }
+    internal val replyTarget: ReplyTarget? get() {
+        if (phase != HermesPhase.CHAT) return null
+        val connection = gw.connectionIdentity ?: return null
+        val selected = external
+        if (selected != null) return externalAttachment?.takeIf {
+            it.sessionId == selected.id && it.connection === connection && !externalStopped && !externalAttachmentNeedsRefresh
+        }?.let { ReplyTarget(it.sessionId, selection, connection, external = true, attachmentProof = it.proof) }
+        val id = sessionId?.takeIf { cliConnection === connection } ?: return null
+        return ReplyTarget(id, selection, connection, external = false)
     }
 
-    private suspend fun connectAndList() {
+    internal val currentSubmission: HermesSubmission? get() =
+        (external?.id ?: sessionId)?.let(submissions::get)
+
+    fun start() = reconnect()
+
+    private suspend fun connectAndList(client: HermesGatewayPort) {
         phase = HermesPhase.CONNECTING
         problem = null
         try {
-            gw.connect()
+            client.connect()
+            if (client !== gw) return
+            ownExternalAdmissions.clear()
+            if (sessionListConnection !== gw.connectionIdentity) {
+                stopSessionListRefresh()
+                sessions = emptyList()
+            }
             listenToFrames()
-            loadCommands()
+            probeNativePromptCapability()
+            if (!passive) loadCommands(client)
+            if (client !== gw) return
             val stillExternal = external
             when {
                 pendingPicker -> {
                     pendingPicker = false
                     storedId = null
                     sessionId = null
+                    cliConnection = null
                     external = null
                     phase = HermesPhase.PICKER
                     refreshSessions()
                 }
                 stillExternal != null -> openExternal(stillExternal)
-                storedId != null -> resume(storedId!!, title)
+                pendingCreate && !passive -> newChat()
+                storedId != null && !passive -> resume(storedId!!, title)
                 else -> {
                     phase = HermesPhase.PICKER
                     refreshSessions()
@@ -264,6 +406,7 @@ class HermesChat internal constructor(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
+            if (client !== gw) return
             phase = HermesPhase.OFFLINE
             problem = e.message ?: e.javaClass.simpleName
             sessions = emptyList()
@@ -271,19 +414,55 @@ class HermesChat internal constructor(
     }
 
     fun reconnect() {
-        scope.launch { connectAndList() }
+        if (connectJob?.isActive == true) return
+        val client = gw
+        connectJob = scope.launch { connectAndList(client) }
+    }
+
+    private fun probeNativePromptCapability() {
+        val connection = gw.connectionIdentity ?: return
+        if (probedPromptConnection === connection) return
+        clearNativePromptCapability()
+        probedPromptConnection = connection
+        nativePromptCapabilityJob = scope.launch {
+            val available = checkNativePromptCapability(connection)
+            if (available && gw.connectionIdentity === connection && probedPromptConnection === connection) {
+                enabledPromptConnection = connection
+            }
+        }
+    }
+
+    private suspend fun checkNativePromptCapability(connection: Any): Boolean = try {
+        gw.hasHermesBridge(connection)
+    } catch (_: TimeoutCancellationException) {
+        false
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun clearNativePromptCapability() {
+        probedPromptConnection = null
+        enabledPromptConnection = null
+        nativePromptCapabilityJob?.cancel()
+        nativePromptCapabilityJob = null
     }
 
     private fun listenToFrames() {
         listen?.cancel()
+        val client = gw
         listen = scope.launch {
-            gw.frames.collect { f -> runCatching { onFrame(f) } }
+            client.frames.collect { frame ->
+                if (client === gw && client.acceptsFrame(frame)) runCatching { onFrame(frame) }
+            }
         }
     }
 
-    private suspend fun loadCommands() {
+    private suspend fun loadCommands(client: HermesGatewayPort) {
         runCatching {
-            val r = gw.request("commands.catalog")
+            val r = client.request("commands.catalog")
+            if (client !== gw) return
             val pairs = r.optJSONArray("pairs") ?: JSONArray()
             commands = (0 until pairs.length()).mapNotNull { i ->
                 pairs.optJSONArray(i)?.let { p -> SlashCommand(p.optString(0), p.optString(1)) }
@@ -292,26 +471,51 @@ class HermesChat internal constructor(
     }
 
     fun refreshSessions() {
-        if (loadingSessions || !gw.open) return
+        val connection = gw.connectionIdentity ?: return
+        if (sessionListConnection === connection && loadingSessions) return
+        if (sessionListConnection !== connection) stopSessionListRefresh()
+        sessionListConnection = connection
         loadingSessions = true
-        scope.launch {
+        sessionListJob = scope.launch {
             try {
-                val result = gw.request("session.list", JSONObject().put("picker", true).put("limit", 200))
-                val rows = result.optJSONArray("sessions") ?: JSONArray()
-                sessions = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::hermesSessionFromRow) }
-                    .distinctBy { it.id }.sortedByDescending { it.lastActive }
-                if (phase == HermesPhase.PICKER || problem == "Couldn't read the Hermes session list.") {
-                    problem = null
+                val (live, stored) = coroutineScope {
+                    val live = async { readSessionFeed(connection, "live") }
+                    val stored = async { readSessionFeed(connection, "stored") }
+                    live.await() to stored.await()
                 }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                if (!gw.open) sessions = emptyList()
-                if (phase == HermesPhase.PICKER) problem = "Couldn't read the Hermes session list."
+                if (gw.connectionIdentity !== connection || sessionListConnection !== connection) return@launch
+                if (live == null && stored == null) {
+                    if (phase == HermesPhase.PICKER) problem = "Couldn't read the Hermes session list."
+                    return@launch
+                }
+                if (live != null) liveSessionFeed = live
+                if (stored != null) storedSessionFeed = stored
+                sessions = mergeHermesSessionFeeds(liveSessionFeed, storedSessionFeed)
+                if (phase == HermesPhase.PICKER || problem == "Couldn't read the Hermes session list.") problem = null
             } finally {
-                loadingSessions = false
+                if (sessionListConnection === connection) loadingSessions = false
             }
         }
+    }
+
+    private suspend fun readSessionFeed(connection: Any, feed: String): List<HermesSession>? = try {
+        parseHermesSessionFeed(gw.requestOnConnection(connection, "session.list",
+            JSONObject().put("scope", feed).put("picker", true).put("limit", 200), timeoutMs = 10_000))
+    } catch (_: TimeoutCancellationException) {
+        null
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun stopSessionListRefresh() {
+        sessionListConnection = null
+        liveSessionFeed = emptyList()
+        storedSessionFeed = emptyList()
+        sessionListJob?.cancel()
+        sessionListJob = null
+        loadingSessions = false
     }
 
     /** The stored id of the conversation open in live chat, if any. */
@@ -321,13 +525,8 @@ class HermesChat internal constructor(
      * Every live Hermes conversation's state ("working", "waiting", "idle", ...), from the gateway's
      * session.active_list. Null when the gateway can't be asked.
      */
-    internal suspend fun liveStates(): List<HermesLiveState>? = runCatching {
-        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return null
-        val r = gw.request("session.active_list", JSONObject(), timeoutMs = 15_000)
-        HermesLiveState.fromResult(r)
-    }.getOrNull()
-
     fun showPicker() {
+        pendingCreate = false
         leaveExternal()
         if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) {
             pendingPicker = true
@@ -340,18 +539,24 @@ class HermesChat internal constructor(
 
     fun open(s: HermesSession) {
         pendingPicker = false
+        pendingCreate = false
         if (s.readOnly()) openExternal(s)
         else {
             leaveExternal()
-            scope.launch { resume(s.id, s.title) }
+            if (selectGateway(false) || !gw.open) {
+                storedId = s.id
+                title = s.title
+                reconnect()
+            } else scope.launch { resume(s.id, s.title) }
         }
     }
 
     private fun openExternal(session: HermesSession) {
-        externalRead?.cancel()
-        selection++
+        leaveExternal()
+        val switched = selectGateway(true)
         external = session
         sessionId = null
+        cliConnection = null
         storedId = session.id
         title = session.title
         items = emptyList()
@@ -366,21 +571,319 @@ class HermesChat internal constructor(
         if (!gw.open) {
             phase = HermesPhase.OFFLINE
             problem = "Reconnect to read this conversation."
+            if (switched) reconnect()
             return
         }
         phase = HermesPhase.CHAT
         startExternalPoll(session)
+        attachExternal(session)
+    }
+
+    private fun attachExternal(session: HermesSession, replacing: ExternalAttachment? = null) {
+        if (session.source.trim().lowercase() in setOf("api_server", "webhook", "msgraph_webhook")) return
+        val connection = gw.connectionIdentity ?: return
+        if (externalAttachment !== replacing || attachAttempt?.isActive == true) return
+        val selected = selection
+        val attempt = scope.launch(start = CoroutineStart.LAZY) {
+            attachmentLane.withLock {
+                if (selection != selected || external !== session || gw.connectionIdentity !== connection ||
+                    externalAttachment !== replacing
+                ) return@withLock
+                val frames = mutableListOf<JSONObject>()
+                pendingNativeFrames = frames
+                val snapshot = try {
+                    gw.requestOnConnection(connection, "session.resume",
+                        JSONObject().put("session_id", session.id).put("omit_messages", true))
+                } catch (_: TimeoutCancellationException) {
+                    return@withLock
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    return@withLock
+                } finally {
+                    if (pendingNativeFrames === frames) pendingNativeFrames = null
+                }
+                val returned = (snapshot.opt("session_id") as? String)?.takeIf(String::isNotBlank) ?: return@withLock
+                val subscription = (snapshot.opt("subscription_id") as? String)?.takeIf(String::isNotBlank) ?: return@withLock
+                val attached = ExternalAttachment(returned, subscription, connection)
+                if (selection != selected || external !== session || gw.connectionIdentity !== connection || returned != session.id) {
+                    detachExternal(attached)
+                    return@withLock
+                }
+                externalAttachment = attached
+                externalAttachmentNeedsRefresh = false
+                val epoch = (snapshot.opt("replay_epoch") as? String)?.takeIf(String::isNotBlank)
+                if (epoch != null) {
+                    lastNativePromptEpoch?.takeUnless { it == epoch }?.let { retiredNativePromptEpochs.add(it) }
+                    if (retiredNativePromptEpochs.size > 8) retiredNativePromptEpochs.remove(retiredNativePromptEpochs.first())
+                    lastNativePromptEpoch = epoch
+                }
+                nativePromptEpoch = epoch
+                nativePromptSequence = snapshot.nativeNonnegativeLong("last_sequence") ?: -1
+                nativePromptGeneration = snapshot.nativeNonnegativeLong("execution_generation") ?: -1
+                val buffered = frames.map { it to bufferedPromptFrameOrder(it, epoch, nativePromptSequence) }
+                val prompts = snapshot.optJSONArray("prompts")
+                if (epoch != null && nativePromptSequence >= 0 && nativePromptGeneration >= 0 &&
+                    prompts != null && frames.size < MAX_PENDING_NATIVE_FRAMES &&
+                    buffered.none { it.second == BufferedPromptFrame.UNCERTAIN }
+                ) {
+                    val parsedPrompts = (0 until prompts.length()).mapNotNull { i ->
+                        val data = prompts.optJSONObject(i) ?: return@mapNotNull null
+                        val kind = data.optString("kind").nativePromptKind() ?: return@mapNotNull null
+                        nativePrompt(attached, data, kind)?.takeIf {
+                            it.target.executionGeneration == nativePromptGeneration
+                        }
+                    }
+                    val counts = parsedPrompts.groupingBy { it.target.promptId }.eachCount()
+                    val freshPrompts = parsedPrompts.filter { counts[it.target.promptId] == 1 }
+                    if (replacing != null) {
+                        for (prompt in freshPrompts) {
+                            when (nativePromptStatus(prompt.target.copy(attachmentProof = replacing.proof))) {
+                                HermesNativePromptStatus.SENDING, HermesNativePromptStatus.NOT_CONFIRMED ->
+                                    recordNativePromptStatus(prompt.target, HermesNativePromptStatus.NOT_CONFIRMED)
+                                else -> Unit
+                            }
+                        }
+                    }
+                    showNativePrompts(freshPrompts, notifyEvenIfUnchanged = true)
+                    buffered.filter { it.second == BufferedPromptFrame.LATER }.forEach { onNativePromptFrame(it.first) }
+                } else if (frames.size >= MAX_PENDING_NATIVE_FRAMES && epoch != null &&
+                    nativePromptSequence >= 0 && nativePromptGeneration >= 0
+                ) {
+                    recoverNativePrompts(attached)
+                } else {
+                    invalidateNativePrompts()
+                }
+                if (replacing != null && replacing.subscriptionId != attached.subscriptionId) {
+                    detachExternal(replacing)
+                }
+            }
+        }
+        attachAttempt = attempt
+        attempt.start()
+    }
+
+    private enum class BufferedPromptFrame { OLD, LATER, UNCERTAIN }
+
+    private fun bufferedPromptFrameOrder(
+        frame: JSONObject, epoch: String?, watermark: Long,
+    ): BufferedPromptFrame {
+        val type = frame.optString("type")
+        val gap = type == "session.replay_gap"
+        val stamp = if (gap) frame.optJSONObject("payload") else frame
+        val frameEpoch = stamp?.opt("replay_epoch") as? String
+        val sequence = stamp?.nativeNonnegativeLong(if (gap) "latest_seq" else "seq")
+        return when {
+            frameEpoch != null && frameEpoch in retiredNativePromptEpochs && frameEpoch != epoch -> BufferedPromptFrame.OLD
+            frameEpoch != null && frameEpoch == epoch && sequence != null ->
+                if (sequence > watermark) BufferedPromptFrame.LATER else BufferedPromptFrame.OLD
+            gap || type in setOf("approval.request", "approval.settled", "clarify.request", "clarify.settled") ->
+                BufferedPromptFrame.UNCERTAIN
+            else -> BufferedPromptFrame.OLD
+        }
+    }
+
+    private fun invalidateNativePrompts() {
+        val hadSnapshot = nativePromptEpoch != null
+        nativePromptEpoch = null
+        nativePromptSequence = -1
+        nativePromptGeneration = -1
+        showNativePrompts(emptyList(), notifyEvenIfUnchanged = hadSnapshot)
+    }
+
+    private fun nativePrompt(
+        attachment: ExternalAttachment,
+        data: JSONObject,
+        kind: HermesNativePromptKind,
+    ): HermesNativePrompt? {
+        val id = (data.opt("prompt_id") as? String)?.takeIf(String::isNotBlank) ?: return null
+        val generation = data.nativeNonnegativeLong("execution_generation")?.takeIf { it > 0 } ?: return null
+        return parseHermesNativePrompt(
+            data, kind, HermesNativePromptTarget(attachment.sessionId, id, generation, selection, attachment.connection, attachment.proof),
+        )
+    }
+
+    private fun onNativePromptFrame(frame: JSONObject) {
+        if (frame.opt("session_id") != external?.id || external == null) return
+        val type = frame.optString("type")
+        val kind = type.substringBefore('.').nativePromptKind()
+        val control = kind != null && type.substringAfter('.') in setOf("request", "settled")
+        val gap = type == "session.replay_gap"
+        val sequence = frame.nativeNonnegativeLong("seq")
+        val frameEpoch = frame.opt("replay_epoch") as? String
+        pendingNativeFrames?.let { frames ->
+            if ((control || gap || (sequence != null && frameEpoch != null)) && frames.size < MAX_PENDING_NATIVE_FRAMES) {
+                frames.add(frame)
+            }
+            return
+        }
+        val attachment = externalAttachment ?: return
+        if (gw.connectionIdentity !== attachment.connection || attachment.sessionId != frame.opt("session_id")) return
+        val epoch = nativePromptEpoch
+        if (frameEpoch != null && frameEpoch in retiredNativePromptEpochs && frameEpoch != epoch) return
+        if (gap || (epoch != null && frameEpoch != null && frameEpoch != epoch)) {
+            recoverNativePrompts(attachment)
+            return
+        }
+        if (epoch == null) return
+        if (control && (sequence == null || frameEpoch == null)) {
+            recoverNativePrompts(attachment)
+            return
+        }
+        if (sequence == null || sequence <= nativePromptSequence || frameEpoch != epoch) return
+        if (sequence != nativePromptSequence + 1) {
+            recoverNativePrompts(attachment)
+            return
+        }
+        nativePromptSequence = sequence
+        if (type == "message.start") {
+            val admission = frame.opt("admission_id") as? String
+            if (admission == null || (attachment.sessionId to admission) !in ownExternalAdmissions) {
+                externalReadWake?.trySend(Unit)
+            }
+        }
+        val payload = frame.optJSONObject("payload")
+        val generation = if (control) {
+            payload?.nativeNonnegativeLong("execution_generation") ?: return
+        } else {
+            frame.nativeNonnegativeLong("execution_generation") ?: return
+        }
+        if (generation < nativePromptGeneration) return
+        if (generation > nativePromptGeneration) {
+            nativePromptGeneration = generation
+            showNativePrompts(emptyList())
+        }
+        if (!control || kind == null || payload == null) return
+        if (type.endsWith(".request")) {
+            val prompt = nativePrompt(attachment, payload, kind) ?: return
+            val prior = externalPrompts.firstOrNull { it.target == prompt.target }
+            if (prior == null) showNativePrompts(externalPrompts + prompt)
+            else if (prior != prompt) recoverNativePrompts(attachment)
+        } else {
+            val prompt = externalPrompts.firstOrNull { it.kind == kind &&
+                it.target.promptId == payload.opt("prompt_id") && it.target.executionGeneration == generation } ?: return
+            showNativePrompts(externalPrompts.filterNot { it.target == prompt.target })
+            if (nativePromptStatus(prompt.target) != HermesNativePromptStatus.SENDING) {
+                recordNativePromptStatus(prompt.target, HermesNativePromptStatus.ANSWERED_ELSEWHERE)
+            }
+        }
+    }
+
+    private fun recoverNativePrompts(attachment: ExternalAttachment) {
+        externalAttachmentNeedsRefresh = true
+        invalidateNativePrompts()
+        val selected = external ?: return
+        if (nativePromptRefresh?.isActive == true) return
+        val pendingAttach = attachAttempt
+        nativePromptRefresh = scope.launch {
+            // Let the failed subscription operation unwind before asking for a fresh watermark.
+            // Coalesce repeated gap notifications from the same attachment.
+            delay(500)
+            pendingAttach?.join()
+            if (external === selected && externalAttachment === attachment && gw.connectionIdentity === attachment.connection) {
+                nativePromptRefresh = null
+                attachExternal(selected, replacing = attachment)
+            }
+        }
+    }
+
+    private fun recordNativePromptStatus(target: HermesNativePromptTarget, status: HermesNativePromptStatus) {
+        if (nativePromptStatuses.size >= MAX_PENDING_NATIVE_FRAMES && target !in nativePromptStatuses) {
+            nativePromptStatuses.keys.firstOrNull { it != target && externalPrompts.none { prompt -> prompt.target == it } }
+                ?.let(nativePromptStatuses::remove)
+        }
+        nativePromptStatuses[target] = status
+        latestNativePromptStatus = status
+    }
+
+    internal fun nativePromptAnswer(target: HermesNativePromptTarget, value: String, confirmed: Boolean = false) {
+        val prompt = externalPrompts.firstOrNull { it.target == target } ?: return
+        if (!nativePromptTargetCurrent(target) ||
+            nativePromptStatus(target)?.let { it != HermesNativePromptStatus.REFUSED } == true
+        ) return
+        val approval = prompt.kind == HermesNativePromptKind.APPROVAL
+        if (approval && (value !in prompt.choices || (value in HERMES_BROAD_APPROVAL_CHOICES && !confirmed))) return
+        if (value.length > 16_384 || (!approval && !prompt.canSendClarification(value))) return
+        recordNativePromptStatus(target, HermesNativePromptStatus.SENDING)
+        scope.launch {
+            val result = nativeAnswerLane.withLock {
+                if (!nativePromptTargetCurrent(target)) return@launch
+                if (!checkNativePromptCapability(target.connection)) {
+                    if (enabledPromptConnection === target.connection) enabledPromptConnection = null
+                    return@withLock HermesNativePromptStatus.REFUSED
+                }
+                if (!nativePromptTargetCurrent(target) || prompt !in externalPrompts) HermesNativePromptStatus.ANSWERED_ELSEWHERE
+                else gw.answerHermesNativePrompt(prompt, value) {
+                    nativePromptTargetCurrent(target) && prompt in externalPrompts
+                }
+            }
+            if (result == HermesNativePromptStatus.ANSWERED) {
+                onNativePromptAnswered?.invoke(prompt, if (approval) value else "clarify")
+            }
+            if (!nativePromptTargetCurrent(target, requireCapability = false)) return@launch
+            recordNativePromptStatus(target, result)
+            if (result in setOf(HermesNativePromptStatus.ANSWERED, HermesNativePromptStatus.ANSWERED_ELSEWHERE)) {
+                showNativePrompts(externalPrompts.filterNot { it.target == target })
+            }
+        }
+    }
+
+    private fun nativePromptTargetCurrent(target: HermesNativePromptTarget, requireCapability: Boolean = true): Boolean =
+        (!requireCapability || nativePromptActionsAvailable) && phase == HermesPhase.CHAT && replyTarget?.let { it.external &&
+            it.selection == target.selection && it.connection === target.connection &&
+            it.sessionId == target.sessionId } == true && nativePromptEpoch != null &&
+            externalAttachment?.proof === target.attachmentProof &&
+            nativePromptGeneration == target.executionGeneration
+
+    private suspend fun detachExternal(attachment: ExternalAttachment) {
+        if (gw.connectionIdentity !== attachment.connection) return
+        try {
+            gw.requestOnConnection(attachment.connection, "session.detach", JSONObject().put("session_id", attachment.sessionId)
+                .put("subscription_id", attachment.subscriptionId), timeoutMs = 5_000)
+        } catch (_: TimeoutCancellationException) {
+            // A dropped connection detaches the viewer too; never end the conversation.
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // The gateway may already have detached this subscription.
+        }
+    }
+
+    private fun releaseExternalAttachment() {
+        val attachment = externalAttachment
+        externalAttachment = null
+        externalAttachmentNeedsRefresh = false
+        pendingNativeFrames = null
+        nativePromptRefresh?.cancel()
+        nativePromptRefresh = null
+        lastNativePromptEpoch = null
+        retiredNativePromptEpochs.clear()
+        invalidateNativePrompts()
+        nativePromptStatuses.clear()
+        latestNativePromptStatus = null
+        // A pending attach must be allowed to return its subscription ID so it can detach itself.
+        attachAttempt = null
+        if (attachment != null) scope.launch { attachmentLane.withLock { detachExternal(attachment) } }
     }
 
     private fun startExternalPoll(session: HermesSession) {
-        externalRead?.cancel()
+        stopExternalPoll()
+        val connection = gw.connectionIdentity ?: return
+        val selected = selection
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        externalReadWake = wake
+        fun current() = external === session && selection == selected && gw.connectionIdentity === connection
         externalRead = scope.launch {
             var notFoundCount = 0
             var failures = 0
-            while (isActive && external?.id == session.id && gw.open && !externalStopped) {
+            var wakeRead = false
+            while (isActive && current() && !externalStopped) {
                 try {
-                    val messages = hermesReadExternalSession(session.id) { method, params -> gw.request(method, params) }
-                    if (external?.id != session.id || !isActive) break
+                    val lastUser = items.lastOrNull { it is UserItem }?.key
+                    val messages = hermesReadExternalSession(session.id) { method, params ->
+                        gw.requestOnConnection(connection, method, params)
+                    }
+                    if (!current() || !isActive) break
                     val (history, times) = fromTranscript(messages)
                     items = history
                     itemTimes = times
@@ -388,11 +891,17 @@ class HermesChat internal constructor(
                     failures = 0
                     externalStale = false
                     problem = null
-                    delay(pollDelayMs)
-                } catch (c: CancellationException) {
-                    throw c
+                    if (wakeRead && history.lastOrNull { it is UserItem }?.key == lastUser) {
+                        // A start event can arrive before its user row is persisted. Try the same
+                        // projected transcript once more, then return to the normal poll cadence.
+                        wakeRead = false
+                        delay(300)
+                    } else {
+                        wakeRead = withTimeoutOrNull(pollDelayMs) { wake.receive(); true } == true
+                    }
                 } catch (e: Exception) {
-                    if (external?.id != session.id || !isActive) break
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    if (!current() || !isActive) break
                     if (!gw.open || phase == HermesPhase.OFFLINE || e.message?.contains("closed", ignoreCase = true) == true) {
                         externalStale = items.isNotEmpty()
                         if (problem == null) problem = "The connection to Hermes closed."
@@ -403,6 +912,8 @@ class HermesChat internal constructor(
                         failures = 0
                         externalStale = items.isNotEmpty()
                         sessions = sessions.filterNot { it.id == session.id }
+                        liveSessionFeed = liveSessionFeed.filterNot { it.id == session.id }
+                        storedSessionFeed = storedSessionFeed.filterNot { it.id == session.id }
                         problem = if (items.isNotEmpty()) {
                             "This conversation is no longer available. Showing the last seen messages."
                         } else {
@@ -410,6 +921,7 @@ class HermesChat internal constructor(
                         }
                         if (notFoundCount >= 2) {
                             externalStopped = true
+                            releaseExternalAttachment()
                             break
                         }
                         delay(pollDelayMs)
@@ -429,15 +941,26 @@ class HermesChat internal constructor(
         }
     }
 
-    fun pauseExternalPolling() {
+    private fun stopExternalPoll() {
         externalRead?.cancel()
         externalRead = null
+        externalReadWake?.cancel()
+        externalReadWake = null
+    }
+
+    fun pauseExternalPolling() {
+        stopExternalPoll()
+        if (external != null) {
+            selection++
+            releaseExternalAttachment()
+        }
     }
 
     fun resumeExternalPolling() {
         val current = external ?: return
         if (phase == HermesPhase.CHAT && externalRead?.isActive != true && gw.open && !externalStopped) {
             startExternalPoll(current)
+            attachExternal(current)
         }
     }
 
@@ -451,8 +974,8 @@ class HermesChat internal constructor(
 
     private fun leaveExternal() {
         selection++
-        externalRead?.cancel()
-        externalRead = null
+        releaseExternalAttachment()
+        stopExternalPoll()
         externalStale = false
         externalStopped = false
         if (external != null) {
@@ -465,11 +988,13 @@ class HermesChat internal constructor(
 
     private suspend fun resume(id: String, name: String) {
         val selected = ++selection
+        val connection = gw.connectionIdentity ?: return
         problem = null
         try {
             val r = gw.request("session.resume", JSONObject().put("session_id", id).put("cols", 72), timeoutMs = 60_000)
-            if (selected != selection) return
+            if (selected != selection || gw.connectionIdentity !== connection) return
             sessionId = r.optString("session_id").ifBlank { id }
+            cliConnection = connection
             storedId = r.optString("stored_session_id").ifBlank { id }
             title = name.ifBlank { "Hermes" }
             val (history, times) = fromTranscript(r.optJSONArray("messages") ?: JSONArray())
@@ -490,13 +1015,22 @@ class HermesChat internal constructor(
     fun newChat() {
         pendingPicker = false
         leaveExternal()
+        pendingCreate = false
+        if (selectGateway(false) || !gw.open) {
+            pendingCreate = true
+            storedId = null
+            reconnect()
+            return
+        }
         val selected = selection
+        val connection = gw.connectionIdentity ?: return
         scope.launch {
             problem = null
             try {
                 val r = gw.request("session.create", JSONObject().put("cols", 72), timeoutMs = 60_000)
-                if (selected != selection) return@launch
+                if (selected != selection || gw.connectionIdentity !== connection) return@launch
                 sessionId = r.optString("session_id")
+                cliConnection = connection
                 storedId = r.optString("stored_session_id").ifBlank { null }
                 title = "New chat"
                 items = emptyList()
@@ -512,26 +1046,107 @@ class HermesChat internal constructor(
         }
     }
 
-    fun send(text: String) {
-        val sid = sessionId ?: return
-        if (running) {
-            steer(text)
-            return
+    fun send(text: String) { replyTarget?.let { send(it, text) } }
+
+    internal fun send(target: ReplyTarget, text: String): Boolean {
+        if (!sameReplyTarget(target) || text.isBlank()) return false
+        if (target.external && text.trimStart().startsWith('/')) {
+            problem = "Enter a message here. Send Hermes slash commands from the original conversation."
+            return false
         }
-        appendLive(UserItem("u${seq++}", text))
-        running = true
-        status = ""
-        liveText = null
-        liveThink = null
+        val last = submissions[target.sessionId]
+        if (last?.state in setOf(SubmissionState.SENDING, SubmissionState.UNCONFIRMED)) return false
+        if (running && !target.external) {
+            steer(text)
+            return true
+        }
+        dispatchSubmission(target, HermesSubmission(UUID.randomUUID().toString(), text, target.connection))
+        return true
+    }
+
+    internal fun canRetrySubmission(target: ReplyTarget, submissionId: String): Boolean =
+        sameReplyTarget(target) && submissions[target.sessionId]?.let {
+            it.id == submissionId && it.state == SubmissionState.UNCONFIRMED && it.connection === target.connection
+        } == true
+
+    internal fun retrySubmission(target: ReplyTarget, submissionId: String) {
+        if (!canRetrySubmission(target, submissionId)) return
+        val submission = submissions[target.sessionId] ?: return
+        dispatchSubmission(target, submission.copy(state = SubmissionState.SENDING))
+    }
+
+    internal fun dismissSubmission(target: ReplyTarget, submissionId: String) {
+        if (!sameReplyTarget(target)) return
+        if (submissions[target.sessionId]?.let { it.id == submissionId && it.state != SubmissionState.SENDING } == true)
+            submissions.remove(target.sessionId)
+    }
+
+    private fun sameReplyTarget(target: ReplyTarget): Boolean =
+        replyTarget?.let { it == target && it.connection === target.connection } == true
+
+    private fun dispatchSubmission(target: ReplyTarget, submission: HermesSubmission) {
+        submissions[target.sessionId] = submission
+        val transcriptPosition = items.size
         scope.launch {
-            try {
-                gw.request("prompt.submit", JSONObject().put("session_id", sid).put("text", text), timeoutMs = 60_000)
-            } catch (e: Exception) {
-                running = false
-                appendLive(NoteItem("n${seq++}", "Not sent: ${e.message}"))
+            if (!sameReplyTarget(target)) {
+                submissions[target.sessionId] = submission.copy(state = SubmissionState.UNCONFIRMED)
+                return@launch
+            }
+            val response = try {
+                if (submission.admissionId != null) readSubmissionReceipt(target, submission.admissionId)
+                else gw.requestOnConnection(target.connection, "prompt.submit", JSONObject().put("session_id", target.sessionId)
+                    .put("text", submission.text).put("submission_id", submission.id), timeoutMs = 60_000)
+            } catch (_: TimeoutCancellationException) {
+                JSONObject()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: HermesError) {
+                if (submission.admissionId == null && e.errorKind in setOf("permission_denied", "invalid_params", "not_found", "admission_conflict")) {
+                    submissions[target.sessionId] = submission.copy(state = SubmissionState.REFUSED)
+                    return@launch
+                }
+                JSONObject()
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            if (!target.external && response.opt("voice_stopped") == true) {
+                submissions[target.sessionId] = submission.copy(state = SubmissionState.STOPPED)
+                return@launch
+            }
+            val admitted = response.hermesAdmission(target.sessionId)?.takeIf {
+                submission.admissionId == null || submission.admissionId == it.id
+            }
+            if (target.external && admitted != null && gw.connectionIdentity === target.connection) {
+                ownExternalAdmissions.add(target.sessionId to admitted.id)
+                if (ownExternalAdmissions.size > 256) ownExternalAdmissions.remove(ownExternalAdmissions.first())
+            }
+            val latest = admitted?.takeIf { submission.admissionId == null && gw.connectionIdentity === target.connection }
+                ?.let { receipt ->
+                    try {
+                        readSubmissionReceipt(target, receipt.id).hermesAdmission(target.sessionId)
+                            ?.takeIf { it.id == receipt.id }
+                    } catch (_: TimeoutCancellationException) {
+                        null
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (_: Exception) {
+                        null
+                    }
+                } ?: admitted
+            submissions[target.sessionId] = submission.copy(admissionId = latest?.id ?: submission.admissionId,
+                state = latest?.state ?: SubmissionState.UNCONFIRMED)
+            if (!target.external && latest?.state in setOf(SubmissionState.QUEUED, SubmissionState.SENT) &&
+                sameReplyTarget(target)) {
+                val user = UserItem("u${seq++}", submission.text)
+                val position = transcriptPosition.coerceAtMost(items.size)
+                items = items.take(position) + user + items.drop(position)
             }
         }
     }
+
+    private suspend fun readSubmissionReceipt(target: ReplyTarget, admissionId: String): JSONObject =
+        gw.requestOnConnection(target.connection, "prompt.receipt", JSONObject().put("session_id", target.sessionId).put("admission_id", admissionId),
+            timeoutMs = 5_000)
 
     /** Guidance the agent sees at its next tool boundary, without stopping the turn. */
     fun steer(text: String) {
@@ -575,6 +1190,10 @@ class HermesChat internal constructor(
     }
 
     fun close() {
+        connectJob?.cancel()
+        pendingCreate = false
+        stopSessionListRefresh()
+        clearNativePromptCapability()
         pendingPicker = false
         leaveExternal()
         listen?.cancel()
@@ -583,13 +1202,14 @@ class HermesChat internal constructor(
 
     // ---- Frames --------------------------------------------------------------------------------
 
-    private val PROMPT_METHODS = setOf("approval", "clarify")
-
     private fun onFrame(f: JSONObject) {
         val method = f.optString("method")
         if (method == "_closed") {
-            externalRead?.cancel()
-            externalRead = null
+            clearNativePromptCapability()
+            releaseExternalAttachment()
+            cliConnection = null
+            stopExternalPoll()
+            stopSessionListRefresh()
             sessions = emptyList()
             if (external != null && items.isNotEmpty()) externalStale = true
             if (phase != HermesPhase.CONNECTING) {
@@ -600,9 +1220,10 @@ class HermesChat internal constructor(
             return
         }
         if (external != null) {
-            if (method != "event" && f.has("id") && method !in PROMPT_METHODS) gw.decline(f.get("id"), method)
+            if (method == "event") f.optJSONObject("params")?.let(::onNativePromptFrame)
             return
         }
+        if (passive) return
         if (method != "event" && f.has("id")) {
             onQuestion(f.get("id"), method, f.optJSONObject("params") ?: JSONObject())
             return
@@ -710,10 +1331,7 @@ class HermesChat internal constructor(
     }
 
     private fun onQuestion(id: Any, method: String, params: JSONObject) {
-        if (external != null) {
-            if (method !in PROMPT_METHODS) gw.decline(id, method)
-            return
-        }
+        if (external != null || passive) return
         when (method) {
             "approval" -> {
                 val ch = params.optJSONArray("choices")

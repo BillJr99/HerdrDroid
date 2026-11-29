@@ -190,8 +190,8 @@ class HermesExternalSession2212Test {
         assertTrue(result.isFailure)
     }
 
-    @Test fun approvesAndAnswersDoNothingWhileExternalAndServerRequestsAreDeclined() = runBlocking {
-        val gw = FakeGateway { method, _ ->
+    @Test fun externalSelectionClosesInteractiveSocketAndIgnoresViewerRequests() = runBlocking {
+        val request: suspend (String, JSONObject) -> JSONObject = { method, _ ->
             when (method) {
                 "commands.catalog" -> JSONObject().put("pairs", JSONArray())
                 "session.list" -> JSONObject().put("sessions", JSONArray())
@@ -199,9 +199,16 @@ class HermesExternalSession2212Test {
                 else -> JSONObject()
             }
         }
+        val gw = FakeGateway(request)
+        val viewer = FakeGateway(request)
+        val replacement = FakeGateway(request)
+        val modes = mutableListOf<Boolean>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L, gatewayFactory = { passive ->
+                modes += passive
+                if (passive) viewer else replacement
+            })
             chat.start()
             delay(20)
             gw.frames.emit(JSONObject().put("id", "pre-1").put("method", "approval")
@@ -213,6 +220,9 @@ class HermesExternalSession2212Test {
             chat.open(ext)
             delay(20)
             assertTrue(chat.asks.isEmpty())
+            assertFalse(gw.open)
+            assertTrue(viewer.open)
+            assertEquals(listOf(true), modes)
             assertTrue(gw.declines.isEmpty())
             assertTrue(gw.responds.isEmpty())
 
@@ -223,15 +233,24 @@ class HermesExternalSession2212Test {
             chat.cancelAsk(fakeApproval)
             assertTrue(gw.responds.isEmpty())
 
-            gw.frames.emit(JSONObject().put("id", "live-1").put("method", "approval")
+            viewer.frames.emit(JSONObject().put("id", "live-1").put("method", "approval")
                 .put("params", JSONObject().put("command", "printf cli")))
-            gw.frames.emit(JSONObject().put("id", "live-2").put("method", "clarify")
+            viewer.frames.emit(JSONObject().put("id", "live-2").put("method", "clarify")
                 .put("params", JSONObject().put("questions", JSONArray())))
+            viewer.frames.emit(JSONObject().put("id", "viewer-secret").put("method", "secret"))
             gw.frames.emit(JSONObject().put("id", "rpc-1").put("method", "secret"))
             delay(20)
             assertTrue(chat.asks.isEmpty())
             assertTrue(gw.responds.isEmpty())
-            assertEquals(listOf("rpc-1" to "secret"), gw.declines)
+            assertTrue(gw.declines.isEmpty())
+            assertTrue(viewer.declines.isEmpty())
+            assertTrue(viewer.responds.isEmpty())
+            chat.showPicker()
+            assertEquals(listOf(true), modes)
+            chat.open(HermesSession("local", "Local conversation", "", 1.0, "cli", false, null))
+            assertEquals(listOf(true, false), modes)
+            assertFalse(viewer.open)
+            assertTrue(replacement.requests.any { it.first == "session.resume" })
             chat.close()
         } finally {
             scope.cancel()

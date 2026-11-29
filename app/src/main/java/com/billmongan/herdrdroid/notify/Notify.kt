@@ -277,6 +277,8 @@ object Notify {
     const val USAGE = "usage"
     const val EXTRA_SERVER = "herdrdroid.server"
     const val EXTRA_PANE = "herdrdroid.pane"
+    /** 2.2.12: a Hermes messaging prompt's conversation and its source (telegram, ...), to open its prompt in the app. */
+    const val EXTRA_HERMES_QUESTION = "herdrdroid.hermes.question"
     const val KEY_REPLY = "herdrdroid.reply"
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
@@ -536,6 +538,33 @@ object Notify {
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
         NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
+    }
+
+    /** Opens the exact pending prompt in the app. There are no answer buttons or routing IDs. */
+    fun hermesPrompt(ctx: Context, openKey: String, text: String): Boolean {
+        if (!allowed(ctx)) return false
+        val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$text Open HerdrDroid to answer."
+        val i = Intent(ctx, MainActivity::class.java)
+            .setData(android.net.Uri.Builder().scheme("herdrdroid").authority("hermes-prompt")
+                .appendPath(openKey).build())
+            .putExtra(EXTRA_HERMES_QUESTION, openKey)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("Hermes needs you")
+            .setContentText(shown)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .build()
+        return runCatching { NotificationManagerCompat.from(ctx).notify("hermes-prompt:$openKey", 0, n) }.isSuccess
+    }
+
+    fun clearHermesPrompt(ctx: Context, openKey: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
     }
 
     /**

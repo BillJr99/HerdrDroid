@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,9 +55,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.hermes.Ask
+import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
+import com.billmongan.herdrdroid.hermes.HermesNativePromptStatus
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.HermesPhase
 import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.hermes.SubmissionState
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import kotlinx.coroutines.delay
 import com.billmongan.herdrdroid.transcript.rowsOf
@@ -194,6 +198,11 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
     val state = rememberLazyListState()
     val rows = remember(chat.items) { rowsOf(chat.items) }
     val readOnly = chat.readOnlyReason
+    val external = chat.externalSourceLabel
+    val target = chat.replyTarget
+    val submission = chat.currentSubmission
+    val waitingToRetry = submission?.state == SubmissionState.UNCONFIRMED
+    val submitting = submission?.state == SubmissionState.SENDING
     Column(modifier) {
         Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes) { TranscriptChat(
             itemTimes = chat.itemTimes,
@@ -205,13 +214,13 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             more = false,
             size = vm.current?.textSize ?: 13.5f,
             family = vm.readingFont.family,
-            actions = if (readOnly != null) ChatActions(onQuote = {}, onStop = null) else ChatActions(
+            actions = if (external != null) ChatActions(onQuote = {}, onStop = null) else ChatActions(
                 onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
                 onStop = { chat.interrupt() },
             ),
             state = state,
             footer = {
-                if (readOnly == null) {
+                if (external == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         chat.asks.forEach { a ->
                             when (a) {
@@ -220,10 +229,45 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                             }
                         }
                     }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        chat.externalPrompts.forEach { prompt ->
+                            key(prompt.target) {
+                                val status = chat.nativePromptStatus(prompt.target)
+                                val enabled = status == null || status == HermesNativePromptStatus.REFUSED
+                                when (prompt.kind) {
+                                    HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
+                                        prompt.title, prompt.command, prompt.description, prompt.choices, enabled, status?.displayText(),
+                                        actionsAvailable = chat.nativePromptActionsAvailable,
+                                    ) { choice, confirmed -> chat.nativePromptAnswer(prompt.target, choice, confirmed) }
+                                    HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
+                                        prompt.title, prompt.description, prompt.choices, prompt.multiSelect, enabled, status?.displayText(),
+                                        actionsAvailable = chat.nativePromptActionsAvailable,
+                                    ) { response -> chat.nativePromptAnswer(prompt.target, response) }
+                                }
+                            }
+                        }
+                        if (chat.externalPrompts.isEmpty()) {
+                            chat.latestNativePromptStatus?.let { Text(it.displayText(), color = Palette.Muted) }
+                        }
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize(),
         ) } }
+        submission?.let { pending ->
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(pending.state.label, modifier = Modifier.weight(1f), color = Palette.Muted, fontSize = 12.5.sp)
+                if (waitingToRetry && target != null && chat.canRetrySubmission(target, pending.id))
+                    TextButton(onClick = { chat.retrySubmission(target, pending.id) }) { Text("Retry") }
+                if (!submitting && target != null)
+                    TextButton(onClick = { chat.dismissSubmission(target, pending.id) }) { Text("Dismiss") }
+            }
+            if (pending.state in setOf(SubmissionState.UNCONFIRMED, SubmissionState.REFUSED, SubmissionState.FAILED)) {
+                Text(pending.text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    color = Palette.Muted, fontSize = 12.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
         if (readOnly != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 if (chat.externalStale && chat.items.isNotEmpty()) {
@@ -231,13 +275,21 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 }
                 Text(readOnly, color = Palette.Muted, fontSize = 13.sp)
             }
+        } else if (external != null && target != null) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text("Replies stay with this conversation. If the original service moved on, Hermes may only reply here.",
+                    color = Palette.Muted, fontSize = 12.sp)
+                ChatComposer(value = message, onValueChange = { message = it },
+                    placeholder = "Reply on $external", canSend = message.isNotBlank() && !submitting && !waitingToRetry,
+                    onSend = { if (chat.send(target, message.trim())) message = "" })
+            }
         } else Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
             ChatComposer(
                 value = message,
                 onValueChange = { message = it },
                 placeholder = if (chat.running) "Steer Hermes while it works…" else "Message Hermes",
-                canSend = message.isNotBlank(),
-                onSend = { chat.send(message.trim()); message = "" },
+                canSend = message.isNotBlank() && target != null && !submitting && !waitingToRetry,
+                onSend = { if (target != null && chat.send(target, message.trim())) message = "" },
                 working = chat.running,
                 onStop = { chat.interrupt() },
                 steerLabel = "Steer",
@@ -247,6 +299,14 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             )
         }
     }
+}
+
+internal fun HermesNativePromptStatus.displayText() = when (this) {
+    HermesNativePromptStatus.SENDING -> "Sending answer…"
+    HermesNativePromptStatus.ANSWERED -> "Answer confirmed"
+    HermesNativePromptStatus.ANSWERED_ELSEWHERE -> "Answered elsewhere"
+    HermesNativePromptStatus.NOT_CONFIRMED -> "Answer not confirmed. Check the original conversation."
+    HermesNativePromptStatus.REFUSED -> "Hermes refused the answer."
 }
 
 private fun approvalLabel(c: String) = when (c) {
