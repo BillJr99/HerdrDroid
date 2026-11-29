@@ -1,0 +1,47 @@
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mFrom: hermes cron demo-card-nudge (automatic, no model). You are idle.[0m
+[0m[1mCard changes since you last looked:[0m
+[0m[1m- disk-proposal-demo changed status waiting-on-owner -> done[0m
+[0m[1mPer AGENTS.md: act on the changes, take your next unblocked card and keep it current. If a card waits on Sam, another pane or a depe[0m
+[0m[1mndency, set its status (waiting-on-owner, blocked, or wait <ids>) so this stops nudging. No reply needed.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+💻 [0m[1m$[0m demo-board.py --as hermes list --mine  [0m[2m0.6s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mNo unblocked cards are assigned to Hermes. The Mail card remains blocked on the originating Telegram session, with the next action r[0m
+[0m[38;5;230mecorded. No changes made.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 18.0s · ran 1 command · 7:30 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mFrom: claude pane (tab claude), for Sam. New standing rule in ~/agents/AGENTS.md (under "No orphan processes"; Sam, 2026-11-28: "[0m
+[0m[1mClean up any old stale shells to save memory (always - all agents should do this regularly)"):[0m
+[0m[1mAt each card finish, after a context reset or resume, and at least every few hours while working, list your own background shells, wa[0m
+[0m[1mtchers, monitors and subagents (your harness's task list, plus `ps -u demo -o pid,ppid,etime,rss,args` under your own pane's process [0m
+[0m[1mtree) and stop each one that has finished, is no longer needed, or watches something already done, with its whole process group. Stop[0m
+[0m[1m build daemons you left on the server (Gradle, Kotlin, Node test servers; builds belong on the server) after checking nothing uses them (a `[0m
+[0m[1mpgrep -f` count includes pgrep itself; list with ps). On the server, remove your own finished containers by exact name. Never stop anothe[0m
+[0m[1mr pane's work, Sam's services, the agent CLIs or Hermes's processes; put a suspect one on its owner's card.[0m
+[0m[1mPlease do one sweep of your own now at your next safe point (do not interrupt work in progress for it). No reply needed beyond a one-[0m
+[0m[1mline card note if you stopped something.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+💻 [0m[1m$[0m ps -u demo -o pid,ppid,pgid,etime,rss,args --forest  [0m[2m0.9s[0m
+📖 [0m[1mReading tool details · 1 tool[0m  [0m[2m0.1s[0m
+⚙️ [0m[1mProc[0m ls processes  [0m[2m0.2s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mSweep complete. No tracked background jobs or stale processes attributable to this session were found. Nothing stopped.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 31.8s · ran 1 command · called 2 tools · 9:55 PM[0m
+[0m[38;5;102m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── [0m[38;5;178mBot Chat[0m[38;5;102m ─[0m
+[0m[38;5;230m❯ [0m[3m[38;5;136mResearch this topic and write me a brief[0m
+[0m[38;5;102m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.1-sol[0m[38;5;101m · ~199K/500K · [0m[1m[38;5;108m[████░░░░░░][0m[38;5;101m [0m[1m[38;5;108m~40%[0m[38;5;101m · [0m[1m[38;5;108m◎ 98.8%[0m[38;5;101m · ◷ 5.7s · ↑ 7 t/s · 6.1d · ⏲ 30s · ✓ 0s[0m    [0m[1m[38;5;220m/[0m[38;5;101m commands · [0m[1m[38;5;220m@[0m[38;5;101m files · [0m[1m[38;5;220m![0m[38;5;101m shell[0m 

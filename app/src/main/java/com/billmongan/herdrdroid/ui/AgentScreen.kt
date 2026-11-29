@@ -471,6 +471,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
     val promptCard: @Composable () -> Unit = {
+        // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
+        // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
+        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+            androidx.compose.runtime.key(g.sessionId, g.promptId) {
+                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
+                    vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         prompt?.let { p ->
           // In the terminal view the card shrinks to one line with the way back (1.4.8, Bill: "the show
           // terminal button doesn't actually do anything"), so the terminal itself is what you see.

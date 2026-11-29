@@ -139,6 +139,8 @@ fun QuestionsScreen(vm: AppViewModel) {
                 feed.poke()
             },
             onType = { e, p, c -> typing = TypedAnswer(e, p, c) },
+            gateway = vm.hermesGatewayPrompts, gatewaySending = vm.hermesGatewayAnswering != null,
+            onGateway = { g, choice, answer, confirmed -> vm.answerHermesGatewayPrompt(g, choice, answer, confirmed) },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -205,14 +207,33 @@ internal fun QuestionsList(
     onChoice: (QuestionEntry, Prompt, Choice) -> Unit,
     onKey: (QuestionEntry, Prompt, String) -> Unit,
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
+    /**
+     * 2.2.12 (Bill: every agent's questions here too): the prompts Hermes's messaging conversations wait
+     * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
+     * settles them.
+     */
+    gateway: List<com.billmongan.herdrdroid.hermes.GatewayPrompt> = emptyList(),
+    gatewaySending: Boolean = false,
+    onGateway: (com.billmongan.herdrdroid.hermes.GatewayPrompt, String, String?, String?) -> Unit = { _, _, _, _ -> },
 ) {
-    if (entries.isEmpty()) {
+    if (entries.isEmpty() && gateway.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text("No open questions", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (gateway.isNotEmpty()) {
+            item(key = "h:hermes-gateway") {
+                Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            }
+            items(gateway, key = { "g:${it.sessionId}:${it.promptId}" }) { g ->
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    HermesGatewayCard(g, sending = gatewaySending) { choice, answer, confirmed -> onGateway(g, choice, answer, confirmed) }
+                }
+            }
+        }
         val groups = entries.groupBy { it.source.serverId }
         for ((serverId, rows) in groups) {
             item(key = "h:$serverId") {

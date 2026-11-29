@@ -139,7 +139,14 @@ internal suspend fun hermesReadExternalSession(
     return JSONArray().apply { sorted.forEach { put(it.safe) } }
 }
 
-internal data class HermesLiveState(val sessionKey: String?, val status: String) {
+internal data class HermesLiveState(
+    val sessionKey: String?,
+    val status: String,
+    /** 2.2.12: the gateway's session id for the row ("id"), what session.resume takes. */
+    val id: String? = null,
+    /** 2.2.12: where the conversation came from ("telegram", "cli", "tui", ...), when the gateway says. */
+    val source: String? = null,
+) {
     companion object {
         fun fromResult(result: JSONObject): List<HermesLiveState> {
             val rows = result.optJSONArray("sessions") ?: return emptyList()
@@ -147,7 +154,9 @@ internal data class HermesLiveState(val sessionKey: String?, val status: String)
                 val row = rows.getJSONObject(index)
                 // Herdr reports the stored session ID, not the gateway runtime ID.
                 val key = (row.opt("session_key") as? String)?.takeIf { it.isNotBlank() }
-                HermesLiveState(key, row.optString("status"))
+                HermesLiveState(key, row.optString("status"),
+                    id = (row.opt("id") as? String)?.takeIf { it.isNotBlank() },
+                    source = (row.opt("source") as? String))
             }
         }
     }

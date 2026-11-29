@@ -53,7 +53,10 @@ private const val HERMES_LOOK_BACK = 16
 private const val HERMES_MAX_INPUT_ROWS = 8
 
 private fun hermesTopRule(row: String): Boolean =
-    row.startsWith("──") && row.endsWith("─") && row.count { it == '─' } >= 10
+    (row.startsWith("──") && row.endsWith("─") && row.count { it == '─' } >= 10) ||
+        // 2.2.12 (the agent lab's long clarify): a status too long for the rule (the question itself, while
+        // a clarify waits) is cut with "..." and the rule loses its right end.
+        (row.startsWith("── ") && (row.endsWith("...") || row.endsWith("…")))
 
 /**
  * The composer at the bottom of [screen] (styles allowed), or null when the bottom of the screen
