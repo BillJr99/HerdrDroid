@@ -227,7 +227,7 @@ internal fun QuestionsList(
     }
     LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hermes.isNotEmpty()) {
-            item(key = "h:hermes") {
+            item(key = "hermes-header") {
                 Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
