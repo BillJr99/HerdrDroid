@@ -1,0 +1,19 @@
+
+❯ 1. Heads-up
+     Heads-up. This option is described at length on
+     purpose, so that the description wraps across several
+     rows at narrow widths and the parser has to join the
+     wrapped pieces back into one description without
+     losing words.
+  2. Silent
+     Silent. This option is described at length on
+     purpose, so that the description wraps across several
+     rows at narrow widths and the parser has to join the
+     wrapped pieces back into one description without
+     losing words.
+  3. Type something.
+──────────────────────────────────────────────────────────
+  4. Chat about this
+ ↑ 3 more lines
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

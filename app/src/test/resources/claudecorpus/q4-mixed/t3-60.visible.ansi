@@ -1,0 +1,43 @@
+[0m[38;2;153;153;153m  ⎿  · Which branch should the fix land on? [0m
+     [0m[38;2;153;153;153m(release/2.2.12 (Recommended) / main)[0m
+     [0m[38;2;153;153;153m· Which platforms should the smoke test cover? [0m
+     [0m[38;2;153;153;153m(Android 14 / Android 15 / Android 16)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q3-longdesc.json in this folder, then call the [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+     
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · How should cards show long questions? (Scroll [0m
+     [0m[38;2;153;153;153minside the card / Expand on tap / Open the terminal)[0m
+     [0m[38;2;153;153;153m· Which notification style do you prefer? (Heads-up /[0m
+     [0m[38;2;153;153;153mSilent)[0m
+     [0m[38;2;153;153;153m· Which extra details should a card carry? (Agent [0m
+     [0m[38;2;153;153;153mname / Elapsed time / Working folder)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q4-mixed.json in this folder, then call the [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+     
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+←  ☐ Theme  ☐ Font [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Pins [0m ☐ Haptics  ✔ Submit  →
+     
+[0m[1m[38;2;255;255;255mWhich panes should be pinned?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [ ] [0m[38;2;177;185;249mclaude[0m
+  [0m[38;2;153;153;153m2.[0m [ ] codex
+  [0m[38;2;153;153;153m3. [0m[ ] hermes
+  [0m[38;2;153;153;153m4. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mNext[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+     
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m
+  
+  

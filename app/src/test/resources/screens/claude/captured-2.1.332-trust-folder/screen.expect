@@ -1,0 +1,4 @@
+card: options
+blocked: true
+options: No, exit | Yes, I trust this folder
+source: Real Claude Code 2.1.332 trust-folder capture.

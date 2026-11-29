@@ -1,0 +1,21 @@
+     [0m[38;2;153;153;153mlayers, reclaiming about 139 GB while preserving [0m
+     [0m[38;2;153;153;153mactive worktrees.[0m
+  [0m[38;2;153;153;153m2.[0m Approve both + cache copy
+     [0m[38;2;153;153;153mArchive the expired scratch folders, prune stale [0m
+     [0m[38;2;153;153;153mcache layers, and retain one compressed local copy of[0m
+     [0m[38;2;153;153;153mthe Gradle dependency store for offline container [0m
+     [0m[38;2;153;153;153mbuilds.[0m
+  [0m[38;2;153;153;153m3.[0m Scratch only
+     [0m[38;2;153;153;153mMove only the 94 GB of expired scratch directories to[0m
+     [0m[38;2;153;153;153marchive storage now and leave every build cache [0m
+     [0m[38;2;153;153;153mlayer untouched for manual inspection later.[0m
+  [0m[38;2;153;153;153m4.[0m Keep everything
+     [0m[38;2;153;153;153mCancel automated cleanup for now, keep all scratch [0m
+     [0m[38;2;153;153;153mdirectories and build caches in place, and inspect [0m
+     [0m[38;2;153;153;153mdisk headroom again after the next scheduled nightly [0m
+     [0m[38;2;153;153;153mjob.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  6. Chat about this
+[0m[38;2;255;193;7m ↑ 17 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

@@ -1,0 +1,19 @@
+
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+ ☐ Color
+
+Which color should the status badge use?
+
+❯ 1. Blue (Recommended)
+     Matches the existing theme.
+  2. Green
+     Signals success more strongly.
+  3. Orange
+     Stands out on dark backgrounds.
+  4. Type something.
+──────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
