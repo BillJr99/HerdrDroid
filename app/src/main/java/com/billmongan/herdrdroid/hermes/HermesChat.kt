@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.SlashCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -574,7 +575,7 @@ class HermesChat internal constructor(
         val connection = gw.connectionIdentity ?: return
         if (externalAttachment !== replacing || attachAttempt?.isActive == true) return
         val selected = selection
-        attachAttempt = scope.launch {
+        val attempt = scope.launch(start = CoroutineStart.LAZY) {
             attachmentLane.withLock {
                 if (selection != selected || external !== session || gw.connectionIdentity !== connection ||
                     externalAttachment !== replacing
@@ -649,6 +650,8 @@ class HermesChat internal constructor(
                 }
             }
         }
+        attachAttempt = attempt
+        attempt.start()
     }
 
     private enum class BufferedPromptFrame { OLD, LATER, UNCERTAIN }
@@ -762,11 +765,14 @@ class HermesChat internal constructor(
         invalidateNativePrompts()
         val selected = external ?: return
         if (nativePromptRefresh?.isActive == true) return
+        val pendingAttach = attachAttempt
         nativePromptRefresh = scope.launch {
             // Let the failed subscription operation unwind before asking for a fresh watermark.
             // Coalesce repeated gap notifications from the same attachment.
             delay(500)
+            pendingAttach?.join()
             if (external === selected && externalAttachment === attachment && gw.connectionIdentity === attachment.connection) {
+                nativePromptRefresh = null
                 attachExternal(selected, replacing = attachment)
             }
         }

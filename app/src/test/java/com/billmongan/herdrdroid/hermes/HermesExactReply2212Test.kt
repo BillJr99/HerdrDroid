@@ -1034,6 +1034,42 @@ class HermesExactReply2212Test {
         }
     }
 
+    @Test fun replacementBufferOverflowRecoversAfterASlowOldSubscriptionDetach() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val replacing = CompletableDeferred<Unit>()
+        val replacementSnapshot = CompletableDeferred<Unit>()
+        val detach = CompletableDeferred<Unit>()
+        var resumes = 0
+        gateway.detachWait = detach
+        gateway.resumeResponse = { id ->
+            val attempt = ++resumes
+            if (attempt == 2) {
+                replacing.complete(Unit)
+                replacementSnapshot.await()
+            }
+            snapshot(id, JSONArray().put(approval("prompt-$attempt", "printf test")))
+                .put("subscription_id", "subscription-$attempt")
+        }
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            gateway.nativeReplayGap("telegram-example", 12)
+            withTimeout(3_000) { replacing.await() }
+            repeat(129) { gateway.event("message.delta", JSONObject(), it + 11) }
+            replacementSnapshot.complete(Unit)
+            withTimeout(3_000) { while (gateway.requests.none { it.first == "session.detach" }) delay(10) }
+            delay(650)
+            assertEquals(2, resumes)
+            detach.complete(Unit)
+            withTimeout(3_000) { while (chat.externalPrompts.isEmpty()) delay(10) }
+            assertEquals("prompt-3", chat.externalPrompts.single().target.promptId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun bufferedEventsAreAppliedOnlyInTheSnapshotEpochPastItsWatermark() = runBlocking {
         val gateway = FakeGateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -1118,6 +1154,7 @@ class HermesExactReply2212Test {
         var bridgeStatus: (suspend () -> JSONObject)? = null
         var bridgeMark: (suspend () -> JSONObject)? = null
         var resumeResponse: (suspend (String) -> JSONObject)? = null
+        var detachWait: CompletableDeferred<Unit>? = null
         var sessionFeed: ((String) -> JSONArray)? = null
         var malformedSessionScope: String? = null
         var readTranscript: (suspend (String) -> JSONObject)? = null
@@ -1173,6 +1210,10 @@ class HermesExactReply2212Test {
             val id = params.optString("session_id")
             return when (method) {
                 "session.resume" -> resumeResponse?.invoke(id) ?: snapshot(resumeAs ?: id, prompts)
+                "session.detach" -> {
+                    detachWait?.await()
+                    JSONObject()
+                }
                 "session.transcript" -> readTranscript?.invoke(id) ?: transcript(id)
                 "prompt.submit" -> {
                     nextSubmitError?.let {
