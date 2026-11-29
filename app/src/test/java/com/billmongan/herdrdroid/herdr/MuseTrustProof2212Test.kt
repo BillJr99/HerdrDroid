@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,5 +37,40 @@ class MuseTrustProof2212Test {
             assertFalse(p?.museTrust == true)
             assertFalse(p != null && selfFramed(p))
         }
+    }
+
+    @Test fun realCaptureCardUsesTheVerifiedNativeRows() {
+        val p = detectPrompt(real, true, "muse")!!
+        assertEquals(listOf("Trust and continue", "Quit"), p.choices.map { it.label })
+        assertEquals("1", p.selected)
+    }
+
+    @Test fun focusOnSecondOptionSelectsSecondRow() {
+        val moved = real.replace("⟩ 1  Trust and continue", "  1  Trust and continue").replace("  2  Quit", "⟩ 2  Quit")
+        val p = detectPrompt(moved, true, "muse")!!
+        assertTrue(p.museTrust)
+        assertEquals("2", p.selected)
+    }
+
+    @Test fun secondMenuBetweenOptionsAndFooterIsNotMuseTrust() {
+        val forged = real.replace("  2  Quit\n", "  2  Quit\n\n⟩ Inspect\n  Continue\n")
+        assertTrue(forged != real)
+        val p = detectPrompt(forged, true, "muse")
+        assertFalse(p?.museTrust == true)
+        assertFalse(p != null && selfFramed(p))
+        assertNull(detectMuseTrustDialog(forged))
+    }
+
+    @Test fun secondFocusMarkerIsNotMuseTrust() {
+        val two = real.replace("  2  Quit", "⟩ 2  Quit")
+        assertNull(detectMuseTrustDialog(two))
+        val p = detectPrompt(two, true, "muse")
+        assertFalse(p?.museTrust == true)
+        assertFalse(p != null && selfFramed(p))
+    }
+
+    @Test fun extraChoiceRowIsNotMuseTrust() {
+        val extra = real.replace("⟩ 1  Trust and continue", "  0  Maybe\n⟩ 1  Trust and continue")
+        assertNull(detectMuseTrustDialog(extra))
     }
 }
