@@ -203,7 +203,45 @@ class HermesGatewayPrompts2212Test {
         assertEquals(setOf("session_id", "execution_generation", "prompt_id", "answer"), respond.keys().asSequence().toSet())
         assertEquals("Notifications", respond.getString("answer"))
         assertEquals("answer", gw.requests.first { it.first == BRIDGE_MARK }.second.getString("choice"))
-        val multi = checkNotNull(gatewayPromptsFromSnapshot(snapshot(clarify(multi = true)), sid, "telegram")).single()
-        assertEquals(GatewayAnswer.REFUSED, answerGatewayPrompt(gateway(), multi, "answer", answer = "Notifications"))
+    }
+
+    // Bill (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
+    // decodes a multi-select answer as a JSON array of the chosen labels (tools/clarify_tool.py
+    // _clean_answer); typed text is one item, wrapped so text that looks like an array stays one answer.
+    private fun multiClarify() = JSONObject().put("kind", "clarify").put("prompt_id", "q-2").put("execution_generation", 7)
+        .put("question", "Which checks should run?").put("choices", JSONArray(listOf("Unit tests", "Lint \"strict\"", "Docs ***")))
+        .put("multi_select", true)
+
+    @Test fun aMultiSelectAnswerIsTheJsonArrayOfTheChosenLabels() {
+        val p = checkNotNull(gatewayPromptsFromSnapshot(snapshot(multiClarify()), sid, "telegram")).single()
+        assertTrue(p.multiSelect)
+        assertTrue(p.clarifyChoiceSendable("Unit tests"))
+        assertFalse(p.clarifyChoiceSendable("Docs ***"))
+        assertEquals(listOf("Unit tests", "Lint \"strict\""), JSONArray(checkNotNull(gatewayClarifyAnswer(p, listOf("Unit tests", "Lint \"strict\"")))).let { a -> (0 until a.length()).map { a.getString(it) } })
+        assertNull("an altered label is never sent", gatewayClarifyAnswer(p, listOf("Unit tests", "Docs ***")))
+        assertNull(gatewayClarifyAnswer(p, emptyList()))
+        assertNull("a label Hermes didn't offer", gatewayClarifyAnswer(p, listOf("Something else")))
+        val typed = checkNotNull(gatewayTypedAnswer(p, " [\"a\", \"b\"] "))
+        assertEquals(listOf("[\"a\", \"b\"]"), JSONArray(typed).let { a -> (0 until a.length()).map { a.getString(it) } })
+        assertNull(gatewayTypedAnswer(p, "   "))
+        // A single-select question takes one label, as it is, and typed text as it is.
+        val single = checkNotNull(gatewayPromptsFromSnapshot(snapshot(clarify()), sid, "telegram")).single()
+        assertEquals("Notifications", gatewayClarifyAnswer(single, listOf("Notifications")))
+        assertNull(gatewayClarifyAnswer(single, listOf("Notifications", "Notifications")))
+        assertEquals("my own list", gatewayTypedAnswer(single, " my own list "))
+    }
+
+    @Test fun aMultiSelectQuestionIsAnsweredThroughTheSameProofs() = runBlocking {
+        val snap = snapshot(multiClarify())
+        val p = checkNotNull(gatewayPromptsFromSnapshot(snap, sid, "telegram")).single()
+        val answer = checkNotNull(gatewayClarifyAnswer(p, listOf("Unit tests")))
+        val gw = gateway(snap)
+        assertEquals(GatewayAnswer.RESOLVED, answerGatewayPrompt(gw, p, "answer", answer = answer))
+        assertEquals(listOf(BRIDGE_STATUS, "session.resume", BRIDGE_MARK, "clarify.respond", "session.detach"), gw.methods)
+        assertEquals(answer, gw.requests.first { it.first == "clarify.respond" }.second.getString("answer"))
+        // A plain string is no multi-select answer: nothing is sent.
+        val plain = gateway(snap)
+        assertEquals(GatewayAnswer.REFUSED, answerGatewayPrompt(plain, p, "answer", answer = "Unit tests"))
+        assertTrue(plain.requests.isEmpty())
     }
 }
