@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.TextItem
 import java.time.Duration
 import kotlin.coroutines.CoroutineContext
@@ -25,6 +26,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -427,6 +429,197 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
+    @Test fun aBackgroundCatchUpCannotRestoreOptimisticOrStaleChatAfterIdentityChange() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-catchup").toFile()
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        vm.chatStoreForTest = store
+        try {
+            var now = 10_000L
+            vm.hermesResumeClock = { now }
+            setWait("session-b", "session-a")
+            assertTrue(vm.readTranscript("p1"))
+            assertEquals(listOf("Kept"), texts())
+
+            // Leaving the pane during wait or hold never stashes optimistic content into cache or disk,
+            // and reopening does not restore it.
+            vm.resetTranscript("p2")
+            vm.resetTranscript("p1")
+            assertEquals(emptyList<String>(), texts())
+
+            // An expired wait leaves a rebind hold active; catchUp during that hold persists nothing to cache or disk.
+            val cacheMap = cacheMap()
+            val pane = vm.pane("p1")!!
+            val cached = CachedChat(listOf(TextItem("k-opt", "Optimistic")), "cur", false, null, -1L, null, "hermes")
+            now = 10_000L + vm.hermesResumeWaitMs
+            vm.noteHermesResumeReported("p1")
+            assertTrue(vm.hermesUnconfirmed("p1"))
+            vm.resetTranscript("p2")
+            lines = listOf("ShouldSkipDuringHold")
+            vm.catchUp("example", pane, cached)
+            assertNull(cacheMap["example|p1"])
+            Thread.sleep(50)
+            assertNull(store.load("example", "p1"))
+
+            // An in-flight background catchUp must discard its reply if identity changes before completion.
+            cacheMap["example|p1"] = cached
+            // Drop wait and hold so catchUp can start, then swap identity while catchUp is suspended on read.
+            clearWait()
+            state("hermesRebindHold", emptyMap<String, Any>())
+            lines = listOf("ShouldDiscard")
+            val held = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            holdRead = held
+            releaseRead = release
+            try {
+                coroutineScope {
+                    val job = async { vm.catchUp("example", pane, cached) }
+                    held.await()
+                    setPanes("session-c")
+                    cacheMap.remove("example|p1")
+                    release.complete(Unit)
+                    job.await()
+                }
+            } finally {
+                if (!release.isCompleted) release.complete(Unit)
+                holdRead = null
+                releaseRead = null
+            }
+            assertNull(cacheMap["example|p1"])
+            Thread.sleep(50)
+            assertNull(store.load("example", "p1"))
+            vm.resetTranscript("p1")
+            assertEquals(emptyList<String>(), texts())
+        } finally {
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun aStaleUnreadableGuessReadDoesNotReleaseTheHold() = fixture {
+        var now = 10_000L
+        vm.hermesResumeClock = { now }
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        readOk = false
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val staleFail = async { vm.readTranscript("p1") }
+                held.await()
+                now = 10_000L + vm.hermesResumeWaitMs
+                vm.noteHermesResumeReported("p1")
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                release.complete(Unit)
+                assertFalse(staleFail.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.none { it.contains("send-keys") })
+    }
+
+    @Test fun aRepeatedReaderFailureGiveUpReleasesTheHoldToScreenView() = fixture {
+        var now = 10_000L
+        vm.hermesResumeClock = { now }
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        now = 10_000L + vm.hermesResumeWaitMs
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        failRead = true
+        repeat(com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
+            assertFalse(vm.readTranscript("p1"))
+        }
+        assertTrue(vm.transcriptGaveUp)
+        assertEquals(TranscriptMode.OFF, vm.transcriptState)
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun hidingAnExpiredResumeClearsPersistedDiskChat() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-test").toFile()
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        vm.chatStoreForTest = store
+        try {
+            var now = 10_000L
+            vm.hermesResumeClock = { now }
+            val optimistic = CachedChat(listOf(TextItem("k-old", "OldDisk")), "cur", false, null, -1L, null, "hermes")
+            store.save("example", "p1", optimistic)
+            assertNotNull(store.load("example", "p1"))
+
+            setWait("session-b", "session-a")
+            assertTrue(vm.readTranscript("p1"))
+            now = 10_000L + vm.hermesResumeWaitMs
+            vm.noteHermesResumeReported("p1")
+
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (store.load("example", "p1") != null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertNull(store.load("example", "p1"))
+            vm.resetTranscript("p2")
+            vm.resetTranscript("p1")
+            assertEquals(emptyList<String>(), texts())
+        } finally {
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun reopeningBeforeQueuedEvictionDoesNotRestoreStaleDiskChat() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-fence").toFile()
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        val pending = ArrayDeque<Runnable>()
+        vm.chatStoreForTest = store
+        vm.saveLaneForTest = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending += block
+            }
+        }
+        try {
+            var now = 10_000L
+            vm.hermesResumeClock = { now }
+            val optimistic = CachedChat(listOf(TextItem("k-old", "OldDisk")), "cur", false, null, -1L, null, "hermes")
+            store.save("example", "p1", optimistic)
+            assertNotNull(store.load("example", "p1"))
+
+            setWait("session-b", "session-a")
+            assertTrue(vm.readTranscript("p1"))
+            now = 10_000L + vm.hermesResumeWaitMs
+            vm.noteHermesResumeReported("p1")
+            // Reader give-up releases hold to screen view before queued eviction executes on saveLane.
+            failRead = true
+            repeat(com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
+                assertFalse(vm.readTranscript("p1"))
+            }
+            assertFalse(vm.hermesUnconfirmed("p1"))
+            assertTrue(pending.isNotEmpty())
+            assertNotNull(store.load("example", "p1"))
+
+            // Rapid reopen before the queued disk delete executes must not resurrect OldDisk.
+            vm.resetTranscript("p2")
+            vm.resetTranscript("p1")
+            assertEquals(emptyList<String>(), texts())
+            assertNull(cacheMap()["example|p1"])
+
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            assertNull(store.load("example", "p1"))
+        } finally {
+            vm.saveLaneForTest = null
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
     private fun fixture(test: suspend Fixture.() -> Unit) {
         val f = Fixture()
         try {
@@ -443,6 +636,7 @@ class HermesLogRead2212VmTest {
         val commands = mutableListOf<String>()
         var lines = listOf("Kept")
         var readOk = true
+        var failRead = false
         var during: () -> Unit = {}
         var blockFollow = false
         var holdRead: CompletableDeferred<Unit>? = null
@@ -477,6 +671,14 @@ class HermesLogRead2212VmTest {
                 requested, reported, occupant, connection, vm.hermesResumeClock())))
         }
 
+        fun clearWait() {
+            state("hermesResumeWait", emptyMap<String, Any>())
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        fun cacheMap(): MutableMap<String, CachedChat> =
+            field("transcriptCache").get(vm) as MutableMap<String, CachedChat>
+
         fun texts() = vm.transcriptItems.filterIsInstance<TextItem>().map { it.text }
 
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
@@ -494,6 +696,7 @@ class HermesLogRead2212VmTest {
                 hold.complete(Unit)
                 release.await()
             }
+            if (failRead) throw java.io.IOException("reader failed")
             return ExecResult(0, if (readOk) readJson(lines.single()) else """{"ok":false,"why":"no log"}""", "")
         }
 
@@ -521,7 +724,7 @@ class HermesLogRead2212VmTest {
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
 
         @Suppress("UNCHECKED_CAST")
-        private fun state(name: String, value: Any) {
+        fun state(name: String, value: Any) {
             (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value
         }
     }
