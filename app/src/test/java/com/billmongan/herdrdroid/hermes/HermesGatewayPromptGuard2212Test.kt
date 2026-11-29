@@ -135,13 +135,15 @@ class HermesGatewayPromptGuard2212Test {
 
     @Test fun unattendedLifecycleAndIncomingPromptsEmitZeroSettlementFrames() = runBlocking {
         val gw = RecordingGateway()
+        val observer = RecordingGateway()
+        val watch = com.billmongan.herdrdroid.questions.HermesQuestionWatch(observer)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
             chat.start()
             delay(20)
             chat.refreshSessions()
-            chat.liveStates()
+            assertTrue(watch.readState(emptySet()) != null)
             chat.open(localSession())
             delay(20)
 
@@ -150,7 +152,7 @@ class HermesGatewayPromptGuard2212Test {
             delay(20)
 
             assertEquals(2, chat.asks.size)
-            chat.liveStates()
+            assertTrue(watch.readState(emptySet()) != null)
             chat.refreshSessions()
             delay(20)
             chat.close()
@@ -159,7 +161,12 @@ class HermesGatewayPromptGuard2212Test {
                 "unattended lifecycle must emit zero settlement frames, saw: ${gw.settlementFrames()}",
                 gw.settlementFrames().isEmpty(),
             )
+            assertEquals(2, observer.outgoing.filterIsInstance<OutgoingFrame.Request>().count {
+                it.method == "session.active_list"
+            })
+            assertTrue(observer.settlementFrames().isEmpty())
         } finally {
+            watch.close()
             scope.cancel()
         }
     }
