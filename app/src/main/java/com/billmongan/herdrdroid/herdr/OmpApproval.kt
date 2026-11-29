@@ -1,0 +1,82 @@
+package com.billmongan.herdrdroid.herdr
+
+/**
+ * 2.2.12 (Bill, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
+ * already sent" and goes through only after several tries): the approval box read whole, by its own rows.
+ *
+ *   ╭─ Allow tool: bash ─────────────╮
+ *   │ Command: touch marker.txt      │   what it asks (a Reason row, more command rows)
+ *   │ ❯ Approve                      │   the options, "❯" on the highlighted one
+ *   │   Approve bash for this session│
+ *   │   Deny                         │
+ *   ├────────────────────────────────┤
+ *   │ ↑/↓ choose · ⏎ select · … · type to deny and steer │
+ *   ╰────────────────────────────────╯
+ *
+ * Only the box at the bottom of the screen counts (under it nothing but Oh My Pi's own status rows). The
+ * card's guard is the box's rows ([Prompt.dialogRows], [cardRegion]), so the spinner, the running times,
+ * a running tool's output and the "⎋ …" row around it never stop an answer; a changed command, option
+ * or highlight still does. Any text typed into the box denies the tool ("type to deny and steer"), so
+ * the options go only as arrows and Enter ([cardMayTypeChoice]); the card's own typed row denies on purpose.
+ */
+private val OMP_APPROVAL_TOP = Regex("""^╭─\s*Allow tool:\s*(\S.*?)\s*─*╮$""")
+private val OMP_APPROVAL_BOTTOM = Regex("""^╰─+╯$""")
+private val OMP_APPROVAL_RULE = Regex("""^├─+┤$""")
+/** An option row inside the box: the highlight or two spaces, then the label. */
+private val OMP_APPROVAL_OPTION = Regex("""^(❯ |  )(\S.*)$""")
+/** The words Oh My Pi's approval options start with; a command's own indented rows never do. */
+private val OMP_APPROVAL_LABEL = Regex("""^(Approve|Deny|Allow|Reject|Always|Never)\b.*$""")
+
+/** A box row's text without its frame: "│ ❯ Approve   │" is "❯ Approve" (its leading spaces kept). */
+private fun ompBoxText(row: String): String? {
+    val t = row.trim()
+    if (t.length < 2 || !t.startsWith("│") || !t.endsWith("│")) return null
+    return t.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd()
+}
+
+/** The label of an option row of the box as [cardRegionRow] gives it, or null when it isn't one. */
+internal fun ompApprovalOptionLabel(row: String): String? {
+    val t = ompBoxText(row) ?: return null
+    val m = OMP_APPROVAL_OPTION.matchEntire(t) ?: return null
+    return m.groupValues[2].trim().takeIf { OMP_APPROVAL_LABEL.matches(it) }
+}
+
+/** Oh My Pi's approval box on [plain] as a card, or null when it isn't there whole and live. */
+internal fun ompToolApproval(plain: String): Prompt? {
+    val lines = plain.lines()
+    val top = lines.indexOfLast { OMP_APPROVAL_TOP.matches(it.trim()) }
+    if (top < 0) return null
+    val tool = OMP_APPROVAL_TOP.matchEntire(lines[top].trim())!!.groupValues[1]
+    val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trim().startsWith("╰") } ?: return null
+    if (!OMP_APPROVAL_BOTTOM.matches(lines[bottom].trim())) return null
+    if (!OmpAsk.onlyStatusRows(lines.drop(bottom + 1))) return null
+    val rule = (top + 1 until bottom).filter { OMP_APPROVAL_RULE.matches(lines[it].trim()) }
+    if (rule.size != 1) return null
+    val content = (top + 1 until rule.single()).map { ompBoxText(lines[it]) ?: return null }
+    val footer = (rule.single() + 1 until bottom).map { ompBoxText(lines[it]) ?: return null }
+    if (footer.none { OMP_APPROVAL_FOOTER.containsMatchIn(it) }) return null
+    // The options: the run of option rows that ends the box's upper part, exactly one highlighted.
+    var first = content.size
+    while (first > 0 && content[first - 1].let { OMP_APPROVAL_OPTION.matchEntire(it)?.groupValues?.get(2)?.trim()?.let(OMP_APPROVAL_LABEL::matches) == true }) first--
+    val options = content.drop(first)
+    val asked = content.take(first).filter { it.isNotBlank() }
+    if (options.size < 2 || asked.isEmpty()) return null
+    val highlighted = options.indices.filter { options[it].startsWith("❯ ") }
+    if (highlighted.size > 1) return null
+    val labels = options.map { it.drop(2).trim() }
+    val choices = labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) } +
+        (if (footer.any { it.contains("type to deny and steer") }) listOf(Choice(OMP_STEER_LABEL, OMP_STEER, false)) else emptyList())
+    val question = asked.joinToString(" ") { it.trim() }
+    val parts = questionParts(listOf(QLine("Allow tool: $tool")) + asked.map { QLine(it.trim()) })
+    return Prompt(question, choices, selected = highlighted.singleOrNull()?.let { (it + 1).toString() }, parts = parts,
+        ompApproval = true).also { p ->
+        val rowsAt = top + 1 + first
+        p.dialogRows = DialogRows((top..bottom).map { cardRegionRow(lines[it]) }, options.indices.map { rowsAt + it - top })
+    }
+}
+
+/**
+ * Whether the card may type [c]'s own keys as text when no arrows can be worked out for it. Never in
+ * Oh My Pi's approval box: typed text there denies the tool.
+ */
+internal fun cardMayTypeChoice(p: Prompt, c: Choice): Boolean = !p.ompApproval

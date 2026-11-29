@@ -94,7 +94,7 @@ object OmpAsk {
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
     private val PI_FOLDER = Regex("""^~?/\S*$""")
 
-    private fun onlyStatusRows(rows: List<String>): Boolean {
+    internal fun onlyStatusRows(rows: List<String>): Boolean {
         val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
         return r.indices.all { i ->
             val t = r[i]

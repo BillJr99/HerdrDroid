@@ -25,8 +25,8 @@ class OmpApproval2212Test {
     private fun card(s: String) = checkNotNull(detectPrompt(stripAnsi(s), true, "omp")) { "no card" }
 
     /** The status row's spinner frame and running time, one step on. */
-    private fun spin(s: String, n: Int) = Regex("([⠀-⣿]) ([0-9]+)([smh]) >").replace(s) { m ->
-        "${(m.groupValues[1][0] + n)} ${m.groupValues[2].toInt() + n}${m.groupValues[3]} >"
+    private fun spin(s: String, n: Int) = Regex("([⠀-⣿]) ([0-9]+)([smh])").replace(s) { m ->
+        "${(m.groupValues[1][0] + n)} ${m.groupValues[2].toInt() + n}${m.groupValues[3]}"
     }
 
     /** Everything around the box that Oh My Pi redraws while the box waits, n steps on. */
@@ -81,11 +81,13 @@ class OmpApproval2212Test {
 
     @Test fun anOptionIsNeverTypedIntoTheBox() {
         val p = card(lab)
+        assertTrue(p.ompApproval)
         for (c in p.choices.filter { ':' !in it.keys }) assertNotNull(c.label, menuKeys(p, c))
         // Without a highlight the keys can't be worked out: nothing may be typed in their place.
         val lost = card(lab.replace("❯ Approve", "  Approve"))
         for (c in lost.choices.filter { ':' !in it.keys }) {
             assertNull(menuKeys(lost, c))
+            assertFalse(c.label, cardMayTypeChoice(lost, c))
         }
     }
 
