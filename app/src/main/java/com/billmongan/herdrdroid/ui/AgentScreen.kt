@@ -405,7 +405,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // scroll up it stays where you put it, through updates and view switches (1.2.7; before, every
     // update jumped to the bottom). "Latest" below brings it back.
     val scroll = androidx.compose.runtime.key(paneId) { rememberScrollState() }
-    val termScope = androidx.compose.runtime.rememberCoroutineScope()
+    val termScope = androidx.compose.runtime.rememberCoroutineScope() // outlives the Latest chip, so its scroll finishes
     var termFollow by follow::following
     val chatFollow = androidx.compose.runtime.key(paneId) { remember { ChatFollow() } }
     val scrollingScreenText = if (screenView) terminalFrame?.text.orEmpty() else screenText
@@ -414,8 +414,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured)
     // 2.2.12: the terminal view always opens at the live bottom, and a question or approval dialog
     // appearing brings it back there, so the dialog and its options are in view.
-    val dialogShowing = prompt != null || status == Status.NEEDS_YOU
-    LaunchedEffect(fullTerminal, dialogShowing) { if (fullTerminal) follow.reopen() }
+    // The terminal view is not re-read for the chat card, so also look at the terminal's own frame.
+    val frameDialog = fullTerminal && terminalFrame?.text?.let {
+        detectPrompt(it, blocked = false, pane?.agent, vm.versionOf(paneId)) != null
+    } == true
+    val dialogShowing = prompt != null || status == Status.NEEDS_YOU || frameDialog
+    // Only entering the terminal view or a dialog appearing re-arms following. A dialog going away
+    // must not pull back a user who scrolled up on purpose.
+    LaunchedEffect(fullTerminal) { if (fullTerminal) follow.reopen() }
+    LaunchedEffect(dialogShowing) { if (fullTerminal && dialogShowing) follow.reopen() }
     val onZoom by rememberUpdatedState<(Float) -> Unit> { z -> pinch = (pinch * z) }
     val onZoomEnd by rememberUpdatedState<() -> Unit> {
         if (pinch != 1f) {
@@ -983,7 +990,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
             if (!termFollow && scrollingScreenText.isNotBlank()) {
-                TerminalJumpToBottom(scroll, follow, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
             }
         }
 
@@ -1349,7 +1356,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             title = { Text("Send Ctrl+C?") },
             text = { Text("This interrupts whatever ${pane?.agentName ?: "the tab"} is doing right now.") },
             confirmButton = {
-                Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c") }) { Text("Interrupt") }
+                Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
             },
             dismissButton = { TextButton(onClick = { confirmCtrlC = false }) { Text("Cancel") } },
         )

@@ -55,13 +55,14 @@ class TerminalFollow2212UiTest {
     @Composable private fun Harness(h: Handles) {
         val scroll = rememberScrollState()
         val follow = remember { TerminalFollow() }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         h.scroll = scroll; h.follow = follow
         TerminalFollowEffects(scroll, follow, h.text)
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
                 h.text.lines().forEach { Text(it) }
             }
-            if (!follow.following) TerminalJumpToBottom(scroll, follow)
+            if (!follow.following) TerminalJumpToBottom(scroll, follow, scope)
         }
     }
 
@@ -116,6 +117,44 @@ class TerminalFollow2212UiTest {
         assertTrue(f.following)
         f.onDragStart(); f.onSettled(atBottom = true)
         assertTrue(f.following)
+    }
+
+    @Test fun aStaleSettleCheckNeverOverridesANewerReopenOrDrag() {
+        val f = TerminalFollow()
+        f.onDragStart()
+        val since = f.epoch
+        f.reopen() // a key or the Latest chip arrives while the fling settles
+        f.onSettled(atBottom = false, since = since)
+        assertTrue(f.following)
+        val s2 = f.epoch
+        f.onDragStart() // a quick second drag
+        f.onSettled(atBottom = true, since = s2)
+        assertFalse(f.following)
+    }
+
+    @Test fun aDialogGoingAwayDoesNotPullBackAUserWhoScrolledUp() {
+        val h = Handles().apply { text = screen(80, dialog = true) }
+        var dialog by mutableStateOf(true)
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val follow = remember { TerminalFollow() }
+            h.scroll = scroll; h.follow = follow
+            TerminalFollowEffects(scroll, follow, h.text)
+            // The same wiring as AgentScreen: only a dialog appearing re-arms following.
+            androidx.compose.runtime.LaunchedEffect(dialog) { if (dialog) follow.reopen() }
+            Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) { h.text.lines().forEach { Text(it) } }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("term").performTouchInput { swipeDown() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+        dialog = false
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+        dialog = true
+        rule.waitForIdle()
+        assertTrue(h.follow.following)
     }
 
     @Test fun theKeyPadButtonsEmitRealKeyNames() {
