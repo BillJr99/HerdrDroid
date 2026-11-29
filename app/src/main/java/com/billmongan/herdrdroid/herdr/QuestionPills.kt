@@ -6,22 +6,21 @@ package com.billmongan.herdrdroid.herdr
  * moves the agent's own multi-question dialog to that question, with the dialog's own navigation
  * keys, and nothing else.
  *
- * Only Claude Code's AskUserQuestion dialog shows pills in the app (its tab bar, [parseTabBar]).
+ * Claude Code's AskUserQuestion and OpenCode's native form show pills in the app.
  * Its footer says "Tab/Arrow keys to navigate", and the styled captures in
  * screens/claude/captured-2.1.329/styled (Right once and twice without answering, Left back, Left
  * back to an answered question with its answer still ticked) show Left and Right move one tab at a
  * time without answering. Codex's question overlay names only the question it shows ("Question
- * 1/2"), and Hermes's clarify batch and OpenCode's question forms are Terminal-only cards, so none
- * of them has pills to tap.
+ * 1/2"), and Hermes's clarify batch has no tab bar to address from these controls.
  *
- * Navigation never sends Enter, Esc, Space or a digit: only Left or Right, the fewest presses from
- * the tab the live screen marks as current to the tapped one. The Submit pill only moves to the
+ * Navigation never sends Enter, Esc, Space or a digit. It uses Left or Right for Claude and Tab
+ * for OpenCode, from the tab the live screen marks as current. The Submit pill only moves to the
  * review step; its Submit answers button still needs its own tap.
  */
 internal object QuestionPills {
     /** Whether [agent]'s pills can be tapped at all: Claude multi-question dialogs or Codex request_user_input cards. */
     fun tappable(agent: String?, p: Prompt): Boolean =
-        (agent.equals("claude", true) || (agent.equals("codex", true) && p.codexQuestion)) &&
+        (agent.equals("claude", true) || (agent.equals("codex", true) && p.codexQuestion) || (isOpenCode(agent) && p.openCodeForm)) &&
             !p.terminalReview && p.shownParts().tabs.size >= 2
 
     /** Claude's keys from tab [from] to tab [to]: Right to go forward, Left to go back, one per tab. */
@@ -74,6 +73,14 @@ internal object QuestionPills {
         val shownTabs = shown.shownParts().tabs
         if (to !in shownTabs.indices || shownTabs[to].title != title) return Plan.Refuse("that step is not on this card")
         if (text == null || fresh == null) return Plan.Refuse("the question is no longer on screen")
+        if (isOpenCode(agent)) {
+            if (!cardAnswerStillFits(shown, fresh) || !fresh.openCodeForm) return Plan.Refuse("the question changed")
+            val tabs = fresh.shownParts().tabs
+            val from = tabs.withIndex().singleOrNull { it.value.current }?.index
+                ?: return Plan.Refuse("the app couldn't see which question is shown")
+            if (from == to) return Plan.Already
+            return Plan.Send(List((to - from + tabs.size) % tabs.size) { "tab" }, from, to)
+        }
         if (claudeUsageOpen(text)) return Plan.Refuse("a usage screen is open")
         if (claudeQuestionBehindDraft(text)) return Plan.Refuse("text is typed in the input box")
         if (!cardAnswerStillFits(shown, fresh)) return Plan.Refuse("the question changed")
@@ -108,6 +115,11 @@ internal object QuestionPills {
      */
     fun landed(titles: List<String>, to: Int, text: String?, after: Prompt?, origin: String?, known: String?): Boolean {
         if (text == null || after == null || after.terminalReview) return false
+        if (after.openCodeForm) {
+            val tabs = after.shownParts().tabs
+            return tabs.map { it.title } == titles && tabs.withIndex().singleOrNull { it.value.current }?.index == to &&
+                (known == null || tabs[to].submit || after.shownParts().heading?.trim() == known)
+        }
         val bar = bar(text) ?: return false
         if (bar.titles != titles || !bar.marked || bar.current != to) return false
         val heading = after.shownParts().heading?.trim().orEmpty()
