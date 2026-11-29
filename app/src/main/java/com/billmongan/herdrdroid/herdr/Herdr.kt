@@ -4269,7 +4269,8 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     if (tabs.isEmpty() && selection.isNotEmpty() && enter == "confirm") return null
     var whole: QuestionParts? = null
     fun review(question: String = "OpenCode has a question") = Prompt(question, emptyList(), terminalReview = true, openCodeForm = true, parts = whole)
-    if (tabs.isNotEmpty()) return openCodeTabbedQuestion(frame, styled, enter) ?: review()
+    // A tabbed form whose tab and focus are not proven is still a card with its question (below).
+    if (tabs.isNotEmpty()) openCodeTabbedQuestion(frame, styled, enter)?.let { return it }
 
     // The renderer has a spacer above the question, between it and the options, and before the
     // footer. Require all three: otherwise the viewport may start partway through the question.
@@ -4286,9 +4287,11 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     // code block or a table is read whole, not only its last paragraph.
     val title = openCodeQuestionsTitle(panel, top)
     val titled = title >= 0
-    if (titled) whole = openCodeQuestionParts(panel.subList(title + 2, divider))
+    // A tabbed form's tab bar sits under the title; its question is the last paragraph, as before.
+    if (titled && tabs.isEmpty()) whole = openCodeQuestionParts(panel.subList(title + 2, divider))
     val question = whole?.heading ?: heading.joinToString(" ") { it.removePrefix("┃  ").trimStart() }
-    val terminalOnly = selection.isEmpty() || enter != "submit"
+    // A tabbed form reaching here is never answered by digit: its tab is not proven.
+    val terminalOnly = tabs.isNotEmpty() || selection.isEmpty() || enter != "submit"
     val choices = mutableListOf<Choice>()
     var custom: String? = null
     for (row in panel.subList(divider + 1, end)) {
