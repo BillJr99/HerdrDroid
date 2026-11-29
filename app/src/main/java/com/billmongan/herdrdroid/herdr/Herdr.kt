@@ -2946,7 +2946,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type something\.?|other\b.*|something else.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type something\.?|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3127,7 +3127,10 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
 }
 
 /** The arrows that move the highlight to [choice], without the Enter (a typed answer goes there next), 1.4.0. */
-fun moveKeys(prompt: Prompt, choice: Choice): List<String>? = menuKeys(prompt, choice)?.dropLast(1)
+fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
+    menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
+        if (prompt.codexQuestion) keys + "tab" else keys
+    }
 
 /**
  * Looks at the bottom of a pane for a question the agent is waiting on:
@@ -4430,6 +4433,8 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         rebuiltClaudeAsk(plain, styled = text)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
+        claudeVisibleCheckboxAsk(plain, styled = text)?.let { return it }
+        claudeVisibleClippedSubmit(plain)?.let { return it }
         claudeClippedAskReview(plain)?.let { return it }
     }
     if (agent?.let(::canonicalAgent) == "copilot") {
@@ -4908,6 +4913,32 @@ internal fun claudeBackgroundList(text: String): Prompt? {
     return Prompt(question, emptyList(), region = region, claudeBackground = true)
 }
 
+/** A clipped Codex 0.172.0 request_user_input question whose wrapped question fills the 60x21 viewport above option 1. */
+private fun detectClippedCodexQuestion(rows: List<String>): Prompt? {
+    val trimmed = rows.dropLastWhile(String::isBlank)
+    if (trimmed.size < 3) return null
+    val optLine = trimmed.last()
+    if (!optLine.startsWith("  ")) return null
+    val om = CODEX_QUESTION_NUMBERED.matchEntire(optLine) ?: return null
+    if (om.groupValues[2].isEmpty() || om.groupValues[3] != "1") return null
+    val body = om.groupValues[4].trimEnd()
+    if ("  " !in body && "(Recommended)" !in body) return null
+    val prefix = trimmed.dropLast(1)
+    if (prefix.any { r ->
+            val t = r.trimStart()
+            t.startsWith("› Ask Codex") || CODEX_COMMAND_HEADING.matches(t) || CODEX_OTHER_APPROVAL.matches(t)
+        }) return null
+    val prose = prefix.reversed().takeWhile { r ->
+        r.isNotBlank() && r.startsWith("  ") &&
+            r.trimStart().firstOrNull()?.let { ch -> ch !in "•›❯└─" } == true
+    }.reversed()
+    if (prose.size < 2) return null
+    val qLines = dialogQuestionLines(prose) { it.trim() }
+    val question = qLines.joinToString(" ") { it.text }.trim().ifBlank { return null }
+    val parts = questionParts(qLines)
+    return Prompt(question, emptyList(), terminalReview = true, topOffScreen = true, codexQuestion = true, parts = parts)
+}
+
 /** Claude Code's cue for a question held back while text is typed in its input box (2.1.329 bundle). */
 private const val CLAUDE_DRAFT_CUE = "Claude has a question for you. It shows once you send or clear what you're typing."
 
@@ -5001,8 +5032,16 @@ private fun detectPlainPrompt(
                     val builtParts = (parts ?: questionParts(listOf(QLine(question)))).let {
                         if (tabs.isNotEmpty()) it.copy(tabs = tabs) else it
                     }
+                    val identityRows = rows.subList(head, footer + 1).mapIndexed { offset, line ->
+                        val rIdx = head + offset
+                        if (rIdx in firstOpt until footer) {
+                            CODEX_QUESTION_NUMBERED.matchEntire(line)?.let { om ->
+                                "${om.groupValues[3]}. ${om.groupValues[4].trimEnd()}"
+                            } ?: line
+                        } else line
+                    }
                     val identity = java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(rows.subList(head, footer + 1).joinToString("\n").toByteArray(Charsets.UTF_8))
+                        .digest(identityRows.joinToString("\n").toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it) }
                     return Prompt(
                         question,
@@ -5019,6 +5058,7 @@ private fun detectPlainPrompt(
             }
             return Prompt(question, emptyList(), terminalReview = true, codexQuestion = true, parts = parts)
         }
+        detectClippedCodexQuestion(rows)?.let { return it }
     }
     val openCode = isOpenCode(agent)
     if (openCode) {

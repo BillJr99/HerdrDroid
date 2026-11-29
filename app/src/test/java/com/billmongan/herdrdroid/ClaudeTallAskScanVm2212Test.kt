@@ -106,15 +106,7 @@ class ClaudeTallAskScanVm2212Test {
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
 
-        // Automatic reads must stay review-only and emit zero arrow keys.
-        assertTrue("automatic readPane must send zero arrows: $sent", sent.isEmpty())
-        assertNull(vm.lastTallAskScan("p1"))
-        val reviewCard = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
-        assertTrue(reviewCard.terminalReview)
-        assertTrue(reviewCard.topOffScreen)
-
-        // Explicit user scan runs once, restores focus, caches, and allows guarded answering.
-        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        // Open foreground idle pane auto-scans once (when history cannot complete it), restores focus, and caches.
         val scanRec = checkNotNull(vm.lastTallAskScan("p1"))
         assertEquals(TallAskScanSource.ARROW_SCAN, scanRec.source)
         assertTrue(scanRec.restoredVerified)
@@ -122,10 +114,10 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue("scan only used up/down arrows: ${scanRec.steps}", scanRec.steps.all { it == "up" || it == "down" })
         assertEquals(5, dialog.focusPos)
 
-        val scanCountAfterTap = sent.size
-        assertTrue(scanCountAfterTap > 0)
+        val scanCountAfterAuto = sent.size
+        assertTrue(scanCountAfterAuto > 0)
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertEquals(scanCountAfterTap, sent.size)
+        assertEquals(scanCountAfterAuto, sent.size)
 
         val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
         assertFalse(card.terminalReview)
@@ -141,6 +133,219 @@ class ClaudeTallAskScanVm2212Test {
         vm.answerChoice("p1", card, card.choices[1], target = target)
         settle()
         assertEquals(listOf("up up up up space"), sent)
+    }
+
+    @Test fun backgroundedPaneRefusesAutoScanWithZeroSends() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> dialog.sendKey(key) }
+
+        vm.onBackground()
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("backgrounded readPane must send zero arrows: $sent", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("backgrounded manual scan must send zero arrows: $sent", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+
+        vm.onForeground()
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue(sent.isNotEmpty())
+        assertEquals("recovered", vm.lastTallAskScan("p1")?.outcome)
+    }
+
+    @Test fun workingPaneRefusesAutoScanWithZeroSends() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> dialog.sendKey(key) }
+        setPaneStatus(Status.WORKING, "working")
+
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("working pane readPane must send zero arrows: $sent", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("working pane manual scan must send zero arrows: $sent", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+    }
+
+    @Test fun manualRetryButtonRetriesAfterFailedAutoScan() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        var allowMove = false
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> if (allowMove) dialog.sendKey(key) }
+
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertEquals("no-scroll", vm.lastTallAskScan("p1")?.outcome)
+        val countAfterFailure = sent.size
+        assertEquals(1, countAfterFailure)
+
+        // Repeat auto reads must not loop after a failed scan.
+        runBlocking { vm.readPane("p1") }
+        assertEquals(countAfterFailure, sent.size)
+
+        // Explicit retry via the Read the whole question button retries and recovers.
+        allowMove = true
+        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertEquals("recovered", vm.lastTallAskScan("p1")?.outcome)
+        assertEquals(QUESTION_RESCAN_OK, vm.questionRescanNote("fixture-g8", "p1"))
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse(card.terminalReview)
+        assertTrue(card.recoveredClaudeAsk)
+    }
+
+    @Test fun nonClaudeRescanReReadsPaneAndHistoryWithoutSendingKeysAndReportsResult() = fixture {
+        val clipped = """
+            Choose an option.
+
+              1. Option 1  First choice.
+            › 2. Option 2  Second choice.
+              3. Option 3  Third choice.
+
+            tab to add notes | enter to submit answer
+            ←/→ to navigate questions | esc to interrupt
+        """.trimIndent()
+        val fullCodex = "Question 1/2 (2 unanswered)\n$clipped"
+        var recentText = clipped
+        var liveText = fullCodex
+        recentScreen = { recentText }
+        dynamicScreen = { liveText }
+        setPaneState(agentName = "codex", status = Status.NEEDS_YOU, wireStatus = "blocked")
+
+        // 1) Chat view: rescan re-reads live + history, rebuilds the full Codex card, sends 0 keys, reports ok.
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("non-Claude rescan must send zero keys: $sent", sent.isEmpty())
+        assertEquals(QUESTION_RESCAN_OK, vm.questionRescanNote("fixture-g8", "p1"))
+        val rebuilt = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex", vm.paneText))
+        assertEquals("Choose an option.", rebuilt.question)
+        assertEquals(3, rebuilt.choices.size)
+
+        // 2) Unreadable screen on rescan reports failure without sending keys.
+        recentText = "Idle"
+        liveText = "Idle"
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue(sent.isEmpty())
+        assertEquals(QUESTION_RESCAN_FAILED, vm.questionRescanNote("fixture-g8", "p1"))
+
+        // 3) Questions view: non-Claude rescan refreshes the entry and sets its short note.
+        recentText = fullCodex
+        liveText = fullCodex
+        vm.screen = Screen.Questions
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue(sent.isEmpty())
+        val entry = vm.questionsFeed.entries.single()
+        assertEquals(QUESTION_RESCAN_OK, entry.note)
+    }
+
+    @Test fun styledScanRebuildKeepsNearEdgeLabelConsistentAcrossChatQuestionsAndGuard() = fixture {
+        val label1 = "Configure profile behavior without extra prompts."
+        val fullLines = listOf(
+            "←  \u001B[48;5;153m ☐ Ask \u001B[49m  ✔ Submit  →",
+            "",
+            "Pick an option:",
+            "",
+            "❯ 1. $label1",
+            "     \u001B[90mLazy.\u001B[39m",
+            "  2. Second option",
+            "     \u001B[90mMore details line one\u001B[39m",
+            "     \u001B[90mMore details line two\u001B[39m",
+            "  3. Third option",
+            "  4. Type something.",
+            "─".repeat(58),
+            "  5. Chat about this",
+            "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+        )
+        val topFrame = (fullLines.take(9) + listOf(" ↓ 4 more lines", fullLines.last())).joinToString("\n")
+        val bottomLines = fullLines.drop(6).dropLast(1).map { line ->
+            if (line.startsWith("  4. ")) "❯ 4. Type something." else line
+        }
+        val bottomFrame = (bottomLines + listOf(" ↑ 6 more lines", fullLines.last())).joinToString("\n")
+        var atTop = false
+        dynamicScreen = { if (atTop) topFrame else bottomFrame }
+        onKeySent = { key -> atTop = (key == "up") }
+
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertFalse("paneText must stay plain without ANSI escapes", vm.paneText.contains('\u001B'))
+        val chatCard = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse(chatCard.terminalReview)
+        assertTrue(chatCard.recoveredClaudeAsk)
+        assertEquals(label1, chatCard.choices[0].label)
+        assertEquals("Lazy.", chatCard.choices[0].description)
+
+        vm.screen = Screen.Questions
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = vm.questionsFeed.entries.single()
+        val qPrompt = checkNotNull(entry.prompt)
+        assertEquals(label1, qPrompt.choices[0].label)
+        assertEquals("Lazy.", qPrompt.choices[0].description)
+
+        sent.clear()
+        answer(entry, choiceIndex = 1)
+        assertEquals(listOf("up up enter"), sent)
+    }
+
+    @Test fun codexNoneOfTheAboveSendsTabBeforeTypedTextAndVerifiesFocusFirst() = fixture {
+        val codexScreen = """
+            Question 1/1 (1 unanswered)
+            Which color should the lab use?
+
+            › 1. Red (Recommended)  A warm color for the lab.
+              2. Blue               A cool color for the lab.
+              3. None of the above  Optionally, add details in notes
+                                    (tab)
+
+            tab to add notes | enter to submit answer
+            esc to interrupt
+        """.trimIndent()
+        var currentFocus = 1
+        var notesOpen = false
+        fun renderCodex(): String {
+            if (notesOpen) {
+                return codexScreen
+                    .replace("› 1.", "  1.")
+                    .replace("  3. None of the above  Optionally, add details in notes", "› 3. None of the above  (typing notes)")
+            }
+            return codexScreen
+                .replace("› 1.", if (currentFocus == 1) "› 1." else "  1.")
+                .replace("  2.", if (currentFocus == 2) "› 2." else "  2.")
+                .replace("  3.", if (currentFocus == 3) "› 3." else "  3.")
+        }
+        dynamicScreen = { renderCodex() }
+        onKeySent = { key ->
+            when (key) {
+                "down" -> if (currentFocus < 3) currentFocus++
+                "up" -> if (currentFocus > 1) currentFocus--
+                "tab" -> if (currentFocus == 3) notesOpen = true
+            }
+        }
+        setPaneState("codex", Status.NEEDS_YOU, "blocked")
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex", vm.paneText))
+        val noneChoice = card.choices.single { it.label == "None of the above" }
+        assertTrue(com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(noneChoice.label))
+
+        sent.clear()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        var delivered = false
+        vm.answerTyped(target, card, noneChoice, "Purple") { delivered = true }
+        settle()
+        assertTrue(delivered)
+        assertTrue(notesOpen)
+        assertEquals(listOf("down down", "tab", "TEXT:Purple", "enter"), sent)
     }
 
     @Test fun questionsViewScansSingleSelectRestoresExactFrameAndRefusesIfOccupantChanges() = fixture {
@@ -200,6 +405,7 @@ class ClaudeTallAskScanVm2212Test {
         assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
         assertTrue("app draft must refuse scan with zero sends", sent.isEmpty())
         assertNull(vm.lastTallAskScan("p1"))
+        assertEquals(QUESTION_RESCAN_FAILED, vm.questionRescanNote("fixture-g8", "p1"))
 
         vm.setComposerDraft("p1", "")
         vm.noteVoiceComposerDraft("fixture-g8", "p1", true)
@@ -317,10 +523,21 @@ class ClaudeTallAskScanVm2212Test {
         override var connection: Any? = Any()
         var sessionId: String = "s1"
         var dynamicScreen: () -> String = { "Idle" }
+        var recentScreen: (() -> String)? = null
         var onKeySent: ((String) -> Unit)? = null
         val sent = mutableListOf<String>()
         var scrolled = 0
         var omitScrollInPaneGet = false
+        var agent = "claude"
+        var agentStatus = "blocked"
+
+        fun setPaneStatus(status: Status, wireStatus: String) = setPaneState("claude", status, wireStatus)
+
+        fun setPaneState(agentName: String, status: Status, wireStatus: String) {
+            agent = agentName
+            agentStatus = wireStatus
+            state("panes", listOf(Pane("p1", "tab", "w1", agentName, status, "", "/fixture", tabLabel = agentName, scrollOffset = scrolled, terminalId = "t1", sessionId = sessionId)))
+        }
 
         fun setBackend(backend: Backend) {
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this))
@@ -372,7 +589,7 @@ class ClaudeTallAskScanVm2212Test {
             val screenNow = dynamicScreen()
             Regex("""(?s)'p1' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64})'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 val occupantNow = cardOccupantDigest(org.json.JSONObject(pane))
-                if (occupantNow != m.groupValues[1] || !cardGuardScreenMatches(screenNow, m.groupValues[2], "claude")) {
+                if (occupantNow != m.groupValues[1] || !cardGuardScreenMatches(screenNow, m.groupValues[2], agent)) {
                     return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK + "\n", "")
                 }
                 var out = ""
@@ -386,7 +603,7 @@ class ClaudeTallAskScanVm2212Test {
             }
             return when {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$pane}}""")
-                command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> ok(dynamicScreen())
+                command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> ok(recentScreen?.invoke() ?: dynamicScreen())
                 command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> ok(dynamicScreen())
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "").trim()
@@ -394,14 +611,20 @@ class ClaudeTallAskScanVm2212Test {
                     keys.split(' ').forEach { onKeySent?.invoke(it) }
                     ok("")
                 }
+                command.contains("'pane' 'send-text' 'p1' ") -> {
+                    val typed = command.substringAfter("'pane' 'send-text' 'p1' ").substringBefore(" '")
+                        .trim().trim('\'')
+                    sent += "TEXT:$typed"
+                    ok("")
+                }
                 else -> ok("")
             }
         }
 
         private val pane get() = if (omitScrollInPaneGet) {
-            """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"claude","value":"$sessionId"}}"""
+            """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$agentStatus","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"$agent","value":"$sessionId"}}"""
         } else {
-            """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"claude","value":"$sessionId"},"scroll":{"offset_from_bottom":$scrolled}}"""
+            """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$agentStatus","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"$agent","value":"$sessionId"},"scroll":{"offset_from_bottom":$scrolled}}"""
         }
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }

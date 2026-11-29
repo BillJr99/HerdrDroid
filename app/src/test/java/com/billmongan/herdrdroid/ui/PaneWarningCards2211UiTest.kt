@@ -82,4 +82,23 @@ class PaneWarningCards2211UiTest {
         rule.onNodeWithText("Continue in terminal").performClick()
         rule.runOnIdle { assertEquals(1, restarts) }
     }
+
+    @Test fun codexWarningSummaryCardShowsCountAndOpensWarningsPanel() {
+        var opened = 0
+        var terminal = 0
+        rule.setContent {
+            PaneWarningSummaryCard(
+                count = 1,
+                onViewWarnings = { opened++ },
+                onTerminal = { terminal++ },
+            )
+        }
+        rule.onNodeWithText("Codex reported 1 warning.").assertExists()
+        rule.onNodeWithText("View warnings").performClick()
+        rule.onNodeWithText("Show in terminal").performClick()
+        rule.runOnIdle {
+            assertEquals(1, opened)
+            assertEquals(1, terminal)
+        }
+    }
 }

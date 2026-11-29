@@ -123,7 +123,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
             sending = { it.source.current && vm.answerInFlight(it.source.pane.id) },
-            scanningTallAsk = { it.source.current && vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
+            scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
             onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
@@ -276,6 +276,16 @@ private fun QuestionEntryCard(
                 e.state == EntryState.READING -> Text("Reading the question…", color = Palette.Muted, fontSize = 13.sp)
                 e.state == EntryState.UNREAD || p == null -> {
                     Text("The app couldn't read a question on this pane's screen.", color = Palette.Muted, fontSize = 13.sp)
+                    onScanTallAsk?.let { rescan ->
+                        OutlinedButton(
+                            enabled = !sending && !scanningTallAsk,
+                            onClick = rescan,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
+                        ) {
+                            Text(if (scanningTallAsk) "Reading the whole question…" else "Read the whole question")
+                        }
+                    }
                     OutlinedButton(onClick = onOpen) { Text("Open pane") }
                 }
                 else -> {
@@ -284,10 +294,11 @@ private fun QuestionEntryCard(
                         maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("question-text"))
                     TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show all") }
                     val why = cannotAnswerWhy(e)
-                    val canScanTallAsk = onScanTallAsk != null && e.source.current && pane.agent.equals("claude", true) &&
+                    val isTallClaudeReview = e.source.current && pane.agent.equals("claude", true) &&
                         p.terminalReview && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion
+                    val canRescan = onScanTallAsk != null && !p.readingQuestion
                     if (why != null) {
-                        if (canScanTallAsk) {
+                        if (isTallClaudeReview && canRescan) {
                             Text(
                                 if (scanningTallAsk) "Reading the whole question (temporarily moving terminal focus)…"
                                 else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
@@ -304,12 +315,22 @@ private fun QuestionEntryCard(
                             }
                         } else {
                             Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                            if (canRescan) {
+                                OutlinedButton(
+                                    enabled = !sending && !scanningTallAsk,
+                                    onClick = onScanTallAsk!!,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
+                                ) {
+                                    Text(if (scanningTallAsk) "Reading the whole question…" else "Read the whole question")
+                                }
+                            }
                         }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
                         p, agent = pane.agentName, sending = sending,
                         scanningTallAsk = scanningTallAsk,
-                        onScanTallAsk = if (canScanTallAsk && e.target != null) onScanTallAsk else null,
+                        onScanTallAsk = if (canRescan) onScanTallAsk else null,
                         onChoice = { c -> onChoice(p, c) },
                         onKey = { k -> onKey(p, k) },
                         onTypeAnswer = { onType(p, null) },

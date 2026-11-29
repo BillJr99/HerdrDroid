@@ -75,7 +75,9 @@ class ClaudeCorpusDetails2212Test {
         val focus3 = detectPrompt(readAnsi("q1-preview-multiline/focus3-134"), true, "claude")!!
         assertEquals("3", focus3.selected)
         assertTrue(focus3.preview!!.contains("Retry.of(\"net\", cfg)"))
-        assertTrue(cardAnswerStillFits(multiline, focus3))
+        assertTrue(cardAnswerStillFits(multiline, multiline))
+        assertFalse(cardAnswerStillFits(multiline, focus3))
+        assertFalse(cardAnswerStillFits(multiline, multiline.copy(preview = "changed preview")))
 
         val narrow = detectPrompt(readAnsi("q1-preview-multiline/t1-60x21"), true, "claude")!!
         assertTrue(narrow.preview!!.contains("val r ="))
@@ -86,7 +88,8 @@ class ClaudeCorpusDetails2212Test {
         assertEquals("12:01 OK build 2.2.12", shortPreview.preview)
         val shortFocus2 = detectPrompt(readAnsi("q1-preview-short/focus2-134"), true, "claude")!!
         assertEquals("12:01 [job=nightly] OK build 2.2.12 (47m)", shortFocus2.preview)
-        assertTrue(cardAnswerStillFits(shortPreview, shortFocus2))
+        assertTrue(cardAnswerStillFits(shortPreview, shortPreview))
+        assertFalse(cardAnswerStillFits(shortPreview, shortFocus2))
 
         val tabbedPreview = detectPrompt(readAnsi("q2-preview/t1-60"), true, "claude")!!
         assertEquals("HerdrDroid", tabbedPreview.preview)
