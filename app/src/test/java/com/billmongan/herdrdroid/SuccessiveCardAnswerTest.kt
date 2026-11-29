@@ -96,6 +96,17 @@ class SuccessiveCardAnswerTest {
         assertTrue(sent.isEmpty())
     }
 
+    /** A blocked pi pane whose question is not pi's select (no hint row) answers on the first tap. */
+    @Test fun blockedPiNumberedPromptWithoutTheSelectHintAnswersOnTheFirstTap() = fixture("pi",
+        "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
+        status(Status.NEEDS_YOU)
+        readSelectedPane()
+        val card = displayed()
+        assertEquals(listOf("Yes", "No"), card.choices.map { it.label })
+        answer(card, checkNotNull(vm.paneTextTarget ?: vm.cardTarget("p1")), index = 1)
+        assertTrue("the first tap is sent, not refused as a changed card", sent.isNotEmpty())
+    }
+
     @Test fun hermesClarifyFromVisibleViewportSendsOnlyOneDigitForLiveChoice() =
         fixture("hermes", hermesClarify) {
             status(Status.WORKING)
@@ -616,28 +627,18 @@ class SuccessiveCardAnswerTest {
      */
     @Test fun aLiveComposerOutranksAStaleUnprovenRecentDialog() = fixture("claude",
         "Earlier reply line.\n\n" + "─".repeat(40) + "\n❯ \n" + "─".repeat(40) + "\n  ? for shortcuts\n") {
-        val dialog = checkNotNull(javaClass.getResource("/screens/claude/synthetic-2.2.8-multiq/four-tabs-first.ansi")).readText()
-        val plain = com.billmongan.herdrdroid.herdr.stripAnsi(dialog).replace("\r", "").lines()
-        val tabs = plain.indexOfFirst { it.startsWith("←") }
-        val box = plain.indexOfFirst { it.startsWith("│") }
-        // Recent reads that show the options but can't prove the dialog: its top gone by in the
-        // scrollback, or a row of the chat in between. The one that parses with options is the case.
-        val shapes = listOf(
-            listOf("❯ a stray echoed message") + plain.dropWhile { !it.startsWith("❯ 1.") },
-            listOf("❯ a stray echoed message") + plain.drop(box),
-            plain.take(tabs + 1) + "❯ a stray echoed message" + plain.drop(tabs + 1),
-            plain.take(box) + "❯ a stray echoed message" + plain.drop(box),
-        ).map { it.joinToString("\n") }
-        val stale = checkNotNull(shapes.firstOrNull { r ->
-            val p = detectPrompt(r, true, "claude")?.forCard()
-            p != null && p.choices.isNotEmpty() && !p.terminalReview && !com.billmongan.herdrdroid.herdr.questionRead(r, p, "claude", null, true).topped
-        }) { "no unproven recent shape" }
+        val path = "/screens/claude/captured-2.1.332-ask3-long/tab1-60x21.visible.txt"
+        val stale = checkNotNull(javaClass.getResource(path)).readText()
+        val unproven = checkNotNull(detectPrompt(stale, true, "claude", "2.1.332")).forCard()
+        assertTrue(unproven.terminalReview)
+        assertTrue(unproven.choices.isEmpty())
+        val composer = frame
         recentResult = ExecResult(0, stale, "")
         repeat(com.billmongan.herdrdroid.herdr.FALLBACK_READS + 4) {
             readSelectedPane()
             val card = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude")
             assertTrue("no card from the stale recent dialog (read ${it + 1})", card == null || card.choices.isEmpty())
-            assertFalse("the live screen, not the recent read (read ${it + 1})", vm.paneText.contains("stray echoed"))
+            assertEquals("the live screen, not the recent read (read ${it + 1})", composer.trimEnd(), vm.paneText.trimEnd())
         }
         assertTrue(guardedVisibleReads > 0)
         assertTrue(sent.isEmpty())
@@ -1560,6 +1561,36 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /**
+     * 2.2.12 (Codex's review of the long question): the 60-column lab capture, whose options run past
+     * the bottom of the screen, is answerable only from its styles. Chat reads it with them, as the
+     * Questions view does, so Chat shows the same answerable card; without styles it stays terminal review.
+     */
+    @Test fun openCodeLongQuestionBelowTheScreenIsAnswerableInChat() {
+        val dir = "/screens/opencode/lab-2.3.2-long-question"
+        val plain = res("$dir/60x47.txt")
+        val styled = res("$dir/60x47.ansi")
+        for (status in listOf(Status.NEEDS_YOU, Status.IDLE)) fixture("opencode", plain) {
+            ansiOverride = styled
+            status(status)
+            repeat(3) { readSelectedPane() }
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode"))
+            assertFalse("$status: ${card.question}", card.terminalReview)
+            assertEquals("$status", listOf("Single column", "Two columns"), card.choices.map(Choice::label))
+            assertTrue("$status", card.shownParts().blocks.any { it.text.contains("Start of the long lab question") })
+            assertTrue(sent.isEmpty())
+            answer(card, checkNotNull(vm.paneTextTarget), index = 1)
+            assertEquals("$status: ${vm.notice}", listOf("2"), sent)
+        }
+        // The same screen read without its styles: a card answered in Terminal, nothing sent.
+        fixture("opencode", plain) {
+            repeat(3) { readSelectedPane() }
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode"))
+            assertTrue(card.terminalReview)
+            assertTrue(card.choices.isEmpty())
+        }
+    }
+
     @Test fun nativeOpenCodeQuestionRefusesChangedClippedEditingOrReplacedViewport() = fixture("opencode", nativeQuestion(1)) {
         readSelectedPane()
         val card = displayed()
@@ -1607,15 +1638,16 @@ class SuccessiveCardAnswerTest {
         assertEquals(3, guardedVisibleReads)
 
         recentResult = ExecResult(0, card, "")
+        frame = card
         readSelectedPane()
-        assertEquals(3, guardedVisibleReads)
+        assertEquals(4, guardedVisibleReads)
         assertEquals(card, vm.paneText)
 
         status(Status.WORKING, scrollOffset = 1)
         recentResult = ExecResult(0, recent, "")
         frame = card
         readSelectedPane()
-        assertEquals(3, guardedVisibleReads)
+        assertEquals(4, guardedVisibleReads)
         assertEquals(recent, vm.paneText)
         assertTrue(sent.isEmpty())
     }
@@ -2519,6 +2551,8 @@ class SuccessiveCardAnswerTest {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
+            if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
+                return ExecResult(0, """{"result":{"plugins":[]}}""", "")
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-keys'")) {

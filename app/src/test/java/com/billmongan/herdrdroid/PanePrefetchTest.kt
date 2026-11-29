@@ -190,6 +190,10 @@ class PanePrefetchTest {
         }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") {
+                assertSame(connection, expectedConnection)
+                return ok("""{"result":{"plugins":[]}}""")
+            }
             val m = Regex("""^'/fixture/herdr' 'pane' 'read' '([^']+)' '--source' '(visible|recent)'(?: '--lines' '\d+')?(?: '--format' 'ansi')?$""")
                 .matchEntire(command) ?: throw AssertionError("Unexpected command: $command")
             val (id, source) = m.destructured

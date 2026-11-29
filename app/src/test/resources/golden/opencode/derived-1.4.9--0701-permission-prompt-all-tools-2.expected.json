@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Permission required",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "opencode",
+  "options": [
+    "Allow once",
+    "Always allow",
+    "Reject"
+  ],
+  "source": "fixture screens/opencode/derived-1.4.9/0701-permission-prompt-all-tools-2.txt",
+  "multi": false
+}

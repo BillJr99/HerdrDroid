@@ -1,0 +1,47 @@
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mOpus 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m~/scratch/probe-claude-longq[0m
+
+[0m[38;2;255;193;7m⚠[0m [0m[38;2;255;193;7mYour login expires in 2 days[0m[38;2;153;153;153m · run /login to renew[0m
+[0m[38;2;153;153;153m  ⎿  [0m[38;2;255;107;128mSessionStart:startup hook failed[0m
+     [0m[38;2;153;153;153mrm guard: rm needs User's OK in agent panes (AGENTS.md). Use git rm / git clean for tracked files, or mv the files into [0m
+     [0m[38;2;153;153;153m~/scratch instead; after User approves an …[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mCall the AskUserQuestion tool once with ONE single-select question and no other tools or file edits. Use header "Disk cleanup", [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mmultiSelect false, question "Disk usage on the build host reached 88% (412 GB of 468 GB used): 94 GB sits in old scratch folders [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfrom completed runs (148 directories older than 7 days), and 62 GB sits in unused build caches (3 stale layers plus 18 GB of [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55marchived Gradle outputs). Leaving less than 60 GB free risks failing overnight builds (typical job peak is 28 GB) and slows [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcontainer startup. Two cleanup sets are ready: (1) moving expired scratch runs to archive storage (reclaims ~85 GB), and (2) [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mpruning the unreferenced build cache copy (reclaims ~54 GB). Which cleanup action should proceed right now?", and these 4 options [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwith 1-2 sentence descriptions: 1) label "Approve both (Recommended)" description "Move all 148 expired scratch folders to archive[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mstorage and prune the unreferenced build cache layers, reclaiming about 139 GB while preserving active worktrees.", 2) label [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Approve both + cache copy" description "Archive the expired scratch folders, prune stale cache layers, and retain one compressed [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mlocal copy of the Gradle dependency store for offline container builds.", 3) label "Scratch only" description "Move only the 94 GB[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mof expired scratch directories to archive storage now and leave every build cache layer untouched for manual inspection later.", [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m4) label "Keep everything" description "Cancel automated cleanup for now, keep all scratch directories and build caches in place, [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mand inspect disk headroom again after the next scheduled nightly job."[0m[48;2;55;55;55m                                                             [0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Disk cleanup [0m
+
+[0m[2m│ [0m[1m[38;2;255;255;255mDisk usage on the build host reached 88% (412 GB of 468 GB used): 94 GB sits in old scratch folders from completed runs (148 [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mdirectories older than 7 days), and 62 GB sits in unused build caches (3 stale layers plus 18 GB of archived Gradle outputs). [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mLeaving less than 60 GB free risks failing overnight builds (typical job peak is 28 GB) and slows container startup. Two cleanup [0m
+[0m[2m│ [0m[1m[38;2;255;255;255msets are ready: (1) moving expired scratch runs to archive storage (reclaims ~85 GB), and (2) pruning the unreferenced build cache [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mcopy (reclaims ~54 GB). Which cleanup action should proceed right now?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mApprove both (Recommended)[0m
+     [0m[38;2;153;153;153mMove all 148 expired scratch folders to archive storage and prune the unreferenced build cache layers, reclaiming about 139 GB [0m
+     [0m[38;2;153;153;153mwhile preserving active worktrees.[0m
+  [0m[38;2;153;153;153m2. [0mApprove both + cache copy
+     [0m[38;2;153;153;153mArchive the expired scratch folders, prune stale cache layers, and retain one compressed local copy of the Gradle dependency [0m
+     [0m[38;2;153;153;153mstore for offline container builds.[0m
+  [0m[38;2;153;153;153m3. [0mScratch only
+     [0m[38;2;153;153;153mMove only the 94 GB of expired scratch directories to archive storage now and leave every build cache layer untouched for manual[0m
+     [0m[38;2;153;153;153minspection later.[0m
+  [0m[38;2;153;153;153m4. [0mKeep everything
+     [0m[38;2;153;153;153mCancel automated cleanup for now, keep all scratch directories and build caches in place, and inspect disk headroom again after [0m
+     [0m[38;2;153;153;153mthe next scheduled nightly job.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

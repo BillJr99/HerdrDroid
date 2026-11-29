@@ -1,0 +1,19 @@
+[0m[1m[38;2;255;255;255mstore?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mMigrate every stored profile to the new schema in one[0m
+     [0m[38;2;177;185;249mpass at startup[0m
+     [0m[38;2;153;153;153mOne pass.[0m
+  [0m[38;2;153;153;153m2. [0mMigrate lazily, one profile at a time, when each
+     profile is first opened
+     [0m[38;2;153;153;153mLazy.[0m
+  [0m[38;2;153;153;153m3. [0mKeep the old schema and add a compatibility shim
+     around every read
+     [0m[38;2;153;153;153mShim.[0m
+  [0m[38;2;153;153;153m4. [0mExport everything to JSON, wipe the store and
+     re-import it (Recommended)
+     [0m[38;2;153;153;153mClean slate.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  6. Chat about this
+[0m[38;2;255;193;7m ↑ 3 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

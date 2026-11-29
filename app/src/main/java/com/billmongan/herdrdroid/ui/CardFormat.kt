@@ -220,6 +220,15 @@ object CardFormat {
         return out
     }
 
+    /** A pipe table is parsed as verbatim text. Its outer pipes are content, not terminal gutters. */
+    private fun table(text: String): CardBlock.Code? {
+        val lines = text.lines()
+        val rows = lines.map(String::trim).filter(String::isNotEmpty)
+        if (rows.size < 2 || rows.any { !it.startsWith('|') || !it.endsWith('|') } ||
+            rows.none { row -> '-' in row && row.all { it in "|-: " } }) return null
+        return CardBlock.Code(lines, exact = true)
+    }
+
     /** A command block: its lines, or a plan ("# Title" over a list) shown as a title and a list. */
     private fun command(ls: List<String>, located: List<Line>?): List<CardBlock> {
         val lines = if (located != null && located.size >= 2) dedented(located) else ls
@@ -260,7 +269,8 @@ object CardFormat {
             val blocks = when (b.kind) {
                 QKind.HEADING -> heading(b.text, located)
                 QKind.COMMAND -> command(if (b.text.contains('\n')) b.text.lines() else listOf(b.text), located)
-                QKind.TEXT -> if (located != null && located.size >= 2) body(located) else listOf(single(b.text))
+                QKind.TEXT -> table(b.text)?.let(::listOf)
+                    ?: if (located != null && located.size >= 2) body(located) else listOf(single(b.text))
             }
             Placed(range?.first, range?.last, b.kind == QKind.TEXT && b.text.trim().endsWith(":") && b.text.length <= SHORT, blocks)
         }.toMutableList()
@@ -386,6 +396,14 @@ object CardFormat {
             val choice = choices.firstOrNull { it.keys == r.second } ?: continue
             val stop = run.getOrNull(n + 1)?.first ?: raw.size
             val note = mutableListOf<String>()
+            val rowTrimmed = raw[r.first].trimEnd().trimEnd { it in FRAME }
+            if (r.third < rowTrimmed.length) {
+                val rowText = rowTrimmed.substring(r.third).trim()
+                if (rowText.startsWith(choice.label)) {
+                    val inline = rowText.removePrefix(choice.label)
+                    if (inline.startsWith("  ") && inline.trim().isNotEmpty()) note += inline.trim()
+                }
+            }
             for (j in r.first + 1 until stop) {
                 val l = raw[j].trimEnd().trimEnd { it in FRAME }
                 val col = l.indexOfFirst { it !in FRAME }

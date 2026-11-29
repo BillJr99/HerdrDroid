@@ -491,6 +491,12 @@ CODE
   | if not ok:
   |     sys.exit(1)
 PROSE Each file is compiled on its own today, so one bad file stops the loop before the tests run. The single call reports every bad file at once.
+OPTION Keep the loop (Recommended)
+  NOTE Leave scripts/build.sh as it is; the first bad file stops the build.
+OPTION Use compileall
+  NOTE Replace the loop with the Python call above and keep the make line.
+OPTION None of the above
+  NOTE Optionally, add details in notes (tab)
 ##### codex/synthetic-1.4.2/mcp-approval.txt
 HEADLINE Would you like to run the following tool?
 CAPTION Server:
@@ -979,11 +985,19 @@ OPTION SQLite (Recommended)
 OPTION Postgres
   NOTE A server database
 ##### pi/derived-1.4.9/0501-rm-rsync-delete-gate-local-extension-pi-.txt
-HEADLINE rm -r /home/user/work/demo/build
+CAPTION Owner's rule: rm needs your OK
+HEADLINE Run this?
+CODE wrap
+  | rm -r /home/user/work/demo/build
 OPTION Yes
 OPTION No
 ##### pi/derived-1.4.9/0502-project-trust.txt
-HEADLINE execute project extensions.
+HEADLINE Trust project folder?
+CODE
+  | /home/user/work/demo
+  |
+  | This allows pi to load .pi settings and resources, install missing project packages, and
+  | execute project extensions.
 OPTION Trust
 OPTION Trust parent folder (/home/user/work)
 OPTION Trust (this session only)

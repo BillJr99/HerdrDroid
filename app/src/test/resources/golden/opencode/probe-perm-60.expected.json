@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Permission required",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "opencode",
+  "options": [
+    "Allow once",
+    "Always allow",
+    "Reject"
+  ],
+  "source": "live probe capture (opencode/perm-60.visible.txt)",
+  "multi": false
+}

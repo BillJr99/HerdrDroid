@@ -1,0 +1,47 @@
+
+ ▀▀█  v1.6.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · /
+ commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded
+ resources.
+
+ Pi can explain its own features and look up its docs. Ask
+ it how to use or extend Pi.
+
+[Extensions]
+  bill-approval-gate.ts, bill-rm-gate.ts,
+herdr-agent-state.ts
+
+
+ fd not found. Downloading...
+ ripgrep not found. Downloading...
+ Warning: Failed to download fd: fetch failed: getaddrinfo
+ EAI_AGAIN github.com
+ Warning: Failed to download ripgrep: fetch failed:
+ getaddrinfo EAI_AGAIN github.com
+
+
+ LABCASE pigate-write-60x47: call the tool exactly as
+ scripted.
+
+
+
+ write /etc/lab-demo.conf
+
+ x=1
+
+
+
+────────────────────────────────────────────────────────────
+
+ Write a file outside the workspace?
+ /etc/lab-demo.conf
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+/home/lab/labwork/write-60x47
+↑50 ↓20 0.1%/128k (auto)                           lab-model

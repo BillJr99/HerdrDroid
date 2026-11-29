@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Run this shell command? (needs User: gh/env classifier unavailable, so this asks) echo \"README READY pi\" > /tmp/scan.txt && ~/bin/user-pane-send.py claude --prompt-file /tmp/scan.txt",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "pi",
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "source": "live probe capture (pi-live/pi-gate-ask.visible.txt)",
+  "multi": false
+}

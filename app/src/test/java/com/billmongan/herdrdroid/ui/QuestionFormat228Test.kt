@@ -77,9 +77,12 @@ class QuestionFormat228Test {
         assertEquals("Replace the loop with the Python call above and keep the make line.", CardFormat.optionNotes(s, p.choices)["2"])
     }
 
-    @Test fun codexQuestionShowsAllOfItsTextAndStaysTerminalOnly() {
-        val (p, _, _) = card("codex/derived-2.2.8-format/long-code-question.txt")
-        assertTrue(p.terminalReview && p.codexQuestion && p.choices.isEmpty())
+    @Test fun codexQuestionShowsAllOfItsTextAndAnswersSingleSelect() {
+        val (p, _, s) = card("codex/derived-2.2.8-format/long-code-question.txt")
+        assertFalse(p.terminalReview)
+        assertTrue(p.codexQuestion)
+        assertEquals(listOf("Keep the loop (Recommended)", "Use compileall", "None of the above"), p.choices.map { it.label })
+        assertEquals("Replace the loop with the Python call above and keep the make line.", CardFormat.optionNotes(s, p.choices)["2"])
         assertWholeQuestion("codex/derived-2.2.8-format/long-code-question.txt")
     }
 
