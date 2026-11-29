@@ -72,8 +72,10 @@ internal interface HermesGatewayPort {
  */
 class HermesGateway private constructor(
     private val ssh: HerdrSsh,
-    private val receiveServerRequests: Boolean,
+    receiveServerRequests: Boolean,
 ) : HermesGatewayPort {
+    private val viewerRequests = HermesViewerRequests(receiveServerRequests)
+
     constructor(ssh: HerdrSsh) : this(ssh, receiveServerRequests = true)
 
     internal companion object {
@@ -157,7 +159,7 @@ class HermesGateway private constructor(
                         if (waiting[id]?.socket === webSocket) waiting.remove(id) else null
                     }
                     pending?.reply?.complete(o)
-                } else {
+                } else if (viewerRequests.allowsFrame(o, method)) {
                     _frames.tryEmit(o)
                 }
             }
@@ -181,7 +183,7 @@ class HermesGateway private constructor(
             close()
             throw HermesError("Hermes's gateway didn't answer: ${e.message}")
         }
-        if (receiveServerRequests) request("client.capabilities", JSONObject().put("server_requests", true))
+        viewerRequests.capabilities()?.let { request("client.capabilities", it) }
     }
 
     private fun shut(socket: WebSocket, why: String) {
@@ -245,11 +247,13 @@ class HermesGateway private constructor(
 
     /** Answers a question Hermes asked (approval, clarify). */
     override fun respond(id: Any, result: JSONObject) {
+        if (!viewerRequests.enabled) return
         ws?.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
     }
 
     /** Declines a question this app doesn't answer, so the agent doesn't wait out a timeout. */
     override fun decline(id: Any, method: String) {
+        if (!viewerRequests.enabled) return
         ws?.send(
             JSONObject().put("jsonrpc", "2.0").put("id", id)
                 .put("error", JSONObject().put("code", -32601).put("message", "HerdrDroid does not answer $method"))
