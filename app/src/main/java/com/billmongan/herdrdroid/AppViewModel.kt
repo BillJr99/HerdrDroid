@@ -6862,6 +6862,11 @@ class AppViewModel internal constructor(
                 report("Not sent. Open Terminal to verify the highlighted choice.")
                 return@answerOnce
             }
+            // 2.2.12: Oh My Pi's Ask takes only arrows and Enter; its Other row is answered by typing.
+            if (fresh.ompAsk != null && keys == null) {
+                report("Not sent. Type your answer for this choice.")
+                return@answerOnce
+            }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
                 report("The question changed. No answer was sent.")
                 return@answerOnce
