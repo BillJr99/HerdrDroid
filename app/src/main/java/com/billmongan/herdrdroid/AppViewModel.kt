@@ -4361,7 +4361,7 @@ class AppViewModel internal constructor(
     }
 
     private fun hermesPromptWatch(link: HerdrSsh): HermesQuestionWatch =
-        hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway(link, receiveServerRequests = false)).also { hermesQuestionWatch = it }
+        hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway.observer(link)).also { hermesQuestionWatch = it }
 
     private fun refreshHermesPromptCards() {
         val serverId = current?.id
