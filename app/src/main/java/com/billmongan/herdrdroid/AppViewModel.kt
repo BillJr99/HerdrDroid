@@ -3316,6 +3316,9 @@ class AppViewModel internal constructor(
         transcriptWaitReads = 0
         transcriptSlowReads = 0
         takePanePreview(paneId)
+        // 2.2.12: this visit's token exists now. A cached stale reading that a reopen finds unchanged never
+        // reaches the changed-session branch of applyTranscript, so the poll is armed here too.
+        pollStaleHerdr(paneId)
     }
 
     // ---- Confirmed question cards (2.2.2) --------------------------------------------------------
@@ -4032,7 +4035,21 @@ class AppViewModel internal constructor(
         r.title?.let { transcriptTitle = it }
         // 2.2.0: the session the terminal is really in, as the reader found it (the chat already follows it).
         val liveKey = ck(paneId)
-        if (r.live != null && liveSessions[liveKey] != r.live) liveSessions = liveSessions + (liveKey to r.live)
+        if (r.live != null && liveSessions[liveKey] != r.live) {
+            val plan = com.billmongan.herdrdroid.herdr.SessionRefresh.plan(liveSessions[liveKey], r.live)
+            liveSessions = liveSessions + (liveKey to r.live)
+            // 2.2.12: the terminal moved to another session (a fresh restart): the chat kept for the old one
+            // goes, and the new one is read from its start without any action.
+            if (plan.dropOldChat) {
+                current?.id?.let { forgetChat(it, paneId) }
+                if (!r.reset) {
+                    transcriptItems = emptyList(); transcriptTimes = emptyMap(); transcriptLogTimes = emptyMap()
+                    transcriptSeen = emptyMap(); transcriptShown = emptyMap(); transcriptCursor = ""
+                    rebindSoon(paneId)
+                }
+            }
+            if (plan.pollHerdr) pollStaleHerdr(paneId) else staleJobs.remove(liveKey)?.second?.cancel()
+        }
         transcriptState = TranscriptMode.ON
         releaseHermesRebind(paneId, bound)
         if (chatShownVisit != paneVisit) {
@@ -10751,6 +10768,45 @@ class AppViewModel internal constructor(
             readPane(paneId)
             rebindSoon(paneId)
         }
+    }
+
+    /** Running "herdr out of date" re-read loops, by "server|pane" (2.2.12). */
+    private val staleJobs = HashMap<String, Pair<String, kotlinx.coroutines.Job>>()
+
+    /** The wait before re-read number [attempt]; tests shorten it. */
+    internal var staleDelayMs: (Int) -> Long = { com.billmongan.herdrdroid.herdr.SessionRefresh.delayMs(it) }
+
+    private fun staleToken(paneId: String): String? =
+        if ((screen as? Screen.Agent)?.paneId == paneId) com.billmongan.herdrdroid.herdr.SessionRefresh.token(current?.id, paneId, paneVisit) else null
+
+    /**
+     * 2.2.12: while herdr's session for the open pane is behind the terminal's, re-reads the pane list (herdr's
+     * answer) and the log on a backoff (10 s, 20 s, 40 s ... capped at three minutes) until herdr catches up.
+     * One loop per open pane and visit, started on a changed reading and on opening the pane; a pane id reused
+     * on another server or in a later visit never continues an old loop. The app never reports a session to herdr.
+     */
+    private fun pollStaleHerdr(paneId: String) {
+        val key = ck(paneId)
+        val token = staleToken(paneId) ?: return
+        val old = staleJobs[key]
+        val activeToken = old?.takeIf { it.second.isActive }?.first
+        if (!com.billmongan.herdrdroid.herdr.SessionRefresh.needsStart(liveSession(paneId), activeToken, token)) return
+        old?.second?.cancel()
+        lateinit var job: kotlinx.coroutines.Job
+        job = viewModelScope.launch {
+            var attempt = 0
+            while (com.billmongan.herdrdroid.herdr.SessionRefresh.keepPolling(liveSession(paneId), token, staleToken(paneId))) {
+                kotlinx.coroutines.delay(staleDelayMs(attempt++))
+                if (staleToken(paneId) != token) break
+                refreshPanes(allowBackground = true)
+                // refreshPanes suspends: the server or visit may have changed meanwhile, and the pane id may
+                // now be another occupant's. Check again before reading the log.
+                if (!com.billmongan.herdrdroid.herdr.SessionRefresh.keepPolling(liveSession(paneId), token, staleToken(paneId))) break
+                readTranscript(paneId, allowBackground = true)
+            }
+            if (staleJobs[key]?.second === job) staleJobs.remove(key)
+        }
+        staleJobs[key] = token to job
     }
 
     /**
