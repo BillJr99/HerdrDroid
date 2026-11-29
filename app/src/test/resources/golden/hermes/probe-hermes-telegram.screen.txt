@@ -32,7 +32,7 @@ remains disabled until its regular API-key type is confirmed. Fireworks was unav
 I pushed and verified the [Obsidian runbook update](https://github.com/user0000/Obsidian-Vault/commit/cd840ad). It lists the remainin
 g provider access requirements. The routine X pull is queued separately and won’t be interrupted by `/new`.
 user> do telegram sessions get natural /new refreshes over time?
-hermes> No. On your MiniPC2, Telegram sessions don’t automatically start fresh after inactivity or overnight. Hermes automatically co
+hermes> No. On your DevBox2, Telegram sessions don’t automatically start fresh after inactivity or overnight. Hermes automatically co
 mpresses older context as the conversation grows, but that’s not a `/new` and isn’t a way to clear a session-scoped approval. Time-ba
 sed resets require an optional plugin, which isn’t installed on your gateway.
 user> how's it going let me know when you are clear and ready for a /new
