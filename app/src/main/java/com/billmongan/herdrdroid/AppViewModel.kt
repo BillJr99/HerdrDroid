@@ -35,6 +35,8 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
+import com.billmongan.herdrdroid.hermes.HermesGateway
+import com.billmongan.herdrdroid.hermes.HermesGatewayPromptObserver
 import com.billmongan.herdrdroid.hermes.HermesLiveState
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.Notify
@@ -1520,7 +1522,7 @@ class AppViewModel internal constructor(
         // The open chat is kept before the connection goes, so a reconnect shows it at once (1.2.9).
         stashOpenChat()
         hermesPoll?.cancel()
-        hermesLiveStates = emptyList()
+        stopHermesGatewayObserver()
         rawWorkPanes = emptyList()
         workCounts = emptyMap()
         busyCounts = emptyMap()
@@ -1645,6 +1647,7 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        stopHermesGatewayObserver()
         tuneFleet()
         clearPanePrefetch()
         backgroundAt = System.currentTimeMillis()
@@ -4257,16 +4260,13 @@ class AppViewModel internal constructor(
         if (hermesPoll?.isActive == true) return
         hermesPoll = viewModelScope.launch {
             while (isActive) {
-                val hasHermes = panes.any { it.agent?.lowercase() == "hermes" }
                 val before = hermesState
-                val states = if (hasHermes && foreground && herdr != null) hermesChat()?.liveStates() else null
-                if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
-                hermesLiveStates = states.orEmpty()
-                refreshHermesGatewayPrompts(states)
+                refreshHermesGatewayPrompts()
+                if (!isActive) return@launch
                 val next = hermesState
                 if (next != before) {
                     com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "conversations: " +
-                        (states?.joinToString { it.status } ?: "gateway not answering") + " -> ${next ?: "pane status"}")
+                        (hermesLiveStates.joinToString { it.status }.ifBlank { "gateway not answering" }) + " -> ${next ?: "pane status"}")
                 }
                 delay(15_000)
             }
@@ -4285,11 +4285,38 @@ class AppViewModel internal constructor(
     internal var hermesGatewayAnswering by mutableStateOf<String?>(null)
         private set
 
-    private suspend fun refreshHermesGatewayPrompts(states: List<HermesLiveState>?) {
-        val read = if (states == null) null
-            else if (com.billmongan.herdrdroid.hermes.waitingMessagingSessions(states).isEmpty()) emptyList()
-            else hermesChat()?.gatewayPrompts(states, null)
-        val next = read.orEmpty()
+    private var hermesGatewayObserver: HermesGatewayPromptObserver? = null
+    private var hermesGatewayObserverConnection: Any? = null
+
+    private fun stopHermesGatewayObserver() {
+        hermesGatewayObserver?.close()
+        hermesGatewayObserver = null
+        hermesGatewayObserverConnection = null
+        hermesLiveStates = emptyList()
+        hermesGatewayPrompts = emptyList()
+    }
+
+    private suspend fun refreshHermesGatewayPrompts() {
+        val socket = ssh
+        val connection = socket?.connectionIdentity
+        if (socket == null || connection == null || !foreground || locked || herdr == null ||
+            link != Link.CONNECTED || panes.none { !it.isProbe && it.agent.equals("hermes", true) }) {
+            stopHermesGatewayObserver()
+            return
+        }
+        val observer = hermesGatewayObserver?.takeIf { hermesGatewayObserverConnection === connection }
+            ?: run {
+                stopHermesGatewayObserver()
+                HermesGatewayPromptObserver(HermesGateway.observer(socket)).also {
+                    hermesGatewayObserver = it
+                    hermesGatewayObserverConnection = connection
+                }
+            }
+        val read = observer.read()
+        if (observer !== hermesGatewayObserver || socket !== ssh || socket.connectionIdentity !== connection ||
+            !foreground || locked || link != Link.CONNECTED) return
+        hermesLiveStates = read?.states.orEmpty()
+        val next = read?.prompts.orEmpty()
         if (next != hermesGatewayPrompts) {
             com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "messaging prompts: ${next.size} (" +
                 next.joinToString { "${it.kind} from ${it.sourceLabel}" } + ")")
@@ -4314,9 +4341,7 @@ class AppViewModel internal constructor(
             }
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "Hermes ${p.sourceLabel} ${p.kind}: ${outcome.name.lowercase()}")
             flash(outcome.note)
-            val states = chat.liveStates()
-            hermesLiveStates = states.orEmpty()
-            refreshHermesGatewayPrompts(states)
+            if (hermes === chat) refreshHermesGatewayPrompts()
         }
     }
 
@@ -9872,6 +9897,7 @@ class AppViewModel internal constructor(
         connectingSsh?.close()
         fleet?.stop()
         fleet = null
+        stopHermesGatewayObserver()
         hermes?.close()
         updates.release()
         if (com.billmongan.herdrdroid.diag.NetworkWatch.listener === networkListener) com.billmongan.herdrdroid.diag.NetworkWatch.listener = null

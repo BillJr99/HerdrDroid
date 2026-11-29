@@ -119,7 +119,7 @@ class HermesGatewayPrompts2212Test {
         val shown = shownApproval()
         val gw = gateway()
         assertEquals(GatewayAnswer.RESOLVED, answerGatewayPrompt(gw, shown, "once", token = "demo-token-0001"))
-        assertEquals(listOf(BRIDGE_STATUS, "session.resume", BRIDGE_MARK, "approval.respond", "session.detach"), gw.methods)
+        assertEquals(listOf("session.resume", BRIDGE_STATUS, BRIDGE_MARK, "approval.respond", "session.detach"), gw.methods)
         val mark = gw.requests.first { it.first == BRIDGE_MARK }.second
         assertEquals("herdrdroid", mark.getString("surface"))
         assertEquals("once", mark.getString("choice"))
@@ -154,17 +154,27 @@ class HermesGatewayPrompts2212Test {
             JSONObject(bridgeOk.toString()).put("mark_tokens", false))) {
             val gw = gateway(status = status)
             assertEquals(GatewayAnswer.NO_BRIDGE, answerGatewayPrompt(gw, shown, "deny"))
-            assertEquals(listOf(BRIDGE_STATUS), gw.methods)
+            assertEquals(listOf("session.resume", BRIDGE_STATUS, "session.detach"), gw.methods)
         }
     }
 
     @Test fun aChangedOrSettledPromptIsNotAnswered() = runBlocking {
         val shown = shownApproval()
-        for (snap in listOf(snapshot(approval(cmd = "rm -r demo")), snapshot(approval(gen = 8)), snapshot())) {
+        for (snap in listOf(snapshot(approval(cmd = "rm -r demo")), snapshot(approval(gen = 8)),
+            snapshot().apply { remove("prompts") }, snapshot().put("prompts", JSONArray().put("invalid")))) {
             val gw = gateway(snap)
             assertEquals(GatewayAnswer.CHANGED, answerGatewayPrompt(gw, shown, "once"))
             assertFalse(BRIDGE_MARK in gw.methods || "approval.respond" in gw.methods)
             assertEquals("session.detach", gw.methods.last())
+        }
+    }
+
+    @Test fun aFreshSnapshotWithoutThePromptSaysAlreadyBeforeCheckingTheBridge() = runBlocking {
+        val shown = shownApproval()
+        for (snap in listOf(snapshot(), snapshot(clarify()))) {
+            val gw = gateway(snap, status = null)
+            assertEquals(GatewayAnswer.ALREADY, answerGatewayPrompt(gw, shown, "once"))
+            assertEquals(listOf("session.resume", "session.detach"), gw.methods)
         }
     }
 
@@ -178,7 +188,7 @@ class HermesGatewayPrompts2212Test {
     @Test fun anAnswerThatDidNotLandRemovesItsMark() = runBlocking {
         val gw = gateway(respondStatus = "already_resolved")
         assertEquals(GatewayAnswer.ALREADY, answerGatewayPrompt(gw, shownApproval(), "deny", token = "demo-token-0003"))
-        assertEquals(listOf(BRIDGE_STATUS, "session.resume", BRIDGE_MARK, "approval.respond", BRIDGE_UNMARK, "session.detach"), gw.methods)
+        assertEquals(listOf("session.resume", BRIDGE_STATUS, BRIDGE_MARK, "approval.respond", BRIDGE_UNMARK, "session.detach"), gw.methods)
     }
 
     @Test fun aChoiceHermesDidNotOfferOrAPromptWithoutGenerationIsRefused() = runBlocking {
@@ -237,7 +247,7 @@ class HermesGatewayPrompts2212Test {
         val answer = checkNotNull(gatewayClarifyAnswer(p, listOf("Unit tests")))
         val gw = gateway(snap)
         assertEquals(GatewayAnswer.RESOLVED, answerGatewayPrompt(gw, p, "answer", answer = answer))
-        assertEquals(listOf(BRIDGE_STATUS, "session.resume", BRIDGE_MARK, "clarify.respond", "session.detach"), gw.methods)
+        assertEquals(listOf("session.resume", BRIDGE_STATUS, BRIDGE_MARK, "clarify.respond", "session.detach"), gw.methods)
         assertEquals(answer, gw.requests.first { it.first == "clarify.respond" }.second.getString("answer"))
         // A plain string is no multi-select answer: nothing is sent.
         val plain = gateway(snap)
