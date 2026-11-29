@@ -46,8 +46,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.UserItem
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1651,7 +1655,9 @@ class AppViewModel internal constructor(
         // The open chat is written to the phone, so reopening the app shows it at once (1.2.9).
         val open = transcriptPane
         val sid = current?.id
-        if (open != null && sid != null && transcriptState == TranscriptMode.ON && transcriptCursor.isNotEmpty()) persistChat(sid, open, openChatNow(open))
+        if (open != null && sid != null && transcriptState == TranscriptMode.ON && transcriptCursor.isNotEmpty() &&
+            !hermesResumeWait.containsKey(ck(open)) && !hermesRebindHold.containsKey(ck(open))
+        ) persistChat(sid, open, openChatNow(open))
         // Other servers reached over a WebSocket are let go too (watchable() now leaves them out).
         fleet?.watch(watchable())
         // Close a WebSocket connection right away: holding it open would keep that server awake.
@@ -3404,7 +3410,8 @@ class AppViewModel internal constructor(
     private var transcriptAnsweredVisit by mutableStateOf(-1L)
 
     /** The chat log reader failed to run [com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES] times this visit (2.2.2). */
-    private var transcriptGaveUp by mutableStateOf(false)
+    internal var transcriptGaveUp by mutableStateOf(false)
+        private set
     private var transcriptWaitReads = 0
     /** A chat log read is running (2.2.2), and the settled screen reads taken while it ran this visit. */
     private var transcriptReadInFlight = false
@@ -3454,10 +3461,22 @@ class AppViewModel internal constructor(
     fun hasTranscriptReader(paneId: String) = com.billmongan.herdrdroid.herdr.ruleAgent(pane(paneId)?.agent) in readers
 
     fun resetTranscript(paneId: String) {
-        if (transcriptPane == paneId) return
+        settleHermesResume(paneId)
+        if (transcriptPane == paneId) {
+            if (hermesRebindHold.containsKey(ck(paneId)) && transcriptItems.isNotEmpty()) {
+                blankTranscript(paneId)
+            }
+            return
+        }
         // Keep the chat being left, so going back to it is instant.
         stashOpenChat()
         transcriptPane = paneId
+        // An expired Hermes resume hid this chat until a read of herdr's session lands. Do not
+        // put the old one back from the cache while sends are still held for that rebind.
+        if (hermesRebindHold.containsKey(ck(paneId))) {
+            blankTranscript(paneId)
+            return
+        }
         val c = cachedChat(paneId)
         if (c != null) {
             // Read ahead on connect (or kept from before): shown at once, then caught up from its cursor.
@@ -3534,13 +3553,15 @@ class AppViewModel internal constructor(
     private fun ck(paneId: String) = "${current?.id}|$paneId"
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
-    private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? by lazy {
+    private val realChatStore: com.billmongan.herdrdroid.transcript.ChatStore? by lazy {
         runCatching {
             com.billmongan.herdrdroid.transcript.ChatStore(java.io.File(getApplication<Application>().noBackupFilesDir, "chats"),
                 { b, ad -> com.billmongan.herdrdroid.store.ChatVault.seal(b, ad) }, { b, ad -> com.billmongan.herdrdroid.store.ChatVault.open(b, ad) },
                 { com.billmongan.herdrdroid.store.ChatVault.isBound(it) })
         }.getOrNull()
     }
+    internal var chatStoreForTest: com.billmongan.herdrdroid.transcript.ChatStore? = null
+    private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? get() = chatStoreForTest ?: realChatStore
     private val persistedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** The panes each server had at the last clean-up of its kept chats. */
     private val keptIds = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
@@ -3549,15 +3570,27 @@ class AppViewModel internal constructor(
     /** Saves of kept chats and questions, one at a time in the order they were asked (1.3.2). */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val saveLane = Dispatchers.IO.limitedParallelism(1)
+    internal var saveLaneForTest: CoroutineDispatcher? = null
+    private val chatSaveDispatcher: CoroutineDispatcher get() = saveLaneForTest ?: saveLane
     /** The newest save asked for, per file: an older one still waiting is dropped (1.3.2, from a code review). */
     private val saveGen = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val saveCounter = java.util.concurrent.atomic.AtomicLong()
+    /** In-memory disk-restore fence kept while a persisted-chat eviction is still queued on [chatSaveDispatcher]. */
+    private val chatDiskEvicting = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Per-key monotonic generation of the latest persisted-chat eviction, retained after fence lift. */
+    private val chatDiskEvictEpoch = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun persistChat(serverId: String, paneId: String, chat: CachedChat) {
-        persistedAt["$serverId|$paneId"] = System.currentTimeMillis()
+        val ckKey = "$serverId|$paneId"
+        persistedAt[ckKey] = System.currentTimeMillis()
         val key = "chat|$serverId|$paneId"
         val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
-        viewModelScope.launch(saveLane) { if (saveGen[key] == gen) chatStore?.save(serverId, paneId, chat) }
+        viewModelScope.launch(chatSaveDispatcher) {
+            if (saveGen[key] == gen) {
+                val saved = chatStore?.save(serverId, paneId, chat) ?: true
+                if (saved) chatDiskEvicting.compute(ckKey) { _, cur -> if (cur != null && cur < gen) null else cur }
+            }
+        }
     }
 
     // ---- Question history (1.3.0) -----------------------------------------------------------------
@@ -3641,8 +3674,14 @@ class AppViewModel internal constructor(
      */
     private fun cachedChat(paneId: String): CachedChat? {
         val sid = current?.id ?: return null
+        val ckKey = ck(paneId)
         val agent = pane(paneId)?.agent?.lowercase()
-        val c = transcriptCache[ck(paneId)] ?: chatStore?.load(sid, paneId)?.also { transcriptCache[ck(paneId)] = it }
+        val evictBefore = chatDiskEvictEpoch[ckKey]
+        val c = transcriptCache[ckKey]
+            ?: if (chatDiskEvicting.containsKey(ckKey)) null
+            else chatStore?.load(sid, paneId)
+                ?.takeUnless { chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore }
+                ?.also { transcriptCache[ckKey] = it }
         if (c != null && c.agent != null && agent != null && c.agent != agent) {
             forgetChat(sid, paneId)
             return null
@@ -3650,10 +3689,30 @@ class AppViewModel internal constructor(
         return c
     }
 
+    private fun clearPersistedChat(serverId: String, paneId: String, questions: Boolean = true) {
+        val ckKey = "$serverId|$paneId"
+        persistedAt.remove(ckKey)
+        val key = "chat|$serverId|$paneId"
+        val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
+        chatDiskEvictEpoch[ckKey] = gen
+        chatDiskEvicting[ckKey] = gen
+        viewModelScope.launch(chatSaveDispatcher) {
+            val removed = try {
+                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId, questions = questions) ?: true else false
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: clearing saved chat failed: ${e.message ?: e.javaClass.simpleName}")
+                false
+            }
+            if (removed) chatDiskEvicting.remove(ckKey, gen)
+        }
+    }
+
     private fun forgetChat(serverId: String, paneId: String) {
         transcriptCache.remove("$serverId|$paneId")
         questionLogs.remove("$serverId|$paneId")
-        viewModelScope.launch(Dispatchers.IO) { chatStore?.remove(serverId, paneId) }
+        clearPersistedChat(serverId, paneId)
     }
 
     /** The open chat as it is now. */
@@ -3664,6 +3723,7 @@ class AppViewModel internal constructor(
     private fun stashOpenChat() {
         val old = transcriptPane ?: return
         val sid = current?.id ?: return
+        if (hermesRebindHold.containsKey(ck(old)) || hermesResumeWait.containsKey(ck(old))) return
         if (transcriptState != TranscriptMode.ON || transcriptCursor.isEmpty()) return
         val c = openChatNow(old)
         transcriptCache[ck(old)] = c
@@ -3695,17 +3755,31 @@ class AppViewModel internal constructor(
         for (p in fresh) {
             val was = before[p.id] ?: continue
             if (was.status == p.status || p.id == transcriptPane || !hasTranscriptReader(p.id)) continue
+            val key = "$sid|${p.id}"
+            if (hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)) continue
             val c = transcriptCache[ck(p.id)] ?: continue
             viewModelScope.launch { catchUp(sid, p, c) }
         }
     }
 
     /** Reads what was added to a kept chat's log since its cursor and folds it in. */
-    private suspend fun catchUp(sid: String, p: Pane, c: CachedChat) {
-        val r = quietly { it.transcript(p, c.cursor, transcriptScript) } ?: return
-        if (!r.ok || current?.id != sid || transcriptPane == p.id) return
+    internal suspend fun catchUp(sid: String, p: Pane, c: CachedChat) {
+        val key = "$sid|${p.id}"
+        settleHermesResume(p.id)
+        if (current?.id != sid || transcriptPane == p.id ||
+            hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)
+        ) return
+        val currentPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: return
+        val reading = paneForLogRead(currentPane)
+        val bound = logBound(currentPane, reading)
+        val r = quietly { it.transcript(reading, c.cursor, transcriptScript) } ?: return
+        settleHermesResume(p.id)
+        if (!r.ok || current?.id != sid || transcriptPane == p.id ||
+            hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key) ||
+            transcriptCache[key] !== c || !logBoundCurrent(p.id, bound)
+        ) return
         val next = mergeRead(c, r)
-        transcriptCache["$sid|${p.id}"] = next
+        transcriptCache[key] = next
         persistChat(sid, p.id, next)
     }
 
@@ -3726,26 +3800,58 @@ class AppViewModel internal constructor(
      * Reads every agent's chat in the background right after connecting, newest-status first, so
      * opening an agent shows its conversation at once. Memory only; cleared on a server switch.
      */
-    private fun prefetchChats() {
+    internal fun prefetchChats() {
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
             // Read for this server only: a read finishing after a switch must not land under the new one.
             val sid = current?.id
             val order = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
             for (p in panes.filter { hasTranscriptReader(it.id) }.sortedBy { order.indexOf(it.status) }) {
-                if (transcriptPane == p.id) continue
+                settleHermesResume(p.id)
+                if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
                 // A chat kept from before (this run, or on the phone) is only caught up from its cursor.
-                val kept = transcriptCache[ck(p.id)] ?: withContext(Dispatchers.IO) { chatStore?.load(sid ?: return@withContext null, p.id) }
-                    ?.takeIf { it.agent == null || p.agent == null || it.agent == p.agent.lowercase() }
+                val ckKey = ck(p.id)
+                val evictBefore = chatDiskEvictEpoch[ckKey]
+                val cachedBefore = transcriptCache[ckKey]
+                val loadedFromDisk = if (cachedBefore != null || chatDiskEvicting.containsKey(ckKey)) null
+                else withContext(Dispatchers.IO) {
+                    if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) null
+                    else chatStore?.load(sid ?: return@withContext null, p.id)
+                }?.takeIf {
+                    !chatDiskEvicting.containsKey(ckKey) &&
+                        chatDiskEvictEpoch[ckKey] == evictBefore &&
+                        (it.agent == null || p.agent == null || it.agent == p.agent.lowercase())
+                }
                 if (current?.id != sid) return@launch
-                if (kept != null && transcriptCache[ck(p.id)] == null) transcriptCache[ck(p.id)] = kept
+                settleHermesResume(p.id)
+                if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
+                if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) continue
+                val curPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: continue
+                val cachedAfterDisk = transcriptCache[ckKey]
+                val kept: CachedChat? = when {
+                    cachedAfterDisk !== cachedBefore -> cachedAfterDisk
+                    cachedBefore != null -> cachedBefore
+                    loadedFromDisk != null -> {
+                        transcriptCache[ckKey] = loadedFromDisk
+                        loadedFromDisk
+                    }
+                    else -> null
+                }
+                val expectedCache = kept
+                val reading = paneForLogRead(curPane)
+                val bound = logBound(curPane, reading)
                 // A kept chat with no item times (from before 1.4.3) is read again from the start (1.4.3).
-                val r = quietly { it.transcript(p, kept?.takeIf { k -> k.times.isNotEmpty() || k.items.isEmpty() }?.cursor ?: "", transcriptScript) } ?: continue
+                val r = quietly { it.transcript(reading, kept?.takeIf { k -> k.times.isNotEmpty() || k.items.isEmpty() }?.cursor ?: "", transcriptScript) } ?: continue
                 if (current?.id != sid) return@launch
-                if (!r.ok || transcriptPane == p.id) continue
+                settleHermesResume(p.id)
+                if (!r.ok || transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) ||
+                    hermesRebindHold.containsKey(ck(p.id)) ||
+                    chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore ||
+                    transcriptCache[ckKey] !== expectedCache || !logBoundCurrent(p.id, bound)
+                ) continue
                 val base = kept ?: CachedChat(emptyList(), "", false, null, -1L, null, p.agent?.lowercase())
-                val next = mergeRead(if (kept == null) base else kept, if (kept == null) r.copy(reset = true) else r)
-                transcriptCache[ck(p.id)] = next
+                val next = mergeRead(base, if (kept == null) r.copy(reset = true) else r)
+                transcriptCache[ckKey] = next
                 if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, next)
             }
         }
@@ -3756,68 +3862,115 @@ class AppViewModel internal constructor(
         // Only the agent on screen: a loop left over from the agent you just left must not switch
         // the chat back to it (that showed its history, and its title, on the new agent).
         if ((screen as? Screen.Agent)?.paneId != paneId) return false
+        if (pane(paneId) == null) return false
+        // Clock expiry switches the followed session here, before this read is aimed, so the result
+        // cannot land on the session the chat just stopped showing.
+        settleHermesResume(paneId)
         val p = pane(paneId) ?: return false
         resetTranscript(paneId)
         val visit = paneVisit
         val client = herdr
         val cursor = transcriptCursor
         transcriptReadInFlight = true
-        val r = try { quietly(allowBackground) { it.transcript(p, cursor, transcriptScript) } } finally { transcriptReadInFlight = false }
+        val reading = paneForLogRead(p)
+        val bound = logBound(p, reading)
+        val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) } } finally { transcriptReadInFlight = false }
         if (r == null) {
             com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: the log reader didn't run (${p.agent}, link $link)")
+            settleHermesResume(paneId)
             // 2.2.2: a reader that keeps failing to run this visit shows the screen view instead (counted
             // in the reader's own answers, not in screen reads, which came in faster than a slow log).
-            if (paneVisit == visit && (screen as? Screen.Agent)?.paneId == paneId && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
+            if (paneVisit == visit && herdr === client && (screen as? Screen.Agent)?.paneId == paneId &&
+                logBoundCurrent(paneId, bound) && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
                 ++transcriptWaitReads >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
                 transcriptGaveUp = true
                 com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: the log reader failed $transcriptWaitReads times; showing the screen view")
+                if (transcriptItems.isEmpty() && hermesRebindHold.containsKey(ck(paneId))) {
+                    transcriptState = TranscriptMode.OFF
+                    releaseHermesRebind(paneId, bound)
+                }
             }
             return false
         }
+        settleHermesResume(paneId)
         if (paneVisit != visit || herdr !== client || transcriptCursor != cursor ||
             (screen as? Screen.Agent)?.paneId != paneId ||
-            p.agent == "hermes" && pane(paneId)?.sessionId != p.sessionId) return false
-        applyTranscript(paneId, r)
+            !logBoundCurrent(paneId, bound)) return false
+        applyTranscript(paneId, r, bound)
         return r.ok
     }
 
     /**
+     * Where a followed log line is applied. Immediate, so a caller already on the main thread
+     * (a test, or the open chat) is not parked waiting for that same thread. Tests replace it.
+     */
+    internal var transcriptApplyDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+
+    /** Clock for a follow's "ended at once" check. Tests move it; the app uses the wall clock. */
+    internal var transcriptClock: () -> Long = { System.currentTimeMillis() }
+
+    /** A follow that is still open after this is stopped, and the chat polls instead. */
+    internal var transcriptFollowBoundMs = 150_000L
+
+    /**
      * Streams the open pane's log for up to two minutes (the reader's follow mode), applying each
      * change as it arrives. Only while the app is in front. True when a stream ran; false when it
-     * couldn't start, so the caller polls instead.
+     * couldn't start, so the caller polls instead. The stream is cancelled when this coroutine is,
+     * and [transcriptFollowBoundMs] stops one that never ends.
      */
     suspend fun followTranscript(paneId: String): Boolean {
+        if (pane(paneId) == null) return false
+        settleHermesResume(paneId)
         val p = pane(paneId) ?: return false
         val h = herdr ?: return false
         val visit = paneVisit
         if (!foreground || link != Link.CONNECTED || transcriptPane != paneId || (screen as? Screen.Agent)?.paneId != paneId) return false
-        val started = System.currentTimeMillis()
+        val started = transcriptClock()
         var got = false
-        val ok = runCatching {
-            h.followTranscript(p, transcriptCursor, transcriptScript, 120) { r ->
-                withContext(Dispatchers.Main) {
-                    // Switched away: end this stream now rather than let it run on for minutes.
-                    if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
-                        (screen as? Screen.Agent)?.paneId != paneId ||
-                        p.agent == "hermes" && pane(paneId)?.sessionId != p.sessionId)
-                        throw kotlinx.coroutines.CancellationException("switched agents or sessions")
-                    got = true
-                    applyTranscript(paneId, r)
+        val reading = paneForLogRead(p)
+        val bound = logBound(p, reading)
+        val ok = try {
+            withTimeout(transcriptFollowBoundMs) {
+                h.followTranscript(reading, transcriptCursor, transcriptScript, 120) { r ->
+                    withContext(transcriptApplyDispatcher) {
+                        ensureActive()
+                        settleHermesResume(paneId)
+                        // Switched away: end this stream now rather than let it run on for minutes.
+                        if (herdr !== h || paneVisit != visit || transcriptPane != paneId ||
+                            (screen as? Screen.Agent)?.paneId != paneId ||
+                            !logBoundCurrent(paneId, bound))
+                            throw kotlinx.coroutines.CancellationException("switched agents or sessions")
+                        got = true
+                        applyTranscript(paneId, r, bound)
+                    }
                 }
             }
-        }.isSuccess
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The session changed, or the bound fired. Leaving the screen still cancels the caller.
+            if (e is TimeoutCancellationException || e.message == "switched agents or sessions") false
+            else throw e
+        } catch (_: Exception) {
+            false
+        }
         // A stream that ended at once without any read didn't work here; poll instead.
-        return ok && (got || System.currentTimeMillis() - started > 5_000)
+        return ok && (got || transcriptClock() - started > 5_000)
     }
 
-    private fun applyTranscript(paneId: String, r: com.billmongan.herdrdroid.transcript.TranscriptRead) {
+    private fun applyTranscript(paneId: String, r: com.billmongan.herdrdroid.transcript.TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
         // 2.2.0: the log answered for this visit (with its chat or with none), so the view may settle.
         if ((screen as? Screen.Agent)?.paneId == paneId) transcriptAnsweredVisit = paneVisit
         if (!r.ok) {
             // Why the chat view stays off is worth a line in the diagnostics (1.4.1).
-            if (transcriptItems.isEmpty()) com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: no chat view (${pane(paneId)?.agent}): ${r.why}")
-            if (transcriptItems.isEmpty()) transcriptState = TranscriptMode.OFF
+            if (transcriptItems.isEmpty()) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: no chat view (${pane(paneId)?.agent}): ${r.why}")
+                transcriptState = TranscriptMode.OFF
+                if (hermesRebindHold.containsKey(ck(paneId))) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: Hermes log unavailable during rebind (${r.why}); showing screen view")
+                    releaseHermesRebind(paneId, bound)
+                }
+            }
             // A kept cursor the reader can't use any more: read the whole log next time, keeping
             // what is shown until it arrives (1.2.9).
             else if (transcriptCursor.isNotEmpty()) {
@@ -3862,15 +4015,20 @@ class AppViewModel internal constructor(
         val liveKey = ck(paneId)
         if (r.live != null && liveSessions[liveKey] != r.live) liveSessions = liveSessions + (liveKey to r.live)
         transcriptState = TranscriptMode.ON
+        releaseHermesRebind(paneId, bound)
         if (chatShownVisit != paneVisit) {
             chatShownVisit = paneVisit
             com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: first log refresh in ${android.os.SystemClock.elapsedRealtime() - paneOpenedAt} ms")
         }
         // Keep the open chat current in memory, and on the phone every few seconds while it changes.
-        if (r.reset || r.items.isNotEmpty()) current?.id?.let { sid ->
+        if ((r.reset || r.items.isNotEmpty()) &&
+            !hermesResumeWait.containsKey(ck(paneId)) && !hermesRebindHold.containsKey(ck(paneId))
+        ) current?.id?.let { sid ->
             val c = openChatNow(paneId)
             transcriptCache[ck(paneId)] = c
-            if (System.currentTimeMillis() - (persistedAt["$sid|$paneId"] ?: 0L) > 4_000L) persistChat(sid, paneId, c)
+            if (System.currentTimeMillis() - (persistedAt["$sid|$paneId"] ?: 0L) > 4_000L) {
+                persistChat(sid, paneId, c)
+            }
         }
         lastSent?.let { (pid, text) ->
             val want = text.filterNot { it.isWhitespace() }.take(60)
@@ -4041,6 +4199,7 @@ class AppViewModel internal constructor(
      * input-line check.
      */
     fun stopPane(pane: Pane) {
+        if (refuseUnconfirmedSend(pane.id)) return
         val h = herdr
         val connection = h?.connectionIdentity
         if (h == null || connection == null || link != Link.CONNECTED || locked) {
@@ -4492,6 +4651,10 @@ class AppViewModel internal constructor(
                     bound: BoundSend? = null, delivered: () -> Unit = {}) {
         // 2.2.8: a bound message whose pane has another occupant already is never sent (see [BoundSend]).
         if (bound != null && !bound.occupant.sameCardOccupant(pane)) { occupantMovedDuringSend(bound); return }
+        if (refuseUnconfirmedSend(pane.id, text)) {
+            failed?.invoke(hermesUnconfirmedNote, false)
+            return
+        }
         // 2.2.7: never truncated. Text too long for one message goes as a checked .txt file.
         when (com.billmongan.herdrdroid.herdr.LongText.plan(text)) {
             is com.billmongan.herdrdroid.herdr.LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, delivered)
@@ -4669,6 +4832,13 @@ class AppViewModel internal constructor(
                 occupantMovedDuringSend(checkNotNull(bound))
                 return@act
             }
+            if (hermesUnconfirmed(pane.id)) {
+                pendingSends = pendingSends.filterNot { it.id == pendingId }
+                if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
+                keepUnconfirmedDraft(pane.id, text)
+                flash(hermesUnconfirmedNote)
+                return@act
+            }
             try {
                 val checked = openCodeRead
                 if (bound != null && h.backend == Backend.TUI) {
@@ -4784,6 +4954,7 @@ class AppViewModel internal constructor(
             cancelled = {
                 missing = if (pane(p.paneId) == null) missing + 1 else 0
                 when {
+                    hermesUnconfirmed(p.paneId) -> "hermes session unconfirmed"
                     pendingSends.none { it.id == p.id && it.waiting } -> "no longer waiting (cancelled, or the agent's log has it)"
                     current?.id != server -> "the computer changed"
                     p.hermesTarget?.let { original -> pane(p.paneId)?.let { !original.sameCardOccupant(it) } } == true -> "the pane changed"
@@ -4836,6 +5007,7 @@ class AppViewModel internal constructor(
                 }
             },
             send = {
+                if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
                 val h = herdr ?: throw IllegalStateException("not connected")
                 val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
                 val checked = openCodeRead
@@ -4872,7 +5044,12 @@ class AppViewModel internal constructor(
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
                 noteSendProblem(server, p.paneId, "Not sent to $agentName: ${outcome.why}, for 2 minutes. Tap Resend to send it anyway.")
             }
-            is com.billmongan.herdrdroid.herdr.HeldOutcome.Failed -> if (p.bound != null && outcome.error is BoundOccupantChanged) {
+            is com.billmongan.herdrdroid.herdr.HeldOutcome.Failed -> if (outcome.error is HermesSessionUnconfirmed) {
+                pendingSends = pendingSends.filterNot { it.id == p.id }
+                heldThen.remove(p.id)
+                keepUnconfirmedDraft(p.paneId, p.text)
+                flash(hermesUnconfirmedNote)
+            } else if (p.bound != null && outcome.error is BoundOccupantChanged) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
                 heldThen.remove(p.id)
                 occupantMovedDuringSend(p.bound)
@@ -4898,6 +5075,12 @@ class AppViewModel internal constructor(
                     heldThen.remove(p.id)
                     occupantMovedDuringSend(p.bound)
                 }
+                outcome.why == "hermes session unconfirmed" -> {
+                    pendingSends = pendingSends.filterNot { it.id == p.id }
+                    heldThen.remove(p.id)
+                    keepUnconfirmedDraft(p.paneId, p.text)
+                    flash(hermesUnconfirmedNote)
+                }
                 // The pane closed: reported in its own chat, and kept as not sent (from Grok's review).
                 else -> {
                     pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
@@ -4909,6 +5092,7 @@ class AppViewModel internal constructor(
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
+        if (refuseUnconfirmedSend(paneId)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
             h.sendKeys(paneId, *keys)
             readPane(paneId)
@@ -5109,6 +5293,7 @@ class AppViewModel internal constructor(
 
     /** Keys use the same verified terminal that supplied the displayed screen. */
     internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) {
+        if (refuseUnconfirmedSend(paneId)) return
         fun stillShowing(h: Herdr) = terminalFrameMatches(paneId, frame, h)
         if (frame == null || !stillShowing(frame.source.client)) {
             error = "Couldn't send the key: wait for a verified read of this terminal and try again."
@@ -5902,6 +6087,7 @@ class AppViewModel internal constructor(
     ): String? {
         val h = source.client
         fun ok() = allowed() && h.connectionIdentity === source.connection && promptLaneClear(source.server, source.pane.id)
+        if (source.server == current?.id && hermesUnconfirmed(source.pane.id)) return hermesUnconfirmedNote
         if (!ok()) return "this chat changed before the attachment went"
         // The message box's own attachment path: the file goes to ~/.herdrdroid/inbox there, its path in the message,
         // checked by size and SHA-256 first, so the message never points at a missing or partial capture.
@@ -6140,6 +6326,7 @@ class AppViewModel internal constructor(
         }
         val h = herdr ?: return held
         val connection = h.connectionIdentity ?: return held
+        if (hermesUnconfirmed(s.pane.id)) return held
         val server = s.server.id
         fun allowed() = noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
             link == Link.CONNECTED && promptLaneClear(server, s.pane.id)
@@ -6183,6 +6370,7 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun sendVoiceMessage(target: VoiceTarget, text: String, allowed: () -> Boolean): String {
+        if (hermesUnconfirmed(target.pane)) return hermesUnconfirmedNote
         fun allowedHere() = allowed() && voiceTarget() == target && promptLaneClear(target.server, target.pane)
         val refuse = "Not sent. Open the agent's chat and check that it is idle with no question, draft at the computer, or queued message."
         val h = target.client
@@ -7039,6 +7227,10 @@ class AppViewModel internal constructor(
         guard: com.billmongan.herdrdroid.herdr.CardGuard?, connection: Any, permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
         remembered: Boolean = true,
     ) {
+        if (server == current?.id && hermesUnconfirmed(paneId)) {
+            flash(hermesUnconfirmedNote)
+            throw HermesSessionUnconfirmed()
+        }
         try {
             h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
                 onShellFallback = { shellCheckFallback(server) })
@@ -7068,6 +7260,10 @@ class AppViewModel internal constructor(
         fun refuse(why: String) {
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${target?.pane?.id}: question pill ${index + 1} not moved: $why")
             flash("Not moved: $why. Refresh the question or open the terminal.")
+        }
+        if (target != null && hermesUnconfirmed(target.pane.id)) {
+            flash(hermesUnconfirmedNote)
+            return
         }
         if (target == null || !pills.tappable(target.pane.agent, shown)) { refuse("the question can't be moved from here"); return }
         val id = target.pane.id
@@ -7463,6 +7659,10 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null,
         delivered: () -> Unit,
     ) {
+        if (target != null && refuseUnconfirmedSend(target.pane.id, text)) {
+            feedback?.invoke(hermesUnconfirmedNote)
+            return
+        }
         if (prompt.guardedShortcutApproval) return
         if (prompt.hermesTypedClarify) {
             if (choice != null || text.isBlank() || text.any(Char::isISOControl)) return
@@ -7561,6 +7761,7 @@ class AppViewModel internal constructor(
     }
 
     fun answer(paneId: String, keys: String, pressEnter: Boolean, sent: () -> Unit = {}) {
+        if (refuseUnconfirmedSend(paneId, keys)) return
         act(paneId, "Couldn't answer", input = true) { h ->
             if (pressEnter) h.typeAndEnter(paneId, keys) else h.sendText(paneId, keys)
             sent()
@@ -8796,6 +8997,7 @@ class AppViewModel internal constructor(
     ): Boolean {
         val serverId = current?.id ?: return false
         if (text.isBlank()) return false
+        if (refuseUnconfirmedSend(paneId, text)) return false
         val now = pane(paneId)
         if (behindQuestion && (displayedServer != serverId || displayedPane == null ||
                 (displayedPane.terminalId.isNullOrBlank() && displayedPane.sessionId.isNullOrBlank()) ||
@@ -8819,6 +9021,7 @@ class AppViewModel internal constructor(
                     val p = pane(q.paneId)
                     if (p == null) continue
                     if (occupantChanged(q, p)) continue
+                    if (hermesUnconfirmed(p.id)) continue
                     if (q.hermesTarget?.sameCardOccupant(p) == false) continue
                     // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
                     val ready = p.status == Status.IDLE || p.status == Status.DONE ||
@@ -8840,6 +9043,12 @@ class AppViewModel internal constructor(
         if (q.inFlight() || q.serverId != current?.id) return
         if (q.mayHaveSent) { resendConfirm = q; return }
         val target = pane(q.paneId) ?: return
+        if (hermesUnconfirmed(target.id)) {
+            queued = queued.filterNot { it.id == q.id }
+            keepUnconfirmedDraft(target.id, q.text)
+            flash(hermesUnconfirmedNote)
+            return
+        }
         if (occupantChanged(q, target)) return
         if (q.hermesTarget?.sameCardOccupant(target) == false) {
             flash("Not sent: the Hermes pane changed. Cancel the queued message to remove it.")
@@ -9383,6 +9592,7 @@ class AppViewModel internal constructor(
 
     private fun applyWorkStatus() {
         panes = withBusy(rawWorkPanes, busyCounts)
+        dropExpiredHermesResumes()
         current?.let {
             trackDone(it.id, panes)
             serverPanes = serverPanes + (it.id to panes)
@@ -9584,30 +9794,47 @@ class AppViewModel internal constructor(
 
     // -- History and export -------------------------------------------------------------------------
 
-    /** The open pane's agent's past sessions in its folder, newest first. */
+    /** The open pane's agent's past sessions in its folder, newest first. Hermes history keeps ids that cannot be typed. */
     suspend fun pastSessions(paneId: String): Result<List<PastSession>> {
         val p = pane(paneId) ?: return Result.failure(IllegalStateException("That pane is gone."))
         val agent = p.agent ?: return Result.failure(IllegalStateException("No agent in this pane."))
         val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
         if (agent == "hermes") {
             val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
-            return hermesStoredSessions(p, target)
+            return hermesStoredSessions(p, target, strictSession = false, resumableOnly = false)
         }
         return runCatching { h.sessions(agent, p.cwd, transcriptScript) }
     }
 
-    private fun hermesSessionTargetCurrent(p: Pane, target: MenuTarget): Boolean =
+    /** Sessions the title-bar menu can resume. History uses [pastSessions] and keeps the rest. */
+    internal suspend fun resumableSessions(paneId: String): Result<List<PastSession>> {
+        val p = pane(paneId) ?: return Result.failure(IllegalStateException("That pane is gone."))
+        if (p.agent != "hermes") return pastSessions(paneId)
+        val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
+        return hermesStoredSessions(p, target, strictSession = false, resumableOnly = true)
+    }
+
+    /** Listing ignores a session id herdr reports during the read. A resume still requires the same session. */
+    private fun hermesSessionTargetCurrent(p: Pane, target: MenuTarget, strictSession: Boolean): Boolean =
         link == Link.CONNECTED && current?.id == target.server && herdr === target.h &&
             target.h.connectionIdentity === target.connection && pane(p.id)?.let {
-                it.sameCardOccupant(p) && it.cwd == p.cwd
+                (if (strictSession) it.sameCardOccupant(p) else it.sameListOccupant(p)) && it.cwd == p.cwd
             } == true
 
-    private suspend fun hermesStoredSessions(p: Pane, target: MenuTarget): Result<List<PastSession>> = try {
-        check(hermesSessionTargetCurrent(p, target)) { "The Hermes pane changed. Reopen Sessions." }
+    /** The same pane for a session list: everything [sameCardOccupant] checks except the session id. */
+    private fun Pane.sameListOccupant(other: Pane) = id == other.id && agent == other.agent &&
+        terminalId == other.terminalId && tabId == other.tabId &&
+        workspaceId == other.workspaceId && cwd == other.cwd
+
+    private suspend fun hermesStoredSessions(
+        p: Pane, target: MenuTarget, strictSession: Boolean, resumableOnly: Boolean,
+    ): Result<List<PastSession>> = try {
+        check(hermesSessionTargetCurrent(p, target, strictSession)) { "The Hermes pane changed. Reopen Sessions." }
         val list = target.h.sessions("hermes", p.cwd, transcriptScript, target.connection, timeoutSeconds = 8)
-        check(hermesSessionTargetCurrent(p, target)) { "The Hermes pane changed. Reopen Sessions." }
-        Result.success(list.filter { it.db != null &&
-            com.billmongan.herdrdroid.herdr.SessionControls.hermesId(it.ref) != null })
+        check(hermesSessionTargetCurrent(p, target, strictSession)) { "The Hermes pane changed. Reopen Sessions." }
+        val rows = if (resumableOnly) list.filter { it.db != null &&
+            com.billmongan.herdrdroid.herdr.SessionControls.hermesId(it.ref) != null } else list
+        Result.success(rows)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -9645,6 +9872,31 @@ class AppViewModel internal constructor(
     /** herdr's session id when the app started a new session or switched, until herdr reports another, by "server|pane". */
     private var sessionAsked by mutableStateOf<Map<String, Pair<String?, Long>>>(emptyMap())
 
+    private class HermesSessionUnconfirmed : Exception("hermes session unconfirmed")
+
+    /**
+     * An app /resume herdr has not confirmed. Bound to the occupant and connection the command was
+     * sent to, and to the agent session herdr reported then. [at] is [hermesResumeClock].
+     */
+    private data class HermesResumeWait(
+        val requestedId: String,
+        val reportedSession: String?,
+        val occupant: com.billmongan.herdrdroid.herdr.Occupant,
+        val connection: Any,
+        val at: Long,
+    )
+
+    /** How long that guess may stand in for herdr's own report. */
+    internal var hermesResumeWaitMs = 30_000L
+
+    /** Clock for the guess. Tests move it; the app uses the wall clock. */
+    internal var hermesResumeClock: () -> Long = { System.currentTimeMillis() }
+
+    private val hermesUnconfirmedNote = "Not sent: Hermes has not confirmed that session yet."
+
+    /** An app /resume whose id herdr has not reported yet, by "server|pane". */
+    private var hermesResumeWait by mutableStateOf<Map<String, HermesResumeWait>>(emptyMap())
+
     fun liveSession(paneId: String): com.billmongan.herdrdroid.transcript.LiveSession? = liveSessions[ck(paneId)]
 
     fun paneControlBusy(paneId: String): String? = paneControlBusy[ck(paneId)]
@@ -9665,12 +9917,19 @@ class AppViewModel internal constructor(
         return p.sessionId == was && System.currentTimeMillis() - at < 30 * 60_000L
     }
 
+    /** Why [paneId] cannot take a menu action, or null when it can. A missing pane has no reason, as before. */
+    private fun paneReady(paneId: String, what: String): Pair<Pane?, String?> {
+        val p = pane(paneId) ?: return null to null
+        if (link != Link.CONNECTED || herdr == null) return null to "$what: not connected."
+        if (p.status == Status.WORKING) return null to "${p.agentName} is working. $what once it's done."
+        if (p.status == Status.NEEDS_YOU) return null to "${p.agentName} is waiting for an answer. $what after that."
+        if (paneControlBusy[ck(paneId)] != null) return null to "$what: the last change is still being checked."
+        return p to null
+    }
+
     private fun paneIdle(paneId: String, what: String): Pane? {
-        val p = pane(paneId) ?: return null
-        if (link != Link.CONNECTED || herdr == null) { error = "$what: not connected."; return null }
-        if (p.status == Status.WORKING) { error = "${p.agentName} is working. $what once it's done."; return null }
-        if (p.status == Status.NEEDS_YOU) { error = "${p.agentName} is waiting for an answer. $what after that."; return null }
-        if (paneControlBusy[ck(paneId)] != null) { error = "$what: the last change is still being checked."; return null }
+        val (p, why) = paneReady(paneId, what)
+        if (p == null && why != null) error = why
         return p
     }
 
@@ -9696,6 +9955,7 @@ class AppViewModel internal constructor(
      */
     private suspend fun menuWrite(paneId: String, expected: com.billmongan.herdrdroid.herdr.Occupant, h: Herdr, connection: Any,
                                   server: String, input: MenuInput, check: ((String) -> String?)? = null): String? {
+        if (hermesUnconfirmed(paneId)) return "Hermes has not confirmed that session yet"
         fun allowed() = current?.id == server && herdr === h && h.connectionIdentity === connection &&
             link == Link.CONNECTED && promptLaneClear(server, paneId)
         var why: String? = null
@@ -9891,7 +10151,7 @@ class AppViewModel internal constructor(
             },
             sendEscape = { shown ->
                 val again = readPaneScreen(t.h, paneId, 60)
-                if (again != shown.visible) false else { t.h.sendKeys(paneId, "esc"); true }
+                if (again != shown.visible || hermesUnconfirmed(paneId)) false else { t.h.sendKeys(paneId, "esc"); true }
             },
             settle = { kotlinx.coroutines.delay(PANEL_SETTLE_MS) },
         )
@@ -9971,26 +10231,244 @@ class AppViewModel internal constructor(
         else spec.picker?.let { sessionCommand(paneId, p, "Session picker", it, onPicker) }
     }
 
-    /** Recheck the same native list before a title-bar choice may send /resume. */
-    internal suspend fun resumeHermesSession(paneId: String, selected: PastSession): Result<Unit> {
-        val p = paneIdle(paneId, "Switch sessions")
-            ?: return Result.failure(IllegalStateException("The Hermes pane isn't ready to switch sessions."))
+    /** Recheck the same native list before a title-bar choice may send /resume. The resumed id, once it was sent. */
+    internal suspend fun resumeHermesSession(paneId: String, selected: PastSession): Result<String> {
+        val (ready, why) = paneReady(paneId, "Switch sessions")
+        val p = ready ?: return Result.failure(IllegalStateException(why ?: "The Hermes pane isn't ready to switch sessions."))
         if (p.agent != "hermes") return Result.failure(IllegalStateException("The Hermes pane changed. Reopen Sessions."))
         val target = menuTarget(p) ?: return Result.failure(IllegalStateException("Not connected."))
         return controlling(paneId, "Switch sessions…") {
-            val rows = hermesStoredSessions(p, target).getOrElse { return@controlling Result.failure(it) }
+            val rows = hermesStoredSessions(p, target, strictSession = true, resumableOnly = true)
+                .getOrElse { return@controlling Result.failure(it) }
             val row = rows.singleOrNull { it.ref == selected.ref && it.db == selected.db }
-                ?: return@controlling Result.failure(IllegalStateException("That session is no longer available. The list has been refreshed."))
+                ?: return@controlling Result.failure(HermesSessionGone(
+                    "That session is no longer available. The list has been refreshed.", rows))
             val command = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent)?.resume(row)
                 ?: return@controlling Result.failure(IllegalStateException("Hermes can't resume that session by ID."))
             val refused = menuCommand(paneId, target, command)
             if (refused != null) return@controlling Result.failure(IllegalStateException("Couldn't switch sessions: $refused."))
+            val now = pane(paneId)
+            if (now == null || com.billmongan.herdrdroid.herdr.Occupant.of(now) != target.occupant) {
+                return@controlling Result.failure(IllegalStateException("Couldn't switch sessions: the pane changed before the resume could be followed."))
+            }
+            hermesResumeWait = hermesResumeWait + (ck(paneId) to HermesResumeWait(
+                row.ref, now.sessionId, target.occupant, target.connection, hermesResumeClock(),
+            ))
             viewModelScope.launch {
                 readPane(paneId)
                 rebindSoon(paneId)
             }
-            Result.success(Unit)
+            Result.success(row.ref)
         }
+    }
+
+    /**
+     * After the guess's clock runs out, sends stay off until a transcript for herdr's reported
+     * session has been applied on this same pane, seat, and connection. The open chat reads
+     * [hermesPendingSession] while drawing, so the clock is applied here instead of in that getter:
+     * one update drops the guess, hides its transcript, and arms the hold.
+     */
+    private data class HermesRebindHold(
+        val reportedSession: String?,
+        val seat: com.billmongan.herdrdroid.herdr.Occupant,
+        val connection: Any,
+    )
+
+    /** A log read's pane, seat, and connection, plus the session id it was aimed at. */
+    private data class LogBound(
+        val sessionId: String?,
+        val seat: com.billmongan.herdrdroid.herdr.Occupant,
+        val connection: Any?,
+    )
+
+    private var hermesRebindHold by mutableStateOf<Map<String, HermesRebindHold>>(emptyMap())
+
+    /** Same occupant apart from the session id and the folder. A working agent's folder moves on its own. */
+    private fun logSeat(p: Pane) =
+        com.billmongan.herdrdroid.herdr.Occupant.of(p).copy(cwd = "", sessionId = null)
+
+    private fun logBound(p: Pane, reading: Pane) =
+        LogBound(reading.sessionId, logSeat(p), herdr?.connectionIdentity)
+
+    /** The pane, seat, and connection captured when the read started are still the ones on screen. */
+    private fun logBoundCurrent(paneId: String, bound: LogBound): Boolean {
+        if (bound.connection == null || herdr?.connectionIdentity !== bound.connection) return false
+        val now = pane(paneId) ?: return false
+        if (logSeat(now) != bound.seat) return false
+        return now.agent != "hermes" || paneForLogRead(now).sessionId == bound.sessionId
+    }
+
+    /** True while herdr still reports the session the /resume was sent against. The clock is separate. */
+    private fun HermesResumeWait.matches(p: Pane): Boolean {
+        if (herdr?.connectionIdentity !== connection) return false
+        if (com.billmongan.herdrdroid.herdr.Occupant.of(p) != occupant) return false
+        return p.sessionId == reportedSession
+    }
+
+    private fun HermesResumeWait.expired(): Boolean = hermesResumeClock() - at >= hermesResumeWaitMs
+
+    private fun rearmHermesRebindHold(key: String, paneId: String, p: Pane?) {
+        hideExpiredHermesTranscript(paneId)
+        val conn = herdr?.connectionIdentity
+        hermesRebindHold = if (p != null && p.agent == "hermes" && conn != null) {
+            hermesRebindHold + (key to HermesRebindHold(p.sessionId, logSeat(p), conn))
+        } else {
+            hermesRebindHold - key
+        }
+    }
+
+    /**
+     * Apply a resume whose clock ran out or whose identity ceased to match: confirm cleanly when
+     * herdr now reports the requested session on the same seat and connection, otherwise hide the
+     * stale transcript and hold sends until a transcript read for the new identity lands.
+     */
+    private fun settleHermesResume(paneId: String) {
+        val key = ck(paneId)
+        val p = pane(paneId)
+        hermesRebindHold[key]?.let { hold ->
+            val same = p != null && p.agent == "hermes" && herdr?.connectionIdentity === hold.connection &&
+                logSeat(p) == hold.seat && p.sessionId == hold.reportedSession
+            if (!same) rearmHermesRebindHold(key, paneId, p)
+        }
+        val wait = hermesResumeWait[key] ?: return
+        if (p == null) {
+            hermesResumeWait = hermesResumeWait - key
+            rearmHermesRebindHold(key, paneId, null)
+            return
+        }
+        if (wait.matches(p) && !wait.expired()) return
+        val confirmed = p.agent == "hermes" && p.sessionId == wait.requestedId &&
+            herdr?.connectionIdentity === wait.connection &&
+            logSeat(p) == wait.occupant.copy(cwd = "", sessionId = null)
+        hermesResumeWait = hermesResumeWait - key
+        if (confirmed) {
+            hermesRebindHold = hermesRebindHold - key
+        } else {
+            rearmHermesRebindHold(key, paneId, p)
+        }
+    }
+
+    /** The expired guess's chat is not herdr's session. Hide it, including the copy kept for this pane. */
+    private fun hideExpiredHermesTranscript(paneId: String) {
+        transcriptCache.remove(ck(paneId))
+        current?.id?.let { clearPersistedChat(it, paneId, questions = false) }
+        liveSessions = liveSessions - ck(paneId)
+        if (transcriptPane != paneId) return
+        blankTranscript(paneId)
+    }
+
+    private fun blankTranscript(paneId: String) {
+        transcriptCursor = ""
+        transcriptItems = emptyList()
+        transcriptTimes = emptyMap()
+        transcriptLogTimes = emptyMap()
+        transcriptSeen = emptyMap()
+        transcriptShown = emptyMap()
+        transcriptMore = false
+        transcriptTitle = null
+        transcriptStart = -1L
+        transcriptFile = null
+        transcriptAnsweredVisit = -1L
+        transcriptWaitReads = 0
+        transcriptSlowReads = 0
+        transcriptGaveUp = false
+        transcriptState = if (hasTranscriptReader(paneId)) TranscriptMode.UNKNOWN else TranscriptMode.OFF
+    }
+
+    /** Pane-list updates expire a guess whose clock ran out and drop one whose pane is gone. */
+    private fun dropExpiredHermesResumes() {
+        if (hermesResumeWait.isEmpty() && hermesRebindHold.isEmpty()) return
+        val prefix = "${current?.id}|"
+        val keys = (hermesResumeWait.keys + hermesRebindHold.keys).toSet()
+        for (key in keys) {
+            if (!key.startsWith(prefix)) {
+                hermesResumeWait = hermesResumeWait - key
+                hermesRebindHold = hermesRebindHold - key
+                transcriptCache.remove(key)
+                if ('|' in key) clearPersistedChat(key.substringBefore('|'), key.substringAfter('|'), questions = false)
+                liveSessions = liveSessions - key
+                continue
+            }
+            val open = panes.firstOrNull { ck(it.id) == key }
+            if (open == null) {
+                val id = key.removePrefix(prefix)
+                hermesResumeWait = hermesResumeWait - key
+                hermesRebindHold = hermesRebindHold - key
+                hideExpiredHermesTranscript(id)
+            } else settleHermesResume(open.id)
+        }
+    }
+
+    /** A read of herdr's session, on the seat and connection the hold was armed for, ends the hold. */
+    private fun releaseHermesRebind(paneId: String, bound: LogBound) {
+        val key = ck(paneId)
+        val hold = hermesRebindHold[key] ?: return
+        val p = pane(paneId) ?: return
+        if (bound.sessionId != hold.reportedSession || p.sessionId != hold.reportedSession) return
+        if (logSeat(p) != bound.seat || logSeat(p) != hold.seat) return
+        if (herdr?.connectionIdentity !== bound.connection || herdr?.connectionIdentity !== hold.connection) return
+        hermesRebindHold = hermesRebindHold - key
+    }
+
+    /**
+     * The session the Hermes mark and the open chat follow after an app /resume, or null to use
+     * herdr's report. Null once herdr names another session, or the pane or connection is replaced.
+     * The clock does not change this by itself: [settleHermesResume] drops the guess and the
+     * transcript together. Does not write state: the open chat reads it while drawing.
+     */
+    internal fun hermesPendingSession(paneId: String): String? {
+        val p = pane(paneId) ?: return null
+        val wait = hermesResumeWait[ck(paneId)] ?: return null
+        if (!wait.matches(p)) return null
+        return wait.requestedId
+    }
+
+    /**
+     * Nothing may be typed into this pane: the open chat is still the unconfirmed resume, or that
+     * resume just expired and herdr's session has not been read back yet. Writes the expiry
+     * transition, so the open chat must not call it while drawing.
+     */
+    internal fun hermesUnconfirmed(paneId: String): Boolean {
+        settleHermesResume(paneId)
+        val p = pane(paneId) ?: return false
+        if (p.agent != "hermes") return false
+        val shown = hermesPendingSession(paneId)
+        if (shown != null && shown != p.sessionId) return true
+        return hermesRebindHold.containsKey(ck(paneId))
+    }
+
+    /** Put [text] back in the message box. A refused send must not stay queued to go out later. */
+    private fun keepUnconfirmedDraft(paneId: String, text: String) {
+        if (text.isBlank()) return
+        val key = draftKey(current?.id.orEmpty(), paneId)
+        if (draftsInFlight[key] == text) draftsInFlight.remove(key)
+        val draft = composerDraft(paneId)
+        if (draft == text || draft.lineSequence().any { it == text }) return
+        setComposerDraft(paneId, if (draft.isBlank()) text else draft.trimEnd() + "\n" + text)
+    }
+
+    /** True when the send was refused because the open chat and the pane disagree. */
+    private fun refuseUnconfirmedSend(paneId: String, text: String? = null): Boolean {
+        if (!hermesUnconfirmed(paneId)) return false
+        if (text != null) keepUnconfirmedDraft(paneId, text)
+        flash(hermesUnconfirmedNote)
+        return true
+    }
+
+    /** Drop a resume guess that no longer matches the pane herdr is reporting, and expire one whose clock ran out. */
+    internal fun noteHermesResumeReported(paneId: String) {
+        val open = (hermesResumeWait.keys + hermesRebindHold.keys)
+            .mapNotNull { key -> panes.firstOrNull { ck(it.id) == key }?.id }
+            .toSet()
+        (open + paneId).forEach { settleHermesResume(it) }
+    }
+
+    /** The pane the log reader follows. After an app /resume, that is the resumed session until the guess ends. */
+    internal fun paneForLogRead(p: Pane): Pane {
+        if (p.agent != "hermes") return p
+        val shown = hermesPendingSession(p.id) ?: return p
+        if (shown == p.sessionId) return p
+        return p.copy(sessionId = shown)
     }
 
     /** Opens the agent's own session picker (2.2.0); [onSent] starts reading it as a menu. */
@@ -10161,6 +10639,7 @@ class AppViewModel internal constructor(
 
     /** The message box sends [text]: it leaves the box now, and its draft ends once delivered. */
     fun sendFromComposer(pane: Pane, text: String) {
+        if (refuseUnconfirmedSend(pane.id, text)) return
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, pane.id)
         composerDrafts.remove(key)
@@ -10337,6 +10816,9 @@ internal const val QUEUED_OCCUPANT_CHANGED = "Not sent: another agent or session
 
 /** 2.2.8: a held bound message's last look before the write found another occupant; nothing was typed. */
 internal class BoundOccupantChanged : Exception("the pane changed")
+
+/** The session tapped in the Hermes menu is gone. [rows] is the list just read, so the dialog can show it without another read. */
+internal class HermesSessionGone(message: String, val rows: List<PastSession>) : IllegalStateException(message)
 
 /** 2.2.8: why a bound send that failed after its write began is kept, not sent again by itself. */
 internal const val MAY_HAVE_SENT = "it may have reached the agent; check the agent before sending it again"

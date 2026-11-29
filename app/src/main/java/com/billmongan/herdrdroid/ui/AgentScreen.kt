@@ -75,7 +75,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -240,23 +239,35 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     // The agent's own session log, every 1.5 seconds, where there is one to read. When there
     // isn't, the screen view below is used and the log is looked for again every 15 seconds.
-    LaunchedEffect(paneId, pane?.sessionId.takeIf { isHermes }) {
+    // After an app /resume, follow that session until herdr reports another, the pane changes, or the
+    // wait ends. The wait ending clears this chat and blocks sends until herdr's session is read back.
+    val hermesFollow = if (isHermes) vm.hermesPendingSession(paneId) ?: pane?.sessionId else null
+    LaunchedEffect(paneId, hermesFollow) {
         vm.resetTranscript(paneId)
         var tick = 0
         var streamFailures = 0
-        while (true) {
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false) {
+            val followStarted = vm.transcriptClock()
+            var followed = false
             if (!liveNow && vm.inFront && vm.hasTranscriptReader(paneId)) {
                 // Once the log is found, stream it (replies show within about a third of a
                 // second); if streaming doesn't work here, poll every 1.5 seconds instead.
+                // A follow that returns at once waits out the same gap, so a dead stream cannot spin.
                 if (vm.transcriptState == TranscriptMode.ON && streamFailures < 3) {
-                    if (vm.followTranscript(paneId)) { streamFailures = 0; continue } else streamFailures++
+                    followed = vm.followTranscript(paneId)
+                    if (followed) streamFailures = 0 else streamFailures++
                 }
                 // 2.2.2: and at once while the view waits for this visit's answer (an agent that started mid-visit).
-                if (vm.transcriptState != TranscriptMode.OFF || tick % 10 == 0 || !vm.screenViewReady(paneId)) vm.readTranscript(paneId)
+                if (!followed && (vm.transcriptState != TranscriptMode.OFF || tick % 10 == 0 || !vm.screenViewReady(paneId)))
+                    vm.readTranscript(paneId)
             }
             tick++
-            kotlinx.coroutines.delay(1_500)
+            val ran = vm.transcriptClock() - followStarted
+            kotlinx.coroutines.delay(if (followed && ran >= 1_500L) 0 else 1_500L)
         }
+    }
+    LaunchedEffect(pane?.sessionId, vm.liveSession(paneId)?.sid) {
+        if (isHermes) vm.noteHermesResumeReported(paneId)
     }
     // Questions can arrive in a working pane before its status flips to Needs you. Use the same
     // ordered screen read (and its independent SSH channel), not a second probe or the chat log.
@@ -1257,67 +1268,53 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.setThinking(paneId, it) }, onDismiss = { choosingThinking = false })
     }
     if (choosingSession && pane != null) com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane.agent)?.let { spec ->
-        var sessions by remember(paneId) { mutableStateOf<List<com.billmongan.herdrdroid.herdr.PastSession>?>(null) }
-        var problem by remember(paneId) { mutableStateOf<String?>(null) }
-        var pickProblem by remember(paneId) { mutableStateOf<String?>(null) }
-        var picking by remember(paneId) { mutableStateOf(false) }
+        val identity = SessionMenuIdentity(vm.current?.id, paneId, pane.terminalId, pane.cwd, spec.agent)
+        val menu = rememberSessionMenu(identity)
         val sessionScope = androidx.compose.runtime.rememberCoroutineScope()
-        val isHermesPicker = spec.agent == "hermes"
-        var listSequence by remember(paneId) { mutableLongStateOf(0L) }
-        suspend fun refreshSessions() {
-            val attempt = ++listSequence
-            val result = vm.pastSessions(paneId)
-            if (attempt != listSequence) return
-            result.onSuccess {
-                sessions = it
-                problem = null
-            }.onFailure {
-                sessions = null
-                problem = it.message ?: "The sessions couldn't be read."
-            }
-        }
-        LaunchedEffect(vm.current?.id, paneId, pane.terminalId, pane.cwd, vm.inFront, vm.link) {
+        val hermesMenu = identity.agent == "hermes"
+        LaunchedEffect(identity, vm.inFront, vm.link) {
             if (!vm.inFront || vm.link != Link.CONNECTED) {
-                sessions = null
+                menu.sessions = null
                 return@LaunchedEffect
             }
-            do {
-                if (!picking) refreshSessions()
-                if (isHermesPicker) kotlinx.coroutines.delay(5_000)
-            } while (isHermesPicker)
+            pollSessionList(keepPolling = hermesMenu, picking = { menu.picking }) {
+                menu.refresh { vm.resumableSessions(paneId) }
+            }
         }
         val liveNow = vm.liveSession(paneId)
+        val pendingNow = if (hermesMenu) vm.hermesPendingSession(paneId) else null
         val byId = spec.resumeById != null
         SessionsDialog(
-            pane.agentName, sessions, pickProblem ?: problem,
-            isCurrent = { s -> liveNow?.isSession(s.ref, s.db) ?: if (isHermesPicker) s.ref == pane.sessionId else s == sessions?.firstOrNull() },
+            pane.agentName, menu.sessions, menu.pickProblem ?: menu.problem,
+            isCurrent = { s ->
+                if (pendingNow != null) s.ref == pendingNow
+                else liveNow?.isSession(s.ref, s.db) ?: if (hermesMenu) s.ref == pane.sessionId else s == menu.sessions?.firstOrNull()
+            },
             canSwitch = byId || spec.picker != null,
             switchNote = if (byId) "Tap a session to switch with ${spec.resumeById} <id>."
                 else if (spec.picker != null) "Tapping a session opens ${pane.agentName}'s own picker (${spec.picker}); choose it there."
                 else "${pane.agentName} switches sessions only at the computer.",
             herdrOutOfDate = vm.herdrOutOfDate(paneId),
-            idle = !picking && (status == Status.IDLE || status == Status.DONE),
+            idle = !menu.picking && (status == Status.IDLE || status == Status.DONE),
+            checking = menu.picking,
             onNew = { vm.newSession(paneId) },
             onPick = { s ->
-                if (isHermesPicker && !picking) {
-                    picking = true
-                    listSequence++
-                    pickProblem = null
+                if (hermesMenu && !menu.picking) {
+                    menu.beginPick()
                     sessionScope.launch {
                         try {
-                            vm.resumeHermesSession(paneId, s).onSuccess { choosingSession = false }.onFailure {
-                                pickProblem = it.message ?: "That session couldn't be opened."
-                                refreshSessions()
+                            vm.resumeHermesSession(paneId, s).onSuccess { choosingSession = false }.onFailure { err ->
+                                if (!menu.takeFailure(err)) menu.refresh(clearPick = false) { vm.resumableSessions(paneId) }
                             }
                         } finally {
-                            picking = false
+                            menu.endPick()
                         }
                     }
-                } else if (!isHermesPicker) vm.resumeSession(paneId, s) { pickerWhat = "session"; readingPicker = true }
+                } else if (!hermesMenu) vm.resumeSession(paneId, s) { pickerWhat = "session"; readingPicker = true }
             },
             onPicker = spec.picker?.takeIf { byId }?.let { { vm.openSessionPicker(paneId) { pickerWhat = "session"; readingPicker = true } } },
-            dismissOnPick = !isHermesPicker,
-            onGateway = if (isHermesPicker) ({
+            dismissOnPick = !hermesMenu,
+            onGateway = if (hermesMenu) ({
                 choosingSession = false
                 hermesLive = true
                 vm.hermesChat()?.showPicker()
