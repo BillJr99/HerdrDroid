@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -24,6 +25,9 @@ class BoardInstallerTest(unittest.TestCase):
         self.settings = self.home / "plugin-settings"
         self.commands = []
         self.registered = [[], []]
+        self.entry = None
+        self.fail_at = None
+        self.replacement = "/srv/fake-herdr/plugins/replacement"
         self.available = True
         self.version = "herdr 0.9.5"
         self.bundle = {
@@ -39,22 +43,44 @@ class BoardInstallerTest(unittest.TestCase):
         self.enterContext(patch.dict(setup.os.environ, {"HERDR_BIN_PATH": "herdr"}))
         self.enterContext(patch.object(setup, "run", side_effect=self.command))
 
-    def command(self, *args):
+    def command(self, *args, **options):
         self.commands.append(args)
         verb = args[1:]
         if verb == ("--version",):
             return self.version
         if verb == ("plugin", "list", "--json"):
-            return json.dumps({"result": {"plugins": self.registered.pop(0)}})
+            entries = self.registered.pop(0) if self.registered else ([self.entry] if self.entry else [])
+            return json.dumps({"result": {"plugins": entries}})
         if verb == ("plugin", "config-dir", setup.PLUGIN_ID):
             self.settings.mkdir(exist_ok=True)
             return str(self.settings)
         if verb[:3] == ("plugin", "link", "--enabled"):
             self.assertEqual(tuple(self.target.joinpath(name).read_text() for name in setup.FILES), setup.FILES)
             self.assertRegex((self.target / setup.SETUP_NONCE_FILE).read_text(), r"^[0-9a-f]{32}\n$")
+            self.entry = {"plugin_id": setup.PLUGIN_ID, "enabled": True, "plugin_root": str(self.target)}
+            if self.fail_at == "link":
+                raise subprocess.CalledProcessError(1, args)
             return ""
         if verb == ("plugin", "action", "invoke", "initialize", "--plugin", setup.PLUGIN_ID):
+            if self.fail_at == "replacement":
+                self.entry["plugin_root"] = self.replacement
+            if self.fail_at in {"initialize", "replacement", "disable"}:
+                raise subprocess.CalledProcessError(1, args)
             return ""
+        if verb == ("plugin", "unlink", setup.PLUGIN_ID):
+            if self.fail_at == "disable":
+                raise subprocess.CalledProcessError(1, args)
+            self.entry = None
+            return ""
+        if verb == ("plugin", "disable", setup.PLUGIN_ID):
+            self.entry["enabled"] = False
+            return ""
+        if args[-1] == "locate":
+            if self.fail_at == "verify":
+                raise subprocess.CalledProcessError(2, args)
+            return json.dumps({"ok": True, "plugin_root": str(self.target), "store": str(self.home / "board-state")})
+        if args[-1] == "info":
+            return json.dumps({"ok": True, "interface_version": 1, "store_id": "1" * 32})
         self.fail(f"Unexpected fake command: {verb}")
 
     def install(self):
@@ -64,10 +90,9 @@ class BoardInstallerTest(unittest.TestCase):
 
     def test_copies_verified_files_and_invokes_native_initialization(self):
         self.assertEqual(self.install(), {"ok": True, "root": str(self.target)})
-        self.assertEqual(self.commands[-2:], [
-            ("herdr", "plugin", "link", "--enabled", str(self.target)),
-            ("herdr", "plugin", "action", "invoke", "initialize", "--plugin", setup.PLUGIN_ID),
-        ])
+        self.assertIn(("herdr", "plugin", "link", "--enabled", str(self.target)), self.commands)
+        self.assertIn(("herdr", "plugin", "action", "invoke", "initialize", "--plugin", setup.PLUGIN_ID), self.commands)
+        self.assertEqual([command[-1] for command in self.commands[-3:-1]], ["locate", "info"])
 
     def test_refuses_a_disabled_registration_before_resolving_settings(self):
         self.registered[0] = [{"plugin_id": setup.PLUGIN_ID, "enabled": False}]
@@ -107,5 +132,46 @@ class BoardInstallerTest(unittest.TestCase):
     def test_rechecks_registration_before_linking(self):
         self.registered[1] = [{"plugin_id": setup.PLUGIN_ID, "enabled": False}]
         self.assertEqual(self.install()["step"], "linking")
-        self.assertTrue(self.target.is_dir())
+        self.assertFalse(self.target.exists())
         self.assertFalse(any("link" in command for command in self.commands))
+
+    def test_upload_failure_moves_only_its_stage(self):
+        def fail(stage, files, nonce):
+            (stage / "first-file").write_text("incomplete")
+            raise OSError("sample failure")
+
+        with patch.object(setup, "write_bundle", side_effect=fail):
+            reply = self.install()
+        self.assertEqual(reply["step"], "uploading")
+        self.assertIn("scratch folder", reply["rollback"])
+        self.assertFalse(self.target.exists())
+        staged = list((self.target.parent / "setup-scratch").glob("*/first-file"))
+        self.assertEqual([p.read_text() for p in staged], ["incomplete"])
+
+    def test_link_action_and_readiness_failures_unlink_and_permit_retry(self):
+        for failure, step in [("link", "linking"), ("initialize", "initializing"), ("verify", "verifying")]:
+            with self.subTest(failure=failure):
+                self.fail_at = failure
+                with patch.object(setup.time, "sleep"):
+                    reply = self.install()
+                self.assertEqual(reply["step"], step)
+                self.assertIn("Removed the setup registration", reply["rollback"])
+                self.assertIsNone(self.entry)
+                self.assertFalse(self.target.exists())
+        self.fail_at = None
+        self.assertTrue(self.install()["ok"])
+
+    def test_rollback_never_unlinks_a_replacement_registration(self):
+        self.fail_at = "replacement"
+        reply = self.install()
+        self.assertEqual(reply["step"], "initializing")
+        self.assertEqual(self.entry["plugin_root"], self.replacement)
+        self.assertFalse(any("unlink" in command or "disable" in command for command in self.commands))
+        self.assertFalse(self.target.exists())
+
+    def test_unlink_refusal_disables_only_the_owned_registration(self):
+        self.fail_at = "disable"
+        reply = self.install()
+        self.assertIn("Disabled the setup registration", reply["rollback"])
+        self.assertFalse(self.entry["enabled"])
+        self.assertFalse(self.target.exists())

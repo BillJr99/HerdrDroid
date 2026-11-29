@@ -15,5 +15,8 @@ checks that directory before it initializes the new board. It refuses existing d
 unless it can verify that the same setup already began initializing that store.
 The app verifies the store with the plugin's `locate` and `info` commands.
 
-A refusal after linking can leave the plugin registered and its files in place.
-If setup stops, use the reported step to inspect the server before trying again.
+If setup stops, it reports the failed step and the cleanup result. Setup moves its
+own files to a scratch folder and checks ownership before unlinking a registration.
+If unlink fails and ownership still matches, setup tries to disable that registration.
+Herdr settings and board data are preserved. If setup could not finish cleanup, or
+initialization left board data behind, review it on the server before retrying.
