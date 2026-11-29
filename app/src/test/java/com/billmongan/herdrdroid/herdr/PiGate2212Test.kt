@@ -136,11 +136,13 @@ class PiGate2212Test {
 
     @Test fun aTopRuleOffTheScreenStillReadsTheOptions() {
         val rows = screen("approval-134").lines()
-        val top = rows.indexOfLast { it.startsWith("─") && rows.indexOf(it) < rows.indexOfFirst { r -> r.contains("→ Yes") } }
-        val cut = rows.drop(rows.indexOfFirst { it.contains("→ Yes") } - 1).joinToString("\n")
-        assertTrue(top >= 0)
+        val yes = rows.indexOfFirst { it.contains("→ Yes") }
+        val rule = (yes downTo 0).first { rows[it].startsWith("─") }
+        val cut = rows.drop(rule + 1).joinToString("\n")
         val p = checkNotNull(activePiQuestion(cut, null))
         assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+        assertTrue(shown(p), "Run this shell command?" in shown(p))
+        assertTrue(shown(p), "demo-send.py" in shown(p))
     }
 
     @Test fun aTrailingCountdownIsNotPartOfTheQuestion() {

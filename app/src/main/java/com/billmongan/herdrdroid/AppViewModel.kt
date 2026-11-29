@@ -6498,8 +6498,7 @@ class AppViewModel internal constructor(
         val text = (if (isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease) raw
             else com.billmongan.herdrdroid.herdr.stripAnsi(raw)).takeUnless { it.isBlank() } ?: return null
         if (!isCurrent(h) || guardedChoice && !foreground) return null
-        val live = if (pane.agent == "pi" && h.backend == Backend.TUI &&
-            (pane.status == Status.WORKING || currentPane.status == Status.WORKING)) activePiQuestion(text, versionOf(pane.id))
+        val live = if (pane.agent == "pi" && h.backend == Backend.TUI) activePiQuestion(text, versionOf(pane.id))
         else if (shown.recoveredClaudeAsk) {
             val blocked = currentPane.status == Status.NEEDS_YOU
             val recovered = recoverClaudeAsk(h, raw, blocked) ?: return null
