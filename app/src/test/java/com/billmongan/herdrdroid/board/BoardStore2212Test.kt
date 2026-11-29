@@ -394,8 +394,7 @@ class BoardStore2212Test {
                 BoardCommand.Changes -> JSONObject().put("ok", true).put("rev", liveRev).put("unchanged", true)
                 BoardCommand.Note -> {
                     assertEquals(note, request.getString("mutation_id"))
-                    if (frozen) JSONObject().put("ok", false).put("error", JSONObject()
-                        .put("code", "frozen").put("message", "The Board is frozen."))
+                    if (frozen) frozenWriteReply()
                     else accepted(card("Original", liveRev))
                 }
                 BoardCommand.Create -> {
@@ -422,6 +421,51 @@ class BoardStore2212Test {
         assertTrue(restored.state.value.getValue("one").edits.isEmpty())
         assertFalse(restored.replayDueAfterWatch("one", now = 55_000, lastAttemptAt = 25_000))
     }
+
+    @Test fun frozenReplayPreservesAnAttemptedNoteAndTheLaterUpdatesOriginalRevision() = runBlocking {
+        var disk: String? = null
+        val store = BoardStore(save = { disk = it })
+        store.connected("one", "store-one")
+        val original = BoardCard(card("Original", oldRev).put("incarnation", "original-card"))
+        val note = store.queueNote("one", original, "Queued note")
+        assertTrue(runCatching {
+            store.flush("one", BoardEndpoint { command, request ->
+                assertEquals(BoardCommand.Note, command)
+                assertEquals(note, request.getString("mutation_id"))
+                error("Connection lost before the note receipt")
+            })
+        }.isFailure)
+        val update = store.queueUpdate("one", original, JSONObject().put("title", "Queued update"))
+        val frozen = mutableListOf<BoardCommand>()
+        store.flush("one", BoardEndpoint { command, request ->
+            frozen += command
+            assertEquals(note, request.getString("mutation_id"))
+            frozenWriteReply()
+        })
+        assertEquals(listOf(BoardCommand.Note), frozen)
+
+        val restored = BoardStore(load = { disk })
+        val queued = restored.state.value.getValue("one").edits
+        assertEquals(listOf(note, update), queued.map(BoardEdit::token))
+        assertTrue(queued.first().attempted)
+        assertTrue(queued.all { it.issue == null && !it.conflict })
+        val replay = mutableListOf<BoardCommand>()
+        restored.flush("one", BoardEndpoint { command, request ->
+            replay += command
+            assertEquals("original-card", request.getString("incarnation"))
+            if (command == BoardCommand.Note) assertEquals(note, request.getString("mutation_id"))
+            else {
+                assertEquals(update, request.getString("mutation_id"))
+                assertEquals(oldRev, request.getString("base_rev"))
+            }
+            accepted(card("Saved", liveRev).put("incarnation", "original-card"))
+        })
+        assertEquals(listOf(BoardCommand.Note, BoardCommand.Update), replay)
+        assertTrue(restored.state.value.getValue("one").edits.isEmpty())
+    }
+
+    private fun frozenWriteReply() =
+        JSONObject(checkNotNull(javaClass.getResource("/board/protocol/frozen-write.json")).readText())
 
     private fun accepted(card: JSONObject) = JSONObject().put("ok", true).put("rev", liveRev).put("card", card)
 
