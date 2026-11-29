@@ -197,7 +197,7 @@ class QuestionFormatTest {
 ────────────────────────────────────────────────────────────────────────────────────────────
 ←  ☐ Close 537  ☐ Stop hook  ☐ Revise 329  ☐ Markup line  ✔ Submit  →
 
-Close residue 537 (the duplicate stop hook entry)? Both differences were repaired in the
+Close listing 537 (the duplicate stop hook entry)? Both differences were repaired in the
 working copy, so closing it only updates the tracker.
 
 ❯ 1. Close it
@@ -217,11 +217,11 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
         assertEquals(listOf(true, false, false, false, false), parts.tabs.map { it.current })
         assertTrue(parts.tabs.last().submit)
         assertEquals("Question 1 of 4", parts.step)
-        assertEquals("Close residue 537 (the duplicate stop hook entry)?", parts.heading)
+        assertEquals("Close listing 537 (the duplicate stop hook entry)?", parts.heading)
         assertEquals(listOf("Both differences were repaired in the working copy, so closing it only updates the tracker."), parts.details)
         assertNull(parts.command)
         // The text used for notifications has no tab bar in it.
-        assertEquals("Close residue 537 (the duplicate stop hook entry)? Both differences were repaired in the working copy, so closing it only updates the tracker.", p.question)
+        assertEquals("Close listing 537 (the duplicate stop hook entry)? Both differences were repaired in the working copy, so closing it only updates the tracker.", p.question)
         clean(parts)
     }
 
@@ -246,7 +246,7 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
 
 Review your answers
 
- ● Close residue 537?
+ ● Close listing 537?
    → Close it
  ● Which markup line should stay?
    → The first
@@ -261,14 +261,14 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
         val parts = detectPrompt(review, blocked = false)!!.shownParts()
         assertEquals("Review and submit (4 questions)", parts.step)
         assertEquals("Ready to submit your answers?", parts.heading)
-        assertEquals(listOf("Review your answers", "Close residue 537?: Close it", "Which markup line should stay?: The first"), parts.details)
+        assertEquals(listOf("Review your answers", "Close listing 537?: Close it", "Which markup line should stay?: The first"), parts.details)
         clean(parts)
     }
 
     @Test fun barMergedIntoTheTextAsBillSawIt() {
-        val parts = questionParts(listOf(QLine("← ☐ Close 537 ☐ Stop hook ☐ Revise 329 ☐ Markup line ✔ Submit → Close residue 537 (...)? Both differences were repaired.")))
+        val parts = questionParts(listOf(QLine("← ☐ Close 537 ☐ Stop hook ☐ Revise 329 ☐ Markup line ✔ Submit → Close listing 537 (...)? Both differences were repaired.")))
         assertEquals(5, parts.tabs.size)
-        assertEquals("Close residue 537 (...)?", parts.heading)
+        assertEquals("Close listing 537 (...)?", parts.heading)
         assertEquals(listOf("Both differences were repaired."), parts.details)
         clean(parts)
     }

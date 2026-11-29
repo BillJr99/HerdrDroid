@@ -245,7 +245,7 @@ class ReflowTest {
         val screen = listOf(
             "─".repeat(133),
             " ☤ Hermes",
-            "Acknowledged. The Asana-to-Kanban sync now treats queued pane notifications as accepted for delivery.",
+            "Acknowledged. The Tasks-to-Boards sync now treats queued pane notifications as accepted for delivery.",
             "─".repeat(133),
             "",
             "─ 7.2s · 6:33 PM",

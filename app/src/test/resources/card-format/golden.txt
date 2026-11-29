@@ -185,7 +185,7 @@ OPTION Yes
 OPTION Yes, and don't ask again for mkdir commands in /tmp/t
 OPTION No, and tell Claude what to do differently ~ (esc)~
 ##### claude/captured-2026-11-13/multi-question.txt
-HEADLINE Close residue 537 (the duplicate stop hook entry)?
+HEADLINE Close listing 537 (the duplicate stop hook entry)?
 PROSE Both differences were repaired in the working copy, so closing it only updates the tracker.
 OPTION Close it
   NOTE Mark 537 resolved now.

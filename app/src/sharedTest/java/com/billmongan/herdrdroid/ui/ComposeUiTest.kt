@@ -646,17 +646,17 @@ class ComposeUiTest {
 
     /** 1.2.9: Claude's tab bar becomes "Question 1 of 4" and chips; a command gets its own block. */
     @Test fun multiQuestionStepsAndCommandBlock() {
-        val p = Prompt("Close residue 537? Both were repaired.", listOf(Choice("Close it", "1", false), Choice("Keep it", "2", false)), selected = "1",
+        val p = Prompt("Close listing 537? Both were repaired.", listOf(Choice("Close it", "1", false), Choice("Keep it", "2", false)), selected = "1",
             parts = com.billmongan.herdrdroid.herdr.questionParts(listOf(
                 com.billmongan.herdrdroid.herdr.QLine("←  ☒ Close 537  ☐ Stop hook  ☐ Revise 329  ☐ Markup line  ✔ Submit  →"),
-                com.billmongan.herdrdroid.herdr.QLine("Close residue 537? Both were repaired.", gapBefore = true),
+                com.billmongan.herdrdroid.herdr.QLine("Close listing 537? Both were repaired.", gapBefore = true),
                 com.billmongan.herdrdroid.herdr.QLine("$ git status", gapBefore = true))))
         rule.setContent { PromptQuestion(p, agent = "Claude") }
         rule.onNodeWithText("Question 2 of 4").assertExists()
         rule.onNodeWithText("✓ Close 537").assertExists()
         rule.onNodeWithText("Stop hook").assertExists()
         rule.onNodeWithText("Submit").assertExists()
-        rule.onNodeWithText("Close residue 537?").assertExists()
+        rule.onNodeWithText("Close listing 537?").assertExists()
         rule.onNodeWithText("Both were repaired.").assertExists()
         rule.onNodeWithText("git status").assertExists()
         rule.onNodeWithText("←", substring = true).assertDoesNotExist()

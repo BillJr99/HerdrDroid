@@ -31,7 +31,7 @@ class QuestionHistoryTest {
 ────────────────────────────────────────────────────────────────────────────────────────────
 ←  ☐ Close 537  ☐ Stop hook  ☐ Revise 329  ☐ Markup line  ✔ Submit  →
 
-Close residue 537 (the duplicate stop hook entry)? Both differences were repaired in the
+Close listing 537 (the duplicate stop hook entry)? Both differences were repaired in the
 working copy, so closing it only updates the tracker.
 
 ❯ 1. Close it
@@ -192,11 +192,11 @@ esc to cancel
         val step1 = prompt(claudeMulti, blocked = false)
         var log = QuestionLog.seen(emptyList(), step1, "Claude", "t1", 1_000)
         assertEquals(listOf("Close 537", "Stop hook", "Revise 329", "Markup line"), log.single().parts.map { it.title })
-        assertEquals("Close residue 537 (the duplicate stop hook entry)?", log.single().parts[0].question)
+        assertEquals("Close listing 537 (the duplicate stop hook entry)?", log.single().parts[0].question)
         log = QuestionLog.answered(log, step1, "Close it")
         // The next step is the same dialog: the record is updated, not repeated.
         val step2 = prompt(claudeMulti.replace("☐ Close 537", "☒ Close 537")
-            .replace("Close residue 537 (the duplicate stop hook entry)?", "Keep the stop hook?"), blocked = false)
+            .replace("Close listing 537 (the duplicate stop hook entry)?", "Keep the stop hook?"), blocked = false)
         log = QuestionLog.seen(log, step2, "Claude", "t1", 1_500)
         assertEquals(1, log.size)
         val parts = log.single().parts
@@ -211,7 +211,7 @@ esc to cancel
 
 Review your answers
 
- ● Close residue 537?
+ ● Close listing 537?
    → Close it
  ● Which markup line should stay?
    → The first
