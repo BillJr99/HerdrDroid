@@ -1297,6 +1297,13 @@ class Herdr internal constructor(
         }
     }
 
+    /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
+    internal suspend fun contextUse(): Map<String, ContextReading> {
+        val r = ssh.exec(CONTEXT_COMMAND, timeoutSeconds = 45)
+        if (r.exit != 0) return emptyMap()
+        return parseContextUse(r.out, System.currentTimeMillis())
+    }
+
     private suspend fun cliQuota(profile: QuotaProfile): List<QuotaItem>? {
         val cmd = profile.cliCommand ?: return null
         val parse = profile.parseCli ?: return null
