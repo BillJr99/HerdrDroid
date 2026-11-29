@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import kotlinx.coroutines.CoroutineScope
@@ -12,12 +14,15 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class HermesExternalSession2212Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     @Test fun sourceLabelDoesNotExposeGatewayMetadata() {
         val row = JSONObject().put("id", "fixture-id").put("source", "telegram")
             .put("title", "Private fixture contact").put("last_reply", "Private fixture note")
