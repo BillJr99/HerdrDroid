@@ -107,6 +107,26 @@ class QuestionsViewVm228Test {
         assertEquals(1, cardChecks)
     }
 
+    @Test fun claudeExitDialogMoveToBackgroundFromFocusOneGoesDownThenEnter() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        answer(e, choiceIndex = 2)
+        assertEquals(listOf("down enter"), sent)
+    }
+
+    @Test fun claudeExitDialogMoveToBackgroundFromFocusTwoIsJustEnter() = fixture("claude", claudeExit()) {
+        frame = frame.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.")
+        val e = readEntry()
+        answer(e, choiceIndex = 2)
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun claudeExitDialogMoveToBackgroundFromFocusThreeGoesUpThenEnter() = fixture("claude", claudeExit()) {
+        frame = frame.replace("❯ 1.", "  1.").replace("  3.", "❯ 3.")
+        val e = readEntry()
+        answer(e, choiceIndex = 2)
+        assertEquals(listOf("up enter"), sent)
+    }
+
     @Test fun claudeExitDialogChangedTaskBeforeCheckSendsNothing() = fixture("claude", claudeExit()) {
         val e = readEntry()
         beforeCheck = { frame = frame.replace("sample test service", "another task") }

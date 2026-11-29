@@ -1972,12 +1972,16 @@ internal fun PromptCard(
                         recoveredTyped -> "Open Terminal to enter a custom answer."
                         p.kiroStartupMigration && c.label == com.billmongan.herdrdroid.herdr.KIRO_SKIP_STARTUP_REMINDER ->
                             "Kiro will stop showing this startup reminder."
+                        p.claudeExitControl && c.keys == "1" ->
+                            "Caution: this stops the background work."
                         com.billmongan.herdrdroid.herdr.grantsStandingPermission(c.label) ->
                             "Caution: this lets the agent do it again without asking you."
                         else -> null
                     }
                     // The highlighted row (the one Enter picks) is the blue one, not always the first.
-                    val first = c.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission })
+                    // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
+                    val first = if (p.claudeExitControl) c.keys == "3"
+                        else c.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission })
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c)
                     val nativeBox = shownLabel.take(3).takeIf {
                         p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
