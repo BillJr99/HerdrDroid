@@ -722,7 +722,7 @@ class AppViewModel internal constructor(
         private set
 
     private var ssh: HerdrSsh? = null
-    private var herdr: Herdr? = null
+    @Volatile private var herdr: Herdr? = null
     private var foreground by mutableStateOf(true)
     /**
      * Whether the drawer is pulled out, behind [drawerOpen] (2.1.4). Declared here, before `init`,
@@ -2437,8 +2437,8 @@ class AppViewModel internal constructor(
     var paneReadProblem by mutableStateOf<String?>(null)
         private set
 
-    private var paneReadSequence = 0L
-    private var lastAppliedPaneRead = 0L
+    @Volatile private var paneReadSequence = 0L
+    @Volatile private var lastAppliedPaneRead = 0L
 
     /**
      * Counts pane reads that finished for the open pane (2.1.1). Parts of [cardTarget] are not
@@ -5193,7 +5193,7 @@ class AppViewModel internal constructor(
             paneVisit, pane.id, pane.agent ?: return null, pane.cwd, com.billmongan.herdrdroid.herdr.Occupant.of(pane))
     }
 
-    private val voiceComposerDrafts = mutableSetOf<Pair<String, String>>()
+    private val voiceComposerDrafts = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
     internal fun noteVoiceComposerDraft(server: String, pane: String, hasDraft: Boolean) {
         if (hasDraft) voiceComposerDrafts.add(server to pane) else voiceComposerDrafts.remove(server to pane)
@@ -6546,12 +6546,13 @@ class AppViewModel internal constructor(
         val connection: Any
         val pane: Pane
         val stillCurrent: () -> Boolean
+        val focusOk = { if (onOpenPane) (screen as? Screen.Agent)?.paneId == paneId else (screen == Screen.Questions || (screen as? Screen.Agent)?.paneId == paneId) }
         if (t != null) {
             if (t.server != serverId || !t.isCurrent(t.client)) return fail()
             h = t.client
             connection = t.connection
             pane = t.pane
-            stillCurrent = { !locked && foreground && t.isCurrent(h) && h.connectionIdentity === connection }
+            stillCurrent = { !locked && foreground && t.isCurrent(h) && h.connectionIdentity === connection && focusOk() }
         } else {
             val session = sessions().firstOrNull { it.server.id == serverId && it.pane.id == paneId } ?: return fail()
             val client = clientFor(serverId) ?: return fail()
@@ -6559,7 +6560,7 @@ class AppViewModel internal constructor(
             h = client
             connection = conn
             pane = session.pane
-            stillCurrent = { !locked && foreground && clientFor(serverId) === h && h.connectionIdentity === connection }
+            stillCurrent = { !locked && foreground && clientFor(serverId) === h && h.connectionIdentity === connection && focusOk() }
         }
         scanningTallAskKey = key
         return try {
@@ -6733,6 +6734,7 @@ class AppViewModel internal constructor(
             }
         }
         val dispatchKey = serverId to pane.id
+        val closeEpoch = writeGate.epoch(dispatchKey)
         if (writeGate.isClosing(dispatchKey)) return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
         val releaseDispatch = paneDispatch.tryAcquire(dispatchKey)
             ?: return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
@@ -6742,7 +6744,19 @@ class AppViewModel internal constructor(
         }
         scanningTallAskKey = cacheKey
         return try {
-            if (!stillCurrent() || writeGate.isClosing(dispatchKey) ||
+            fun scanStillAllowed(): Boolean =
+                stillCurrent() &&
+                    foreground && !locked &&
+                    h.backend == Backend.TUI &&
+                    h.connectionIdentity === connection &&
+                    !writeGate.isClosing(dispatchKey) &&
+                    writeGate.epoch(dispatchKey) == closeEpoch
+
+            fun canSendArrow(expectedRaw: String): Boolean =
+                scanStillAllowed() &&
+                    tallAskScanClear(serverId, pane.id, expectedRaw, requireClipped = false)
+
+            if (!scanStillAllowed() ||
                 !tallAskScanClear(serverId, pane.id, liveViewport, requireClipped = true)
             ) {
                 return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
@@ -6752,37 +6766,44 @@ class AppViewModel internal constructor(
                 blocked = blocked,
                 version = version,
                 readFrame = read@{
-                    if (!stillCurrent()) return@read null
+                    if (!scanStillAllowed()) return@read null
                     val paneNowCheck = h.cardPane(pane.id, connection) ?: return@read null
                     val occupantOk = paneNowCheck.sameCardOccupant(pane) &&
                         paneNowCheck.status != Status.WORKING && !paneNowCheck.backgroundBusy
                     val scrollOffset = paneNowCheck.scrollOffset ?: -1
-                    if (!occupantOk || scrollOffset != 0 || !stillCurrent()) {
+                    if (!occupantOk || scrollOffset != 0 || !scanStillAllowed()) {
                         return@read com.billmongan.herdrdroid.herdr.TallAskScanFrame("", occupantOk = false, scrollOffset = scrollOffset)
                     }
                     val frameRaw = h.readStyledViewport(pane.id, connection, timeoutSeconds = 3)
-                    com.billmongan.herdrdroid.herdr.TallAskScanFrame(frameRaw, occupantOk = stillCurrent(), scrollOffset = 0)
+                    com.billmongan.herdrdroid.herdr.TallAskScanFrame(frameRaw, occupantOk = scanStillAllowed(), scrollOffset = 0)
                 },
                 sendArrow = send@{ arrow, expectedRaw ->
-                    if (!stillCurrent() || h.backend != Backend.TUI || writeGate.isClosing(dispatchKey)) return@send false
-                    if (!tallAskScanClear(serverId, pane.id, expectedRaw, requireClipped = false)) return@send false
+                    if (!canSendArrow(expectedRaw)) return@send false
                     val (paneNowCheck, guardOcc) = h.cardPaneGuarded(pane.id, connection) ?: return@send false
-                    if (!stillCurrent() || h.backend != Backend.TUI || writeGate.isClosing(dispatchKey) ||
-                        !tallAskScanClear(serverId, pane.id, expectedRaw, requireClipped = false) ||
+                    if (!canSendArrow(expectedRaw) ||
                         !paneNowCheck.sameCardOccupant(pane) || paneNowCheck.scrollOffset != 0 ||
                         paneNowCheck.status == Status.WORKING || paneNowCheck.backgroundBusy
                     ) return@send false
                     val guard = tallAskCardGuard(guardOcc, expectedRaw) ?: return@send false
+                    val permit = writeGate.open(
+                        dispatchKey,
+                        com.billmongan.herdrdroid.herdr.WritePermit { canSendArrow(expectedRaw) },
+                    ) ?: return@send false
                     try {
                         h.sendCardInput(
                             pane.id,
                             com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf(arrow.key)),
                             guard,
                             connection,
+                            permit,
                         )
                         true
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         false
+                    } finally {
+                        writeGate.finish(dispatchKey, permit)
                     }
                 },
             )

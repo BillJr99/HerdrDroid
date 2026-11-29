@@ -566,6 +566,94 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue("post-suspension draft check must abort before sending any arrow: $sent", sent.isEmpty())
     }
 
+    @Test fun writePermitRefusesScanArrowWhenLocalStateChangesAtSendBoundary() {
+        val mutations: List<Pair<String, Fixture.() -> Unit>> = listOf(
+            "draft staged" to { vm.setComposerDraft("p1", "late draft") },
+            "app backgrounded" to { vm.onBackground() },
+            "pane closing" to { writeGate().beginClose(listOf("fixture-g8" to "p1")) },
+            "focus changed" to { vm.screen = Screen.Home },
+            "connection changed" to { connection = Any() },
+        )
+        for ((label, mutateAtSendBoundary) in mutations) {
+            fixture {
+                val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+                dynamicScreen = { dialog.render() }
+                onKeySent = { key -> dialog.sendKey(key) }
+                var admitCalls = 0
+                onBeforeAdmit = {
+                    admitCalls++
+                    mutateAtSendBoundary()
+                }
+                vm.screen = Screen.Agent("p1")
+                vm.openPane("p1")
+                runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+                assertTrue("$label: expected at least one beforeAdmit callback", admitCalls > 0)
+                assertTrue("$label: revoked WritePermit must send zero arrows: $sent", sent.isEmpty())
+                val released = paneDispatch().tryAcquire("fixture-g8" to "p1")
+                assertNotNull("$label: paneDispatch lease must be released after abort", released)
+                released?.invoke()
+            }
+        }
+    }
+
+    @Test fun writePermitRefusesLaterAndFinalScanArrowsWhenStateChangesAtSendBoundary() {
+        var totalArrows = 0
+        fixture {
+            val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+            dynamicScreen = { dialog.render() }
+            onKeySent = { key -> dialog.sendKey(key) }
+            vm.screen = Screen.Agent("p1")
+            vm.openPane("p1")
+            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+            totalArrows = sent.size
+            assertTrue("expected multi-step baseline scan, got $totalArrows arrows", totalArrows >= 3)
+        }
+
+        // Mid-scan revocation at the 2nd arrow's send boundary stops immediately with zero further keys.
+        fixture {
+            val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+            dynamicScreen = { dialog.render() }
+            onKeySent = { key -> dialog.sendKey(key) }
+            var admitCalls = 0
+            onBeforeAdmit = {
+                admitCalls++
+                if (admitCalls == 2) vm.setComposerDraft("p1", "late draft mid-scan")
+            }
+            vm.screen = Screen.Agent("p1")
+            vm.openPane("p1")
+            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+            assertEquals("mid-scan revocation must stop before 2nd arrow: $sent", 1, sent.size)
+            assertEquals(false, vm.lastTallAskScan("p1")?.restoredVerified)
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+            assertTrue(card.terminalReview)
+            val released = paneDispatch().tryAcquire("fixture-g8" to "p1")
+            assertNotNull("paneDispatch must be released after mid-scan abort", released)
+            released?.invoke()
+        }
+
+        // Revocation at the final restore arrow's send boundary refuses that arrow and leaves card review-only.
+        fixture {
+            val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+            dynamicScreen = { dialog.render() }
+            onKeySent = { key -> dialog.sendKey(key) }
+            var admitCalls = 0
+            onBeforeAdmit = {
+                admitCalls++
+                if (admitCalls == totalArrows) vm.onBackground()
+            }
+            vm.screen = Screen.Agent("p1")
+            vm.openPane("p1")
+            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+            assertEquals("final-arrow revocation must refuse the last arrow: $sent", totalArrows - 1, sent.size)
+            assertEquals(false, vm.lastTallAskScan("p1")?.restoredVerified)
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+            assertTrue(card.terminalReview)
+            val released = paneDispatch().tryAcquire("fixture-g8" to "p1")
+            assertNotNull("paneDispatch must be released after final-arrow abort", released)
+            released?.invoke()
+        }
+    }
+
     private fun fixture(test: Fixture.() -> Unit) {
         val f = Fixture()
         try {
@@ -587,6 +675,7 @@ class ClaudeTallAskScanVm2212Test {
         var recentScreen: (() -> String)? = null
         var onKeySent: ((String) -> Unit)? = null
         var onPaneGet: (() -> Unit)? = null
+        var onBeforeAdmit: ((String) -> Unit)? = null
         val sent = mutableListOf<String>()
         var scrolled = 0
         var omitScrollInPaneGet = false
@@ -638,6 +727,10 @@ class ClaudeTallAskScanVm2212Test {
                 Thread.sleep(1)
             } while (System.nanoTime() < deadline)
             fail("Answer handler did not finish")
+        }
+
+        override suspend fun beforeAdmit(command: String, expectedConnection: Any?) {
+            onBeforeAdmit?.invoke(command)
         }
 
         override suspend fun bulk(command: String): ExecResult = ok(
@@ -694,6 +787,8 @@ class ClaudeTallAskScanVm2212Test {
         private fun ok(out: String) = ExecResult(0, out, "")
         fun paneDispatch(): com.billmongan.herdrdroid.herdr.PaneDispatch =
             field("paneDispatch").get(vm) as com.billmongan.herdrdroid.herdr.PaneDispatch
+        fun writeGate(): com.billmongan.herdrdroid.herdr.WriteGate =
+            field("writeGate").get(vm) as com.billmongan.herdrdroid.herdr.WriteGate
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
