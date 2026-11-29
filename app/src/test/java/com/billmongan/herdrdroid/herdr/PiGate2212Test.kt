@@ -24,7 +24,7 @@ class PiGate2212Test {
         checkNotNull(javaClass.getResource("$dir/$name.expect")).readText().lines()
             .first { it.startsWith("options: ") }.removePrefix("options: ").split(" | ")
     private fun focusedRow(text: String, options: List<String>): Int =
-        options.indexOfFirst { o -> text.lines().any { it.trimEnd() == " → $o" } } + 1
+        options.indexOfFirst { o -> text.lines().any { it.trimEnd() == " → " + o.replace(" · ", "  ") } } + 1
     private fun flat(s: String) = s.replace(Regex("""\s+"""), " ").trim()
     private fun shown(p: Prompt): String = flat((listOf(p.question) + (p.parts?.blocks?.map { it.text } ?: emptyList())).joinToString(" "))
 
