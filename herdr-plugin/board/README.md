@@ -55,6 +55,10 @@ before its first commit). Errors include `ok: false` and an `error` object with
 - `move` changes `status` for `id` with actor `by`. A waiting card requires
   `waiting_on` dependencies. `remove` requires a done card, its `id`, actor `by`
   and a hexadecimal digest `receipt`. Removed cards remain in Git history.
+- `freeze` pauses writes during maintenance. `info` reports whether the store is
+  frozen, and reads still work. A write refused with `error.code: "frozen"` applies
+  no change. Keep the edit queued and retry it after `thaw` with the same
+  idempotency key.
 
 The store lock serializes writes. Each mutation commits the card and any retry
 receipt together. Git HEAD is authoritative. If a write is interrupted before
