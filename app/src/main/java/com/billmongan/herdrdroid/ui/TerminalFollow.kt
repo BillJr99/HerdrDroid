@@ -17,14 +17,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** How close to the end still counts as "at the bottom", in pixels. */
@@ -39,14 +40,18 @@ internal const val TERMINAL_BOTTOM_SLOP = 24
 internal class TerminalFollow(initial: Boolean = true) {
     var following by mutableStateOf(initial)
 
+    /** Bumped by every newer decision, so a pending settle check from an older drag is ignored. */
+    var epoch = 0
+        private set
+
     /** The view opens, a dialog appears or the user answers: show the live bottom again. */
-    fun reopen() { following = true }
+    fun reopen() { epoch++; following = true }
 
     /** A finger went down on the view: stop following at once so new output cannot pull it mid-drag. */
-    fun onDragStart() { following = false }
+    fun onDragStart() { epoch++; following = false }
 
-    /** The finger lifted and the fling settled: follow again only when left at the bottom. */
-    fun onSettled(atBottom: Boolean) { following = atBottom }
+    /** The finger lifted and the fling settled: follow again only when left at the bottom. [since] is the epoch when the drag ended. */
+    fun onSettled(atBottom: Boolean, since: Int = epoch) { if (since == epoch) following = atBottom }
 }
 
 /**
@@ -56,13 +61,16 @@ internal class TerminalFollow(initial: Boolean = true) {
  */
 @Composable
 internal fun TerminalFollowEffects(scroll: ScrollState, follow: TerminalFollow, text: String, enabled: Boolean = true) {
-    LaunchedEffect(scroll) {
-        scroll.interactionSource.interactions.collect {
+    LaunchedEffect(scroll, follow) {
+        // collectLatest: a new drag cancels a pending settle check at once.
+        scroll.interactionSource.interactions.collectLatest {
             when (it) {
                 is DragInteraction.Start -> follow.onDragStart()
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    val since = follow.epoch
                     delay(400) // let a fling settle
-                    follow.onSettled(scroll.value >= scroll.maxValue - TERMINAL_BOTTOM_SLOP)
+                    // A reopen (a key, the Latest chip, a dialog) since then wins over this stale check.
+                    follow.onSettled(scroll.value >= scroll.maxValue - TERMINAL_BOTTOM_SLOP, since)
                 }
             }
         }
@@ -76,8 +84,9 @@ internal fun TerminalFollowEffects(scroll: ScrollState, follow: TerminalFollow, 
 
 /** The "Latest" control: shown when the view is scrolled away from the bottom; tapping it follows again. */
 @Composable
-internal fun TerminalJumpToBottom(scroll: ScrollState, follow: TerminalFollow, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
+internal fun TerminalJumpToBottom(scroll: ScrollState, follow: TerminalFollow, scope: CoroutineScope, modifier: Modifier = Modifier) {
+    // [scope] belongs to the caller: this chip leaves the screen the moment following resumes, and a
+    // scope tied to it would cancel the scroll it just started.
     Surface(
         shape = RoundedCornerShape(20.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line), shadowElevation = 4.dp,
         modifier = modifier.clickable { follow.reopen(); scope.launch { scroll.animateScrollTo(scroll.maxValue) } },
