@@ -6,11 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.hermes.HermesGatewayPort
 import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.GatewayPromptKey
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.HermesQuestionWatch
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,6 +57,23 @@ class HermesPromptLifecycle2212Test {
         }
         assertFalse(observer.open)
         assertEquals(1, observer.closed)
+    }
+
+    @Test fun disappearingObservationSourceNotifiesTheListThatItsSummaryIsGone() = runBlocking {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val summary = card()
+        val observer = Recorder()
+        try {
+            state(vm, "current", fixtureServer(null))
+            state(vm, "hermesPromptCards", listOf(summary))
+            field(vm, "hermesFeedPrompts").set(vm, listOf(GatewayPrompt(summary.key, summary.session, true)))
+            field(vm, "hermesQuestionWatch").set(vm, HermesQuestionWatch(observer))
+            vm.readHermesPrompts()
+            assertFalse(observer.open)
+            assertTrue(vm.hermesPromptCards.isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
     }
 
     private fun card() = HermesPromptCard(
