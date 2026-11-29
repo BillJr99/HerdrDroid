@@ -327,16 +327,6 @@ class HermesChat internal constructor(
         HermesLiveState.fromResult(r)
     }.getOrNull()
 
-    /**
-     * 2.2.12: the prompts Hermes's messaging conversations (Telegram and the like) wait on, read from
-     * [states] (session.active_list) as the herdr Telegram pane reads them (HermesGatewayPrompts.kt).
-     * Null when the gateway can't be asked.
-     */
-    internal suspend fun gatewayPrompts(states: List<HermesLiveState>, ownKey: String?): List<GatewayPrompt>? {
-        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return null
-        return runCatching { readGatewayPrompts(gw, states, ownKey) }.getOrNull()
-    }
-
     /** 2.2.12: answers a messaging conversation's prompt from its card, through [answerGatewayPrompt]. */
     internal suspend fun answerGateway(p: GatewayPrompt, choice: String, answer: String?, confirmed: String?): GatewayAnswer {
         if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return GatewayAnswer.FAILED

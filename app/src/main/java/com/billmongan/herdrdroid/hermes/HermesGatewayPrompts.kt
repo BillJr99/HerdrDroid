@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.hermes
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -211,6 +215,40 @@ internal suspend fun readGatewayPrompts(gw: HermesGatewayPort, states: List<Herm
     return out
 }
 
+/** The poll owns a separate read-only socket and does not subscribe to inbound request frames. */
+internal class HermesGatewayPromptObserver(private val gateway: HermesGatewayPort) {
+    data class Snapshot(val states: List<HermesLiveState>, val prompts: List<GatewayPrompt>)
+
+    private val lane = Mutex()
+    private var closed = false
+
+    suspend fun read(): Snapshot? = lane.withLock {
+        if (closed) return@withLock null
+        try {
+            if (!gateway.open) gateway.connect()
+            if (closed) {
+                gateway.close()
+                return@withLock null
+            }
+            val states = HermesLiveState.fromResult(gateway.request("session.active_list", timeoutMs = 15_000))
+            Snapshot(states, readGatewayPrompts(gateway, states))
+        } catch (_: TimeoutCancellationException) {
+            gateway.close()
+            null
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            gateway.close()
+            null
+        }
+    }
+
+    fun close() {
+        closed = true
+        gateway.close()
+    }
+}
+
 /** How an answer from the card ended. */
 internal enum class GatewayAnswer(val note: String) {
     RESOLVED("Answered."),
@@ -241,15 +279,22 @@ internal suspend fun answerGatewayPrompt(
         // A multi-select answer is a JSON array of labels in Hermes ([gatewayClarifyAnswer], [gatewayTypedAnswer]).
         if (shown.multiSelect && !multiAnswerValid(answer)) return GatewayAnswer.REFUSED
     }
-    val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }.getOrNull()
-    if (!bridgeAllowsAnswers(status)) return GatewayAnswer.NO_BRIDGE
     val snap = runCatching {
         gw.request("session.resume", JSONObject().put("session_id", shown.sessionId).put("omit_messages", true), timeoutMs = 60_000)
     }.getOrNull() ?: return GatewayAnswer.FAILED
     try {
         val now = gatewayPromptsFromSnapshot(snap, shown.sessionId, shown.source) ?: return GatewayAnswer.CHANGED
-        val same = now.firstOrNull { it.promptId == shown.promptId }
-        if (same == null || same.generation != shown.generation || same.digest != shown.digest) return GatewayAnswer.CHANGED
+        val rows = snap.optJSONArray("prompts") ?: return GatewayAnswer.CHANGED
+        val ids = (0 until rows.length()).map { i ->
+            (rows.optJSONObject(i)?.opt("prompt_id") as? String)?.takeIf(String::isNotBlank)
+                ?: return GatewayAnswer.CHANGED
+        }
+        if (shown.promptId !in ids) return GatewayAnswer.ALREADY
+        val same = now.singleOrNull { it.promptId == shown.promptId } ?: return GatewayAnswer.CHANGED
+        if (ids.count { it == shown.promptId } != 1 || same.generation != shown.generation ||
+            same.digest != shown.digest) return GatewayAnswer.CHANGED
+        val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }.getOrNull()
+        if (!bridgeAllowsAnswers(status)) return GatewayAnswer.NO_BRIDGE
         val markChoice = if (shown.isApproval) choice else "answer"
         val mark = JSONObject().put("session_id", shown.sessionId).put("kind", shown.kind).put("choice", markChoice)
             .put("surface", BRIDGE_SURFACE).put("token", token).put("prompt_id", shown.promptId)
