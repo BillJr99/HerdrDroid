@@ -37,6 +37,7 @@ import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.HermesGateway
 import com.billmongan.herdrdroid.hermes.HermesGatewayPromptObserver
+import com.billmongan.herdrdroid.hermes.answerGatewayPromptFromCard
 import com.billmongan.herdrdroid.hermes.HermesLiveState
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.Notify
@@ -1523,6 +1524,8 @@ class AppViewModel internal constructor(
         stashOpenChat()
         hermesPoll?.cancel()
         stopHermesGatewayObserver()
+        hermesGatewayAnswerAttempt = null
+        hermesGatewayAnswering = null
         rawWorkPanes = emptyList()
         workCounts = emptyMap()
         busyCounts = emptyMap()
@@ -1638,6 +1641,7 @@ class AppViewModel internal constructor(
         if (!locked && vaultNeedsUnlock()) {
             writeGate.revokeAll()
             locked = true
+            stopHermesGatewayObserver()
             updateAgentMessagingSession()
             clearPanePrefetch()
         }
@@ -4284,6 +4288,7 @@ class AppViewModel internal constructor(
     /** The prompt id whose answer is on its way, so its card can't be tapped twice. */
     internal var hermesGatewayAnswering by mutableStateOf<String?>(null)
         private set
+    private var hermesGatewayAnswerAttempt: Any? = null
 
     private var hermesGatewayObserver: HermesGatewayPromptObserver? = null
     private var hermesGatewayObserverConnection: Any? = null
@@ -4330,18 +4335,36 @@ class AppViewModel internal constructor(
      */
     internal fun answerHermesGatewayPrompt(p: com.billmongan.herdrdroid.hermes.GatewayPrompt, choice: String,
         answer: String? = null, confirmed: String? = null) {
-        if (hermesGatewayAnswering != null) return
-        val chat = hermesChat() ?: run { flash("Not sent. Hermes's gateway isn't connected."); return }
+        if (hermesGatewayAnswerAttempt != null) return
+        val socket = ssh
+        val connection = socket?.connectionIdentity
+        val server = current?.id
+        if (!foreground || locked || link != Link.CONNECTED || socket == null || connection == null || server == null ||
+            p !in hermesGatewayPrompts) {
+            flash("Not sent. The Hermes question or its connection is no longer current.")
+            return
+        }
+        val attempt = Any()
+        hermesGatewayAnswerAttempt = attempt
         hermesGatewayAnswering = p.promptId
+        fun sameConnection() = foreground && !locked && link == Link.CONNECTED &&
+            current?.id == server && ssh === socket && socket.connectionIdentity === connection
         viewModelScope.launch {
             val outcome = try {
-                chat.answerGateway(p, choice, answer, confirmed)
+                answerGatewayPromptFromCard(HermesGateway.observer(socket), p, choice, answer, confirmed) {
+                    hermesGatewayAnswerAttempt === attempt && sameConnection()
+                }
             } finally {
-                hermesGatewayAnswering = null
+                if (hermesGatewayAnswerAttempt === attempt) {
+                    hermesGatewayAnswerAttempt = null
+                    hermesGatewayAnswering = null
+                }
             }
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "Hermes ${p.sourceLabel} ${p.kind}: ${outcome.name.lowercase()}")
-            flash(outcome.note)
-            if (hermes === chat) refreshHermesGatewayPrompts()
+            if (sameConnection()) {
+                flash(outcome.note)
+                refreshHermesGatewayPrompts()
+            }
         }
     }
 

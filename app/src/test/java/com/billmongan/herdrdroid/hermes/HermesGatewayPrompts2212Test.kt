@@ -46,14 +46,22 @@ class HermesGatewayPrompts2212Test {
         override val frames = MutableSharedFlow<JSONObject>(extraBufferCapacity = 8)
         val requests = mutableListOf<Pair<String, JSONObject>>()
         val methods get() = requests.map { it.first }
-        override suspend fun connect() {}
+        var connections = 0
+        var closes = 0
+        var onConnect: () -> Unit = {}
+        override suspend fun connect() {
+            connections++
+            open = true
+            frames.tryEmit(JSONObject().put("id", "viewer-request").put("method", "fixture.request"))
+            onConnect()
+        }
         override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
             requests += method to params
             return onRequest(method, params)
         }
         override fun respond(id: Any, result: JSONObject) { error("no server-request answers here") }
         override fun decline(id: Any, method: String) { error("no declines here") }
-        override fun close() {}
+        override fun close() { closes++; open = false }
     }
 
     private fun gateway(snap: JSONObject = snapshot(approval()), status: JSONObject? = bridgeOk,
@@ -167,6 +175,33 @@ class HermesGatewayPrompts2212Test {
             assertFalse(BRIDGE_MARK in gw.methods || "approval.respond" in gw.methods)
             assertEquals("session.detach", gw.methods.last())
         }
+    }
+
+    @Test fun aFirstTapConnectsAnswersAndClosesWithNoOpenChat() = runBlocking {
+        val gw = gateway().apply { open = false }
+        assertEquals(GatewayAnswer.RESOLVED, answerGatewayPromptFromCard(gw, shownApproval(), "deny", null, null) { true })
+        assertEquals(1, gw.connections)
+        assertEquals(1, gw.closes)
+        assertEquals(listOf("session.resume", BRIDGE_STATUS, BRIDGE_MARK, "approval.respond", "session.detach"), gw.methods)
+    }
+
+    @Test fun aReplacedConnectionAfterConnectSendsNoRequests() = runBlocking {
+        var current = true
+        val gw = gateway().apply { onConnect = { current = false } }
+        assertEquals(GatewayAnswer.REFUSED, answerGatewayPromptFromCard(gw, shownApproval(), "deny", null, null) { current })
+        assertTrue(gw.requests.isEmpty())
+        assertEquals(1, gw.closes)
+    }
+
+    @Test fun aReplacedConnectionAfterMarkUnmarksAndDetachesWithoutResponding() = runBlocking {
+        var current = true
+        val gw = gateway(markToken = {
+            current = false
+            it.getString("token")
+        })
+        assertEquals(GatewayAnswer.REFUSED, answerGatewayPromptFromCard(gw, shownApproval(), "deny", null, null) { current })
+        assertEquals(listOf("session.resume", BRIDGE_STATUS, BRIDGE_MARK, BRIDGE_UNMARK, "session.detach"), gw.methods)
+        assertEquals(1, gw.closes)
     }
 
     @Test fun aFreshSnapshotWithoutThePromptSaysAlreadyBeforeCheckingTheBridge() = runBlocking {
