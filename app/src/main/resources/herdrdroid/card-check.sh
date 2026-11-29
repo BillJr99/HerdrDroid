@@ -225,9 +225,8 @@ identity() {
   [ "$st" -eq 0 ] || { [ "$st" -eq 3 ] && return 3; return 4; }
   id=$(MODE=ser awk "$J" "$j" 2>/dev/null | sha)
   hex64 "$id" || return 4
-  # The agent as herdr names it (the fourth occupant field): the Hermes composer rule is for "hermes" only.
-  hermes=0
-  [ "$(MODE=ser awk "$J" "$j" 2>/dev/null | sed -n 4p)" = "6:hermes" ] && hermes=1
+  # The agent as herdr names it (the fourth occupant field) gates each composer/status rule.
+  agent=$(MODE=ser awk "$J" "$j" 2>/dev/null | sed -n 4p)
   return 0
 }
 
@@ -345,15 +344,30 @@ END {
   # The Hermes composer under a live prompt (hermesComposerRows): its top rule and its footer only.
   f = 0; hr = 0; hf = 0
   for (i = NR; i >= 1; i--) if (row[i] != "") { f = i; break }
-  if (H == 1 && f >= 5 && row[f] ~ /^☤ [^ ]+ · ~?[0-9][0-9.,]*[km]?\/[0-9][0-9.,]*[km]?( · .*)?$/ && row[f - 1] ~ /^(─)+$/ && row[f - 2] ~ /^(⚠|\?|✎|🔐|🔑|⚙)(️)?[ \t]*(❯|›)([ \t].*)?$/ &&
+  if (agent == "6:hermes" && f >= 5 && row[f] ~ /^☤ [^ ]+ · ~?[0-9][0-9.,]*[km]?\/[0-9][0-9.,]*[km]?( · .*)?$/ && row[f - 1] ~ /^(─)+$/ && row[f - 2] ~ /^(⚠|\?|✎|🔐|🔑|⚙)(️)?[ \t]*(❯|›)([ \t].*)?$/ &&
       row[f - 3] ~ /^──.*─$/ &&
       row[f - 4] ~ /^((type [0-9\/]+, or )?↑\/↓ to select, enter to confirm|↑\/↓ to select, enter to lock, tab next question|type your answer and press enter)([ \t\r\v\f]*\([0-9]+s\))?$/) {
     hr = f - 3; hf = f
+  }
+  # The volatile status row below one complete, live Ask box (ompAskStatusRow).
+  ompask = 0
+  if (agent == "3:omp" && f >= 5 && row[f] == "╰─" &&
+      row[f - 1] ~ /^❓ [0-9]+[hms]( ?[0-9]+[hms])?( ?[0-9]+[hms])? > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$/ &&
+      index(row[f - 2], "⎋ ") == 1) {
+    ab = f - 3
+    while (ab >= 1 && row[ab] == "") ab--
+    if (ab >= 3 && row[ab] ~ /^╰(─)+╯$/) {
+      at = ab - 1
+      while (at >= 1 && row[at] ~ /^│.*│$/) at--
+      if (at >= 1 && at < ab - 1 &&
+          row[at] ~ /^╭(─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(─)*╮$/) ompask = f - 1
+    }
   }
   for (i = 1; i <= NR; i++) {
     x = raw[i]
     if (i == hr) x = "<hermes-rule>"
     else if (i == hf) x = "<hermes-footer>"
+    else if (i == ompask) x = "<omp-ask-status>"
     else if (!bottom) x = timer(x, row[i])
     else if (i >= top && i <= bottom) x = x
     else if (i == elapsed) sub(/elapsed [0-9hms.]+/, "elapsed N", x)
@@ -436,7 +450,7 @@ END {
   }
 }
 '
-  awk -v H="$hermes" "$T" "$v" > "$j" 2>/dev/null || exit 4
+  awk -v agent="$agent" "$T" "$v" > "$j" 2>/dev/null || exit 4
   awk -v below="$below" -v count="$count" "$R" "$j" > "$v" 2>/dev/null
   st=$?
   [ "$st" -eq 3 ] && { echo @@herdrdroid-card-refused@@; exit 3; }
@@ -447,7 +461,7 @@ END {
   echo @@herdrdroid-card-refused@@
   exit 3
 fi
-seen=$(awk -v H="$hermes" "$T" "$v" 2>/dev/null | sha)
+seen=$(awk -v agent="$agent" "$T" "$v" 2>/dev/null | sha)
 hex64 "$seen" || exit 4
 [ "$a" -eq 0 ] && [ "$b" -eq 0 ] && [ "$before" = "$id" ] && [ "$id" = "$occupant" ] && [ "$seen" = "$screen" ] && exit 0
 echo @@herdrdroid-card-refused@@

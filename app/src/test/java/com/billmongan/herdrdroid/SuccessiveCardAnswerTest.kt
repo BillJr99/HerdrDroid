@@ -510,6 +510,17 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("enter"), sent)
     }
 
+    @Test fun ompFormSubmitsOnTheFirstTapWhenOnlyTheStatusTimerTicks() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val shown = frame
+        assertTrue("uses the captured timer row", "❓ 3m" in shown)
+        beforeCheck = { frame = shown.replace("❓ 3m", "❓ 4m") }
+        answer(card, index = card.choices.indexOfFirst { it.keys == "omp-form:submit" })
+        assertEquals(listOf("enter"), sent)
+        assertEquals(0, cardChecksRefused)
+    }
+
     /** 2.2.7: Submit moves the highlight down, one checked step at a time, and presses Enter only on Submit. */
     @Test fun ompSubmitStepsDownToSubmitThenEnter() = fixture("omp", ompScreen("ask-open-other.ansi")) {
         readSelectedPane()
@@ -2771,7 +2782,7 @@ class SuccessiveCardAnswerTest {
                 beforeCheck?.invoke()
                 // 2.2.8: the guard's dialog rows (or the whole screen) as the checks on the computer compare them.
                 val occupantNow = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
-                if (occupantNow != m.groupValues[1] || !com.billmongan.herdrdroid.herdr.cardGuardScreenMatches(ansiFrame(), m.groupValues[2]) || liveScrollOffset != 0) {
+                if (occupantNow != m.groupValues[1] || !com.billmongan.herdrdroid.herdr.cardGuardScreenMatches(ansiFrame(), m.groupValues[2], agent) || liveScrollOffset != 0) {
                     cardChecksRefused++
                     return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, mark + com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK + "\n", "")
                 }
