@@ -326,6 +326,14 @@ class MainActivity : FragmentActivity() {
         val server = intent?.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE) ?: return
         intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER)
+        // 2.2.12: a Hermes messaging prompt's alert opens that conversation's prompt.
+        val hermesSession = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_HERMES_SESSION)
+        if (hermesSession != null) {
+            val source = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_HERMES_SOURCE).orEmpty()
+            intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_HERMES_SESSION)
+            vm.openHermesPromptFromNotification(server, pane, hermesSession, source)
+            return
+        }
         vm.openFromNotification(server, pane)
     }
 
