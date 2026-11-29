@@ -1,7 +1,8 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.transcript.UserItem
-
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +27,8 @@ import kotlin.coroutines.suspendCoroutine
 
 @RunWith(RobolectricTestRunner::class)
 class HermesExactReply2212Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     @Test fun showingAnOfflineQuestionKeepsItsSummaryAndExplainsTheReconnect() = runBlocking {
         val gateway = FakeGateway().apply { failConnect = true }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

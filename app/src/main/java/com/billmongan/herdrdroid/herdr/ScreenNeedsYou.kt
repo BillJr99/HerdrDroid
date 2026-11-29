@@ -45,11 +45,18 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
                 "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = "copilot") != null
         }
         "pi" -> "a command approval is open".takeIf {
-            "Run this shell command?" in text && "escape/ctrl+c cancel" in text &&
+            "Run this shell command?" in text && hasPiDirectoryFooter(lower) &&
                 detectPrompt(screen, blocked = false, agent = agent) != null
         }
         else -> null
     }
+}
+
+private fun hasPiDirectoryFooter(rows: List<String>): Boolean {
+    val tail = rows.map(String::trim).filter(String::isNotEmpty).takeLast(4)
+    return tail.size == 4 && piLiveSelectHint(tail.first()) == 0 &&
+        tail[1].length >= 3 && tail[1].all { it == '─' } &&
+        tail[2].startsWith("/") && tail[2] == tail[3]
 }
 
 /** OpenCode's clipped form can lose its footer at the bottom edge of a short viewport. */
