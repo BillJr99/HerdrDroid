@@ -3753,23 +3753,32 @@ class AppViewModel internal constructor(
                 // A chat kept from before (this run, or on the phone) is only caught up from its cursor.
                 val ckKey = ck(p.id)
                 val evictBefore = chatDiskEvictEpoch[ckKey]
-                val kept = transcriptCache[ckKey]
-                    ?: if (chatDiskEvicting.containsKey(ckKey)) null
-                    else withContext(Dispatchers.IO) {
-                        if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) null
-                        else chatStore?.load(sid ?: return@withContext null, p.id)
-                    }?.takeIf {
-                        !chatDiskEvicting.containsKey(ckKey) &&
-                            chatDiskEvictEpoch[ckKey] == evictBefore &&
-                            (it.agent == null || p.agent == null || it.agent == p.agent.lowercase())
-                    }
+                val cachedBefore = transcriptCache[ckKey]
+                val loadedFromDisk = if (cachedBefore != null || chatDiskEvicting.containsKey(ckKey)) null
+                else withContext(Dispatchers.IO) {
+                    if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) null
+                    else chatStore?.load(sid ?: return@withContext null, p.id)
+                }?.takeIf {
+                    !chatDiskEvicting.containsKey(ckKey) &&
+                        chatDiskEvictEpoch[ckKey] == evictBefore &&
+                        (it.agent == null || p.agent == null || it.agent == p.agent.lowercase())
+                }
                 if (current?.id != sid) return@launch
                 settleHermesResume(p.id)
                 if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
                 if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) continue
                 val curPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: continue
-                if (kept != null && transcriptCache[ckKey] == null) transcriptCache[ckKey] = kept
-                val expectedCache = transcriptCache[ckKey]
+                val cachedAfterDisk = transcriptCache[ckKey]
+                val kept: CachedChat? = when {
+                    cachedAfterDisk !== cachedBefore -> cachedAfterDisk
+                    cachedBefore != null -> cachedBefore
+                    loadedFromDisk != null -> {
+                        transcriptCache[ckKey] = loadedFromDisk
+                        loadedFromDisk
+                    }
+                    else -> null
+                }
+                val expectedCache = kept
                 val reading = paneForLogRead(curPane)
                 val bound = logBound(curPane, reading)
                 // A kept chat with no item times (from before 1.4.3) is read again from the start (1.4.3).
@@ -3782,7 +3791,7 @@ class AppViewModel internal constructor(
                     transcriptCache[ckKey] !== expectedCache || !logBoundCurrent(p.id, bound)
                 ) continue
                 val base = kept ?: CachedChat(emptyList(), "", false, null, -1L, null, p.agent?.lowercase())
-                val next = mergeRead(if (kept == null) base else kept, if (kept == null) r.copy(reset = true) else r)
+                val next = mergeRead(base, if (kept == null) r.copy(reset = true) else r)
                 transcriptCache[ckKey] = next
                 if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, next)
             }
