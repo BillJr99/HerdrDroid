@@ -1,0 +1,19 @@
+←  ☒ Checks  ✔ Submit  →
+
+Which checks should run before every push?
+
+  1. [✔] Unit tests
+         About 4 minutes.
+  2. [ ] Lint
+         About 40 seconds.
+  3. [ ] Link check
+         Needs the network.
+  4. [ ] Screenshot diff
+         Needs an emulator.
+❯ 5. [ ] Type something
+     Submit
+──────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in Vim
+· Esc to cancel

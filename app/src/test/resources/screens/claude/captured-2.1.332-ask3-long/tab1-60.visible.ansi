@@ -1,0 +1,41 @@
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mThis is a UI test. Do not use any tool except [0m[48;2;55;55;55m          [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion. Call AskUserQuestion exactly once with[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m3 questions (headers: Storage, Testing, Deploy). Each [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion text must be two full sentences. Each question[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mgets 3 options, and every option description must be [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mabout 45 words long, explaining tradeoffs in detail. Do[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mnothing else.[0m[48;2;55;55;55m                                           [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Storage  [0m☐ Testing  ☐ Deploy  ✔ Submit  →
+
+[0m[2m│ [0m[1m[38;2;255;255;255mWhere should this project keep its persistent data? The [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mchoice affects cost, portability, and how much setup you[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mwill do later.[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mLocal SQLite file[0m
+     [0m[38;2;153;153;153mStores everything in one file inside the project [0m
+     [0m[38;2;153;153;153mdirectory. Setup takes almost no time and nothing [0m
+     [0m[38;2;153;153;153mneeds to be running, so backing up and moving the [0m
+     [0m[38;2;153;153;153mdata is simple. The downside is weak handling of [0m
+     [0m[38;2;153;153;153mconcurrent writes and no access from other machines [0m
+     [0m[38;2;153;153;153mwithout extra work.[0m
+  [0m[38;2;153;153;153m2. [0mHosted Postgres
+     [0m[38;2;153;153;153mRuns a managed database server that many users and [0m
+     [0m[38;2;153;153;153mservices can reach at once. It scales well, supports [0m
+     [0m[38;2;153;153;153mstrong transactions, and survives machine failures, [0m
+     [0m[38;2;153;153;153mbut it adds a monthly cost, requires credentials and [0m
+     [0m[38;2;153;153;153mnetwork configuration, and means schema migrations [0m
+     [0m[38;2;153;153;153mmust be managed carefully.[0m
+  [0m[38;2;153;153;153m3. [0mPlain JSON files
+     [0m[38;2;153;153;153mKeeps records as human-readable JSON files that git [0m
+     [0m[38;2;153;153;153mcan diff and you can edit by hand. It needs no [0m
+     [0m[38;2;153;153;153mdependencies, but slows as data grows and offers no [0m
+     [0m[38;2;153;153;153mprotection against two processes writing the same [0m
+     [0m[38;2;153;153;153mfile, so locking must be added by hand.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

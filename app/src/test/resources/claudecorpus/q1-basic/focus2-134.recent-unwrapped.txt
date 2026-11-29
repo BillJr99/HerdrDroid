@@ -1,0 +1,47 @@
+
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd
+
+⚠ Your login expires in 2 days · run /login to renew
+  ⎿  SessionStart:startup hook failed
+     rm guard: rm needs User's OK in agent panes (AGENTS.md). Use git rm / git clean for tracked files, or mv the files into ~/scratch
+     instead; after User approves an …
+
+❯ Read q1-basic.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Color
+
+Which color should the status badge use?
+
+  1. Blue (Recommended)
+     Matches the existing theme.
+❯ 2. Green
+     Signals success more strongly.
+  3. Orange
+     Stands out on dark backgrounds.
+  4. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

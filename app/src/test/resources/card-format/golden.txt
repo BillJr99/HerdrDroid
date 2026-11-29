@@ -491,6 +491,12 @@ CODE
   | if not ok:
   |     sys.exit(1)
 PROSE Each file is compiled on its own today, so one bad file stops the loop before the tests run. The single call reports every bad file at once.
+OPTION Keep the loop (Recommended)
+  NOTE Leave scripts/build.sh as it is; the first bad file stops the build.
+OPTION Use compileall
+  NOTE Replace the loop with the Python call above and keep the make line.
+OPTION None of the above
+  NOTE Optionally, add details in notes (tab)
 ##### codex/synthetic-1.4.2/mcp-approval.txt
 HEADLINE Would you like to run the following tool?
 CAPTION Server:

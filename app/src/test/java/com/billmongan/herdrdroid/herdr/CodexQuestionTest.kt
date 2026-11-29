@@ -55,15 +55,21 @@ class CodexQuestionTest {
             assertTrue(card.answerRows().isEmpty())
         }
     }
-    @Test fun nativeQuestionIsVisibleWithoutBlockedStatusAndDoesNotOfferKeys() {
-        for ((frame, question) in listOf(codexFreeformQuestion to "Share details.", codexWrappedQuestion to "Choose an option.")) {
-            val card = detectPrompt(frame, false, "codex")
-            assertNotNull("native Codex question was missing in Chat", card)
-            assertEquals(question, card!!.question)
-            assertTrue(card.terminalReview)
-            assertTrue(card.choices.isEmpty())
-            assertNull(menuKeys(card, Choice("Option 2", "2", false)))
-        }
+    @Test fun nativeQuestionIsVisibleWithoutBlockedStatusAndAnswersSingleSelect() {
+        val freeform = checkNotNull(detectPrompt(codexFreeformQuestion, false, "codex"))
+        assertEquals("Share details.", freeform.question)
+        assertTrue(freeform.terminalReview)
+        assertTrue(freeform.choices.isEmpty())
+        assertNull(menuKeys(freeform, Choice("Option 2", "2", false)))
+
+        val wrapped = checkNotNull(detectPrompt(codexWrappedQuestion, false, "codex"))
+        assertEquals("Choose an option.", wrapped.question)
+        assertFalse(wrapped.terminalReview)
+        assertTrue(wrapped.codexQuestion)
+        assertEquals(listOf("Option 1", "Option 2", "Option 3"), wrapped.choices.map { it.label })
+        assertEquals("2", wrapped.selected)
+        assertEquals(listOf("up", "enter"), menuKeys(wrapped, wrapped.choices[0]))
+        assertEquals(listOf("down", "enter"), menuKeys(wrapped, wrapped.choices[2]))
     }
 
     @Test fun oldNativeQuestionDoesNotHideNewerApprovalOrBecomeActionableWithoutItsFooter() {
