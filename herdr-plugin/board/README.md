@@ -76,8 +76,9 @@ plugin.
   `cards/<id>.json`, one per live card, and `.receipts/`, which the plugin
   reserves for idempotency receipts. The untracked files `.board-id`,
   `.board.lock` (the write lock, taken with `flock`), `.board-mirror` (the
-  checkout refresh marker; absent means up to date) and `.board-freeze` (present
-  while the store is frozen) belong to the plugin. Refs other than HEAD's branch
+  checkout refresh marker: absent or `synced` means the checkout is up to date,
+  `pending` means the next command refreshes it from HEAD) and `.board-freeze`
+  (present while the store is frozen) belong to the plugin. Refs other than HEAD's branch
   are ignored.
 - **Store identity.** `.board-id` holds 32 lowercase hexadecimal characters and
   a newline. `info` reports it as `store_id`. A new store gets a new identity;
@@ -99,12 +100,15 @@ plugin.
 - **Timestamps.** `created`, `updated` and each note's `at` are ISO 8601 with a
   UTC offset, with either seconds or microseconds. A note is exactly
   `{"at": ..., "by": ..., "text": ...}`.
-- **Validation.** Reads accept every stored card, including one that the
-  write-time checks would refuse, such as an empty title or a list entry that
-  is not a card ID. A write validates each field it sets, and then checks the
-  whole resulting card: the title must not be empty, and only a `waiting` card
-  may have, and must have, `waiting_on` entries. So a write to a stored card
-  with an empty title is refused until the title is set.
+- **Validation.** `get`, `list`, `changes` and `history` return stored cards
+  that the write-time checks would refuse, such as an empty title or a list
+  entry that is not a card ID. The status must still be one of the statuses
+  above: `info` counts by status and fails on any other value, and `list`
+  filters by these statuses by default. A write validates each field it sets,
+  then checks the whole resulting card: the title must not be empty, and a
+  `waiting` card must have `waiting_on` entries. A write that leaves a card in
+  any other status clears its `waiting_on`. So a write to a stored card with an
+  empty title is refused until the title is set.
 - **Commits.** Every change is one commit. Subjects start with the actor,
   `<by>: ...`, which `history` reports as `by`. A removal is a commit that
   deletes the card file, and its subject ends with `[receipt:<hex>]`. Removed
