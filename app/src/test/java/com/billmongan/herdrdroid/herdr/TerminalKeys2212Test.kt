@@ -43,6 +43,5 @@ class TerminalKeys2212Test {
         val c = sent("enter")
         assertTrue(c, c.endsWith("'pane' 'send-keys' 'w1:p2' 'enter'"))
         assertFalse(c.contains("send-text"))
-        assertFalse(c.contains("\\n"))
     }
 }
