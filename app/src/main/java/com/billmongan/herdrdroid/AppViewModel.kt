@@ -2931,7 +2931,10 @@ class AppViewModel internal constructor(
             if (!isOpen()) return
             val liveCandidate = if (terminalRead != null) terminalRead.prompt else liveCard?.let {
                 if (verifyPi) activePiQuestion(it, version)
-                else detectPrompt(it, pane(paneId)?.status == Status.NEEDS_YOU, agent, version)
+                // 2.2.12: OpenCode's focus and option rows are proven only by the styles; parse the live
+                // viewport with them, as the Questions view does.
+                else detectPrompt(if (isOpenCode(agent)) checkNotNull(liveViewport) else it,
+                    pane(paneId)?.status == Status.NEEDS_YOU, agent, version)
             }
             fun nativeReview(text: String): Boolean = when (agent?.lowercase()) {
                 "agy" -> com.billmongan.herdrdroid.herdr.agySubagentQuestion(text) != null ||
@@ -3039,6 +3042,10 @@ class AppViewModel internal constructor(
             if (panelVisitsRead.add("$serverId/$paneId/$visit")) liveUsage?.let { closePanelOnOpen(it) }
             noteInputLine(paneId, text)
             clippedCardRead = clippedCard?.let { card -> cardOwner?.let { ClippedCardRead(it, text, card) } }
+            // 2.2.12 (Codex's review): the styled viewport this plain screen came from, kept for parsing only
+            // and bound to its occupant, so the card Chat shows is the one the styles prove.
+            styledCardRead = if (useLive && isOpenCode(agent) && liveViewport != null && text == liveCard)
+                cardOwner?.let { StyledCardRead(it, text, liveViewport) } else null
             paneText = text
             paneTextPane = paneId
             paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
@@ -3220,6 +3227,7 @@ class AppViewModel internal constructor(
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()
         saveSeen()
         paneText = ""
+        styledCardRead = null
         paneTextPane = paneId
         paneTextTarget = null
         openCodeComposerTarget = null
@@ -3273,6 +3281,10 @@ class AppViewModel internal constructor(
     private data class ClippedCardRead(val target: CardTarget, val text: String, val prompt: Prompt)
     private var clippedCardRead by mutableStateOf<ClippedCardRead?>(null)
 
+    /** 2.2.12: the styled live viewport [text] was stripped from, for [cardParse] only (OpenCode). */
+    private data class StyledCardRead(val target: CardTarget, val text: String, val styled: String)
+    private var styledCardRead by mutableStateOf<StyledCardRead?>(null)
+
     internal fun cardParse(paneId: String, text: String): Prompt? {
         val pane = pane(paneId) ?: return null
         clippedCardRead?.takeIf {
@@ -3280,7 +3292,10 @@ class AppViewModel internal constructor(
         }?.let { return it.prompt.forCard() }
 
         if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
-        return detectPrompt(text, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
+        val styled = styledCardRead?.takeIf {
+            it.target.pane.id == paneId && it.text == text && it.target.isCurrent(it.target.client)
+        }?.styled
+        return detectPrompt(styled ?: text, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
     }
 
     /**

@@ -4287,8 +4287,14 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     // code block or a table is read whole, not only its last paragraph.
     val title = openCodeQuestionsTitle(panel, top)
     val titled = title >= 0
-    // A tabbed form's tab bar sits under the title; its question is the last paragraph, as before.
-    if (titled && tabs.isEmpty()) whole = openCodeQuestionParts(panel.subList(title + 2, divider))
+    // A tabbed form's tab bar and its spacer sit under the title; the question starts below them.
+    // A tabbed form drawn any other way keeps its last paragraph, as before.
+    val questionStart = when {
+        tabs.isEmpty() -> title + 2
+        panel.getOrNull(title + 2)?.let(::openCodeFormTabs) != null && panel.getOrNull(title + 3) == "┃" -> title + 4
+        else -> -1
+    }
+    if (titled && questionStart in 0 until divider) whole = openCodeQuestionParts(panel.subList(questionStart, divider))
     val question = whole?.heading ?: heading.joinToString(" ") { it.removePrefix("┃  ").trimStart() }
     // A tabbed form reaching here is never answered by digit: its tab is not proven.
     val terminalOnly = tabs.isNotEmpty() || selection.isEmpty() || enter != "submit"
