@@ -198,11 +198,16 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 
 ### Board
 
-The Board shows the cards stored by the [Herdr Board plugin](herdr-plugin/board/README.md)
-on each server. Install and enable the plugin on the servers whose boards you want to use.
-**Board** appears in the scrolling drawer once HerdrDroid finds a plugin. There is no Board
-agent setting or phone-only board in 2.2.12. Cards from the previous phone-only board are
-not imported.
+HerdrDroid checks each connected server for the [Herdr Board plugin](herdr-plugin/board/README.md).
+When it finds the plugin, that server has its own Board view and appears in **All**. A server
+without the plugin has no board in the app. The drawer shows **Board** only when at least
+one server provides a board.
+
+On a connected server, choose **Set up a board on this server** from the server menu.
+See [Board setup](docs/board-setup.md) for the installation checks and what to do if setup stops.
+You can also follow the plugin's manual installation instructions. Version 2.2.12 removes
+the Board agent setting and the phone-only board. Cards from the previous phone-only board
+are not imported.
 
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
@@ -216,7 +221,10 @@ not imported.
 - **Work offline.** A board the app has seen before keeps its last list. New cards,
   edits and notes wait on the phone and go to that board when it reconnects. If a server
   edit conflicts with a queued edit, inspect both values and choose what to keep. A
-  pending edit is tied to its original board so a replacement store cannot receive it.
+  pending edit is tied to its original board and card. If a card is removed and its ID is reused,
+  the original edit can be reviewed and discarded. During board maintenance, reads stay
+  available. Writes stay queued and resume after the board is thawed, while the Board is open
+  or when you next refresh.
 
 From the repository root on each server, run `herdr plugin link --enabled ./herdr-plugin/board`. On a running server, run `herdr plugin action invoke initialize --plugin herdrdroid.board`, then check for the enabled entry in `herdr plugin list --json`.
 
@@ -713,7 +721,7 @@ To keep a new test class safe:
 
 - **Question cards.** OpenCode's getting-started sidebar stays out of its question and permission cards. Styled multi-question forms can switch tabs, confirm or toggle an answer, and submit the reviewed choices. Hermes shows Other consistently and lets you answer from an empty native text editor. A clipped Oh My Pi list sends no choice until all options are visible. The pane list also detects a live pi approval while the harness reports that it is working.
 - **Long approvals.** A recovered approval can accept an answer only when the live screen still shows all the native choices and a clear highlight. The app reads the history again before sending and checks the live screen on the server. Unverified previews still open in Terminal.
-- **Board plugin.** Browse and edit each server's git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
+- **Board plugin.** Set up a new board from the server menu, or browse and edit each server's existing git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
 - **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
 
 - **Hermes chat and Telegram.** Chat preserves wrapped messages, quotes and tables on narrow panes. The optional Hermes Telegram pane follows a messaging session and accepts replies there. With the Hermes bridge installed, its prompts appear in Questions and standing approvals ask for confirmation.

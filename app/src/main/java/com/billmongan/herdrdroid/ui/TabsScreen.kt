@@ -101,6 +101,7 @@ fun TabsScreen(vm: AppViewModel) {
     val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> if (s != p.status) p.copy(status = s) else p } }
         .sortedWith(compareBy({ order.indexOf(it.status) }, { it.id }))
     var confirmStopAll by remember { mutableStateOf(false) }
+    var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
@@ -150,6 +151,12 @@ fun TabsScreen(vm: AppViewModel) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
                         DropdownMenuItem(text = { Text("Search conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
+                        vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)?.let { target ->
+                            DropdownMenuItem(
+                                text = { Text("Set up a board on this server") },
+                                onClick = { menu = false; boardSetupConfirmation = target },
+                            )
+                        }
                         // Greyed and saying why when nothing is working (1.2.7: it stayed orange while
                         // disabled, so it looked like a button that did nothing).
                         val anyWorking = panes.any { it.status == Status.WORKING && it.agent != null }
@@ -264,6 +271,37 @@ fun TabsScreen(vm: AppViewModel) {
         }
     }
     }
+    boardSetupConfirmation?.let { target ->
+        AlertDialog(
+            onDismissRequest = { boardSetupConfirmation = null },
+            title = { Text("Set up a board?") },
+            text = {
+                Text(
+                    "Install and enable the Board plugin bundled with this app for ${target.server.label} " +
+                        "as ${target.server.user}. The plugin files go to " +
+                        com.billmongan.herdrdroid.board.BOARD_SETUP_FOLDER +
+                        ". Herdr creates a new board in its plugin state folder. Existing files and boards are preserved.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { boardSetupConfirmation = null; vm.setUpBoard(target) }) { Text("Set up board") }
+            },
+            dismissButton = { TextButton(onClick = { boardSetupConfirmation = null }) { Text("Cancel") } },
+        )
+    }
+    vm.current?.id?.let { server ->
+        vm.boardSetupStatus[server]?.let { status ->
+            AlertDialog(
+                onDismissRequest = { vm.dismissBoardSetupStatus(server) },
+                title = { Text("Board setup") },
+                text = { Text(status.message) },
+                confirmButton = {
+                    if (!status.running) TextButton(onClick = { vm.dismissBoardSetupStatus(server) }) { Text("Close") }
+                },
+            )
+        }
+    }
+
     if (confirmStopAll) {
         val working = panes.filter { it.status == Status.WORKING && it.agent != null }
         AlertDialog(
