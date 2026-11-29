@@ -61,8 +61,10 @@ internal interface HermesGatewayPort {
  */
 class HermesGateway private constructor(
     private val ssh: HerdrSsh,
-    private val receiveServerRequests: Boolean,
+    receiveServerRequests: Boolean,
 ) : HermesGatewayPort {
+    private val viewerRequests = HermesViewerRequests(receiveServerRequests)
+
     constructor(ssh: HerdrSsh) : this(ssh, receiveServerRequests = true)
 
     internal companion object {
@@ -134,7 +136,7 @@ class HermesGateway private constructor(
                 }
                 if (o.has("id") && method.isEmpty() && (o.has("result") || o.has("error"))) {
                     waiting.remove(o.get("id").toString())?.complete(o)
-                } else if (receiveServerRequests || !o.has("id") || method.isEmpty()) {
+                } else if (viewerRequests.allowsFrame(o, method)) {
                     _frames.tryEmit(o)
                 }
             }
@@ -154,7 +156,7 @@ class HermesGateway private constructor(
             close()
             throw HermesError("Hermes's gateway didn't answer: ${e.message}")
         }
-        if (receiveServerRequests) request("client.capabilities", JSONObject().put("server_requests", true))
+        viewerRequests.capabilities()?.let { request("client.capabilities", it) }
     }
 
     private fun shut(why: String) {
@@ -186,13 +188,13 @@ class HermesGateway private constructor(
 
     /** Answers a question Hermes asked (approval, clarify). */
     override fun respond(id: Any, result: JSONObject) {
-        if (!receiveServerRequests) return
+        if (!viewerRequests.enabled) return
         ws?.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
     }
 
     /** Declines a question this app doesn't answer, so the agent doesn't wait out a timeout. */
     override fun decline(id: Any, method: String) {
-        if (!receiveServerRequests) return
+        if (!viewerRequests.enabled) return
         ws?.send(
             JSONObject().put("jsonrpc", "2.0").put("id", id)
                 .put("error", JSONObject().put("code", -32601).put("message", "HerdrDroid does not answer $method"))
