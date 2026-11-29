@@ -6456,6 +6456,21 @@ class AppViewModel internal constructor(
     private val tallAskScans = java.util.concurrent.ConcurrentHashMap<String, TallAskScanCache>()
     private val scanningTallAsk: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    private fun tallAskScanClear(serverId: String, paneId: String, raw: String, requireClipped: Boolean): Boolean =
+        foreground && !locked &&
+            promptLaneClear(serverId, paneId) &&
+            composerDrafts[draftKey(serverId, paneId)].isNullOrEmpty() &&
+            draftsInFlight[draftKey(serverId, paneId)].isNullOrEmpty() &&
+            crossServerCards.none { it.source.server == serverId && it.source.pane.id == paneId } &&
+            com.billmongan.herdrdroid.herdr.isExclusiveClaudeAskScreen(raw, requireClipped = requireClipped)
+
+    internal fun tallAskCardGuard(guardOcc: String?, expectedRaw: String): com.billmongan.herdrdroid.herdr.CardGuard? {
+        val occDigest = guardOcc?.takeIf { it.isNotBlank() } ?: return null
+        val screenDigest = com.billmongan.herdrdroid.herdr.cardScreenDigest(expectedRaw, "claude")
+        if (screenDigest.isBlank() || screenDigest.all { it == '0' }) return null
+        return com.billmongan.herdrdroid.herdr.CardGuard(occDigest, screenDigest)
+    }
+
     internal fun lastTallAskScan(paneId: String): com.billmongan.herdrdroid.herdr.TallAskScanRecord? =
         (current?.id?.let { tallAskScans["$it|$paneId"] }
             ?: tallAskScans.values.firstOrNull { it.paneId == paneId })?.record
@@ -6511,9 +6526,10 @@ class AppViewModel internal constructor(
         }
         if (completed != shownText) return completed to liveViewport
 
-        if (!allowArrowScan || !foreground || h.backend != Backend.TUI || pane.isProbe ||
+        if (!allowArrowScan || h.backend != Backend.TUI || pane.isProbe ||
             !com.billmongan.herdrdroid.herdr.hasStableOccupant(pane) || pane.scrollOffset != 0 ||
-            answerInFlight(pane.id) || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(shownText) == null
+            answerInFlight(pane.id) ||
+            !tallAskScanClear(serverId, pane.id, liveViewport, requireClipped = true)
         ) {
             return shownText to liveViewport
         }
@@ -6539,12 +6555,11 @@ class AppViewModel internal constructor(
                     com.billmongan.herdrdroid.herdr.TallAskScanFrame(frameRaw, occupantOk = stillCurrent(), scrollOffset = 0)
                 },
                 sendArrow = send@{ arrow, expectedRaw ->
-                    if (!stillCurrent()) return@send false
+                    if (!stillCurrent() || h.backend != Backend.TUI) return@send false
+                    if (!tallAskScanClear(serverId, pane.id, expectedRaw, requireClipped = false)) return@send false
                     val (paneNowCheck, guardOcc) = h.cardPaneGuarded(pane.id, connection) ?: return@send false
                     if (!stillCurrent() || !paneNowCheck.sameCardOccupant(pane) || paneNowCheck.scrollOffset != 0) return@send false
-                    val guard = guardOcc?.let {
-                        com.billmongan.herdrdroid.herdr.CardGuard(it, com.billmongan.herdrdroid.herdr.cardScreenDigest(expectedRaw, "claude"))
-                    }
+                    val guard = tallAskCardGuard(guardOcc, expectedRaw) ?: return@send false
                     try {
                         h.sendCardInput(
                             pane.id,

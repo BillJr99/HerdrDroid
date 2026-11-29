@@ -6,9 +6,10 @@ package com.billmongan.herdrdroid.herdr
  *
  * Safety invariants:
  * - Only [ScanArrow.UP] and [ScanArrow.DOWN] are ever accepted or emitted (never Enter, Space, Tab, Esc, or text).
- * - Every read and every arrow step checks pane identity, occupant, session, and `scrollOffset == 0`.
- * - Any intermediate frame mismatch, wrap, or failed focus restoration aborts and falls back to review-only.
- * - Intermediate focus markers are cleared and focus is verified on the exact restored row before offering answers.
+ * - Every read and every arrow step checks pane identity, occupant, session, `scrollOffset == 0`,
+ *   exclusive Ask state (no draft or competing dialog), and prompt continuity against the anchored dialog.
+ * - Any intermediate frame mismatch, wrap, or failed whole-frame restoration aborts and falls back to review-only.
+ * - Intermediate focus markers are cleared and the exact pre-scan viewport & focus must be restored before offering answers.
  */
 internal enum class ScanArrow(val key: String) {
     UP("up"),
@@ -48,6 +49,18 @@ private val FOCUS_CHAT_ROW = Regex("""^([❯›])\s+Chat about this$""")
 private val LEADING_FOCUS_GLYPH = Regex("""^((?:\u001B\[[0-9;]*m)*)[❯›](?=(?:\u001B\[[0-9;]*m)*\s)""")
 private val LEADING_ANSI_ONLY = Regex("""^((?:\u001B\[[0-9;]*m)*)""")
 private val ANY_ASK_NUM_ROW = Regex("""^(?:[❯›]|\s)\s*(\d{1,2})\.\s+(\S.*)$""")
+private val CHECKBOX_ASK_ROW = Regex("""^(?:[❯›]|\s)\s*\d{1,2}\.\s+\[[ xX✓✔]]""")
+private val BOUNDED_DRAFT_BOX_RULE = Regex("""^─{15,}\s*$""")
+private val COMPETING_DIALOG_MARKERS = listOf(
+    "Do you want to proceed?",
+    "Do you trust the files in this folder?",
+    "Quick safety check",
+    "Ready to code?",
+    "Would you like to proceed?",
+    "Esc to close",
+    "Select a session",
+    "Resume session",
+)
 
 private fun sanitizedScanLines(raw: String): Pair<List<String>, List<String>> {
     val cleanRawInput = sanitizeLivePaneText(raw.replace(TAB_CURRENT_MARK.toString(), ""))
@@ -57,6 +70,50 @@ private fun sanitizedScanLines(raw: String): Pair<List<String>, List<String>> {
         .dropLastWhile { it.isBlank() }
     val rawRows = if (rawAll.size >= plainRows.size) rawAll.take(plainRows.size) else plainRows
     return plainRows to rawRows
+}
+
+private fun hasBoundedDraftBox(rows: List<String>): Boolean {
+    for (i in 1 until rows.lastIndex) {
+        val trimmed = rows[i].trimStart()
+        if (BOUNDED_DRAFT_BOX_RULE.matches(rows[i - 1].trimEnd()) &&
+            (trimmed.startsWith("❯") || trimmed.startsWith("›")) &&
+            rows.drop(i + 1).take(6).any { BOUNDED_DRAFT_BOX_RULE.matches(it.trimEnd()) }) {
+            return true
+        }
+    }
+    return false
+}
+
+/**
+ * Positive exclusivity check before initiating or stepping a live tall-Ask arrow scan:
+ * ensures the screen carries a single Claude Ask footer, no composer draft or non-option `❯` row
+ * inside the active dialog region, and no competing permission/trust/plan/session dialog.
+ */
+internal fun isExclusiveClaudeAskScreen(raw: String, requireClipped: Boolean = false): Boolean {
+    if ('\u0000' in raw) return false
+    val sanitized = sanitizeLivePaneText(raw.replace(TAB_CURRENT_MARK.toString(), ""))
+    if (composerDraftOf(sanitized, "claude")?.bounded == true) return false
+    val plain = withoutClaudeChromeUnderDialog(stripUntrustedAnsi(sanitized)).lines()
+        .map { it.replace("\r", "").trimEnd() }
+        .dropLastWhile { it.isBlank() }
+    if (hasBoundedDraftBox(plain)) return false
+    val footer = claudeAskFooterStart(plain)
+    if (footer <= 0) return false
+    if ((0 until footer).any { claudeAskFooterAt(plain, it) }) return false
+    val joined = plain.joinToString("\n")
+    if (COMPETING_DIALOG_MARKERS.any { it in joined }) return false
+    val tabIdx = (footer - 1 downTo 0).firstOrNull { claudeAskTab(plain[it]) } ?: -1
+    val dialogStart = if (tabIdx >= 0) tabIdx else 0
+    for (i in dialogStart until footer) {
+        val trimmed = plain[i].trimStart()
+        if (!trimmed.startsWith("❯") && !trimmed.startsWith("›")) continue
+        val line = plain[i].trimEnd()
+        if (!FOCUS_NUM_ROW.matches(line) && !FOCUS_ACTION_ROW.matches(line) && !FOCUS_CHAT_ROW.matches(line)) {
+            return false
+        }
+    }
+    if (requireClipped && claudeClippedAskReview(raw) == null) return false
+    return true
 }
 
 internal fun visibleClaudeFocusKey(plainRows: List<String>): String? {
@@ -87,6 +144,7 @@ private data class ParsedScanSlice(
     val rawBody: List<String>,
     val plainFooter: List<String>,
     val rawFooter: List<String>,
+    val askFooter: List<String>,
 )
 
 private fun parseScanSlice(raw: String): ParsedScanSlice? {
@@ -101,7 +159,120 @@ private fun parseScanSlice(raw: String): ParsedScanSlice? {
         rawBody = rawAll.subList(0, bodyEnd),
         plainFooter = plainAll.subList(bodyEnd, plainAll.size),
         rawFooter = rawAll.subList(bodyEnd, rawAll.size),
+        askFooter = plainAll.subList(footer, plainAll.size).map { it.trim() },
     )
+}
+
+private data class DialogSnapshot(
+    val askFooter: List<String>,
+    val tabBar: String?,
+    val questionDigest: String?,
+    val options: Map<String, String>,
+    val hasCheckboxes: Boolean?,
+    val checkboxAction: String?,
+)
+
+private fun extractDialogSnapshot(slice: ParsedScanSlice): DialogSnapshot? {
+    val tabIndices = slice.plainBody.indices.filter { claudeAskTab(slice.plainBody[it]) }
+    if (tabIndices.size > 1) return null
+    val tabIdx = tabIndices.singleOrNull() ?: -1
+    val tabBar = tabIndices.singleOrNull()?.let { slice.plainBody[it].trim() }
+    val scanStart = if (tabIdx >= 0) tabIdx + 1 else 0
+    val options = linkedMapOf<String, String>()
+    var firstOptIdx = -1
+    var hasCheckboxes: Boolean? = null
+    var checkboxAction: String? = null
+    for (i in scanStart until slice.plainBody.size) {
+        val row = slice.plainBody[i]
+        val m = ANY_ASK_NUM_ROW.matchEntire(row.trimEnd())
+        if (m != null) {
+            if (firstOptIdx < 0) firstOptIdx = i
+            val num = m.groupValues[1]
+            val neutralized = focusNeutralLine(row).trim()
+            val prev = options[num]
+            if (prev != null && prev != neutralized) return null
+            options[num] = neutralized
+            if (CHECKBOX_ASK_ROW.matches(row.trimEnd())) {
+                hasCheckboxes = true
+            } else {
+                val label = m.groupValues[2].trimEnd()
+                if (label != "Chat about this" && label != "Type something.") {
+                    hasCheckboxes = false
+                }
+            }
+        }
+        CLAUDE_CLIPPED_ACTION.matchEntire(clearRowFocus(row))?.groupValues?.get(2)?.let { act ->
+            checkboxAction = act
+        }
+    }
+    val questionDigest = if (tabIdx >= 0 && firstOptIdx > tabIdx) {
+        val qRows = slice.plainBody.subList(tabIdx + 1, firstOptIdx)
+            .map(::focusNeutralLine)
+            .filter { it.isNotBlank() }
+        if (qRows.isNotEmpty()) sha256Hex(qRows.joinToString("\n").toByteArray(Charsets.UTF_8)) else null
+    } else null
+    return DialogSnapshot(
+        askFooter = slice.askFooter,
+        tabBar = tabBar,
+        questionDigest = questionDigest,
+        options = options,
+        hasCheckboxes = hasCheckboxes,
+        checkboxAction = checkboxAction,
+    )
+}
+
+private data class DialogAnchor(
+    val askFooter: List<String>,
+    val tabBar: String?,
+    val questionDigest: String?,
+    val options: Map<String, String>,
+    val hasCheckboxes: Boolean?,
+    val checkboxAction: String?,
+) {
+    fun verifyAndExtend(
+        nextSlice: ParsedScanSlice,
+        seenSlices: List<ParsedScanSlice>,
+        allowDisjointWrap: Boolean,
+    ): DialogAnchor? {
+        val next = extractDialogSnapshot(nextSlice) ?: return null
+        if (next.askFooter != askFooter) return null
+        if (tabBar != null && next.tabBar != null && next.tabBar != tabBar) return null
+        if (questionDigest != null && next.questionDigest != null && next.questionDigest != questionDigest) return null
+        if (hasCheckboxes != null && next.hasCheckboxes != null && next.hasCheckboxes != hasCheckboxes) return null
+        if (checkboxAction != null && next.checkboxAction != null && next.checkboxAction != checkboxAction) return null
+        for ((num, rowText) in next.options) {
+            val prevText = options[num]
+            if (prevText != null && prevText != rowText) return null
+        }
+        val nextNeutral = nextSlice.plainBody.map(::focusNeutralLine)
+        val hasContinuity = seenSlices.any { seen ->
+            val seenNeutral = seen.plainBody.map(::focusNeutralLine)
+            nextNeutral == seenNeutral ||
+                maxBodyOverlap(nextSlice.plainBody, seen.plainBody) > 0 ||
+                maxBodyOverlap(seen.plainBody, nextSlice.plainBody) > 0
+        }
+        if (!hasContinuity && !allowDisjointWrap) return null
+        return DialogAnchor(
+            askFooter = askFooter,
+            tabBar = tabBar ?: next.tabBar,
+            questionDigest = questionDigest ?: next.questionDigest,
+            options = options + next.options,
+            hasCheckboxes = hasCheckboxes ?: next.hasCheckboxes,
+            checkboxAction = checkboxAction ?: next.checkboxAction,
+        )
+    }
+}
+
+private fun maxBodyOverlap(upper: List<String>, lower: List<String>): Int {
+    val maxK = minOf(upper.size, lower.size)
+    return (maxK downTo 1).firstOrNull { k ->
+        hasMeaningfulOverlap(upper.subList(upper.size - k, upper.size), lower.subList(0, k))
+    } ?: 0
+}
+
+private fun initialAnchor(slice: ParsedScanSlice): DialogAnchor? {
+    val s = extractDialogSnapshot(slice) ?: return null
+    return DialogAnchor(s.askFooter, s.tabBar, s.questionDigest, s.options, s.hasCheckboxes, s.checkboxAction)
 }
 
 private fun clearRowFocus(row: String): String =
@@ -142,6 +313,9 @@ internal fun stitchClaudeAskFrames(
     if (topToBottomRaw.isEmpty()) return null
     val slices = topToBottomRaw.map { parseScanSlice(it) ?: return null }
     val restoredSlice = parseScanSlice(restoredLiveRaw) ?: return null
+    val anchorFooter = slices.first().askFooter
+    if (restoredSlice.askFooter != anchorFooter || slices.any { it.askFooter != anchorFooter }) return null
+    if (restoredSlice.plainBody != slices.last().plainBody) return null
 
     val stitchedPlain = slices.first().plainBody.toMutableList()
     val stitchedRaw = slices.first().rawBody.toMutableList()
@@ -198,10 +372,6 @@ internal fun stitchClaudeAskFrames(
     val normalizedPlain = dialogPlain.mapIndexed { i, row ->
         if (i == targetIdx) setRowFocus(row) else clearRowFocus(row)
     }
-    val normalizedRaw = dialogRaw.mapIndexed { i, row ->
-        if (i == targetIdx) setRowFocus(row) else clearRowFocus(row)
-    }
-
     val plainVerified = (listOf(VERIFIED_SCANNED_ASK_MARK) + normalizedPlain + restoredSlice.plainFooter).joinToString("\n")
     val parsed = detectPrompt(plainVerified, blocked = true, agent = "claude") ?: return null
     val card = parsed.forCard()
@@ -230,6 +400,18 @@ private fun hasTabRow(raw: String): Boolean {
     val (plain, _) = sanitizedScanLines(raw)
     val footer = claudeAskFooterStart(plain)
     return footer > 0 && (0 until footer).any { claudeAskTab(plain[it]) }
+}
+
+private fun isWrapFromOptionOne(initialFocus: String?, raw: String, nextSlice: ParsedScanSlice): Boolean {
+    val initNum = initialFocus?.toIntOrNull() ?: return false
+    if (initNum != 1 || hasTabRow(raw)) return false
+    val (plain, _) = sanitizedScanLines(raw)
+    val nextFocus = visibleClaudeFocusKey(plain) ?: return false
+    val nextNum = nextFocus.toIntOrNull()
+    return (nextNum != null && nextNum > initNum) ||
+        nextFocus == "chat" ||
+        nextFocus == CLAUDE_CHECKBOX_ACTION ||
+        nextSlice.plainBody.any { CLAUDE_CLIPPED_ACTION.matches(clearRowFocus(it)) }
 }
 
 private fun dedupeAdjacentFrames(frames: List<String>): List<String> {
@@ -284,33 +466,47 @@ internal suspend fun scanTallClaudeAsk(
         ),
     )
 
-    suspend fun step(arrow: ScanArrow): Pair<TallAskScanFrame, List<String>>? {
+    if (!isExclusiveClaudeAskScreen(initialRaw, requireClipped = false)) {
+        return finished(null, restoredOk = false, outcome = "ineligible")
+    }
+    val initialSlice = parseScanSlice(initialRaw)
+        ?: return finished(null, restoredOk = false, outcome = "no-footer")
+    val (initialPlain, _) = sanitizedScanLines(initialRaw)
+    val initialFocus = visibleClaudeFocusKey(initialPlain)
+    var anchor = initialAnchor(initialSlice)
+        ?: return finished(null, restoredOk = false, outcome = "no-footer")
+    val seenSlices = mutableListOf(initialSlice)
+    collected += initialRaw
+
+    fun frameMatchesInitial(raw: String): Boolean =
+        sanitizedScanLines(raw).first == initialPlain
+
+    suspend fun step(arrow: ScanArrow, allowWrapOnFirstUp: Boolean = false): Pair<TallAskScanFrame, List<String>>? {
         require(arrow == ScanArrow.UP || arrow == ScanArrow.DOWN)
+        if (!isExclusiveClaudeAskScreen(currentRaw, requireClipped = false)) return null
         if (!sendArrow(arrow, currentRaw)) return null
         steps += arrow.key
         pause()
         val frame = readFrame() ?: return null
         if (!frame.occupantOk || frame.scrollOffset != 0) return null
-        val (plain, _) = sanitizedScanLines(frame.raw)
-        if (claudeAskFooterStart(plain) < 0) return null
+        if (!isExclusiveClaudeAskScreen(frame.raw, requireClipped = false)) return null
+        val nextSlice = parseScanSlice(frame.raw) ?: return null
+        val allowWrap = allowWrapOnFirstUp && isWrapFromOptionOne(initialFocus, frame.raw, nextSlice)
+        val nextAnchor = anchor.verifyAndExtend(nextSlice, seenSlices, allowWrap) ?: return null
+        anchor = nextAnchor
+        seenSlices += nextSlice
         currentRaw = frame.raw
-        return frame to plain
+        return frame to sanitizedScanLines(frame.raw).first
     }
-
-    val (initialPlain, _) = sanitizedScanLines(initialRaw)
-    if (claudeAskFooterStart(initialPlain) < 0) {
-        return finished(null, restoredOk = false, outcome = "no-footer")
-    }
-    val initialFocus = visibleClaudeFocusKey(initialPlain)
-    collected += initialRaw
 
     if (initialFocus != null) {
         val upperFrames = mutableListOf(initialRaw)
         var actualUps = 0
         for (attempt in 1..maxSteps) {
             val prevRaw = currentRaw
-            val (_, nextPlain) = step(ScanArrow.UP) ?: return aborted("aborted", "up-failed")
-            if (currentRaw == prevRaw) {
+            val (_, nextPlain) = step(ScanArrow.UP, allowWrapOnFirstUp = attempt == 1)
+                ?: return aborted("aborted", "up-failed")
+            if (sanitizedScanLines(currentRaw).first == sanitizedScanLines(prevRaw).first) {
                 if (attempt == 1) {
                     return finished(null, restoredOk = true, outcome = "no-scroll")
                 }
@@ -320,36 +516,37 @@ internal suspend fun scanTallClaudeAsk(
             val nextFocus = visibleClaudeFocusKey(nextPlain)
             val initNum = initialFocus.toIntOrNull()
             val nextNum = nextFocus?.toIntOrNull()
-            val wrappedToBottom = attempt == 1 && initNum != null && !hasTabRow(currentRaw) && (
+            val wrappedToBottom = attempt == 1 && initNum == 1 && !hasTabRow(currentRaw) && (
                 (nextNum != null && nextNum > initNum) || nextFocus == "chat" || nextFocus == CLAUDE_CHECKBOX_ACTION
             )
             if (wrappedToBottom) {
                 val restore = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "wrap-restore-failed")
-                val restoredOk = restore.first.raw == initialRaw || visibleClaudeFocusKey(restore.second) == initialFocus
-                return finished(null, restoredOk = restoredOk, outcome = "wrapped")
+                val restoredOk = frameMatchesInitial(restore.first.raw) &&
+                    visibleClaudeFocusKey(restore.second) == initialFocus
+                return if (restoredOk) {
+                    finished(null, restoredOk = true, outcome = "wrapped")
+                } else {
+                    aborted("restore-mismatch", "expected-frame-$initialFocus")
+                }
             }
             upperFrames.add(0, currentRaw)
             if (hasTabRow(currentRaw)) break
         }
 
         var downs = 0
-        var restoredOk = currentRaw == initialRaw
+        var restoredOk = frameMatchesInitial(currentRaw)
         val downFrames = mutableListOf<String>()
         while (!restoredOk && downs < actualUps + 2) {
             val (frame, plain) = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "down-failed")
             downs++
             downFrames += frame.raw
-            if (frame.raw == initialRaw) {
-                restoredOk = true
-                break
-            }
-            if (downs >= actualUps && visibleClaudeFocusKey(plain) == initialFocus) {
+            if (frameMatchesInitial(frame.raw) && visibleClaudeFocusKey(plain) == initialFocus) {
                 restoredOk = true
                 break
             }
         }
         if (!restoredOk) {
-            return aborted("restore-mismatch", "expected-focus-$initialFocus")
+            return aborted("restore-mismatch", "expected-frame-$initialFocus")
         }
 
         val ordered = dedupeAdjacentFrames(upperFrames.dropLast(1) + downFrames + listOf(initialRaw))
@@ -367,26 +564,30 @@ internal suspend fun scanTallClaudeAsk(
 
     // Off-top focus case: probe 1 DOWN to identify the next option number, then move back UP.
     val (_, downPlain) = step(ScanArrow.DOWN) ?: return aborted("aborted", "probe-down-failed")
-    if (currentRaw == initialRaw) {
+    if (frameMatchesInitial(currentRaw)) {
         return finished(null, restoredOk = true, outcome = "no-scroll")
     }
     val downNum = visibleClaudeFocusKey(downPlain)?.toIntOrNull()
     if (downNum == null || downNum < 2) {
         val restoreUp = step(ScanArrow.UP) ?: return aborted("restore-failed", "unproven-restore-failed")
-        val restoredOk = restoreUp.first.raw == initialRaw
-        return finished(null, restoredOk = restoredOk, outcome = "unproven-focus")
+        val restoredOk = frameMatchesInitial(restoreUp.first.raw)
+        return if (restoredOk) {
+            finished(null, restoredOk = true, outcome = "unproven-focus")
+        } else {
+            aborted("restore-mismatch", "unproven-restore-mismatch")
+        }
     }
     val originalFocus = (downNum - 1).toString()
 
     val upperFrames = mutableListOf<String>()
-    val (_, backUpPlain) = step(ScanArrow.UP) ?: return aborted("restore-failed", "back-up-failed")
+    step(ScanArrow.UP) ?: return aborted("restore-failed", "back-up-failed")
     upperFrames.add(0, currentRaw)
     var extraUp = 0
     if (!hasTabRow(currentRaw)) {
         for (attempt in 1..maxSteps) {
             val prevRaw = currentRaw
             step(ScanArrow.UP) ?: return aborted("aborted", "up-failed")
-            if (currentRaw == prevRaw) break
+            if (sanitizedScanLines(currentRaw).first == sanitizedScanLines(prevRaw).first) break
             extraUp++
             upperFrames.add(0, currentRaw)
             if (hasTabRow(currentRaw)) break
@@ -394,23 +595,19 @@ internal suspend fun scanTallClaudeAsk(
     }
 
     var downs = 0
-    var restoredOk = (extraUp == 0) && (currentRaw == initialRaw || visibleClaudeFocusKey(backUpPlain) == originalFocus)
+    var restoredOk = (extraUp == 0) && frameMatchesInitial(currentRaw)
     val downFrames = mutableListOf<String>()
     while (!restoredOk && downs < extraUp + 2) {
-        val (frame, plain) = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "down-failed")
+        val (frame, _) = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "down-failed")
         downs++
         downFrames += frame.raw
-        if (frame.raw == initialRaw) {
-            restoredOk = true
-            break
-        }
-        if (downs >= extraUp && visibleClaudeFocusKey(plain) == originalFocus) {
+        if (frameMatchesInitial(frame.raw)) {
             restoredOk = true
             break
         }
     }
     if (!restoredOk) {
-        return aborted("restore-mismatch", "expected-focus-$originalFocus")
+        return aborted("restore-mismatch", "expected-frame-$originalFocus")
     }
 
     val ordered = dedupeAdjacentFrames(upperFrames + downFrames + listOf(initialRaw))

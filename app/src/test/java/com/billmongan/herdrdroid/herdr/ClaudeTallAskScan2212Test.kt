@@ -60,8 +60,9 @@ class ClaudeTallAskScan2212Test {
                     ?: CLAUDE_CLIPPED_ACTION.matchEntire(p)?.let { CLAUDE_CHECKBOX_ACTION to idx }
             }
             focusPos = optionIndices.indexOfFirst { it.first == initialFocus.toString() }.coerceAtLeast(0)
-            val clipFirstNonBlank = clipPlain.first { it.isNotBlank() }
-            viewTop = dialogBody.indexOfFirst { stripAnsi(it).trimEnd() == clipFirstNonBlank }.coerceAtLeast(0)
+            val clipFirstNonBlankIdx = clipPlain.indexOfFirst { it.isNotBlank() }.coerceAtLeast(0)
+            val clipFirstNonBlank = clipPlain[clipFirstNonBlankIdx]
+            viewTop = (dialogBody.indexOfFirst { stripAnsi(it).trimEnd() == clipFirstNonBlank } - clipFirstNonBlankIdx).coerceAtLeast(0)
             // Adjust initial viewTop when exact match hits a wrapped line earlier; prefer matching end of body.
             if (viewTop + viewportBodyCap < dialogBody.size && initialFocus == 1) {
                 viewTop = (dialogBody.size - viewportBodyCap).coerceAtLeast(0)
@@ -95,7 +96,9 @@ class ClaudeTallAskScan2212Test {
                         ensureFocusVisible()
                     } else if (wrapUpFromFirst) {
                         focusPos = 0
-                        viewTop = 0
+                        if (optionIndices[focusPos].second !in viewTop until (viewTop + viewportBodyCap)) {
+                            viewTop = 0
+                        }
                     }
                 }
             }
@@ -173,11 +176,29 @@ class ClaudeTallAskScan2212Test {
                 assertNotNull(histCard.choices.first().description)
             }
 
-            // 2) Arrow-key frame scan when focus is off-top or moved inside frame (no history available)
-            val initialFocus = if (prefix in setOf("q3-longdesc/t1", "q3-longdesc/t3")) 1 else if (prefix == "q1-multi-longq-longlabels/t1") 2 else 2
+            // 2) Arrow-key frame scan when focus is inside the bottom frame (restoring exact initial frame)
+            if (prefix == "q1-multi-longq-longlabels/t1") {
+                // Disjoint jump of >17 lines between top question+option1 and option 2 fails closed on continuity.
+                val simDisjoint = Tall60x21Simulator(full60, clipped, initialFocus = 5)
+                val disjointRes = scanTallClaudeAsk(
+                    initialRaw = simDisjoint.currentRaw,
+                    blocked = true,
+                    version = "2.1.332",
+                    readFrame = { TallAskScanFrame(simDisjoint.currentRaw, occupantOk = true, scrollOffset = 0) },
+                    sendArrow = { arrow, _ -> simDisjoint.send(arrow) },
+                    pause = {},
+                )
+                assertNull("$prefix disjoint jump must fail closed", disjointRes.verifiedText)
+                assertFalse(disjointRes.record.restoredVerified)
+                assertEquals("aborted", disjointRes.record.outcome)
+                continue
+            }
+            val initialFocus = expectedCount
             val sim = Tall60x21Simulator(full60, clipped, initialFocus = initialFocus)
+            val startRaw = sim.currentRaw
+            val expectedPos = sim.focusPos
             val res = scanTallClaudeAsk(
-                initialRaw = sim.currentRaw,
+                initialRaw = startRaw,
                 blocked = true,
                 version = "2.1.332",
                 readFrame = { TallAskScanFrame(sim.currentRaw, occupantOk = true, scrollOffset = 0) },
@@ -187,7 +208,8 @@ class ClaudeTallAskScan2212Test {
             assertTrue("$prefix scan outcome=${res.record.outcome} reason=${res.record.reason}", res.record.restoredVerified)
             assertEquals("$prefix scan should recover", "recovered", res.record.outcome)
             assertTrue("scan may only send up/down arrows", res.record.steps.all { it == "up" || it == "down" })
-            assertEquals(initialFocus - 1, sim.focusPos)
+            assertEquals(expectedPos, sim.focusPos)
+            assertEquals(stripAnsi(startRaw), stripAnsi(sim.currentRaw))
             val scanCard = detectPrompt(res.verifiedText!!, true, "claude")!!.forCard()
             assertFalse(scanCard.terminalReview)
             assertTrue(scanCard.recoveredClaudeAsk)
@@ -278,5 +300,72 @@ class ClaudeTallAskScan2212Test {
         // Forged TAB_CURRENT_MARK without ANSI highlight stays review-only
         val plainMulti = full60.replace(Regex("\u001B\\[[0-9;]*m"), "").replaceFirst("☐ Layout", "$TAB_CURRENT_MARK☐ Layout")
         assertNull(stitchClaudeAskFrames(listOf(plainMulti, clipped.replace(Regex("\u001B\\[[0-9;]*m"), "")), "1", clipped))
+    }
+
+    @Test fun replacementAskWithSameFooterAndOptionNumbersAbortsImmediatelyWithoutExtraArrows() = runBlocking {
+        val simOrig = Tall60x21Simulator(readAnsi("q1-4opt-longlabels/t1-60"), readAnsi("q1-4opt-longlabels/t1-60x21"), initialFocus = 6)
+        val simOther = Tall60x21Simulator(readAnsi("q1-longq/t1-60"), readAnsi("q1-longq/t1-60x21"), initialFocus = 4)
+        var replaced = false
+        var sendsAfterReplace = 0
+        val res = scanTallClaudeAsk(
+            initialRaw = simOrig.currentRaw,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(if (replaced) simOther.currentRaw else simOrig.currentRaw, occupantOk = true, scrollOffset = 0) },
+            sendArrow = { arrow, _ ->
+                if (!replaced) {
+                    replaced = true
+                    true
+                } else {
+                    sendsAfterReplace++
+                    simOther.send(arrow)
+                }
+            },
+            pause = {},
+        )
+        assertNull(res.verifiedText)
+        assertFalse(res.record.restoredVerified)
+        assertEquals("aborted", res.record.outcome)
+        assertEquals(listOf("up"), res.record.steps)
+        assertEquals(0, sendsAfterReplace)
+    }
+
+    @Test fun focusOnlyRestorationWithDifferentFrameOrPromptIsRejected() = runBlocking {
+        val full60 = readAnsi("q1-4opt-longlabels/t1-60")
+        val clipped = readAnsi("q1-4opt-longlabels/t1-60x21")
+        val sim = Tall60x21Simulator(full60, clipped, initialFocus = 2)
+        val startRaw = sim.currentRaw
+        val upFrames = ArrayDeque<String>()
+        var returningDown = false
+        sim.send(ScanArrow.UP)
+        val topFrame = sim.currentRaw
+        upFrames += topFrame
+        // Restored frame keeps focus on option "2" but has a shifted viewport (top rows still from viewTop=0
+        // rather than initial viewTop=3), which a focus-only check would wrongly accept.
+        sim.send(ScanArrow.DOWN)
+        val mismatchedRestored = sim.currentRaw
+        // Verify precondition: focus IS "2" yet the viewport differs from startRaw
+        assertEquals("2", visibleClaudeFocusKey(stripAnsi(mismatchedRestored).lines()))
+        assertFalse(stripAnsi(mismatchedRestored) == stripAnsi(startRaw))
+        val res = scanTallClaudeAsk(
+            initialRaw = startRaw,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = {
+                TallAskScanFrame(
+                    raw = if (returningDown) mismatchedRestored else upFrames.removeFirst(),
+                    occupantOk = true,
+                    scrollOffset = 0,
+                )
+            },
+            sendArrow = { arrow, _ ->
+                if (arrow != ScanArrow.UP) returningDown = true
+                true
+            },
+            pause = {},
+        )
+        assertNull(res.verifiedText)
+        assertFalse(res.record.restoredVerified)
+        assertEquals("restore-mismatch", res.record.outcome)
     }
 }

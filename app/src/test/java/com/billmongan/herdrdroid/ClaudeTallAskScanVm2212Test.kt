@@ -98,7 +98,7 @@ class ClaudeTallAskScanVm2212Test {
     }
 
     @Test fun readPaneScansMultiSelect60x21OnceCachesResultAndAnswersThroughCardGuard() = fixture {
-        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 1)
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
         dynamicScreen = { dialog.render() }
         onKeySent = { key -> dialog.sendKey(key) }
 
@@ -111,7 +111,7 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue(scanRec.restoredVerified)
         assertEquals("recovered", scanRec.outcome)
         assertTrue("scan only used up/down arrows: ${scanRec.steps}", scanRec.steps.all { it == "up" || it == "down" })
-        assertEquals(0, dialog.focusPos)
+        assertEquals(5, dialog.focusPos)
 
         val scanCountAfterFirstOpen = sent.size
         // Repeated readPane polls hit cache with zero additional arrow keys sent.
@@ -124,18 +124,18 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue(card.multi)
         assertEquals("Which extra details should a card carry?", card.question)
         assertEquals(5, card.choices.size)
-        assertEquals("1", card.selected)
+        assertEquals("5", card.selected)
         assertTrue(card.choices[0].description!!.contains("Agent. This option is described at length"))
 
         sent.clear()
         val target = checkNotNull(vm.cardTarget("p1"))
         vm.answerChoice("p1", card, card.choices[1], target = target)
         settle()
-        assertEquals(listOf("down space"), sent)
+        assertEquals(listOf("up up up up space"), sent)
     }
 
-    @Test fun questionsViewScansSingleSelectOffTopFocusRestoresItAndRefusesIfOccupantChanges() = fixture {
-        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 1)
+    @Test fun questionsViewScansSingleSelectRestoresExactFrameAndRefusesIfOccupantChanges() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
         dynamicScreen = { dialog.render() }
         onKeySent = { key -> dialog.sendKey(key) }
 
@@ -147,23 +147,81 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue(prompt.recoveredClaudeAsk)
         assertNotNull(entry.target)
         assertEquals("How should cards show long questions?", prompt.question)
-        assertEquals("1", prompt.selected)
-        assertEquals(0, dialog.focusPos)
+        assertEquals("5", prompt.selected)
+        assertEquals(4, dialog.focusPos)
 
         sent.clear()
         answer(entry, choiceIndex = 2)
-        assertEquals(listOf("down down enter"), sent)
+        assertEquals(listOf("up up enter"), sent)
 
         // Occupant change during scan aborts and falls back to review-only
         vm.questionsFeed.hide()
         vm.questionsFeed.show()
         sent.clear()
-        val stuckDialog = SlidingDialog(corpus("q3-longdesc/t2-60.visible.ansi"), corpus("q3-longdesc/t2-60x21.visible.ansi"), initialFocus = 1)
+        val stuckDialog = SlidingDialog(corpus("q3-longdesc/t2-60.visible.ansi"), corpus("q3-longdesc/t2-60x21.visible.ansi"), initialFocus = 4)
         dynamicScreen = { stuckDialog.render() }
         onKeySent = { _ -> sessionId = "other-session" }
         runBlocking { vm.questionsFeed.refreshNow() }
         val changedEntry = vm.questionsFeed.entries.singleOrNull()
         assertTrue("occupant change mid-scan must not expose an answerable target", changedEntry == null || changedEntry.target == null || changedEntry.prompt?.terminalReview == true)
+    }
+
+    @Test fun presentAppDraftRefusesAutoScanWithZeroSends() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        vm.setComposerDraft("p1", "unfinished message")
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("app draft must refuse auto-scan with zero sends", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+
+        vm.setComposerDraft("p1", "")
+        vm.noteVoiceComposerDraft("fixture-g8", "p1", true)
+        runBlocking { vm.readPane("p1") }
+        assertTrue("voice composer draft must refuse auto-scan with zero sends", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+    }
+
+    @Test fun presentScreenDraftOrCompetingDialogRefusesAutoScanWithZeroSends() = fixture {
+        val clipBase = corpus("q3-longdesc/t1-60x21.visible.txt")
+        val withBoundedDraft = "────────────────────────\n❯ typed draft in box\n────────────────────────\n$clipBase"
+        dynamicScreen = { withBoundedDraft }
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("screen draft box must refuse auto-scan with zero sends", sent.isEmpty())
+
+        val withUnboxedDraft = "❯ typed draft\n$clipBase"
+        dynamicScreen = { withUnboxedDraft }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("unboxed non-option draft row must refuse auto-scan with zero sends", sent.isEmpty())
+
+        val withCompetingDialog = "Do you want to proceed?\n$clipBase"
+        dynamicScreen = { withCompetingDialog }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("competing dialog must refuse auto-scan with zero sends", sent.isEmpty())
+    }
+
+    @Test fun missingRemoteGuardRefusesAutoScanWithZeroSends() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        assertNull(vm.tallAskCardGuard(null, dialog.render()))
+        assertNull(vm.tallAskCardGuard("", dialog.render()))
+        assertNull(vm.tallAskCardGuard("abcd", "bad\u0000screen"))
+
+        // Remote pane_get omits scroll offset -> cardPaneGuarded returns null -> 0 sends
+        omitScrollInPaneGet = true
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("missing remote scroll/guard must refuse auto-scan with zero sends", sent.isEmpty())
+
+        // Non-TUI / core backend without remote card guard must refuse auto-scan with zero sends
+        omitScrollInPaneGet = false
+        setBackend(Backend.CORE)
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("core backend without remote guard must refuse auto-scan with zero sends", sent.isEmpty())
     }
 
     private fun fixture(test: Fixture.() -> Unit) {
@@ -187,6 +245,11 @@ class ClaudeTallAskScanVm2212Test {
         var onKeySent: ((String) -> Unit)? = null
         val sent = mutableListOf<String>()
         var scrolled = 0
+        var omitScrollInPaneGet = false
+
+        fun setBackend(backend: Backend) {
+            field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this))
+        }
 
         init {
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
@@ -260,8 +323,11 @@ class ClaudeTallAskScanVm2212Test {
             }
         }
 
-        private val pane get() =
+        private val pane get() = if (omitScrollInPaneGet) {
+            """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"claude","value":"$sessionId"}}"""
+        } else {
             """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"claude","value":"$sessionId"},"scroll":{"offset_from_bottom":$scrolled}}"""
+        }
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
