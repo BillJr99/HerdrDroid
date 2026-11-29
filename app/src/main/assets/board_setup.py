@@ -8,10 +8,12 @@ import re
 import shutil
 import subprocess
 import sys
+import uuid
 
 PLUGIN_ID = "herdrdroid.board"
 FILES = ("board.py", "herdr-plugin.toml", "README.md")
 LIMIT = 2_000_000
+SETUP_NONCE_FILE = ".board-setup-nonce"
 
 
 class Refused(Exception):
@@ -48,15 +50,14 @@ def exists(path):
     return True
 
 
-def check_storage(config, state):
-    for profile in ("herdr", "herdr-dev"):
-        candidates = (
-            config / profile / "plugins" / "config" / PLUGIN_ID,
-            config / profile / "plugins" / PLUGIN_ID,
-            state / profile / "plugins" / PLUGIN_ID,
-        )
-        if any(exists(path) for path in candidates):
-            raise Refused("Board configuration or state already exists. Review it on the server.")
+def check_config(herdr):
+    # Invoke only after confirmation. Herdr can create the directory or seed legacy data.
+    output = run(herdr, "plugin", "config-dir", PLUGIN_ID).strip()
+    directory = Path(output)
+    if not directory.is_absolute() or "\n" in output or directory.is_symlink():
+        raise Refused("Herdr's Board configuration location could not be verified.")
+    if any(directory.iterdir()):
+        raise Refused("Board configuration already exists. Review it on the server.")
 
 
 def install():
@@ -74,15 +75,11 @@ def install():
 
         home = Path.home()
         target = home / ".local/share/herdrdroid/plugins/board"
-        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
-        state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
-        if not config.is_absolute() or not state.is_absolute():
-            raise Refused("Herdr's storage location could not be verified.")
-        check_storage(config, state)
         if exists(target):
             raise Refused("The Board plugin folder already exists. Review it on the server.")
         if target.parent.resolve() != home.resolve() / ".local/share/herdrdroid/plugins":
             raise Refused("The Board plugin folder points outside its expected location.")
+        check_config(herdr)
 
         step = "uploading"
         raw = sys.stdin.buffer.read(LIMIT + 1)
@@ -107,9 +104,12 @@ def install():
             if hashlib.sha256(path.read_bytes()).digest() != hashlib.sha256(data).digest():
                 raise Refused("The uploaded plugin checksum does not match.")
 
+        with (target / SETUP_NONCE_FILE).open("x", encoding="ascii") as marker:
+            marker.write(uuid.uuid4().hex + "\n")
+
         step = "linking"
         absent(herdr)
-        check_storage(config, state)
+        check_config(herdr)
         run(herdr, "plugin", "link", "--enabled", str(target))
         step = "initializing"
         run(herdr, "plugin", "action", "invoke", "initialize", "--plugin", PLUGIN_ID)

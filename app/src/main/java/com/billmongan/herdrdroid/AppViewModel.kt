@@ -5235,6 +5235,8 @@ class AppViewModel internal constructor(
                 },
                 verify = { root ->
                     val endpoint = client.boardEndpoint(root, identity)
+                    endpoint.locate(root)
+                    check(boardSetupConnectionCurrent(target))
                     val storeId = endpoint.info()
                     check(boardSetupConnectionCurrent(target))
                     val matchingStore = boardStore.connected(server, storeId)

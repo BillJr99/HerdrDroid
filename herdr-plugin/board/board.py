@@ -19,6 +19,7 @@ import time
 import uuid
 
 PLUGIN_ID = "herdrdroid.board"
+SETUP_NONCE_FILE = ".board-setup-nonce"
 VERSION = "1.0.0"
 AUTHOR_NAME = "William Mongan"
 AUTHOR_EMAIL = "1581249+BillJr99@users.noreply.github.com"
@@ -151,10 +152,17 @@ class Board:
         return result.stdout
 
     @contextlib.contextmanager
-    def locked(self, *, write=False):
+    def locked(self, *, write=False, setup_nonce=None):
+        if setup_nonce is not None and not owns_setup(self.root, setup_nonce):
+            if self.root.is_symlink() or any(self.root.iterdir()):
+                raise Failure("setup_refused", "Board state already exists. Review it on the server.")
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with open(self.root / ".board.lock", "a+b", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
             fcntl.flock(lock, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+            if setup_nonce is not None and not owns_setup(self.root, setup_nonce):
+                if any(path.name != ".board.lock" for path in self.root.iterdir()):
+                    raise Failure("setup_refused", "Board state already exists. Review it on the server.")
+                atomic_write(self.root / SETUP_NONCE_FILE, (setup_nonce + "\n").encode("ascii"))
             if self.needs_repair():
                 if not write:
                     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -609,6 +617,39 @@ def config_dir():
     return path
 
 
+def read_setup_nonce(directory):
+    path = directory / SETUP_NONCE_FILE
+    try:
+        with open(path, encoding="ascii", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW)) as stream:
+            nonce = stream.read(34)
+    except FileNotFoundError:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{32}\n", nonce):
+        raise Failure("setup_refused", "The Board setup marker is invalid.")
+    return nonce.rstrip("\n")
+
+
+def owns_setup(root, nonce):
+    return not root.is_symlink() and read_setup_nonce(root) == nonce
+
+
+def setup_runtime_root(nonce):
+    config = Path(os.environ.get("HERDR_PLUGIN_CONFIG_DIR", ""))
+    state = Path(os.environ.get("HERDR_PLUGIN_STATE_DIR", ""))
+    if (not config.is_absolute() or not state.is_absolute()
+            or not config.is_dir() or not state.is_dir()
+            or config.is_symlink() or state.is_symlink()):
+        raise Failure("setup_refused", "Herdr did not provide the expected Board storage locations.")
+    entries = {path.name for path in config.iterdir()}
+    if entries:
+        marker = config / "board-state.json"
+        if (entries != {marker.name} or not owns_setup(state, nonce)
+                or marker.is_symlink() or not marker.is_file()
+                or json.loads(marker.read_bytes()) != {"store": str(state)}):
+            raise Failure("setup_refused", "Board configuration already exists. Review it on the server.")
+    return state
+
+
 def store_path(explicit):
     if explicit:
         return Path(explicit)
@@ -667,7 +708,19 @@ def main(argv=None):
                                             "create", "update", "note", "move", "remove", "history", "freeze", "thaw"))
     args = parser.parse_args(argv)
     try:
-        root = store_path(args.store)
+        setup_nonce = read_setup_nonce(Path(__file__).resolve().parent)
+        if setup_nonce is not None and args.store:
+            raise Failure("setup_refused", "This Board installation uses its Herdr-assigned store.")
+        if setup_nonce is not None and args.command == "startup":
+            root = setup_runtime_root(setup_nonce)
+        else:
+            root = store_path(args.store)
+            if setup_nonce is not None and (
+                not owns_setup(root, setup_nonce)
+                or not (root / ".git").is_dir()
+                or not (root / ".board-id").is_file()
+            ):
+                raise Failure("setup_refused", "The Board installation has not verified its store.")
         data = {} if args.command == "startup" else read_request()
         board = Board(root)
         wait_seconds = data.get("timeout_s", 25) if args.command == "wait" else 0
@@ -683,7 +736,7 @@ def main(argv=None):
                 time.sleep(min(0.2, remaining))
                 continue
             write = args.command in {"startup", "create", "update", "note", "move", "remove", "freeze", "thaw"}
-            with board.locked(write=write):
+            with board.locked(write=write, setup_nonce=setup_nonce if args.command == "startup" else None):
                 board.verify_store(data.get("expected_store_id"))
                 if args.command == "locate":
                     payload = {"plugin_root": str(Path(__file__).resolve().parent), "store": str(root)}
