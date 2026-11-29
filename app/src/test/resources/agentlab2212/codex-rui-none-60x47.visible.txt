@@ -1,0 +1,20 @@
+     /home/lab/…/codex-request-user-input-60x47-other-text
+
+• Model changed to gpt-5-codex medium for Plan mode.
+
+
+› LABCASE codex-request-user-input: call the tool exactly
+  as scripted.
+
+
+
+  Question 1/1 (1 unanswered)
+  Which color should the lab use?
+
+  › 1. Red (Recommended)  A warm color for the lab.
+    2. Blue               A cool color for the lab.
+    3. None of the above  Optionally, add details in notes
+                          (tab)
+
+  tab to add notes | enter to submit answer
+  esc to interrupt

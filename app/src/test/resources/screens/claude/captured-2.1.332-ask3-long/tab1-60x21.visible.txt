@@ -1,0 +1,19 @@
+  2. Hosted Postgres
+     Runs a managed database server that many users and
+     services can reach at once. It scales well, supports
+     strong transactions, and survives machine failures,
+     but it adds a monthly cost, requires credentials and
+     network configuration, and means schema migrations
+     must be managed carefully.
+  3. Plain JSON files
+     Keeps records as human-readable JSON files that git
+     can diff and you can edit by hand. It needs no
+     dependencies, but slows as data grows and offers no
+     protection against two processes writing the same
+     file, so locking must be added by hand.
+  4. Type something.
+──────────────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 13 more lines
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

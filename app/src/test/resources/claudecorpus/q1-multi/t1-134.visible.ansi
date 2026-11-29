@@ -1,0 +1,47 @@
+     [0m[38;2;153;153;153mstartup / Migrate lazily, one profile at a time, when each profile is first opened / Keep the old schema and add a compatibility [0m
+     [0m[38;2;153;153;153mshim around every read / Export everything to JSON, wipe the store and re-import it (Recommended))[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-longq.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfield including preview). No other text or tools.[0m[48;2;55;55;55m                                                                                   [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Before I change the release pipeline, I need one decision from you: which build cache strategy should the nightly job use (it [0m
+     [0m[38;2;153;153;153mcurrently takes about 47 minutes, and 31 of those are spent re-downloading dependencies)? Option A keeps the Gradle cache in a [0m
+     [0m[38;2;153;153;153mnamed volume called hd_cache_v2, which is fast but can grow past 12 GB. Option B rebuilds from scratch every night, which is slow[0m
+     [0m[38;2;153;153;153mbut always clean. Option C uses a remote cache keyed by the lockfile hash (see build.gradle.kts, line 118: `buildCache { [0m
+     [0m[38;2;153;153;153mremote<HttpBuildCache>() }`), which needs a small server. Note: whatever you pick, the weekly full rebuild (Sundays at 03:00) [0m
+     [0m[38;2;153;153;153mstays as it is. Which one? (Named volume (Recommended) / Rebuild nightly / Remote cache)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mevery field including preview). No other text or tools.[0m[48;2;55;55;55m                                                                             [0m
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Proceed with the dry run? (Yes / No)[0m
+     
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-multi.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfield including preview). No other text or tools.[0m[48;2;55;55;55m                                                                                   [0m
+     
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Checks  [0m✔ Submit  →
+
+[0m[1m[38;2;255;255;255mWhich checks should run before every push?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [ ] [0m[38;2;177;185;249mUnit tests[0m
+         [0m[38;2;153;153;153mAbout 4 minutes.[0m
+  [0m[38;2;153;153;153m2.[0m [ ] Lint
+         [0m[38;2;153;153;153mAbout 40 seconds.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Link check
+         [0m[38;2;153;153;153mNeeds the network.[0m
+  [0m[38;2;153;153;153m4.[0m [ ] Screenshot diff
+         [0m[38;2;153;153;153mNeeds an emulator.[0m
+  [0m[38;2;153;153;153m5. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

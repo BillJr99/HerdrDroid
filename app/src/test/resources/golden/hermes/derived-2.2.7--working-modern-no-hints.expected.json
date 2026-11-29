@@ -1,0 +1,10 @@
+{
+  "blocked": false,
+  "question": "",
+  "review": false,
+  "kind": "NO_CARD",
+  "harness": "hermes",
+  "options": [],
+  "source": "fixture screens/hermes/derived-2.2.7/working-modern-no-hints.txt",
+  "multi": false
+}

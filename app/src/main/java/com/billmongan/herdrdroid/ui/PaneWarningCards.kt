@@ -18,10 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.herdr.codexFooterWarningText
 
 @Composable
 internal fun PaneWarningCards(
@@ -65,6 +67,31 @@ internal fun PaneWarningCards(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PaneWarningSummaryCard(
+    count: Int,
+    onViewWarnings: () -> Unit,
+    onTerminal: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Palette.Card,
+        border = BorderStroke(1.dp, Palette.OrangeEdge),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("pane-warning-summary-card"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(codexFooterWarningText(count), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.Ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onViewWarnings) { Text("View warnings") }
+                TextButton(onClick = onTerminal) { Text("Show in terminal") }
             }
         }
     }

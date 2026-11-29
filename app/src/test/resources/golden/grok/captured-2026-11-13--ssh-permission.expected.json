@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Check SSH to devbox in batch mode: ssh -o BatchMode=yes -o ConnectTimeout=5 user@host1 true; echo \"EXIT:$?\"",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "grok",
+  "options": [
+    "Yes, and don't ask again for anything (always-approve mode)",
+    "Yes, proceed",
+    "No, reject (type to add feedback)"
+  ],
+  "source": "fixture screens/grok/captured-2026-11-13/ssh-permission.txt",
+  "multi": false
+}

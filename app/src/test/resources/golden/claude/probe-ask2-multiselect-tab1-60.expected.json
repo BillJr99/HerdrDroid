@@ -1,0 +1,17 @@
+{
+  "blocked": true,
+  "question": "Which checks should run before code is merged into the main branch?",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "claude",
+  "options": [
+    "[ ] Linting",
+    "[ ] Unit tests",
+    "[ ] Security scan",
+    "[ ] Manual review only",
+    "[ ] Type something",
+    "Chat about this"
+  ],
+  "source": "live probe capture (claude/ask2-multiselect-tab1-60.visible.txt)",
+  "multi": true
+}

@@ -1,0 +1,4 @@
+card: options
+blocked: false
+options: Yes | No
+source: lab capture: pi 1.6.0 with the gate extensions in a throwaway container, herdr agent_status working; owner name replaced

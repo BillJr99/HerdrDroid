@@ -66,19 +66,19 @@ class NeedsYouLatency214Test {
         assertTrue(script, "'x1' --until working --until blocked --until done --timeout 25000" in script)
     }
 
-    @Test fun onlyClaudeAndOpenCodeScreensAreWatchedAndTheWaitsAreStoppedWithTheirChildren() = runBlocking {
+    @Test fun claudeOpenCodeAndCodexScreensAreWatchedAndTheWaitsAreStoppedWithTheirChildren() = runBlocking {
         val f = Fake()
         f.status["c1"] = "working"; f.status["o1"] = "done"; f.status["x1"] = "idle"
         f.agent["o1"] = "opencode"
         val shown = f.client.panes()
         val screens = screenWatchPanes(shown, f.client.herdrStates)
-        assertEquals(listOf("c1", "o1"), screens.map { it.id }.sorted())
+        assertEquals(listOf("c1", "o1", "x1"), screens.map { it.id }.sorted())
         val script = checkNotNull(f.client.waitScript(shown, 25_000, screens))
         assertEquals(3, Regex("agent wait").findAll(script).count())
-        assertEquals(2, Regex("'wait-output'").findAll(script).count())
+        assertEquals(3, Regex("'wait-output'").findAll(script).count())
         assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'c1'" in script)
         assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'o1'" in script)
-        assertFalse(script, "'--source' 'visible' '--timeout' '25000' 'x1'" in script)
+        assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'x1'" in script)
         // A failed screen wait sleeps out the round; the herdr processes go when the round ends.
         assertTrue(script, "|| sleep 30" in script)
         assertTrue(script, "pkill -P" in script)
@@ -101,7 +101,9 @@ class NeedsYouLatency214Test {
         assertTrue(openCode.containsMatchIn(openCodePermission))
         assertFalse(claude.containsMatchIn("❯ \n  ? for shortcuts"))
         assertFalse(openCode.containsMatchIn("┃  Build  claude-opus  \n  ~/dir  12K (6%)  ctrl+p commands"))
-        assertNull(screenWakeRegex("codex"))
+        val codex = Regex(checkNotNull(screenWakeRegex("codex")))
+        assertTrue(codex.containsMatchIn("Press enter to confirm or esc to cancel"))
+        assertFalse(codex.containsMatchIn("› Type your next request"))
     }
 
     // ---- a change reads the list at once, with its promotion -------------------------------------

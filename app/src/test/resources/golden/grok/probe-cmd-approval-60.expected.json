@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Remove probe-marker.txt from current folder: rm probe-marker.txt hook 'global/user-policy:pre_tool_use[0].hooks[0]' asks: user policy: core list 2: rm or sudo e edit pattern 1 (○) Always allow: rm probe-marker.txt",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "grok",
+  "options": [
+    "Yes, proceed",
+    "No, reject (type to add feedback)",
+    "Never allow: rm probe-marker.txt"
+  ],
+  "source": "live probe capture (grok/cmd-approval-60.visible.txt)",
+  "multi": false
+}
