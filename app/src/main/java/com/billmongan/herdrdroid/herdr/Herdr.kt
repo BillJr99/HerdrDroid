@@ -667,6 +667,18 @@ class Herdr internal constructor(
             null
         }
 
+    /** Chat-only history with Herdr's soft-wrap information applied. Never used for input or cards. */
+    internal suspend fun readUnwrappedChat(paneId: String, lines: Int, connection: Any): String? {
+        if (core) return null
+        return try {
+            val command = cmd("pane", "read", paneId, "--source", "recent-unwrapped", "--lines", lines.toString(), "--format", "ansi")
+            stripAnsi(runNow(command, timeoutSeconds = 5, expectedConnection = connection)).takeIf { it.isNotBlank() }
+        } catch (e: HerdrError) {
+            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            null // An older Herdr may not support this source.
+        }
+    }
+
     suspend fun read(paneId: String, lines: Int = 200, preserveGlyphs: Boolean = false, expectedConnection: Any? = null): String =
         if (core) screenText(runNow(hcCmd("read", paneId, "--lines", lines.toString()), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         else try {
@@ -944,7 +956,7 @@ class Herdr internal constructor(
         else runWrite(cmd("pane", "send-keys", paneId, *keys), expectedConnection = expectedConnection)
 
     /** Bracket the screen read so an unrelated occupant at a reused public ID is never painted. */
-    internal suspend fun readTerminalFrame(pane: Pane, connection: Any, read: suspend (Pane) -> String): Pair<Pane, String> {
+    internal suspend fun <T> readTerminalFrame(pane: Pane, connection: Any, read: suspend (Pane) -> T): Pair<Pane, T> {
         if (core) return pane to read(pane)
         suspend fun lookup(id: String): Pane? = try {
             relayPane(id, connection)
@@ -1295,6 +1307,13 @@ class Herdr internal constructor(
                 null
             }
         }
+    }
+
+    /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
+    internal suspend fun contextUse(): Map<String, ContextReading> {
+        val r = ssh.exec(CONTEXT_COMMAND, timeoutSeconds = 45)
+        if (r.exit != 0) return emptyMap()
+        return parseContextUse(r.out, System.currentTimeMillis())
     }
 
     private suspend fun cliQuota(profile: QuotaProfile): List<QuotaItem>? {
@@ -1820,6 +1839,10 @@ data class Prompt(
     internal val codexHooksReview: Boolean = false,
     /** Right-hand preview text for Claude Ask options, when one is shown on screen. */
     val preview: String? = null,
+    /** 2.2.12: Oh My Pi's tool approval box, read whole by [ompToolApproval]: its options go only as keys. */
+    internal val ompApproval: Boolean = false,
+    /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
+    internal val ompForm: OmpAsk.FormState? = null,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
@@ -2436,7 +2459,9 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
     ),
     "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
     "kiro" to setOf("ask a question or describe a task ↵"),
-    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette"),
+    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
+        // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
+        "type 1/2/3, or use ↑/↓ then Enter"),
 )
 
 /**
@@ -2507,7 +2532,8 @@ private val ANSI_SEQ = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u00
 private fun inputRow(screen: String): Pair<String, String>? {
     val lead = INPUT_LEAD
     // Not an input line (from a review): a menu row ("❯ 1. Yes"), a ">>" or ">>>" prompt or nested quote.
-    val notInput = Regex("""^[\s\u00A0│┃|]*(?:[>❯›»]\s*\d{1,2}[.)]\s|>>)""")
+    // 2.2.12: a bracketed menu row ("❯ [1] Switch anyway", Hermes's confirm panel) is no input row either.
+    val notInput = Regex("""^[\s\u00A0│┃|]*(?:[>❯›»]\s*(?:\d{1,2}[.)]|\[\d{1,2}])\s|>>)""")
     // 1.4.1 (from a code review): colour codes taken out first, and only the composer's own row
     // counts: one between two rule lines (the box agents draw around it), else one inside a
     // "│ ... │" frame, else one with at most a three-line footer under it. A quoted or diff "> " row in the output above is not typing.
@@ -2679,7 +2705,8 @@ private val DRAFT_FRAMED = Regex("""^[\s ]*([│┃|]).*\1[\s ]*$""")
 private val DRAFT_FRAME_EDGE = Regex("""^[\s ]*[│┃|]""")
 private val DRAFT_BOTTOM_EDGE = Regex("""^[\s ]*[╰└]""")
 private val DRAFT_TOP_EDGE = Regex("""^[\s ]*[╭┌]""")
-private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*\d{1,2}[.)]\s|>>)""")
+/** A menu row ("❯ 1. Yes"; 2.2.12: "❯ [1] Switch anyway") or a ">>" prompt is never the composer. */
+private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*(?:\d{1,2}[.)]|\[\d{1,2}])\s|>>)""")
 /** The prompt glyph at column 0, as Codex and other unboxed agents draw it. */
 private val DRAFT_LEAD_AT_ZERO = Regex("""^[>❯›»][\s ]*""")
 /** A row of a command or suggestion list ("/clear  Clear the conversation", "@src/main.kt"). */
@@ -2997,7 +3024,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type something\.?|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3146,6 +3173,12 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
+    if (prompt.ompForm != null) return if (choice.keys == OmpAsk.FORM_SUBMIT && choice in prompt.choices &&
+        prompt.selected in setOf(OmpAsk.FORM_EDIT, OmpAsk.FORM_SUBMIT)) listOf("enter") else null
+    // 2.2.12: in Oh My Pi's one-question Ask, Enter on an empty "Other" row submits the "◉" choice
+    // instead (omp's html-form dialog): that row is only ever answered by typing into it.
+    if (prompt.ompAsk?.total == 1 && isTypedAnswerChoice(choice.label)) return null
     if (prompt.claudeModelControl) return claudeModelKeys(prompt, choice)
     if (prompt.claudeExitControl) return claudeExitKeys(prompt, choice)
     if (prompt.openCodeForm) {
@@ -3187,7 +3220,8 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
 
 /** The arrows that move the highlight to [choice], without the Enter (a typed answer goes there next), 1.4.0. */
 fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
-    menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
+    if (prompt.ompAsk != null && isTypedAnswerChoice(choice.label)) menuKeys(prompt.copy(ompAsk = null), choice)?.dropLast(1)
+    else menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
         if (prompt.codexQuestion) keys + "tab" else keys
     }
 
@@ -3332,7 +3366,8 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
-        (it.agent == "agy" && !it.isProbe && it.status == Status.WORKING) ||
+        // 2.2.12: herdr also calls an agy pane done or idle while its File access or shell approval is open.
+        (it.agent == "agy" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
@@ -4715,7 +4750,13 @@ private fun detectOpenCodeWebSearch(text: String): Prompt? {
 
 private val HERMES_APPROVAL_FOOTER =
     Regex("""^↑/↓ to select, Enter to confirm(?:\s*\(\d+s\))?$""", RegexOption.IGNORE_CASE)
-private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›]$""")
+/**
+ * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (Bill, 2026-11-28: the
+ * "Switch anyway" confirm after a /model switch showed in neither view): under a slash-command confirm
+ * Hermes fills the row with its own hint, locales/en.yaml cli.tui.placeholder_choice ("type 1/2/3, or
+ * use ↑/↓ then Enter"), which a plain read can't tell from typing; that exact hint is the empty row too.
+ */
+private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
 private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
 private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?5\. Show full command$""", RegexOption.IGNORE_CASE)
 private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
@@ -4925,6 +4966,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
+    if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.form(plain)?.let { return it }
     // 2.2.12: pi's extension dialogs (the approval and rm gates' confirm, any select): the card's question
     // is the dialog's whole title and message, not only the row above its options.
     if (agent.equals("pi", true) && plain.lines().any { PI_SELECT_FOOTER.matches(it.trim()) }) {
@@ -4936,6 +4978,9 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     // for you whatever herdr reports (it runs the tool, so herdr may call it working, and the spinner
     // under the box read as the agent going on). Its card also takes a typed answer that denies and
     // steers, as the box's own hint offers.
+    // 2.2.12 (Bill: approving from the card "says question updated or already sent"): the box read
+    // whole, by its own rows only, so its card and guard never depend on the rows ticking around it.
+    if (agent?.lowercase() in setOf("omp", "pi")) ompToolApproval(plain)?.let { return it }
     if (agent?.lowercase() in setOf("omp", "pi") && OMP_APPROVAL_INNER.get() != true &&
         plain.lines().takeLast(14).any { OMP_APPROVAL_FOOTER.containsMatchIn(it) }) {
         OMP_APPROVAL_INNER.set(true)
@@ -6453,6 +6498,8 @@ private val CARD_NO_MATCH = "0".repeat(64)
  * [CARD_SEND_CHECK] and card-check.sh apply exactly these rules.
  */
 private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ ▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
+private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$""")
 private val CARD_ELAPSED_ROW = Regex("""^╰─+ elapsed [0-9hms.]+ ─+╯$""")
 private val CARD_ELAPSED = Regex("""elapsed [0-9hms.]+""")
 private val CARD_OMP_BOX_TOP = Regex("""^╭─ allow tool: .*╮$""", RegexOption.DOT_MATCHES_ALL)
@@ -6527,16 +6574,36 @@ private fun hermesComposerRows(shown: List<String>): Pair<Int, Int>? {
     return if (ok) (footer - 3) to footer else null
 }
 
+/**
+ * Oh My Pi's Ask status is volatile while the rest of the question is unchanged. Only normalize
+ * the status directly above the final editor corner and below the hint of a complete Ask box.
+ * Other text, every row of the box, the hint, and a different occupant all remain part of the check.
+ * Keep this proof in step with the Python and POSIX checks.
+ */
+private fun ompAskStatusRow(shown: List<String>): Int? {
+    val corner = shown.indexOfLast { it.isNotEmpty() }
+    if (corner < 4 || shown[corner] != "╰─" || !CARD_OMP_ASK_STATUS.matches(shown[corner - 1]) ||
+        !shown[corner - 2].startsWith("⎋ ")) return null
+    var bottom = corner - 3
+    while (bottom >= 0 && shown[bottom].isEmpty()) bottom--
+    if (bottom < 2 || !CARD_BOX_BOTTOM.matches(shown[bottom])) return null
+    var top = bottom - 1
+    while (top >= 0 && shown[top].startsWith("│") && shown[top].endsWith("│")) top--
+    return (corner - 1).takeIf { top >= 0 && top < bottom - 1 && CARD_OMP_ASK_TOP.matches(shown[top]) }
+}
+
 /** The screen's rows as the digest takes them: [cardTimerLine] on each, Oh My Pi's two running rows and Hermes's composer rows. */
 internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<String> {
     val shown = lines.map { cardShown(it) }
     val r = ompApprovalRegion(shown)
     // Review 3 (Codex): only on a Hermes pane, as herdr names its agent in the occupant the checks read.
     val hermes = if (agent == "hermes") hermesComposerRows(shown) else null
+    val ompAsk = if (agent == "omp") ompAskStatusRow(shown) else null
     return lines.mapIndexed { i, line ->
         when {
             i == hermes?.first -> "<hermes-rule>"
             i == hermes?.second -> "<hermes-footer>"
+            i == ompAsk -> "<omp-ask-status>"
             r == null -> cardTimerLine(line)
             i in r.top..r.bottom -> line
             i == r.elapsed -> CARD_ELAPSED.replaceFirst(line, "elapsed N")
@@ -6617,14 +6684,25 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     val d = p.dialogRows ?: return null
     if (d.rows.isEmpty()) return null
     val rows = cardRows(raw)
+    // 2.2.12: Oh My Pi's approval box by its rows only where the checks prove it the one box on the
+    // screen (their status-row rule needs that); with an older box still showing, the whole screen counts.
+    if (p.ompApproval && ompApprovalRegion(rows.map { cardShown(it) }) == null) return null
     val plain = rows.map { cardRegionRow(stripAnsi(it)) }
     // Options the dialog draws (the card's own rows, such as Oh My Pi's typed steer, have a ":" key).
     val options = p.choices.filter { ':' !in it.keys }
-    if (options.isEmpty() || options.size != d.options.size) return null
+    // 2.2.12: Oh My Pi's Ask and form guard by the box's rows alone: their buttons are the card's own keys.
+    val boxOnly = p.ompAsk != null || p.ompForm != null
+    if (!boxOnly && (options.isEmpty() || options.size != d.options.size)) return null
+    if (boxOnly && d.options.isNotEmpty()) return null
     val n = d.rows.size
     val at = (0..plain.size - n).filter { i -> (0 until n).all { plain[i + it] == d.rows[it] } }
     val top = at.singleOrNull() ?: return null
     for ((o, c) in d.options.zip(options)) {
+        // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
+        if (p.ompApproval) {
+            if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null
+            continue
+        }
         val row = plain[top + o]
         val m = MENU_OPTION_ROW.find(row)
         // Codex's update prompt draws "› 1. Update now" (CODEX_UPDATE_OPTION), the same numbers.
@@ -6781,6 +6859,8 @@ internal val CARD_SEND_CHECK = """
     HERMES_BOTTOM = re.compile(b'^(?:' + RULE + b')+$')
     HERMES_FOOTER = re.compile('^\u2624 [^ ]+ \u00b7 ~?[0-9][0-9.,]*[km]?/[0-9][0-9.,]*[km]?(?: \u00b7 .*)?$'.encode('utf-8'))
     OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ ' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
+    OMP_ASK_TOP = re.compile(r'^╭(?:─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(?:─)*╮$'.encode('utf-8'))
+    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$'.encode('utf-8'))
     ELAPSED_ROW = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + rb')+ elapsed [0-9hms.]+ (?:' +
                              '\u2500'.encode('utf-8') + b')+' + '\u256f'.encode('utf-8') + b'$')
     # Oh My Pi's approval box (cardScreenRows in Herdr.kt): its rows count as they are.
@@ -6873,18 +6953,33 @@ internal val CARD_SEND_CHECK = """
             if j < 0 or not t[j].startswith(TL):
                 elapsed = -1
         return top, bottom, elapsed
-    def rows(lines, hermes_pane):
+    def omp_ask_status(t, corner):
+        if corner < 4 or t[corner] != '╰─'.encode('utf-8') or not OMP_ASK_STATUS.match(t[corner - 1]) or not t[corner - 2].startswith('⎋ '.encode('utf-8')):
+            return -1
+        bottom = corner - 3
+        while bottom >= 0 and not t[bottom]:
+            bottom -= 1
+        if bottom < 2 or not BOX_BOTTOM.match(t[bottom]):
+            return -1
+        top = bottom - 1
+        while top >= 0 and t[top].startswith(V) and t[top].endswith(V):
+            top -= 1
+        return corner - 1 if top >= 0 and top < bottom - 1 and OMP_ASK_TOP.match(t[top]) else -1
+    def rows(lines, agent):
         t = [shown(line) for line in lines]
         r = region(t)
         f = max((i for i, x in enumerate(t) if x), default=-1)
-        hermes = (f - 3, f) if hermes_pane and f >= 4 and HERMES_FOOTER.match(t[f]) and HERMES_BOTTOM.match(t[f - 1]) and \
+        hermes = (f - 3, f) if agent == 'hermes' and f >= 4 and HERMES_FOOTER.match(t[f]) and HERMES_BOTTOM.match(t[f - 1]) and \
             HERMES_INPUT.match(t[f - 2]) and HERMES_RULE.match(t[f - 3]) and HERMES_HINT.match(t[f - 4]) else (-1, -1)
+        omp_ask = omp_ask_status(t, f) if agent == 'omp' else -1
         out = []
         for i, line in enumerate(lines):
             if i == hermes[0]:
                 out.append(b'<hermes-rule>')
             elif i == hermes[1]:
                 out.append(b'<hermes-footer>')
+            elif i == omp_ask:
+                out.append(b'<omp-ask-status>')
             elif r is None:
                 out.append(timer(line, t[i]))
             elif r[0] <= i <= r[1]:
@@ -6941,7 +7036,7 @@ internal val CARD_SEND_CHECK = """
             lines = visible.split(b'\n')
             if visible.endswith(b'\n'):
                 lines = lines[:-1]
-            r = rows(lines, SEEN.get('agent') == 'hermes')
+            r = rows(lines, SEEN.get('agent'))
             start = len(r) - below - count
             seen = None
             if start >= 0:
@@ -6955,7 +7050,7 @@ internal val CARD_SEND_CHECK = """
             # The dialog's rows changed or aren't there: refused, as the whole-screen check refuses.
             print('@@herdrdroid-card-refused@@', flush=True)
             sys.exit(3)
-        visible = b'\n'.join(rows(visible.split(b'\n'), SEEN.get('agent') == 'hermes'))
+        visible = b'\n'.join(rows(visible.split(b'\n'), SEEN.get('agent')))
         if visible and not visible.endswith(b'\n'):
             visible += b'\n'
         seen = hashlib.sha256(visible).hexdigest()

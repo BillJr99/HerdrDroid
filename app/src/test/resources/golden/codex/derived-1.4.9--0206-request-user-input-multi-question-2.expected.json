@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "Submit with unanswered questions?",
+  "review": false,
+  "kind": "TERMINAL:codex-question",
+  "harness": "codex",
+  "options": [],
+  "source": "fixture screens/codex/derived-1.4.9/0206-request-user-input-multi-question-2.txt",
+  "multi": false
+}

@@ -1,0 +1,4 @@
+card: options
+blocked: true
+options: Yes | No (Esc to stop)
+source: Real copilot 2.2.12 lab hook permission capture

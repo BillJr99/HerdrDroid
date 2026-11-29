@@ -139,7 +139,14 @@ internal suspend fun hermesReadExternalSession(
     return JSONArray().apply { sorted.forEach { put(it.safe) } }
 }
 
-internal data class HermesLiveState(val sessionKey: String?, val status: String) {
+internal data class HermesLiveState(
+    val sessionKey: String?,
+    val status: String,
+    /** 2.2.12: the gateway's session id for the row ("id"), what session.resume takes. */
+    val id: String? = null,
+    /** 2.2.12: where the conversation came from ("telegram", "cli", "tui", ...), when the gateway says. */
+    val source: String? = null,
+) {
     companion object {
         fun fromResult(result: JSONObject): List<HermesLiveState> {
             val rows = result.optJSONArray("sessions") ?: return emptyList()
@@ -147,7 +154,9 @@ internal data class HermesLiveState(val sessionKey: String?, val status: String)
                 val row = rows.getJSONObject(index)
                 // Herdr reports the stored session ID, not the gateway runtime ID.
                 val key = (row.opt("session_key") as? String)?.takeIf { it.isNotBlank() }
-                HermesLiveState(key, row.optString("status"))
+                HermesLiveState(key, row.optString("status"),
+                    id = (row.opt("id") as? String)?.takeIf { it.isNotBlank() },
+                    source = (row.opt("source") as? String))
             }
         }
     }
@@ -350,9 +359,6 @@ class HermesChat internal constructor(
         running = false
         liveText = null
         liveThink = null
-        asks.forEach { a ->
-            gw.decline(a.id, if (a is Ask.Approval) "approval" else "clarify")
-        }
         asks = emptyList()
         problem = null
         externalStale = false
@@ -577,6 +583,8 @@ class HermesChat internal constructor(
 
     // ---- Frames --------------------------------------------------------------------------------
 
+    private val PROMPT_METHODS = setOf("approval", "clarify")
+
     private fun onFrame(f: JSONObject) {
         val method = f.optString("method")
         if (method == "_closed") {
@@ -592,7 +600,7 @@ class HermesChat internal constructor(
             return
         }
         if (external != null) {
-            if (method != "event" && f.has("id")) gw.decline(f.get("id"), method)
+            if (method != "event" && f.has("id") && method !in PROMPT_METHODS) gw.decline(f.get("id"), method)
             return
         }
         if (method != "event" && f.has("id")) {
@@ -703,7 +711,7 @@ class HermesChat internal constructor(
 
     private fun onQuestion(id: Any, method: String, params: JSONObject) {
         if (external != null) {
-            gw.decline(id, method)
+            if (method !in PROMPT_METHODS) gw.decline(id, method)
             return
         }
         when (method) {

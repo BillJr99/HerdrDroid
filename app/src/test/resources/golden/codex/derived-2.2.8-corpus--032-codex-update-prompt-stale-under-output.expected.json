@@ -1,0 +1,10 @@
+{
+  "blocked": false,
+  "question": "",
+  "review": false,
+  "kind": "NO_CARD",
+  "harness": "codex",
+  "options": [],
+  "source": "fixture screens/codex/derived-2.2.8-corpus/032-codex-update-prompt-stale-under-output.txt",
+  "multi": false
+}

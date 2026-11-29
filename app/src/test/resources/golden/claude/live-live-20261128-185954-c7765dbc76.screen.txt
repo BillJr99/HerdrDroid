@@ -1,0 +1,29 @@
+  But it's worse on two cases, and descriptions are missing from 51 cards. Sending agy
+  the fix list and the drop-in census test:
+
+  Ran 1 shell command
+
+● Agent "Claude question corpus: capture, parse, report gaps" finished · 34m 18s
+
+● Two decisions from the corpus are yours, plus some cleanup:
+─────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Tall menus  ☐ Cleanup  ✔ Submit  →
+
+│ On a short phone screen (60x21), a tall Claude question menu shows only part of itself,
+│ and HerdrDroid can't see the whole question on screen. Today it is review-only (safe;
+│ you answer in Terminal). HerdrDroid could make it answerable by rebuilding the full
+│ menu from the pane's scrollback, which is how the long-question fix works when the
+│ scrollback still holds it. What should 2.2.12 do with tall Claude menus at 60x21?
+
+❯ 1. Answerable when proven (Recommended)
+     Make it answerable only when the full question and every option are recovered and
+     match the live screen (same pane, same session, nothing replayed); otherwise stay
+     review-only. Same safety rules as today.
+  2. Keep review-only
+     Tall menus on short screens always go to Terminal.
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+─────────────────────────────────────────────────────────────────────────────── DevBox2 ─

@@ -9,7 +9,7 @@
  it how to use or extend Pi.
 
 [Extensions]
-  tool-approval-gate.ts, tool-rm-gate.ts,
+  demo-approval-gate.ts, demo-rm-gate.ts,
 herdr-agent-state.ts
 
 

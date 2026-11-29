@@ -73,6 +73,48 @@ object Reflow {
         return l.trimEnd()
     }
 
+    /** Hermes's message bar: 40 columns whatever the pane's width (hermes_cli/cli_modern_layout.py). */
+    private val HERMES_EDGE = "\u2500".repeat(40)
+    private val HERMES_BOLD = Regex("""^\*\*(.+)\*\*$""")
+
+    /**
+     * 2.2.12: Hermes's modern layout frames each message the same way: a blank line, a 40-column bar,
+     * the message, a bar, a blank line. The opening bar has the message right under it; the closing
+     * one a blank line (or nothing). For each row of [body]: whether it is such a bar, and what it
+     * belongs to: 'U' your message ("❯ ..."), 'A' Hermes's answer, 'R' its reasoning (ends with
+     * "∴ Thought for ..."), ' ' Hermes's own rows between messages. A bar that closes a message
+     * opened above the read makes the rows above it that message (an answer). With no such bar on
+     * the screen (the classic layout, or none in view) every row is 'A', as before.
+     */
+    internal fun hermesBlocks(body: List<String>): Pair<BooleanArray, CharArray> {
+        val edge = BooleanArray(body.size)
+        val kind = CharArray(body.size) { ' ' }
+        val edges = body.indices.filter { body[it].trim() == HERMES_EDGE }
+        if (edges.isEmpty()) return BooleanArray(0) to CharArray(0)
+        edges.forEach { edge[it] = true }
+        var open: Int? = null
+        fun close(from: Int, until: Int) {
+            val rows = (from until until).filter { body[it].isNotBlank() }
+            val first = rows.firstOrNull()?.let { body[it].trim() }
+            val k = when {
+                first != null && USER.matches(first) -> 'U'
+                rows.lastOrNull()?.let { body[it].trim().startsWith("\u2234 ") } == true -> 'R'
+                else -> 'A'
+            }
+            for (i in from until until) kind[i] = k
+        }
+        for ((n, e) in edges.withIndex()) {
+            val o = open
+            if (o != null) { close(o + 1, e); open = null; continue }
+            val next = body.getOrNull(e + 1)
+            if (next != null && next.isNotBlank()) open = e
+            else if (n == 0) close(0, e)
+        }
+        // A message still open at the bottom of the read (it is being written).
+        open?.let { close(it + 1, body.size) }
+        return edge to kind
+    }
+
     fun isRule(t: String): Boolean {
         val s = t.trim()
         return s.length >= 12 && s.count { it in RULE_CHARS } >= s.length * 0.8 && s.count { it in RULE_CHARS && it != ' ' } >= 8
@@ -129,11 +171,18 @@ object Reflow {
      * by [composerBoxStart] and everything under it is the footer, never prose: a draft or Hermes's
      * placeholder in the box showed as a sent message when no session log gave the chat.
      */
-    fun parse(text: String, antigravity: Boolean = false, grok: Boolean = false, agent: String? = null): List<Seg> {
+    fun parse(text: String, antigravity: Boolean = false, grok: Boolean = false, agent: String? = null,
+              hermesTelegramPane: Boolean = false): List<Seg> {
+        // 2.2.12: the Hermes Telegram pane has no agent herdr knows; it has its own reader.
+        if (agent.isNullOrBlank() && !antigravity && !grok) {
+            val rows = HermesTelegramScreen.screenRows(text)
+            if (hermesTelegramPane || HermesTelegramScreen.looks(rows)) return HermesTelegramScreen.parse(rows)
+        }
+        val hermes = agent.equals("hermes", ignoreCase = true)
         val boxAt = composerBoxStart(text, agent)
         val src = (if (isOpenCode(agent)) openCodeChatColumn(text) else text).lines()
         // Grok's message times (its 24-hour and dated forms too, 2.1.4) are shown as times, not text.
-        var raw = src.map { plainGlyphs(clean(if (grok) GrokClock.strip(it) else it)) }
+        var raw = src.map { plainGlyphs(if (hermes) it.trimEnd() else clean(if (grok) GrokClock.strip(it) else it)) }
         // Grok's status row, read before clean() cuts its timer and [stop] off (2.1.2).
         val grokStatus = if (grok) src.indices.mapNotNull { i -> GrokMeta.statusRow(src[i])?.let { i to it } }.toMap() else emptyMap()
         // Antigravity's usage panel ("└ Models & Quota", from /usage) is a quiet line, never prose
@@ -201,15 +250,38 @@ object Reflow {
         } else null
         // Under Grok's approval or question box, its key row ("1/4:select │ ... │ Esc:scrollback") (2.1.2).
         val grokKeys = if (grok && grokComposer == null) window.lastOrNull()?.takeIf { GrokMeta.isKeyRow(raw[it]) } else null
-        val footerAt = if (boxAt != null && !antigravity && !grok) boxAt else if (antigravity || grok) (agyComposer ?: grokComposer)?.minus(1) ?: agyChoices ?: grokKeys ?: raw.size else
+        val footerAt0 = if (boxAt != null && !antigravity && !grok) boxAt else if (antigravity || grok) (agyComposer ?: grokComposer)?.minus(1) ?: agyChoices ?: grokKeys ?: raw.size else
             window.firstOrNull { i ->
                 isRule(raw[i]) || raw[i].trimStart().firstOrNull()?.let { it in CHROME_START } == true
             } ?: window.lastOrNull { PROMPT_ONLY.matches(raw[it]) } ?: raw.size
+        // Anchor Hermes's input to the status below it. At 40 columns a working
+        // composer's rule can be identical to a message edge, so its width proves nothing.
+        fun hermesComposerTop(row: String): Boolean = row.trim().let { it.startsWith("──") && it.endsWith('─') }
+        val hermesInput = if (hermes) window.lastOrNull { i ->
+            val active = raw[i].trim().let { t ->
+                t == "❯" || (t.endsWith("❯") || t.contains("❯ ")) && HERMES_KNOWN_ICONS.any { ic -> t.startsWith("$ic ❯") }
+            }
+            // A genuine idle box wins over an unboxed guess. A working prompt with
+            // its own marker wins over a preceding 40-column user-message box.
+            val idle = boxAt == null && PROMPT_ONLY.matches(raw[i])
+            (active || idle) && (active || raw.getOrNull(i - 1)?.let(::hermesComposerTop) == true) &&
+                raw.subList(i + 1, raw.size).any { it.trim().startsWith("☤ ") && '·' in it }
+        } else null
+        val hermesTop = hermesInput?.minus(1)?.takeIf { it >= 0 && hermesComposerTop(raw[it]) }
+        val footerAt = when {
+            hermesInput != null -> hermesTop ?: hermesInput
+            // Full-width composers of every state ("⚠ ❯", "? ❯", a spinner): from their top rule.
+            hermes -> boxAt ?: hermesComposer(text)?.chromeStart?.takeIf { it in raw.indices } ?: raw.size
+            else -> footerAt0
+        }
+        // Logical rows come from Herdr. When unavailable, keeping the physical lines
+        // preserves real newlines instead of guessing at wraps from character counts.
         val body = raw.subList(0, footerAt)
+        val (hermesEdge, hermesBlock) = if (hermes) hermesBlocks(body) else BooleanArray(0) to CharArray(0)
         val footer = (footerAt until raw.size)
             // The rule over Claude's or Hermes's box may carry the session's title: an edge, not text.
             // Grok's composer border carries the model ("─ Grok 4.7 (high) · auto-review ─╯"): keep it (2.1.2).
-            .filterNot { (isRule(raw[it]) && !(grokComposer != null && it == grokComposer + 1)) || it == boxAt }
+            .filterNot { (isRule(raw[it]) && !(grokComposer != null && it == grokComposer + 1)) || it == boxAt || it == hermesTop }
             .map { i ->
                 if (i == agyComposer) raw[i].trimStart().removePrefix(">").trim()
                 else if (antigravity) AgyMeta.footerLine(raw[i].filterNot { it in BOX }.trim().removePrefix("❯").removePrefix("›").trim())
@@ -217,7 +289,7 @@ object Reflow {
             }
             .filter { it.isNotEmpty() }
             // An empty box's own hint ("describe a task for a new session") is not text either.
-            .filterNot { boxAt != null && isComposerHint(agent, it) }
+            .filterNot { (boxAt != null || (hermes && footerAt < raw.size)) && isComposerHint(agent, it) }
 
         val width = body.maxOfOrNull { it.length }?.coerceAtLeast(20) ?: 80
         // Grok's box rows and status row sit left of its text; they don't set the margin.
@@ -271,6 +343,33 @@ object Reflow {
         fun flushAll() { flushBanner(); flushPara(); flushYou(); flushCode() }
 
         for ((at, l) in body.withIndex()) {
+            if (hermesEdge.isNotEmpty()) {
+                val kind = hermesBlock[at]
+                // A block's own edge: the 40-column bar over and under each message.
+                if (hermesEdge[at]) {
+                    flushAll()
+                    if (out.isNotEmpty() && out.last() != Seg.Gap) out += Seg.Gap
+                    continue
+                }
+                if (kind == 'U') {
+                    // Your message: every row up to its closing bar, its own line breaks kept.
+                    flushBanner(); flushPara(); flushCode()
+                    val y = you
+                    if (y == null) {
+                        val t = l.trim()
+                        if (t.isNotEmpty()) you = Y(0, USER.find(t)?.groupValues?.get(1) ?: t)
+                    } else y.sb.append('\n').append(l.trimEnd())
+                    continue
+                }
+                if (kind == 'R' || (kind == ' ' && !isWide(l.trim()))) {
+                    // Reasoning, and Hermes's own rows between messages (tool rows, the turn's time,
+                    // an answered approval): quiet lines, never the reply.
+                    flushAll()
+                    if (l.isBlank()) { if (out.isNotEmpty() && out.last() != Seg.Gap) out += Seg.Gap; continue }
+                    out += Seg.Para(0, null, l.trim().let { t -> HERMES_BOLD.matchEntire(t)?.groupValues?.get(1) ?: t }, detail = true)
+                    continue
+                }
+            }
             val usage = usageAt[at]
             if (usage != null) {
                 flushAll(); flushAct()
@@ -386,7 +485,7 @@ object Reflow {
                 }
             }
             flushAct()
-            if (isRule(t) && !((antigravity || grok) && TABLE_RULE.matches(t))) {
+            if (isRule(t) && !((antigravity || grok) && TABLE_RULE.matches(t)) && !(hermes && t.startsWith("|"))) {
                 flushAll()
                 out += Seg.Rule
                 continue
@@ -399,7 +498,7 @@ object Reflow {
             flushCode()
             val m = MARK.find(t)
             val y = you
-            if (y != null && m == null && lead >= y.hang) {
+            if (y != null && m == null && !hermes && lead >= y.hang) {
                 y.sb.append(' ').append(t)
                 continue
             }
@@ -411,7 +510,7 @@ object Reflow {
                 continue
             }
             val p = para
-            if (p != null && m == null && (lead == p.hang || lead == p.indent) && p.lastLen >= width * 0.6) {
+            if (p != null && m == null && !hermes && (lead == p.hang || lead == p.indent) && p.lastLen >= width * 0.6) {
                 join(p.sb, t, p.lastLen, width, digitHyphen = grok)
                 p.lastLen = l.length
                 continue

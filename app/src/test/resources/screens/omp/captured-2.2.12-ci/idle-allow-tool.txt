@@ -1,0 +1,47 @@
+│     /home/user/scratch/rt950pro-fw/tools/lodestone  exit 1 · 1.93s                                                                │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ERROR: failed to build: invalid tag "lodestone-m0-": invalid reference format                                                     │
+╰─── ⏱ 2.5s/5m · ✘ 1 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Let's try a different approach. Since we're having so many issues with the Docker build commands, let's try to run the build.sh
+ script directly without using Docker. This might not be ideal, but it could work for our purposes.
+
+ First, let's check if the build.sh script is executable and then try to run it directly:
+
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   × bash /home/user/scratch/rt950pro-fw/tools/lodestone/build.sh  exit 127                                                        │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     # stop on first error                                                                                                         │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     print("Starting build process...")                                                                                            │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     ✎ mkdir -p /home/user/scratch/rt950pro-fw/docs/lodestone/m0/                                                                  │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     cwd /home/user/scratch/rt950pro-fw                                                                                            │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     × cargo build --release --target thumbv7em-none-eabihf  exit 127                                                              │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Starting build process...                                                                                                         │
+│ /home/user/scratch/rt950pro-fw/tools/lodestone/build.sh: line 12: cargo: command not found                                        │
+╰─── ⏱ 5ms/5m · ✘ 127 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   × bash /home/user/scratch/rt950pro-fw/tools/lodestone/build.sh  exit 127 · 33ms                                                 │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     # stop on first error                                                                                                         │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     print("Starting build process...")                                                                                            │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     ✎ mkdir -p /home/user/scratch/rt950pro-fw/docs/lodestone/m0/                                                                  │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     cwd /home/user/scratch/rt950pro-fw                                                                                            │
+│   ┌ built at runtime · not in the command text                                                                                    │
+│     × cargo build --release --target thumbv7em-none-eabihf  exit 127                                                              │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Starting build process...                                                                                                         │
+│ /home/user/scratch/rt950pro-fw/tools/lodestone/build.sh: line 12: cargo: command not found                                        │
+╰─── ⏱ 41ms/5m · ✘ 127 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…                                                                          📱 HD228: Implement HerdrDroid 2.2.8 groundwork
+ ⠏ 1h > ⬢ llmproxy/flagship__free > 📁 ~/agents/omp ▶────────────────────────────────────────────────────────╎76%────┃──────────128K─
+╰─

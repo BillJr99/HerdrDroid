@@ -1,0 +1,47 @@
+
+  ⡠⣒⠄  ⡔⢄⠔⡄   Mistral Vibe v3.1.5
+ ⢸⠸⣀⡔⢉⠱⣃⡢⣂⡣   GLM 5.3 Flash (Mistral Hosted)[high] · Free
+  ⠉⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+┌─ Release notes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ v3.1.5                                                                                                                            │
+│                                                                                                                                   │
+│ • Sessions page: press ← on an empty prompt to browse every session by folder, with a preview of each conversation                │
+│ • /cd: move the current session to another folder without losing the conversation                                                 │
+│                                                                                                                                   │
+│ v3.1.4                                                                                                                            │
+│                                                                                                                                   │
+│ • Worked for: collapse_turn_details = true keeps each turn down to its final answer                                               │
+│ • Code preview: hover a file link in the transcript to see its code                                                               │
+│ • Skills: /skills shows the skills that failed to load and why, opens and deletes local skills, starts new ones with n, adds and  │
+│   removes shared skills in one key, and works while the agent is busy                                                             │
+│ • Lighter UI: subagents, tasks, pull requests, the goal and todos now share one row of chips above the input                      │
+│                                                                                                                                   │
+│ • Vibe desktop app: Vibe is now also available as a desktop app, download it                                                      │
+│                                                                                                                                   │
+│ v3.1.3                                                                                                                            │
+│                                                                                                                                   │
+│ • Stash a draft: press Ctrl+S to set your draft aside, send another message, and get the draft back                               │
+│ • Goals: /goal <objective> keeps Vibe working on a task across turns until it is done, with an optional token budget. Esc pauses  │
+│   it and /goal resume picks it up again                                                                                           │
+│ • Loop manager: type /loop to review, delete, and add scheduled loops, and see the next one above the input                       │
+│ • Trusted folders: review, change and add folder trust decisions with /trusted-folders                                            │
+│ • Mistral Large 4: now the default model                                                                                          │
+│                                                                                                                                   │
+│ Browse every release with /release-notes.                                                                                         │
+└───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Vibe Pro plan ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Unlock more with Vibe - Upgrade to Vibe Pro                                                                                       │
+└───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────── GLM 5.3 Flash (Mistral Hosted)[high] · ask ─
+>
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+~/Documents/workspace/outputs/probe-root-dir00/probe-wd/vibe-perm                                usage █████▉ 99% · ctx        0/202k
