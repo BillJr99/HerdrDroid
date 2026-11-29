@@ -1832,11 +1832,16 @@ internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
 )
 
 /** Dispatch identity, unlike history deduplication, must not discard punctuation or command text. */
-internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean =
-    !shown.terminalReview && !shown.historyReviewOnly && !shown.readingQuestion &&
-        fresh != null && !fresh.terminalReview && !fresh.historyReviewOnly && !fresh.readingQuestion &&
-        shown.forCard().region != listOf(UNREAD_SCREEN) &&
-        shown.copy(selected = null, preview = null).forCard() == fresh.copy(selected = null, preview = null).forCard()
+internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
+    if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
+        fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    val s = shown.forCard()
+    val f = fresh.forCard()
+    if (s.region == listOf(UNREAD_SCREEN)) return false
+    if (s.copy(selected = null) != f.copy(selected = null)) return false
+    if ((s.preview != null || f.preview != null) && s.selected != f.selected) return false
+    return true
+}
 
 /** One step of Claude's multi-question dialog ("☐ Close 537", "☒ Stop hook", "✔ Submit"). */
 data class QTab(val title: String, val done: Boolean, val current: Boolean, val submit: Boolean = false)
@@ -3069,9 +3074,14 @@ internal fun agentWentOn(below: List<String>): Boolean = below.any { l ->
 /** A key hint line ("ctrl+g to edit", "esc to cancel", "enter to submit"), 1.4.9. */
 private val KEY_HINT_LINE = Regex("""^(ctrl|shift|alt|cmd|esc|enter|tab|space|↑|↓|←|→)\b|\b(to|·)\s*(cancel|select|navigate|submit|confirm|edit)\b""", RegexOption.IGNORE_CASE)
 /** A whole keyboard hint, not a sentence that happens to mention an action. */
-private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?)|ctrl\+g to edit in [a-z0-9_][a-z0-9_.+-]*)"""
+private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?))"""
 private val STANDALONE_CARD_HINT = Regex(
     """^$CARD_HINT(?:\s*[·|]\s*$CARD_HINT)*$""",
+    RegexOption.IGNORE_CASE,
+)
+private const val CLAUDE_CARD_HINT = """(?:$CARD_HINT|ctrl\+g to edit in [a-z0-9_][a-z0-9_.+-]*)"""
+private val CLAUDE_STANDALONE_CARD_HINT = Regex(
+    """^$CLAUDE_CARD_HINT(?:\s*[·|]\s*$CLAUDE_CARD_HINT)*$""",
     RegexOption.IGNORE_CASE,
 )
 private val TYPED_ANSWER_HINT = Regex("""type your|other""", RegexOption.IGNORE_CASE)
@@ -3158,12 +3168,13 @@ private val CLAUDE_PLAN_EDIT_FOOTER = Regex("""^ctrl\+g to edit in [a-z0-9_][a-z
  * Grok's "1/3:select │ Tab:next option", Vibe's and Muse's footers, a button row's "⇆ select", any
  * row of two or more key hints, or the bottom edge of the dialog's box.
  */
-internal fun isDialogFooterRow(row: String): Boolean {
+internal fun isDialogFooterRow(row: String, agent: String? = null): Boolean {
     val t = row.trim()
     if (t.isEmpty()) return false
     val c = t.trim('│', '┃', '|', '║', ' ').trim()
     if (QUESTION_FOOTER.containsMatchIn(t) || CODEX_FOOTER.containsMatchIn(t) || VIBE_CARD_FOOTER.containsMatchIn(t) ||
-        MUSE_CARD_FOOTER.matches(c) || STANDALONE_CARD_HINT.matches(c) || CLAUDE_PLAN_EDIT_FOOTER.matches(c) ||
+        MUSE_CARD_FOOTER.matches(c) || STANDALONE_CARD_HINT.matches(c) ||
+        (agent.equals("claude", true) && (CLAUDE_PLAN_EDIT_FOOTER.matches(c) || CLAUDE_STANDALONE_CARD_HINT.matches(c))) ||
         Regex("""(⇆|←→)\s*select""").containsMatchIn(t)) return true
     if (t.first() in "╰└┗╚" && t.last() in "╯┘┛╝") return true
     // Claude's tab bar ("←  ☐ Backup  ✔ Submit  →") is the dialog's top, not its footer.
@@ -5084,7 +5095,7 @@ private fun detectPlainPrompt(
             val input = INPUT_ROW_UNDER.containsMatchIn(l)
             val typedAnswer = input && TYPED_ANSWER_HINT.containsMatchIn(clean(l))
             !typedAnswer && (input || (clean(l).any(Char::isLetterOrDigit) &&
-                !isChrome(l) && !STANDALONE_CARD_HINT.matches(clean(l))))
+                !isChrome(l) && !(if (agent.equals("claude", true)) CLAUDE_STANDALONE_CARD_HINT else STANDALONE_CARD_HINT).matches(clean(l))))
         }
         if (!newer) { raw = raw.take(footerEnd + 1); break }
         raw = tail
@@ -5401,7 +5412,7 @@ private fun detectPlainPrompt(
         val end = run[checkboxCount - 1].first
         val footer = lines.indexOfLast { row ->
             val hints = clean(row).split('·').map(String::trim)
-            STANDALONE_CARD_HINT.matches(clean(row)) && "Enter to select" in hints && "Esc to cancel" in hints &&
+            CLAUDE_STANDALONE_CARD_HINT.matches(clean(row)) && "Enter to select" in hints && "Esc to cancel" in hints &&
                 hints.any { it == "Tab/Arrow keys to navigate" || it == "↑/↓ to navigate" || it == "↑↓ to navigate" }
         }
         if (footer <= end) null else {

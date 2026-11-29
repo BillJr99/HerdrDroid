@@ -29,6 +29,7 @@ internal data class TallAskScanRecord(
     val restoredVerified: Boolean,
     val outcome: String,
     val reason: String? = null,
+    val finalFocus: String? = null,
 )
 
 internal data class TallAskScanResult(
@@ -440,6 +441,9 @@ internal suspend fun scanTallClaudeAsk(
     var currentRaw = initialRaw
     val collected = mutableListOf<String>()
 
+    fun currentFocusKey(): String? =
+        runCatching { visibleClaudeFocusKey(sanitizedScanLines(currentRaw).first) }.getOrNull()
+
     fun aborted(outcome: String, reason: String? = null) = TallAskScanResult(
         verifiedText = null,
         restoredLiveRaw = currentRaw,
@@ -450,6 +454,7 @@ internal suspend fun scanTallClaudeAsk(
             restoredVerified = false,
             outcome = outcome,
             reason = reason,
+            finalFocus = currentFocusKey(),
         ),
     )
 
@@ -463,6 +468,7 @@ internal suspend fun scanTallClaudeAsk(
             restoredVerified = restoredOk,
             outcome = outcome,
             reason = reason,
+            finalFocus = currentFocusKey(),
         ),
     )
 
@@ -481,7 +487,7 @@ internal suspend fun scanTallClaudeAsk(
     fun frameMatchesInitial(raw: String): Boolean =
         sanitizedScanLines(raw).first == initialPlain
 
-    suspend fun step(arrow: ScanArrow, allowWrapOnFirstUp: Boolean = false): Pair<TallAskScanFrame, List<String>>? {
+    suspend fun step(arrow: ScanArrow, prevFocusForWrap: String? = null): Pair<TallAskScanFrame, List<String>>? {
         require(arrow == ScanArrow.UP || arrow == ScanArrow.DOWN)
         if (!isExclusiveClaudeAskScreen(currentRaw, requireClipped = false)) return null
         if (!sendArrow(arrow, currentRaw)) return null
@@ -491,7 +497,7 @@ internal suspend fun scanTallClaudeAsk(
         if (!frame.occupantOk || frame.scrollOffset != 0) return null
         if (!isExclusiveClaudeAskScreen(frame.raw, requireClipped = false)) return null
         val nextSlice = parseScanSlice(frame.raw) ?: return null
-        val allowWrap = allowWrapOnFirstUp && isWrapFromOptionOne(initialFocus, frame.raw, nextSlice)
+        val allowWrap = arrow == ScanArrow.UP && isWrapFromOptionOne(prevFocusForWrap, frame.raw, nextSlice)
         val nextAnchor = anchor.verifyAndExtend(nextSlice, seenSlices, allowWrap) ?: return null
         anchor = nextAnchor
         seenSlices += nextSlice
@@ -502,9 +508,10 @@ internal suspend fun scanTallClaudeAsk(
     if (initialFocus != null) {
         val upperFrames = mutableListOf(initialRaw)
         var actualUps = 0
+        var prevFocus: String? = initialFocus
         for (attempt in 1..maxSteps) {
             val prevRaw = currentRaw
-            val (_, nextPlain) = step(ScanArrow.UP, allowWrapOnFirstUp = attempt == 1)
+            val (_, nextPlain) = step(ScanArrow.UP, prevFocusForWrap = prevFocus)
                 ?: return aborted("aborted", "up-failed")
             if (sanitizedScanLines(currentRaw).first == sanitizedScanLines(prevRaw).first) {
                 if (attempt == 1) {
@@ -514,15 +521,23 @@ internal suspend fun scanTallClaudeAsk(
             }
             actualUps++
             val nextFocus = visibleClaudeFocusKey(nextPlain)
-            val initNum = initialFocus.toIntOrNull()
+            val prevNum = prevFocus?.toIntOrNull()
             val nextNum = nextFocus?.toIntOrNull()
-            val wrappedToBottom = attempt == 1 && initNum == 1 && !hasTabRow(currentRaw) && (
-                (nextNum != null && nextNum > initNum) || nextFocus == "chat" || nextFocus == CLAUDE_CHECKBOX_ACTION
+            val wrappedToBottom = !hasTabRow(currentRaw) && (
+                (prevNum != null && nextNum != null && nextNum > prevNum) ||
+                    (prevNum == 1 && (nextFocus == "chat" || nextFocus == CLAUDE_CHECKBOX_ACTION))
             )
             if (wrappedToBottom) {
-                val restore = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "wrap-restore-failed")
-                val restoredOk = frameMatchesInitial(restore.first.raw) &&
-                    visibleClaudeFocusKey(restore.second) == initialFocus
+                var restoreDowns = 0
+                var restoredOk = false
+                while (!restoredOk && restoreDowns < actualUps + 2) {
+                    val (frame, plain) = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "wrap-restore-failed")
+                    restoreDowns++
+                    if (frameMatchesInitial(frame.raw) && visibleClaudeFocusKey(plain) == initialFocus) {
+                        restoredOk = true
+                        break
+                    }
+                }
                 return if (restoredOk) {
                     finished(null, restoredOk = true, outcome = "wrapped")
                 } else {
@@ -530,6 +545,7 @@ internal suspend fun scanTallClaudeAsk(
                 }
             }
             upperFrames.add(0, currentRaw)
+            prevFocus = nextFocus
             if (hasTabRow(currentRaw)) break
         }
 
@@ -583,13 +599,40 @@ internal suspend fun scanTallClaudeAsk(
     step(ScanArrow.UP) ?: return aborted("restore-failed", "back-up-failed")
     upperFrames.add(0, currentRaw)
     var extraUp = 0
+    var prevExtraFocus: String? = originalFocus
     if (!hasTabRow(currentRaw)) {
         for (attempt in 1..maxSteps) {
             val prevRaw = currentRaw
-            step(ScanArrow.UP) ?: return aborted("aborted", "up-failed")
+            val (_, nextPlain) = step(ScanArrow.UP, prevFocusForWrap = prevExtraFocus)
+                ?: return aborted("aborted", "up-failed")
             if (sanitizedScanLines(currentRaw).first == sanitizedScanLines(prevRaw).first) break
             extraUp++
+            val nextFocus = visibleClaudeFocusKey(nextPlain)
+            val prevNum = prevExtraFocus?.toIntOrNull()
+            val nextNum = nextFocus?.toIntOrNull()
+            val wrappedToBottom = !hasTabRow(currentRaw) && (
+                (prevNum != null && nextNum != null && nextNum > prevNum) ||
+                    (prevNum == 1 && (nextFocus == "chat" || nextFocus == CLAUDE_CHECKBOX_ACTION))
+            )
+            if (wrappedToBottom) {
+                var restoreDowns = 0
+                var restoredOk = false
+                while (!restoredOk && restoreDowns < extraUp + 2) {
+                    val (frame, _) = step(ScanArrow.DOWN) ?: return aborted("restore-failed", "wrap-restore-failed")
+                    restoreDowns++
+                    if (frameMatchesInitial(frame.raw)) {
+                        restoredOk = true
+                        break
+                    }
+                }
+                return if (restoredOk) {
+                    finished(null, restoredOk = true, outcome = "wrapped")
+                } else {
+                    aborted("restore-mismatch", "expected-frame-$originalFocus")
+                }
+            }
             upperFrames.add(0, currentRaw)
+            prevExtraFocus = nextFocus
             if (hasTabRow(currentRaw)) break
         }
     }

@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -121,6 +123,8 @@ fun QuestionsScreen(vm: AppViewModel) {
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
             sending = { it.source.current && vm.answerInFlight(it.source.pane.id) },
+            scanningTallAsk = { it.source.current && vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
+            onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
             onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
             onChoice = { e, p, c ->
@@ -194,6 +198,8 @@ internal fun QuestionsList(
     entries: List<QuestionEntry>,
     now: Long,
     sending: (QuestionEntry) -> Boolean,
+    scanningTallAsk: (QuestionEntry) -> Boolean = { false },
+    onScanTallAsk: ((QuestionEntry) -> Unit)? = null,
     onOpen: (QuestionEntry) -> Unit,
     onPress: (QuestionEntry, Boolean) -> Unit,
     onChoice: (QuestionEntry, Prompt, Choice) -> Unit,
@@ -214,7 +220,9 @@ internal fun QuestionsList(
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
             items(rows, key = { it.key }) { e ->
-                QuestionEntryCard(e, now, sending(e), onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
+                QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
+                    onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
+                    onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) })
             }
         }
@@ -224,6 +232,8 @@ internal fun QuestionsList(
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
+    scanningTallAsk: Boolean = false,
+    onScanTallAsk: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
 ) {
@@ -274,11 +284,32 @@ private fun QuestionEntryCard(
                         maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("question-text"))
                     TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show all") }
                     val why = cannotAnswerWhy(e)
+                    val canScanTallAsk = onScanTallAsk != null && e.source.current && pane.agent.equals("claude", true) &&
+                        p.terminalReview && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion
                     if (why != null) {
-                        Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                        if (canScanTallAsk) {
+                            Text(
+                                if (scanningTallAsk) "Reading the whole question (temporarily moving terminal focus)…"
+                                else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
+                                color = Palette.Muted, fontSize = 13.sp,
+                            )
+                            Button(
+                                enabled = !sending && !scanningTallAsk,
+                                onClick = onScanTallAsk!!,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                                modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
+                            ) {
+                                Text(if (scanningTallAsk) "Reading the whole question…" else "Read the whole question")
+                            }
+                        } else {
+                            Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                        }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
                         p, agent = pane.agentName, sending = sending,
+                        scanningTallAsk = scanningTallAsk,
+                        onScanTallAsk = if (canScanTallAsk && e.target != null) onScanTallAsk else null,
                         onChoice = { c -> onChoice(p, c) },
                         onKey = { k -> onKey(p, k) },
                         onTypeAnswer = { onType(p, null) },

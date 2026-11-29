@@ -106,6 +106,15 @@ class ClaudeTallAskScanVm2212Test {
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
 
+        // Automatic reads must stay review-only and emit zero arrow keys.
+        assertTrue("automatic readPane must send zero arrows: $sent", sent.isEmpty())
+        assertNull(vm.lastTallAskScan("p1"))
+        val reviewCard = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertTrue(reviewCard.terminalReview)
+        assertTrue(reviewCard.topOffScreen)
+
+        // Explicit user scan runs once, restores focus, caches, and allows guarded answering.
+        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
         val scanRec = checkNotNull(vm.lastTallAskScan("p1"))
         assertEquals(TallAskScanSource.ARROW_SCAN, scanRec.source)
         assertTrue(scanRec.restoredVerified)
@@ -113,10 +122,10 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue("scan only used up/down arrows: ${scanRec.steps}", scanRec.steps.all { it == "up" || it == "down" })
         assertEquals(5, dialog.focusPos)
 
-        val scanCountAfterFirstOpen = sent.size
-        // Repeated readPane polls hit cache with zero additional arrow keys sent.
-        runBlocking { vm.readPane("p1") }
-        assertEquals(scanCountAfterFirstOpen, sent.size)
+        val scanCountAfterTap = sent.size
+        assertTrue(scanCountAfterTap > 0)
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertEquals(scanCountAfterTap, sent.size)
 
         val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
         assertFalse(card.terminalReview)
@@ -140,6 +149,19 @@ class ClaudeTallAskScanVm2212Test {
         onKeySent = { key -> dialog.sendKey(key) }
 
         runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("automatic Questions refresh must send zero arrows: $sent", sent.isEmpty())
+        val reviewEntry = vm.questionsFeed.entries.single()
+        val reviewPrompt = checkNotNull(reviewEntry.prompt)
+        assertTrue(reviewPrompt.terminalReview)
+        assertTrue(reviewPrompt.topOffScreen)
+        assertNull(reviewEntry.target)
+
+        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        val countAfterScan = sent.size
+        assertTrue(countAfterScan > 0)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals(countAfterScan, sent.size)
+
         val entry = vm.questionsFeed.entries.single()
         assertEquals(EntryState.READY, entry.state)
         val prompt = checkNotNull(entry.prompt)
@@ -154,13 +176,15 @@ class ClaudeTallAskScanVm2212Test {
         answer(entry, choiceIndex = 2)
         assertEquals(listOf("up up enter"), sent)
 
-        // Occupant change during scan aborts and falls back to review-only
+        // Occupant change during explicit scan aborts and falls back to review-only
         vm.questionsFeed.hide()
         vm.questionsFeed.show()
         sent.clear()
         val stuckDialog = SlidingDialog(corpus("q3-longdesc/t2-60.visible.ansi"), corpus("q3-longdesc/t2-60x21.visible.ansi"), initialFocus = 4)
         dynamicScreen = { stuckDialog.render() }
         onKeySent = { _ -> sessionId = "other-session" }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
         runBlocking { vm.questionsFeed.refreshNow() }
         val changedEntry = vm.questionsFeed.entries.singleOrNull()
         assertTrue("occupant change mid-scan must not expose an answerable target", changedEntry == null || changedEntry.target == null || changedEntry.prompt?.terminalReview == true)
@@ -173,13 +197,15 @@ class ClaudeTallAskScanVm2212Test {
         vm.screen = Screen.Agent("p1")
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue("app draft must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("app draft must refuse scan with zero sends", sent.isEmpty())
         assertNull(vm.lastTallAskScan("p1"))
 
         vm.setComposerDraft("p1", "")
         vm.noteVoiceComposerDraft("fixture-g8", "p1", true)
         runBlocking { vm.readPane("p1") }
-        assertTrue("voice composer draft must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("voice composer draft must refuse scan with zero sends", sent.isEmpty())
         assertNull(vm.lastTallAskScan("p1"))
     }
 
@@ -190,17 +216,20 @@ class ClaudeTallAskScanVm2212Test {
         vm.screen = Screen.Agent("p1")
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue("screen draft box must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("screen draft box must refuse scan with zero sends", sent.isEmpty())
 
         val withUnboxedDraft = "❯ typed draft\n$clipBase"
         dynamicScreen = { withUnboxedDraft }
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue("unboxed non-option draft row must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("unboxed non-option draft row must refuse scan with zero sends", sent.isEmpty())
 
         val withCompetingDialog = "Do you want to proceed?\n$clipBase"
         dynamicScreen = { withCompetingDialog }
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue("competing dialog must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("competing dialog must refuse scan with zero sends", sent.isEmpty())
     }
 
     @Test fun missingRemoteGuardRefusesAutoScanWithZeroSends() = fixture {
@@ -215,13 +244,59 @@ class ClaudeTallAskScanVm2212Test {
         vm.screen = Screen.Agent("p1")
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue("missing remote scroll/guard must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("missing remote scroll/guard must refuse scan with zero sends", sent.isEmpty())
 
-        // Non-TUI / core backend without remote card guard must refuse auto-scan with zero sends
+        // Non-TUI / core backend without remote card guard must refuse scan with zero sends
         omitScrollInPaneGet = false
         setBackend(Backend.CORE)
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue("core backend without remote guard must refuse auto-scan with zero sends", sent.isEmpty())
+        assertFalse(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        assertTrue("core backend without remote guard must refuse scan with zero sends", sent.isEmpty())
+    }
+
+    @Test fun nearEdgeLabelMatchesAcrossChatQuestionsAndFreshAnswerGuarded() = fixture {
+        val label1 = "Configure profile behavior without extra prompts."
+        // Inject a spoofed U+2060 on tab 2 ("Notify"); live ANSI highlight is on tab 1 ("Choice").
+        val rawScreen = listOf(
+            "─".repeat(58),
+            "←  \u001B[38;5;15m\u001B[48;5;153m ☐ Choice \u001B[39m\u001B[49m  \u2060☐ Notify  ☐ Submit  →",
+            "",
+            "Which mode should apply?",
+            "",
+            "\u001B[39m❯ 1. $label1\u001B[39m",
+            "     \u001B[90mLazy.\u001B[39m",
+            "  2. Keep existing settings",
+            "     \u001B[90mStay put.\u001B[39m",
+            "  3. Type something.",
+            "  4. Chat about this",
+            "",
+            "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+        ).joinToString("\n")
+        dynamicScreen = { rawScreen }
+
+        // 1) Chat path uses styled sanitized text.
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val chatCard = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertEquals(label1, chatCard.choices[0].label)
+        assertEquals("Lazy.", chatCard.choices[0].description)
+        assertEquals("Choice", chatCard.shownParts().tabs.single { it.current }.title)
+
+        // 2) Questions view path uses the same styled sanitized text (and strips spoofed U+2060).
+        vm.screen = Screen.Questions
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = vm.questionsFeed.entries.single()
+        assertEquals(EntryState.READY, entry.state)
+        val qPrompt = checkNotNull(entry.prompt)
+        assertEquals(label1, qPrompt.choices[0].label)
+        assertEquals("Lazy.", qPrompt.choices[0].description)
+        assertEquals("Choice", qPrompt.shownParts().tabs.single { it.current }.title)
+
+        // 3) Answer send (freshAnswerGuarded) matches the styled parse and sends instead of refusing "card updated".
+        answer(entry, choiceIndex = 1)
+        assertEquals(listOf("down enter"), sent)
     }
 
     private fun fixture(test: Fixture.() -> Unit) {

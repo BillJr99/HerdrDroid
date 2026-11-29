@@ -2910,10 +2910,11 @@ class AppViewModel internal constructor(
                 !com.billmongan.herdrdroid.herdr.questionRead(recent, preview.forCard(), agent, version, blocked).topped
             if (unprovenPreview) com.billmongan.herdrdroid.diag.DiagLog.log("prompt",
                 "$paneId: the recent read's dialog isn't proven (${preview!!.choices.size} choice(s)); reading the live screen")
+            val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked)
             val hasCachedTallScan = agent.equals("claude", true) && serverId != null &&
                 tallAskScans["$serverId|$paneId"]?.occupant == cardOwner?.pane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
             val liveViewport = terminalRead?.raw ?: if (liveUsage == null &&
-                (verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi || recentClaudeModel || recentCodexQuestion || recentCodexHooks || shownCodexCard || missingCodexCard || unfinishedChoicePreview || unprovenPreview ||
+                (verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi || verifyClaudeAsk || recentClaudeModel || recentCodexQuestion || recentCodexHooks || shownCodexCard || missingCodexCard || unfinishedChoicePreview || unprovenPreview ||
                     hasCachedTallScan || recentAgyFiles || recentClippedDialog || preview?.terminalReview == true || preview?.topOffScreen == true || (blocked && preview?.choices.isNullOrEmpty())) && canUpgrade()) {
                 val owner = checkNotNull(cardOwner)
                 quietly { h ->
@@ -2929,10 +2930,16 @@ class AppViewModel internal constructor(
                     ?.takeIf { canUpgrade() && !it.isBlank() }
             } else null
             val liveCard = liveViewport?.let { com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(it)) }
+            val liveStyled = liveViewport?.let { com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(it) }
             if (!isOpen()) return
             val liveCandidate = if (terminalRead != null) terminalRead.prompt else liveCard?.let {
                 if (verifyPi) activePiQuestion(it, version)
-                else detectPrompt(it, pane(paneId)?.status == Status.NEEDS_YOU, agent, version)
+                else detectPrompt(
+                    if (agent.equals("claude", true) && liveStyled != null) liveStyled else it,
+                    pane(paneId)?.status == Status.NEEDS_YOU,
+                    agent,
+                    version,
+                )
             }
             fun nativeReview(text: String): Boolean = when (agent?.lowercase()) {
                 "agy" -> com.billmongan.herdrdroid.herdr.agySubagentQuestion(text) != null ||
@@ -3002,7 +3009,7 @@ class AppViewModel internal constructor(
                         shownText = shownText,
                         blocked = blocked,
                         version = version,
-                        allowArrowScan = true,
+                        allowArrowScan = false,
                         stillCurrent = { canUpgrade() },
                     )
                 else -> shownText to liveViewport
@@ -3052,6 +3059,9 @@ class AppViewModel internal constructor(
             if (panelVisitsRead.add("$serverId/$paneId/$visit")) liveUsage?.let { closePanelOnOpen(it) }
             noteInputLine(paneId, text)
             clippedCardRead = clippedCard?.let { card -> cardOwner?.let { ClippedCardRead(it, text, card) } }
+            styledCardRead = if (agent.equals("claude", true) && useLive && text == liveCard && liveStyled != null && cardOwner != null) {
+                StyledCardRead(cardOwner, text, liveStyled)
+            } else null
             paneText = text
             paneTextPane = paneId
             paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
@@ -3233,6 +3243,8 @@ class AppViewModel internal constructor(
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()
         saveSeen()
         paneText = ""
+        clippedCardRead = null
+        styledCardRead = null
         paneTextPane = paneId
         paneTextTarget = null
         openCodeComposerTarget = null
@@ -3285,6 +3297,13 @@ class AppViewModel internal constructor(
      */
     private data class ClippedCardRead(val target: CardTarget, val text: String, val prompt: Prompt)
     private var clippedCardRead by mutableStateOf<ClippedCardRead?>(null)
+    private data class StyledCardRead(val target: CardTarget, val text: String, val styled: String)
+    private var styledCardRead by mutableStateOf<StyledCardRead?>(null)
+
+    private fun styledCardText(paneId: String, text: String): String? =
+        styledCardRead?.takeIf {
+            it.target.pane.id == paneId && it.text == text && it.target.isCurrent(it.target.client)
+        }?.styled
 
     internal fun cardParse(paneId: String, text: String): Prompt? {
         val pane = pane(paneId) ?: return null
@@ -3293,7 +3312,8 @@ class AppViewModel internal constructor(
         }?.let { return it.prompt.forCard() }
 
         if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
-        return detectPrompt(text, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
+        val parseText = styledCardText(paneId, text) ?: text
+        return detectPrompt(parseText, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
     }
 
     /**
@@ -3315,9 +3335,10 @@ class AppViewModel internal constructor(
     private fun offerQuestionRead(serverId: String?, paneId: String, text: String): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
         val key = "$serverId|$paneId"
         val pane = pane(paneId)
+        val parseText = styledCardText(paneId, text) ?: text
         val parsed = cardParse(paneId, text)
         val read = parsed?.let {
-            com.billmongan.herdrdroid.herdr.questionRead(text, it, pane?.agent, versionOf(paneId), pane?.let(::cardStatus) == Status.NEEDS_YOU,
+            com.billmongan.herdrdroid.herdr.questionRead(parseText, it, pane?.agent, versionOf(paneId), pane?.let(::cardStatus) == Status.NEEDS_YOU,
                 framed = pane != null && requiresLivePiQuestion(pane))
         }
         val verdict = questionConfirm.decide(key, read)
@@ -5010,7 +5031,12 @@ class AppViewModel internal constructor(
             } == true
         val working = com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw)
         val parsed = if (agent == "pi" && live.status == Status.WORKING) activePiQuestion(text, version)
-            else detectPrompt(raw, blocked = live.status == Status.NEEDS_YOU && !composer && !working, agent, version)
+            else detectPrompt(
+                if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw) else raw,
+                blocked = live.status == Status.NEEDS_YOU && !composer && !working,
+                agent,
+                version,
+            )
         val dialog = parsed ?: if (agent == "claude")
             com.billmongan.herdrdroid.herdr.claudeReviewPreview(text, null) else null
         val permissionRan = dialog == null && isOpenCode(agent) && watch.openCodePermission &&
@@ -6296,7 +6322,8 @@ class AppViewModel internal constructor(
             if (!stillCurrent() || !pane.sameCardOccupant(fresh)) return null
             val agent = fresh.agent
             val blocked = fresh.status == Status.NEEDS_YOU
-            val styled = com.billmongan.herdrdroid.herdr.isOpenCode(agent) || agent.equals("muse", true) || agent.equals("claude", true)
+            val claude = agent.equals("claude", true)
+            val styled = com.billmongan.herdrdroid.herdr.isOpenCode(agent) || agent.equals("muse", true)
             val gate = com.billmongan.herdrdroid.herdr.QuestionConfirm()
             var reviewPreview: Prompt? = null
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
@@ -6304,17 +6331,23 @@ class AppViewModel internal constructor(
                 var raw = client.readStyledViewport(pane.id, connection)
                 if (!stillCurrent()) return null
                 var plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
+                var parseText = when {
+                    claude -> com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
+                    styled -> raw
+                    else -> plain
+                }
                 var parsed = when {
                     plain.isBlank() -> null
                     agent == "pi" && !blocked -> activePiQuestion(plain, version)
-                    else -> detectPrompt(if (styled) raw else plain, blocked, agent, version)
+                    else -> detectPrompt(parseText, blocked, agent, version)
                 }
                 val cachedTallText = cachedTallClaudeAsk(src.serverId, fresh, raw)
                 if (cachedTallText != null) {
                     plain = cachedTallText
                     raw = cachedTallText
-                    parsed = detectPrompt(plain, blocked, agent, version)
-                } else if (parsed?.topOffScreen == true && agent.equals("claude", true) &&
+                    parseText = cachedTallText
+                    parsed = detectPrompt(parseText, blocked, agent, version)
+                } else if (parsed?.topOffScreen == true && claude &&
                     (parsed.choices.isNotEmpty() || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) {
                     val (rebuilt, updatedRaw) = recoverTallClaudeAsk(
                         h = client,
@@ -6325,7 +6358,7 @@ class AppViewModel internal constructor(
                         shownText = plain,
                         blocked = blocked,
                         version = version,
-                        allowArrowScan = true,
+                        allowArrowScan = false,
                         stillCurrent = ::stillCurrent,
                     )
                     if (!stillCurrent()) return null
@@ -6333,7 +6366,8 @@ class AppViewModel internal constructor(
                     if (rebuilt != plain) {
                         plain = rebuilt
                         raw = rebuilt
-                        parsed = detectPrompt(plain, blocked, agent, version)
+                        parseText = rebuilt
+                        parsed = detectPrompt(parseText, blocked, agent, version)
                     }
                 } else if (isClippedDialogViewport(raw, agent) &&
                     (parsed == null || parsed.terminalReview || parsed.topOffScreen)) {
@@ -6342,7 +6376,7 @@ class AppViewModel internal constructor(
                     if (recovered != null) return com.billmongan.herdrdroid.questions.QuestionRead(recovered.forCard(), null)
                 }
                 parsed = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
-                reviewPreview = if (agent.equals("claude", true))
+                reviewPreview = if (claude)
                     com.billmongan.herdrdroid.herdr.claudeReviewPreview(plain, parsed) else null
                 if (parsed == null) {
                     reviewPreview?.let { return com.billmongan.herdrdroid.questions.QuestionRead(it, null) }
@@ -6351,7 +6385,7 @@ class AppViewModel internal constructor(
                     gate.decide("questions", null)
                     continue
                 }
-                val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(if (styled) raw else plain, parsed, agent, version, blocked))
+                val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
                     return com.billmongan.herdrdroid.questions.QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
@@ -6455,6 +6489,72 @@ class AppViewModel internal constructor(
 
     private val tallAskScans = java.util.concurrent.ConcurrentHashMap<String, TallAskScanCache>()
     private val scanningTallAsk: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private var scanningTallAskKey by mutableStateOf<String?>(null)
+
+    fun isScanningTallAsk(serverId: String?, paneId: String): Boolean =
+        serverId != null && scanningTallAskKey == "$serverId|$paneId"
+
+    internal suspend fun scanTallClaudeAskNow(serverId: String, paneId: String, target: CardTarget? = null): Boolean {
+        if (!foreground || locked) return false
+        val t = target ?: cardTarget(paneId) ?: questionsCardTarget(paneId) ?: return false
+        val h = t.client
+        val connection = t.connection
+        if (t.server != serverId || !t.isCurrent(h) || h.backend != Backend.TUI) return false
+        if (probePane(serverId, paneId) || !t.pane.agent.equals("claude", true) || answerInFlight(paneId)) return false
+        val paneNow = h.cardPane(t.pane.id, connection) ?: return false
+        if (!paneNow.sameCardOccupant(t.pane) || paneNow.scrollOffset != 0 || paneNow.isProbe ||
+            !com.billmongan.herdrdroid.herdr.hasStableOccupant(paneNow)
+        ) return false
+        val liveViewport = h.readStyledViewport(paneNow.id, connection, timeoutSeconds = 3)
+        if (!foreground || locked || !t.isCurrent(h) || h.connectionIdentity !== connection) return false
+        val afterRead = h.cardPane(paneNow.id, connection) ?: return false
+        if (!afterRead.sameCardOccupant(paneNow) || afterRead.scrollOffset != 0) return false
+        if (!tallAskScanClear(serverId, paneNow.id, liveViewport, requireClipped = true)) return false
+        val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(
+            com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(liveViewport),
+        )
+        val blocked = afterRead.status == Status.NEEDS_YOU
+        val version = versionOf(paneNow.id)
+        val key = "$serverId|${paneNow.id}"
+        scanningTallAskKey = key
+        return try {
+            val (rebuilt, _) = recoverTallClaudeAsk(
+                h = h,
+                connection = connection,
+                serverId = serverId,
+                pane = afterRead,
+                liveViewport = liveViewport,
+                shownText = plain,
+                blocked = blocked,
+                version = version,
+                allowArrowScan = true,
+                stillCurrent = { !locked && foreground && t.isCurrent(h) && h.connectionIdentity === connection },
+            )
+            com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(rebuilt)
+        } finally {
+            if (scanningTallAskKey == key) scanningTallAskKey = null
+            questionsFeed.reread(key)
+        }
+    }
+
+    fun scanTallClaudeAskForPane(paneId: String) {
+        val sid = current?.id ?: return
+        viewModelScope.launch {
+            scanTallClaudeAskNow(sid, paneId)
+            if (current?.id == sid && (screen as? Screen.Agent)?.paneId == paneId) {
+                readPane(paneId)
+                readPane(paneId)
+            }
+            questionsFeed.poke()
+        }
+    }
+
+    fun scanTallClaudeAskForQuestion(entry: com.billmongan.herdrdroid.questions.QuestionEntry) {
+        viewModelScope.launch {
+            scanTallClaudeAskNow(entry.source.serverId, entry.source.pane.id, questionTargetFor(entry.source))
+            questionsFeed.poke()
+        }
+    }
 
     private fun tallAskScanClear(serverId: String, paneId: String, raw: String, requireClipped: Boolean): Boolean =
         foreground && !locked &&
@@ -6577,6 +6677,7 @@ class AppViewModel internal constructor(
                 "tall-scan",
                 "${pane.id}: source=${result.record.source} steps=${result.record.steps.joinToString(",")} " +
                     "frames=${result.record.framesScanned} restored=${result.record.restoredVerified} " +
+                    "finalFocus=${result.record.finalFocus ?: "unknown"} " +
                     "outcome=${result.record.outcome}${result.record.reason?.let { " reason=$it" } ?: ""}",
             )
             val restoredDigest = com.billmongan.herdrdroid.herdr.cardScreenDigest(result.restoredLiveRaw, "claude")
@@ -6632,9 +6733,11 @@ class AppViewModel internal constructor(
         if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk) && currentPane.scrollOffset != 0) return null
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
         val raw = h.readStyledViewport(pane.id, connection)
-        val text = (if (isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease) raw
-            else com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw)))
-            .takeUnless { it.isBlank() } ?: return null
+        val text = when {
+            isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease -> raw
+            pane.agent.equals("claude", true) -> com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
+            else -> com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
+        }.takeUnless { it.isBlank() } ?: return null
         if (!isCurrent(h) || guardedChoice && !foreground) return null
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI &&
             (pane.status == Status.WORKING || currentPane.status == Status.WORKING)) activePiQuestion(text, versionOf(pane.id))

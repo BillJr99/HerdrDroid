@@ -476,12 +476,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
                 } else null)
             Spacer(Modifier.height(10.dp))
+            val canScanTallAsk = pane?.agent.equals("claude", true) &&
+                p.terminalReview && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion &&
+                shownTarget != null && openingPreview == null
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 sending = vm.answerInFlight(paneId),
+                scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
+                onScanTallAsk = if (canScanTallAsk) ({ vm.scanTallClaudeAskForPane(paneId) }) else null,
                 readOnlyPreview = openingPreview != null ||
                     ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
                 onChoice = { c ->
@@ -1742,6 +1747,8 @@ internal fun PromptCard(
     optionNotes: Map<String, String> = emptyMap(),
     /** 2.2.8: the card was just brought up to the question on screen at a tap (nothing was sent). */
     updated: Boolean = false,
+    scanningTallAsk: Boolean = false,
+    onScanTallAsk: (() -> Unit)? = null,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     Surface(
@@ -1768,19 +1775,41 @@ internal fun PromptCard(
             }
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.terminalReview) {
-                Text(when {
-                    p.hermesClarify -> "Answer this Hermes question in Terminal."
-                    p.codexQuestion -> "Answer this Codex question in Terminal."
-                    // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
-                    p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
-                    // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
-                    p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
-                    // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
-                    p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
-                    agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
-                    else -> "This preview is incomplete. Open the terminal to review the full command before answering."
-                },
-                    color = Palette.Muted, fontSize = 12.5.sp)
+                if (onScanTallAsk != null) {
+                    Text(
+                        if (scanningTallAsk) "Reading the whole question (temporarily moving terminal focus)…"
+                        else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
+                        color = Palette.Muted,
+                        fontSize = 12.5.sp,
+                    )
+                    Button(
+                        enabled = !sending && !scanningTallAsk,
+                        onClick = onScanTallAsk,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-scan-tall"),
+                    ) {
+                        Text(
+                            if (scanningTallAsk) "Reading the whole question…" else "Read the whole question",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                } else {
+                    Text(when {
+                        p.hermesClarify -> "Answer this Hermes question in Terminal."
+                        p.codexQuestion -> "Answer this Codex question in Terminal."
+                        // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
+                        p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
+                        // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
+                        p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
+                        // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
+                        p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
+                        agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
+                        else -> "This preview is incomplete. Open the terminal to review the full command before answering."
+                    },
+                        color = Palette.Muted, fontSize = 12.5.sp)
+                }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }

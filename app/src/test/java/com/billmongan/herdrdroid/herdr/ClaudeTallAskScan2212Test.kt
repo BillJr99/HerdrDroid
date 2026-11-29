@@ -368,4 +368,83 @@ class ClaudeTallAskScan2212Test {
         assertFalse(res.record.restoredVerified)
         assertEquals("restore-mismatch", res.record.outcome)
     }
+
+    @Test fun wrapOnLaterUpStopsRestoresExactFrameAndReturnsWrapped() = runBlocking {
+        val footer = listOf("Enter to select · Tab/Arrow keys to navigate · Esc to cancel")
+        val f1 = listOf(
+            "❯ 1. First option",
+            "     First desc.",
+            "  2. Second option",
+            "     Second desc.",
+            "  3. Third option",
+            " ↑ 2 more lines",
+        ) + footer
+        val f2 = listOf(
+            "  1. First option",
+            "     First desc.",
+            "❯ 2. Second option",
+            "     Second desc.",
+            "  3. Third option",
+            " ↑ 2 more lines",
+        ) + footer
+        val fWrap = listOf(
+            "  2. Second option",
+            "     Second desc.",
+            "  3. Third option",
+            "  4. Fourth option",
+            "❯ 5. Chat about this",
+            " ↑ 4 more lines",
+        ) + footer
+        var pos = 1 // 0 -> f1, 1 -> f2, 2 -> fWrap
+        val frames = listOf(f1.joinToString("\n"), f2.joinToString("\n"), fWrap.joinToString("\n"))
+        val res = scanTallClaudeAsk(
+            initialRaw = frames[pos],
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(frames[pos], occupantOk = true, scrollOffset = 0) },
+            sendArrow = { arrow, _ ->
+                pos = when (arrow) {
+                    ScanArrow.UP -> when (pos) {
+                        1 -> 0
+                        0 -> 2 // second Up wraps from option 1 to bottom
+                        else -> pos - 1
+                    }
+                    ScanArrow.DOWN -> when (pos) {
+                        2 -> 0
+                        0 -> 1
+                        else -> pos + 1
+                    }
+                }
+                true
+            },
+            pause = {},
+        )
+        assertNull(res.verifiedText)
+        assertTrue(res.record.restoredVerified)
+        assertEquals("wrapped", res.record.outcome)
+        assertEquals("2", res.record.finalFocus)
+        assertEquals(listOf("up", "up", "down", "down"), res.record.steps)
+        assertEquals(frames[1], res.restoredLiveRaw)
+    }
+
+    @Test fun cardAnswerStillFitsChecksPreviewAndClaudePlanEditFooterIsClaudeOnly() {
+        val base = Prompt(
+            "Which retry helper?",
+            listOf(Choice("Loop", "1", false), Choice("Flow", "2", false)),
+            selected = "1",
+            preview = "while (ok) {}",
+            claudeAsk = true,
+        )
+        assertTrue(cardAnswerStillFits(base, base))
+        assertFalse(cardAnswerStillFits(base, base.copy(preview = "flow {}")))
+        assertFalse(cardAnswerStillFits(base, base.copy(selected = "2")))
+
+        assertTrue(isDialogFooterRow("ctrl+g to edit in Vim", "claude"))
+        assertFalse(isDialogFooterRow("ctrl+g to edit in Vim", "codex"))
+        assertFalse(isDialogFooterRow("ctrl+g to edit in Vim"))
+
+        val dirty = "\u001B[90m\u2060\u2060\u001B[39m\n\u2060←  ☐ A\u200B  \u001B[48;5;153m☐ B\u001B[49m  ✔ Submit  →\uFEFF"
+        val cleaned = sanitizeStyledLivePaneText(dirty)
+        assertEquals("←  ☐ A  \u001B[48;5;153m☐ B\u001B[49m  ✔ Submit  →", cleaned)
+    }
 }
