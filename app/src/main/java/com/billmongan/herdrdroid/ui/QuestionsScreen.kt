@@ -140,7 +140,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             hermesActivity = vm.hermesPromptActivity,
             hermesCard = { card ->
                 // Answers go only through the app's chat attached to this conversation (bridge check, mark tokens, confirms).
-                val chat = card.native?.let { vm.hermesChat() }?.takeIf { it.externalSession?.id == card.session.id }
+                val chat = card.native?.let { vm.existingHermesChat() }?.takeIf { it.externalSession?.id == card.session.id }
                 HermesQuestionCard(
                     card.takeIf { chat != null } ?: card.copy(native = null), now,
                     status = card.native?.let { p -> chat?.nativePromptStatus(p.target) },

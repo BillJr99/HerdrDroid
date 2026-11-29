@@ -1658,6 +1658,7 @@ class AppViewModel internal constructor(
         if (!locked && vaultNeedsUnlock()) {
             writeGate.revokeAll()
             locked = true
+            stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
         }
@@ -4286,28 +4287,27 @@ class AppViewModel internal constructor(
         if (hermesPoll?.isActive == true) return
         hermesPoll = viewModelScope.launch {
             while (isActive) {
-                val hasHermes = panes.any { it.agent?.lowercase() == "hermes" }
                 val before = hermesState
-                val states = if (hasHermes && foreground && herdr != null) hermesChat()?.liveStates() else null
+                readHermesPrompts()
                 if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
-                hermesLiveStates = states.orEmpty()
+                val states = hermesLiveStates
                 val next = hermesState
                 if (next != before) {
                     com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "conversations: " +
-                        (states?.joinToString { it.status } ?: "gateway not answering") + " -> ${next ?: "pane status"}")
+                        states.joinToString { it.status }.ifBlank { "gateway not answering" } + " -> ${next ?: "pane status"}")
                 }
-                readHermesPrompts()
-                if (!isActive) return@launch
                 delay(15_000)
             }
         }
     }
 
     /** The native Hermes chat for this server, made and connected on first use. */
-    fun hermesChat(): HermesChat? {
+    internal fun existingHermesChat(): HermesChat? = hermes
+
+    fun hermesChat(externalFirst: Boolean = false): HermesChat? {
         hermes?.let { return it }
         val s = ssh ?: return null
-        return HermesChat(s, viewModelScope).also { chat ->
+        return HermesChat(s, viewModelScope, externalFirst || pendingHermesOpen != null).also { chat ->
             hermes = chat
             // 2.2.12: the attached conversation's prompts reach the Questions view, the alerts and the activity list.
             chat.onNativePromptActivity = { if (hermes === chat) refreshHermesPromptCards() }
@@ -4346,6 +4346,7 @@ class AppViewModel internal constructor(
         if (hermesPaneId() == null || s == null || herdr == null) {
             stopHermesPromptWatch()
             hermesFeedPrompts = emptyList()
+            hermesLiveStates = emptyList()
             refreshHermesPromptCards()
             return
         }
@@ -4355,16 +4356,18 @@ class AppViewModel internal constructor(
         }
         if (System.currentTimeMillis() < hermesFeedRetryAt) return
         val watch = hermesPromptWatch(s)
-        val read = watch.read(setOfNotNull(hermes?.externalPromptSnapshotSession?.id))
+        val read = watch.readState(setOfNotNull(hermes?.externalPromptSnapshotSession?.id))
         if (hermesQuestionWatch !== watch || ssh !== s) return
         if (read == null) {
+            hermesLiveStates = emptyList()
             hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
             hermesFeedRetryAt = System.currentTimeMillis() + 30_000L * hermesFeedFailures
             return
         }
         hermesFeedFailures = 0
         hermesFeedRetryAt = 0L
-        hermesFeedPrompts = read
+        hermesFeedPrompts = read.prompts
+        hermesLiveStates = if (foreground) read.states else emptyList()
         refreshHermesPromptCards()
     }
 
@@ -4441,7 +4444,7 @@ class AppViewModel internal constructor(
      */
     internal fun loadHermesPrompt(card: HermesPromptCard) {
         if (card.serverId != current?.id || !card.session.readOnly()) return
-        val chat = hermesChat()
+        val chat = hermesChat(externalFirst = true)
         val loading = if (chat == null) "Hermes is offline. Reconnect to load this question."
             else chat.showExternalQuestion(card.session)
         if (loading != null) {
@@ -4456,7 +4459,7 @@ class AppViewModel internal constructor(
         if (!session.readOnly()) return
         val pane = hermesPaneId()
         if (pane == null) {
-            hermesChat()?.let { if (it.externalSession?.id != session.id) it.open(session) }
+            hermesChat(externalFirst = true)?.let { if (it.externalSession?.id != session.id) it.open(session) }
             drawerOpen = false
             screen = Screen.Questions
             return
