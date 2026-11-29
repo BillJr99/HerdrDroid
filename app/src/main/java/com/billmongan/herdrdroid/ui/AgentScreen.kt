@@ -227,6 +227,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         hermesChat?.returnToPane()
         hermesLive = false
     }
+    // 2.2.12: a Hermes prompt opened from the Questions view or an alert shows in the live chat.
+    val hermesOpen = vm.pendingHermesOpen
+    LaunchedEffect(isHermes, hermesOpen) {
+        if (isHermes && hermesOpen != null) {
+            vm.pendingHermesOpen = null
+            hermesLive = true
+            vm.hermesChat()?.let { if (it.externalSession?.id != hermesOpen.id) it.open(hermesOpen) }
+        }
+    }
     LaunchedEffect(hermesMenu, hermesChat) {
         if (hermesMenu && hermesChat != null) while (true) {
             hermesChat.refreshSessions()

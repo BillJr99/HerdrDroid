@@ -301,7 +301,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
     }
 }
 
-private fun HermesNativePromptStatus.displayText() = when (this) {
+internal fun HermesNativePromptStatus.displayText() = when (this) {
     HermesNativePromptStatus.SENDING -> "Sending answer…"
     HermesNativePromptStatus.ANSWERED -> "Answer confirmed"
     HermesNativePromptStatus.ANSWERED_ELSEWHERE -> "Answered elsewhere"

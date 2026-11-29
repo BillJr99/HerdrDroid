@@ -289,6 +289,8 @@ class HermesChat internal constructor(
     private val attachmentLane = Mutex()
     private val submissions = mutableStateMapOf<String, HermesSubmission>()
     val externalSourceLabel: String? get() = external?.let { hermesSessionSourceLabel(it.source) }
+    /** 2.2.12: the messaging conversation this chat shows now; its prompts are [externalPrompts]. */
+    internal val externalSession: HermesSession? get() = external
     val readOnlyReason: String? get() = external?.takeIf { replyTarget == null }?.let {
         val source = hermesSessionSourceLabel(it.source)
         if (source == "Other source" || source == "API") "Read-only. Reply in the original service to continue this conversation."

@@ -34,7 +34,20 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
+import com.billmongan.herdrdroid.hermes.HermesGateway
 import com.billmongan.herdrdroid.hermes.HermesLiveState
+import com.billmongan.herdrdroid.hermes.HermesNativePrompt
+import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
+import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
+import com.billmongan.herdrdroid.hermes.readOnly
+import com.billmongan.herdrdroid.questions.GatewayPrompt
+import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
+import com.billmongan.herdrdroid.questions.HermesPromptActivity
+import com.billmongan.herdrdroid.questions.HermesPromptCard
+import com.billmongan.herdrdroid.questions.HermesQuestionWatch
+import com.billmongan.herdrdroid.questions.hermesPromptAlerts
+import com.billmongan.herdrdroid.questions.mergeHermesPromptCards
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.NotifyAction
@@ -1518,6 +1531,16 @@ class AppViewModel internal constructor(
         stashOpenChat()
         hermesPoll?.cancel()
         hermesLiveStates = emptyList()
+        hermesQuestionWatch?.close()
+        hermesQuestionWatch = null
+        hermesFeedPrompts = emptyList()
+        hermesFeedRetryAt = 0L
+        hermesFeedFailures = 0
+        hermesPromptCards = emptyList()
+        hermesPromptActivity = emptyList()
+        pendingHermesOpen = null
+        hermesPromptAlerted.forEach { Notify.clearHermesPrompt(getApplication<Application>(), it) }
+        hermesPromptAlerted.clear()
         rawWorkPanes = emptyList()
         workCounts = emptyMap()
         busyCounts = emptyMap()
@@ -4264,6 +4287,8 @@ class AppViewModel internal constructor(
                     com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "conversations: " +
                         (states?.joinToString { it.status } ?: "gateway not answering") + " -> ${next ?: "pane status"}")
                 }
+                readHermesPrompts(hasHermes)
+                if (!isActive) return@launch
                 delay(15_000)
             }
         }
@@ -4273,10 +4298,139 @@ class AppViewModel internal constructor(
     fun hermesChat(): HermesChat? {
         hermes?.let { return it }
         val s = ssh ?: return null
-        return HermesChat(s, viewModelScope).also {
-            hermes = it
-            it.start()
+        return HermesChat(s, viewModelScope).also { chat ->
+            hermes = chat
+            // 2.2.12: the attached conversation's prompts reach the Questions view, the alerts and the activity list.
+            chat.onNativePromptActivity = { if (hermes === chat) refreshHermesPromptCards() }
+            chat.onNativePromptAnswered = { prompt, action -> if (hermes === chat) recordHermesPromptAnswer(chat, prompt, action) }
+            chat.start()
         }
+    }
+
+    // ---- Hermes messaging prompts from any screen (2.2.12) --------------------------------------
+
+    /** Waiting Hermes messaging prompts (Telegram approvals and questions) on the open server. */
+    internal var hermesPromptCards by mutableStateOf<List<HermesPromptCard>>(emptyList())
+        private set
+    /** Hermes prompts answered from this phone, newest first. The response text is never kept. */
+    internal var hermesPromptActivity by mutableStateOf<List<HermesPromptActivity>>(emptyList())
+        private set
+    /** A conversation for the Hermes pane's live chat to open, taken by that screen. */
+    internal var pendingHermesOpen by mutableStateOf<HermesSession?>(null)
+    private var hermesQuestionWatch: HermesQuestionWatch? = null
+    private var hermesFeedPrompts = emptyList<GatewayPrompt>()
+    private val hermesPromptAlerted = linkedSetOf<String>()
+    private var hermesFeedRetryAt = 0L
+    private var hermesFeedFailures = 0
+
+    /**
+     * Reads the summaries of every waiting messaging prompt except the attached conversation's, on a
+     * read-only gateway socket of its own. Only on a server with a Hermes pane, and only while the
+     * app is in front or alerts are on. A failed read keeps the last list and waits longer each time.
+     */
+    private suspend fun readHermesPrompts(hasHermes: Boolean) {
+        val s = ssh
+        if (!hasHermes || s == null || herdr == null || !(foreground || watching)) {
+            hermesQuestionWatch?.close()
+            hermesQuestionWatch = null
+            hermesFeedPrompts = emptyList()
+            refreshHermesPromptCards()
+            return
+        }
+        if (System.currentTimeMillis() < hermesFeedRetryAt) return
+        val watch = hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway(s), viewModelScope).also { hermesQuestionWatch = it }
+        val read = watch.read(setOfNotNull(hermes?.externalSession?.id))
+        if (hermesQuestionWatch !== watch || ssh !== s) return
+        if (read == null) {
+            hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
+            hermesFeedRetryAt = System.currentTimeMillis() + 30_000L * hermesFeedFailures
+            return
+        }
+        hermesFeedFailures = 0
+        hermesFeedRetryAt = 0L
+        hermesFeedPrompts = read
+        refreshHermesPromptCards()
+    }
+
+    private fun refreshHermesPromptCards() {
+        val serverId = current?.id
+        if (serverId == null) {
+            hermesPromptCards = emptyList()
+            alertHermesPrompts()
+            return
+        }
+        val chat = hermes
+        hermesPromptCards = mergeHermesPromptCards(serverId, hermesFeedPrompts, chat?.externalSession,
+            chat?.externalPrompts.orEmpty(), hermesPromptCards, System.currentTimeMillis())
+        alertHermesPrompts()
+    }
+
+    /** One alert per waiting prompt, with no answer buttons: tapping it opens the conversation's prompt in the app. */
+    private fun alertHermesPrompts() {
+        val app = getApplication<Application>()
+        val plan = hermesPromptAlerts(hermesPromptAlerted, hermesPromptCards)
+        plan.gone.forEach {
+            hermesPromptAlerted -= it
+            Notify.clearHermesPrompt(app, it)
+        }
+        val server = current ?: return
+        val pane = hermesPaneId().orEmpty()
+        for (card in plan.added) {
+            hermesPromptAlerted += card.id
+            // Already on screen: the Questions view, or this conversation's own chat.
+            val shown = foreground && (screen == Screen.Questions ||
+                (card.native != null && (screen as? Screen.Agent)?.paneId == pane && pane.isNotEmpty()))
+            if (!watching || shown) continue
+            Notify.hermesPrompt(app, server.id, server.label, pane, card.id, card.session.id, card.session.source, card.summary)
+        }
+    }
+
+    private fun recordHermesPromptAnswer(chat: HermesChat, prompt: HermesNativePrompt, action: String) {
+        val source = hermesPromptCards.firstOrNull {
+            it.key.sessionId == prompt.target.sessionId && it.key.promptId == prompt.target.promptId
+        }?.sourceLabel ?: chat.externalSession?.takeIf { it.id == prompt.target.sessionId }?.let { hermesSessionSourceLabel(it.source) }
+            ?: "Hermes"
+        val row = HermesPromptActivity(System.currentTimeMillis(), source, prompt.kind == HermesNativePromptKind.APPROVAL, action)
+        hermesPromptActivity = (listOf(row) + hermesPromptActivity).take(HERMES_PROMPT_ACTIVITY_MAX)
+        com.billmongan.herdrdroid.diag.DiagLog.log("hermes", row.text)
+    }
+
+    private fun hermesPaneId(): String? = panes.firstOrNull { it.agent?.lowercase() == "hermes" && !it.isProbe }?.id
+
+    /**
+     * Attaches the app's Hermes chat to [card]'s conversation, so the Questions view shows the whole
+     * prompt with the chat's own answer controls (the bridge check, mark tokens and confirm dialogs).
+     */
+    internal fun loadHermesPrompt(card: HermesPromptCard) {
+        if (card.serverId != current?.id || !card.session.readOnly()) return
+        val chat = hermesChat() ?: return
+        if (chat.externalSession?.id != card.session.id) chat.open(card.session)
+    }
+
+    /** Shows [session] in the Hermes pane's live chat, or in the Questions view when no Hermes pane is open here. */
+    internal fun openHermesConversation(session: HermesSession) {
+        // Only a messaging conversation: a local one would be resumed as this phone's own chat.
+        if (!session.readOnly()) return
+        val pane = hermesPaneId()
+        if (pane == null) {
+            hermesChat()?.let { if (it.externalSession?.id != session.id) it.open(session) }
+            drawerOpen = false
+            screen = Screen.Questions
+            return
+        }
+        pendingHermesOpen = session
+        drawerOpen = false
+        openPane(pane, "hermes-prompt")
+    }
+
+    /** A tapped Hermes prompt alert: that conversation's prompt on this server; otherwise the pane, as other alerts do. */
+    fun openHermesPromptFromNotification(serverId: String, paneId: String, sessionId: String, source: String) {
+        val session = HermesSession(sessionId, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
+        if (locked || serverId != current?.id || sessionId.isBlank() || !session.readOnly()) {
+            openFromNotification(serverId, paneId)
+            return
+        }
+        openHermesConversation(session)
     }
 
     fun pane(id: String): Pane? = panes.firstOrNull { it.id == id }
@@ -6369,7 +6523,8 @@ class AppViewModel internal constructor(
      * forgotten when it is hidden.
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
-        visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED })
+        visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
+        hermesPromptCards.size
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 

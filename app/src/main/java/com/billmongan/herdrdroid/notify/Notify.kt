@@ -276,6 +276,9 @@ object Notify {
     const val USAGE = "usage"
     const val EXTRA_SERVER = "herdrdroid.server"
     const val EXTRA_PANE = "herdrdroid.pane"
+    /** 2.2.12: a Hermes messaging prompt's conversation and its source (telegram, ...), to open its prompt in the app. */
+    const val EXTRA_HERMES_SESSION = "herdrdroid.hermes.session"
+    const val EXTRA_HERMES_SOURCE = "herdrdroid.hermes.source"
     const val KEY_REPLY = "herdrdroid.reply"
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
@@ -535,6 +538,40 @@ object Notify {
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
         NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
+    }
+
+    private fun hermesPromptId(promptKey: String) = ("hermes-prompt|$promptKey").hashCode()
+
+    /**
+     * 2.2.12: a Hermes messaging prompt (a Telegram approval or question) waits. No answer buttons:
+     * tapping opens its prompt in the app, where the answer goes through the conversation's own
+     * checks and confirm dialogs. The text names the source only, never a chat id or the command.
+     */
+    fun hermesPrompt(ctx: Context, serverId: String, serverLabel: String, paneId: String, promptKey: String,
+        sessionId: String, source: String, text: String) {
+        if (!allowed(ctx)) return
+        val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$text Open HerdrDroid to answer."
+        val i = Intent(ctx, MainActivity::class.java)
+            .setData(android.net.Uri.Builder().scheme("herdrdroid").authority("hermes-prompt")
+                .appendPath(serverId).appendPath(promptKey.hashCode().toString()).build())
+            .putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_PANE, paneId)
+            .putExtra(EXTRA_HERMES_SESSION, sessionId).putExtra(EXTRA_HERMES_SOURCE, source)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = PendingIntent.getActivity(ctx, hermesPromptId(promptKey), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("Hermes needs you · $serverLabel")
+            .setContentText(shown)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(hermesPromptId(promptKey), n) }
+    }
+
+    fun clearHermesPrompt(ctx: Context, promptKey: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(hermesPromptId(promptKey)) }
     }
 
     /**

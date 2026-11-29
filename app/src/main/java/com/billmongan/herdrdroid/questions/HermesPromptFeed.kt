@@ -39,7 +39,8 @@ internal class HermesPromptFeed(private val token: () -> String = { UUID.randomU
     fun remove(server: String): List<GatewayQuestion> = replace(server, "", emptyList())
 }
 
-internal suspend fun listGatewayQuestions(gateway: HermesGatewayPort): List<GatewayPrompt> {
+/** [skip]: conversations not to read (the one the app's own chat is attached to shows its prompts itself). */
+internal suspend fun listGatewayQuestions(gateway: HermesGatewayPort, skip: Set<String> = emptySet()): List<GatewayPrompt> {
     val connection = gateway.connectionIdentity ?: return emptyList()
     val rows = gateway.request("session.active_list", timeoutMs = 5_000).optJSONArray("sessions")
         ?: return emptyList()
@@ -50,6 +51,7 @@ internal suspend fun listGatewayQuestions(gateway: HermesGatewayPort): List<Gate
         val source = (row.opt("source") as? String)?.trim()?.lowercase() ?: continue
         if (source in setOf("", "cli", "tui", "desktop", "local", "api_server", "webhook", "msgraph_webhook")) continue
         val id = (row.opt("id") as? String)?.takeIf(String::isNotBlank) ?: continue
+        if (id in skip) continue
         // Keep the source only. The native title and preview may carry gateway routing metadata.
         val session = HermesSession(id, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
         try {
