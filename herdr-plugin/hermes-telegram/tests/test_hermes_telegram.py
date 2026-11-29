@@ -1053,9 +1053,9 @@ class RecoveryCleanupTests(Harness):
         calls = {"n": 0}
         original = app._reattach
 
-        def reattach(conn=None):
+        def reattach(conn=None, **kw):
             calls["n"] += 1
-            r = original(conn)
+            r = original(conn, **kw)
             if calls["n"] == 1:
                 app.on_event(self.gap(latest=60))  # lands while the worker is finishing its refresh
             return r
@@ -1149,6 +1149,56 @@ class WorkerFailureTests(Harness):
         app.on_event(self.gap(latest=60))  # the slot was released: a later gap refreshes again
         self.assertTrue(self.wait_for(lambda: self.conn.methods().count("session.resume") > n
                                       and app.resync is None and not app.needs_resync))
+
+    def test_failure_never_clears_a_newer_recovery_of_the_same_session(self):
+        app = self.attached()
+        newer = {}
+
+        def adopt(snap):
+            newer["gen"] = app._begin_recovery(SID)  # a newer recovery for the same session began meanwhile
+            raise ValueError("bad snapshot")
+        app._adopt = adopt
+        with app.lock:
+            app._start_resync(app.conn, SID, retries=0)  # no retry, so the end state is the handler's alone
+        self.assertTrue(self.wait_for(lambda: app.resync is None and "gen" in newer))
+        threading.Event().wait(0.05)
+        self.assertTrue(app.recovering)              # the newer recovery was not cleared
+        self.assertEqual(app.pending_sid, SID)
+        self.assertEqual(app.recovery_gen, newer["gen"])
+
+    def test_cleanup_completes_even_if_output_raises(self):
+        app = self.attached()
+
+        real_out = app.out
+
+        def broken(text="", end="\n"):
+            if "retrying" in text or "failed" in text:  # the failure handler's own notes
+                raise BrokenPipeError("terminal gone")
+            return real_out(text, end=end)
+        app._adopt = lambda snap: (_ for _ in ()).throw(ValueError("bad snapshot"))
+        app.out = broken
+        app.on_event(self.gap())
+        self.assertTrue(self.wait_for(lambda: app.resync is None))
+        threading.Event().wait(0.2)
+        self.assertIsNone(app.resync)
+        self.assertTrue(app.needs_resync)
+        self.assertFalse(app.recovering)
+
+    def test_error_is_logged_to_the_state_dir_without_message_text(self):
+        app = self.attached()
+        app._adopt = lambda snap: (_ for _ in ()).throw(ValueError(f"secret-ish {SID} text"))
+        app.on_event(self.gap())
+        path = os.path.join(self.tmp, "errors.log")
+        self.assertTrue(self.wait_for(lambda: os.path.exists(path) and app.resync is None))
+        with open(path, encoding="utf-8") as fh:
+            rows = [json.loads(l) for l in fh]
+        self.assertGreaterEqual(len(rows), 1)
+        self.assertEqual(rows[0]["type"], "ValueError")
+        self.assertEqual(rows[0]["where"], "replay-gap refresh")
+        raw = open(path, encoding="utf-8").read()
+        self.assertNotIn(SID, raw)
+        self.assertNotIn("secret-ish", raw)
+        self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
 
     def test_failure_of_an_old_worker_never_touches_a_newer_slot(self):
         app = self.attached()

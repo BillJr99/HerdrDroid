@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 import queue
 import re
@@ -608,7 +607,7 @@ class App:
             self.needs_resync = False
             self._new_epoch()
 
-    def _reattach(self, conn=None):
+    def _reattach(self, conn=None, holder=None):
         """Resubscribe after a reconnect (or to resync): ``session.resume`` without the transcript,
         checked for the exact session; missed transcript events are shown from
         ``session.events.since``; prompt state comes only from the snapshot."""
@@ -619,6 +618,8 @@ class App:
         if not sid:
             return False
         gen = self._begin_recovery(sid)
+        if holder is not None:
+            holder["gen"] = gen  # the caller can later act on exactly this recovery
         superseded = "(a refresh was superseded while it was in flight; its result was discarded)"
         try:
             snap = conn.request("session.resume", {"session_id": sid, "omit_messages": True}, timeout=60)
@@ -805,7 +806,7 @@ class App:
                     if not (self.conn is conn and self.session_id == sid):
                         self.resync = None
                         return
-                self._reattach(conn)
+                self._reattach(conn, holder=state)
                 with self.lock:
                     if self.resync is not state:
                         return
@@ -817,22 +818,34 @@ class App:
         def resync():
             try:
                 loop()
-            except Exception:  # an unexpected decode or replay failure must never strand the slot
-                logging.getLogger(__name__).exception("replay-gap refresh failed")
+            except Exception as exc:  # an unexpected decode or replay failure must never strand the slot
+                notes = []
+                # State first, under one lock, with no output that could raise mid-cleanup.
                 with self.lock:
                     if self.resync is not state:
                         return  # a newer worker owns the slot now
                     self.resync = None
-                    if self.recovering and self.pending_sid == sid:
+                    if (self.recovering and self.pending_sid == sid and self.conn is conn
+                            and self.recovery_gen == state.get("gen")):
+                        # only this worker's own recovery; a newer one for the same session stays
                         self.recovering, self.pending_sid, self.buffer = False, None, []
-                    if self.conn is not conn or self.session_id != sid:
-                        return
-                    self._invalidate("the refresh failed")
-                    if retries > 0 and conn.alive:
-                        self.out("(retrying the refresh once)")
-                        self._start_resync(conn, sid, retries - 1)
-                    else:
-                        self.out("(the refresh failed again; /pending retries it)")
+                    if self.conn is conn and self.session_id == sid:
+                        if not self.needs_resync:
+                            notes.append("(the refresh failed; prompt actions are paused: /pending refreshes them)")
+                        self.needs_resync = True
+                        self._new_epoch()
+                        if retries > 0 and conn.alive:
+                            notes.append("(retrying the refresh once)")
+                            self._start_resync(conn, sid, retries - 1)
+                        else:
+                            notes.append("(the refresh failed again; /pending retries it)")
+                # Then the error record and the notes, each guarded (a broken terminal must not matter).
+                self._log_error("replay-gap refresh", exc)
+                for note in notes:
+                    try:
+                        self.out(note)
+                    except Exception:
+                        pass
         threading.Thread(target=resync, name="replay-gap-resync", daemon=True).start()
 
     def _display_only(self, params):
@@ -860,6 +873,25 @@ class App:
     @property
     def resync_running(self) -> bool:
         return self.resync is not None
+
+    def _log_error(self, where, exc):
+        """One line per unexpected error in ``errors.log`` in the state dir (mode 0600), else stderr:
+        the place, the exception type and the code locations only, never the message text (it may
+        carry ids or chat content)."""
+        try:
+            import traceback
+            frames = [f"{os.path.basename(f.filename)}:{f.lineno}:{f.name}"
+                      for f in traceback.extract_tb(exc.__traceback__)][-8:]
+            line = json.dumps({"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "where": where,
+                               "type": type(exc).__name__, "frames": frames}, sort_keys=True)
+            if self.state_dir:
+                fd = os.open(os.path.join(self.state_dir, "errors.log"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                with os.fdopen(fd, "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
+            else:
+                sys.stderr.write(line + "\n")
+        except Exception:
+            pass
 
     def _fence(self):
         return (self.conn, self.session_id, self.subscription_id, self.attach_epoch)
