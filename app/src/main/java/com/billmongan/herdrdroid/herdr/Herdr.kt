@@ -3374,12 +3374,54 @@ internal fun claudeNeedsYouReason(tail: String): String? = when {
 
 private val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
 
-/** Pi's native select footer must still be at the bottom; a footer in old output is not a card. */
+/** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
+private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
+/** pi 1.6.0's footer folder row: the folder ("~/…" or "/…"), then its git branch and session name. */
+private val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
+/** pi 1.6.0's footer stats row: "↑3.9M ↓143k R16M W2k CH99.8% 76.2%/128k (auto)  (provider) model". */
+private val PI_FOOTER_STATS = Regex("""^(?:(?:↑|↓|R|W|CH)[0-9.]+[kM%]?\s+)*(?:\d+(?:\.\d+)?%|\?)/\d+(?:\.\d+)?[kM]?(?:\s.*)?$""")
+
+/**
+ * pi's own footer under its editor or dialog, and nothing else: its folder row directly over its stats
+ * row (footer.js), then at most one row of extension statuses.
+ */
+private fun onlyPiFooter(rows: List<String>): Boolean {
+    val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
+    return r.size in 2..3 && PI_FOOTER_FOLDER.matches(r[0]) && PI_FOOTER_STATS.matches(r[1])
+}
+
+/**
+ * The row of pi's live select hint ("↑↓ navigate  enter select  escape/ctrl+c cancel"), or -1. It is live
+ * when it is the last row with text, or (2.2.12, Bill: pi's approval gate showed on neither view) when
+ * under it come only blank rows, the dialog's closing rule and pi's own footer rows (its folder row
+ * over its stats row): pi 1.6.0 draws an extension's dialog in place of its editor, above that footer.
+ * Anything else under it (newer output, another rule) makes the hint old output.
+ */
+internal fun piLiveSelectHint(plain: String): Int {
+    val rows = plain.lines()
+    val last = rows.indexOfLast { !isChrome(it) }
+    if (last < 0) return -1
+    if (PI_SELECT_FOOTER.matches(rows[last].trim())) return last
+    val hint = rows.indexOfLast { PI_SELECT_FOOTER.matches(it.trim()) }
+    if (hint < 0) return -1
+    var k = hint + 1
+    while (k < rows.size && rows[k].isBlank()) k++
+    if (k >= rows.size || !PI_DIALOG_RULE.matches(rows[k])) return -1
+    val under = rows.drop(k + 1)
+    return hint.takeIf { under.none { PI_DIALOG_RULE.matches(it) } && onlyPiFooter(under) } ?: -1
+}
+
+/**
+ * Pi's native select footer must still be at the bottom (under it only its dialog's closing rule and
+ * pi's own footer, [piLiveSelectHint]); a footer in old output is not a card. herdr calls pi working
+ * while an extension's dialog waits (its integration goes blocked only on a "herdr:blocked" event, which
+ * the approval and rm gates never send), so this reads the screen alone.
+ */
 internal fun activePiQuestion(text: String, version: String?): Prompt? {
     // 2.2.7 (Grok's review): pi's Ask dialog is a live question too, whatever its footer.
-    OmpAsk.prompt(stripAnsi(text))?.let { return it }
-    val footer = text.lines().lastOrNull { !isChrome(it) }?.trim() ?: return null
-    if (!PI_SELECT_FOOTER.matches(footer)) return null
+    val plain = stripAnsi(text)
+    OmpAsk.prompt(plain)?.let { return it }
+    if (piLiveSelectHint(plain) < 0) return null
     return detectPrompt(text, blocked = false, agent = "pi", version = version)?.takeIf { it.choices.isNotEmpty() }
 }
 
