@@ -6,6 +6,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val boardAssets = layout.buildDirectory.dir("generated/boardAssets")
+val bundleBoardPlugin by tasks.registering(Sync::class) {
+    from(rootProject.file("herdr-plugin/board")) {
+        include("board.py", "board_import.py", "herdr-plugin.toml", "README.md")
+    }
+    into(boardAssets.map { it.dir("board-plugin") })
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(bundleBoardPlugin) }
+
 android {
     namespace = "com.billmongan.herdrdroid"
     compileSdk = 34
@@ -22,6 +31,7 @@ android {
     // The Compose UI tests live in src/sharedTest: Robolectric runs them with the unit tests, and an
     // emulator runs the same file as instrumented tests in CI.
     sourceSets {
+        getByName("main").assets.srcDir(boardAssets)
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
     }

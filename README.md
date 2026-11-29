@@ -190,8 +190,13 @@ When it finds the plugin, that server has its own Board view and appears in **Al
 without the plugin has no board in the app. The drawer shows **Board** only when at least
 one server provides a board.
 
-Any server can provide a board by installing and enabling the plugin. A bridge can also
-keep an existing board in the plugin's format so the app can use it. Version 2.2.12 removes
+On a connected server, open the server's menu and choose **Set up a board on this server**.
+Review the destination and confirm. The phone verifies and copies the plugin bundled with
+the app to `~/.local/share/herdrdroid/plugins/board` over the existing SSH connection,
+links it in Herdr, and waits for the new board to respond. Setup requires Herdr 0.9.5 or
+later, Python 3.12, and Git. It stops if it finds an existing registration, plugin files
+or board state. If setup stops partway through, check the reported step on the server.
+A board can also be set up using the plugin's manual installation instructions. Version 2.2.12 removes
 the Board agent setting and the phone-only board. Cards from the previous phone-only board
 are not imported.
 
@@ -703,7 +708,7 @@ To keep a new test class safe:
 
 ### 2.2.12
 
-- **Board plugin.** Browse and edit each server's git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
+- **Board plugin.** Set up a new board from the server menu, or browse and edit an existing board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
 - **Hermes sessions.** The Sessions list refreshes while open and rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open. Reply in the original service. Choose **This pane** to return to the terminal session.
 
 ### 2.2.11
