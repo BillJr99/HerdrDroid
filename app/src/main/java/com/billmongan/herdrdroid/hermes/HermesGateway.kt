@@ -70,10 +70,16 @@ internal interface HermesGatewayPort {
  * so the connection arrives from 127.0.0.1 exactly as a local client's would; nothing on the
  * computer is changed or exposed. The ticket is kept only in memory for the one connection.
  */
-class HermesGateway(
+class HermesGateway private constructor(
     private val ssh: HerdrSsh,
-    private val receiveServerRequests: Boolean = true,
+    private val receiveServerRequests: Boolean,
 ) : HermesGatewayPort {
+    constructor(ssh: HerdrSsh) : this(ssh, receiveServerRequests = true)
+
+    internal companion object {
+        fun observer(link: HerdrSsh): HermesGateway = HermesGateway(link, receiveServerRequests = false)
+    }
+
     private val http = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -116,13 +122,22 @@ class HermesGateway(
         val (host, port, path) = parseGatewayUrl(url)
         val protos: JSONArray = attach.getJSONArray("protocols")
         val f = ssh.forward(host, port)
-        fwd = f
+        val req = try {
+            Request.Builder()
+                .url("ws://127.0.0.1:${f.localPort}$path")
+                .header("Host", (if (host.contains(':')) "[$host]" else host) + ":$port")
+                .header("Sec-WebSocket-Protocol", (0 until protos.length()).joinToString(", ") { protos.getString(it) })
+                .build()
+        } catch (e: Exception) {
+            f.close()
+            throw e
+        }
+        connectSocket(req, f)
+    }
+
+    /** Opens the socket after its route is prepared, then sends capabilities for interactive clients. */
+    internal suspend fun connectSocket(req: Request, forward: Forward) {
         val ready = CompletableDeferred<Unit>()
-        val req = Request.Builder()
-            .url("ws://127.0.0.1:${f.localPort}$path")
-            .header("Host", (if (host.contains(':')) "[$host]" else host) + ":$port")
-            .header("Sec-WebSocket-Protocol", (0 until protos.length()).joinToString(", ") { protos.getString(it) })
-            .build()
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(socketState) { if (ws === webSocket) open = true }
@@ -156,7 +171,10 @@ class HermesGateway(
                 shut(webSocket, t.message ?: t.javaClass.simpleName)
             }
         }
-        synchronized(socketState) { ws = http.newWebSocket(req, listener) }
+        synchronized(socketState) {
+            fwd = forward
+            ws = http.newWebSocket(req, listener)
+        }
         try {
             withTimeout(20_000) { ready.await() }
         } catch (e: Exception) {
