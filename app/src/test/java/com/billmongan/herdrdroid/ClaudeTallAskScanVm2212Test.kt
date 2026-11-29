@@ -505,6 +505,67 @@ class ClaudeTallAskScanVm2212Test {
         assertEquals(listOf("down enter"), sent)
     }
 
+    @Test fun busyPaneDispatchLeaseRefusesAutoScanWithZeroSends() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> dialog.sendKey(key) }
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+
+        val release = paneDispatch().tryAcquire("fixture-g8" to "p1")
+        assertNotNull(release)
+        try {
+            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+            assertTrue("busy paneDispatch lease must refuse auto-scan with zero arrows: $sent", sent.isEmpty())
+            val review = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+            assertTrue(review.terminalReview)
+        } finally {
+            release?.invoke()
+        }
+
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue(sent.isNotEmpty())
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse(card.terminalReview)
+    }
+
+    @Test fun activeScanHoldsPaneDispatchLeaseExcludingConcurrentInput() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        var leaseBusyDuringScan = false
+        onKeySent = { key ->
+            if (paneDispatch().tryAcquire("fixture-g8" to "p1") == null) {
+                leaseBusyDuringScan = true
+            }
+            dialog.sendKey(key)
+        }
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue(sent.isNotEmpty())
+        assertTrue("paneDispatch must be held throughout arrow scan", leaseBusyDuringScan)
+        val releasedAfter = paneDispatch().tryAcquire("fixture-g8" to "p1")
+        assertNotNull("paneDispatch must be released once scan finishes", releasedAfter)
+        releasedAfter?.invoke()
+    }
+
+    @Test fun draftStagedWhileCardPaneGuardedSuspendsAbortsScanWithZeroArrows() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> dialog.sendKey(key) }
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+
+        // Stage a draft while cardPaneGuarded suspends inside sendArrow before any key goes out.
+        onPaneGet = {
+            if (vm.isScanningTallAsk("fixture-g8", "p1")) {
+                vm.setComposerDraft("p1", "draft during suspension")
+            }
+        }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue("post-suspension draft check must abort before sending any arrow: $sent", sent.isEmpty())
+    }
+
     private fun fixture(test: Fixture.() -> Unit) {
         val f = Fixture()
         try {
@@ -525,6 +586,7 @@ class ClaudeTallAskScanVm2212Test {
         var dynamicScreen: () -> String = { "Idle" }
         var recentScreen: (() -> String)? = null
         var onKeySent: ((String) -> Unit)? = null
+        var onPaneGet: (() -> Unit)? = null
         val sent = mutableListOf<String>()
         var scrolled = 0
         var omitScrollInPaneGet = false
@@ -602,7 +664,10 @@ class ClaudeTallAskScanVm2212Test {
                 return last.copy(out = out)
             }
             return when {
-                command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$pane}}""")
+                command.endsWith("'pane' 'get' 'p1'") -> {
+                    onPaneGet?.invoke()
+                    ok("""{"result":{"pane":$pane}}""")
+                }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> ok(recentScreen?.invoke() ?: dynamicScreen())
                 command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> ok(dynamicScreen())
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
@@ -627,6 +692,8 @@ class ClaudeTallAskScanVm2212Test {
             """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$agentStatus","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"$agent","value":"$sessionId"},"scroll":{"offset_from_bottom":$scrolled}}"""
         }
         private fun ok(out: String) = ExecResult(0, out, "")
+        fun paneDispatch(): com.billmongan.herdrdroid.herdr.PaneDispatch =
+            field("paneDispatch").get(vm) as com.billmongan.herdrdroid.herdr.PaneDispatch
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
