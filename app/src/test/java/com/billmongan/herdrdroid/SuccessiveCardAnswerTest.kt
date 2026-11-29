@@ -96,6 +96,17 @@ class SuccessiveCardAnswerTest {
         assertTrue(sent.isEmpty())
     }
 
+    /** A blocked pi pane whose question is not pi's select (no hint row) answers on the first tap. */
+    @Test fun blockedPiNumberedPromptWithoutTheSelectHintAnswersOnTheFirstTap() = fixture("pi",
+        "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
+        status(Status.NEEDS_YOU)
+        readSelectedPane()
+        val card = displayed()
+        assertEquals(listOf("Yes", "No"), card.choices.map { it.label })
+        answer(card, checkNotNull(vm.paneTextTarget ?: vm.cardTarget("p1")), index = 1)
+        assertTrue("the first tap is sent, not refused as a changed card", sent.isNotEmpty())
+    }
+
     @Test fun hermesClarifyFromVisibleViewportSendsOnlyOneDigitForLiveChoice() =
         fixture("hermes", hermesClarify) {
             status(Status.WORKING)
