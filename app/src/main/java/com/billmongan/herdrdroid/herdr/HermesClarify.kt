@@ -111,6 +111,8 @@ private val CLASSIC_TOP = Regex("""^╭─ (.+ needs your input) ─+╮$""")
 private val CLASSIC_HEADER = Regex("""^([1-9][0-9]*) questions?$""")
 private val CLASSIC_MARKER = Regex("""^([✓▸·]) (\S.*)$""")
 private val CLASSIC_CHOICE = Regex("""^  ([❯ ]) (\[[ x]\] )?([0-9])\. (\S.*)$""")
+/** A wrapped choice's next row: indented past the choice's own "  ❯ N. " lead, not a choice itself. */
+private val CLASSIC_CHOICE_WRAP = Regex("""^ {6,}\S.*$""")
 private const val CLASSIC_OTHER = "Other (type your answer)"
 private const val CLASSIC_OTHER_TYPING = "Other (type below)"
 private const val CLASSIC_GUIDANCE = "Type your answer in the prompt below, then press Enter."
@@ -163,8 +165,16 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     if (active == null || questions.size != count || question.isNullOrBlank()) return terminalClarify(question)
     if (typing || active.rows.isEmpty()) return terminalClarify(question)
 
-    // The choices: a strict run 1, 2, 3 … ending in Other, each on one row (a wrapped one refuses).
-    val options = active.rows.map { CLASSIC_CHOICE.matchEntire(it) ?: return terminalClarify(question) }
+    // The choices: a strict run 1, 2, 3 … ending in Other. 2.2.12 (the agent lab's long clarify): a choice
+    // too long for the panel wraps onto rows indented under its label ("      keeps going ..."); those
+    // rows join the choice above. Any other row in the run refuses.
+    val joined = mutableListOf<String>()
+    for (row in active.rows) {
+        if (CLASSIC_CHOICE.matches(row)) joined += row
+        else if (joined.isNotEmpty() && CLASSIC_CHOICE_WRAP.matches(row)) joined[joined.lastIndex] = joined.last() + " " + row.trim()
+        else return terminalClarify(question)
+    }
+    val options = joined.map { CLASSIC_CHOICE.matchEntire(it) ?: return terminalClarify(question) }
     if (options.size !in 2..10 || options.withIndex().any { (i, m) -> m.groupValues[3] != "${(i + 1) % 10}" }) return terminalClarify(question)
     if (options.any { it.groupValues[2].isNotEmpty() }) return terminalClarify(question) // multi-select checkboxes
     if (options.last().groupValues[4] != CLASSIC_OTHER || options.dropLast(1).any { it.groupValues[4] in setOf(CLASSIC_OTHER, CLASSIC_OTHER_TYPING) }) {
