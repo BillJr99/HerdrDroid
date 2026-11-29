@@ -375,7 +375,7 @@ class CardSendCheck227Test {
 
     @Test fun openCodePermissionTapSurvivesSpinnerFooterAndSidebarRedraws() {
         val shown = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
-        val ticked = shown.replace("⠹", "⠼").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands")
+        val ticked = shown.replace("⠹", "⠼").replace("13.9K (6%)", "14.2K (7%)")
         val changed = listOf(
             ticked.replace("inline_changes.py", "inline_changes2.py"),
             ticked.replace("Always allow", "Never allow"),
@@ -412,7 +412,7 @@ class CardSendCheck227Test {
      */
     @Test fun openCodePermissionRefusesEqualHeightReplacementUnderTheHint() {
         val shown = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
-        val ticked = shown.replace("\u2839", "\u283c").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands")
+        val ticked = shown.replace("\u2839", "\u283c").replace("13.9K (6%)", "14.2K (7%)")
         val changed = listOf(
             // The status row replaced by a running-tool spinner row, and by a composer row.
             replaceLastRow(ticked, "  \u2503  \u2819 pytest -q tests/"),
@@ -425,7 +425,7 @@ class CardSendCheck227Test {
     @Test fun openCodePermissionRefusesOutputOverABlankRowUnderTheHint() {
         val base = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
         val shown = base.trimEnd('\n') + "\n  \u2503\n"
-        val ticked = shown.replace("\u2839", "\u283c").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands")
+        val ticked = shown.replace("\u2839", "\u283c").replace("13.9K (6%)", "14.2K (7%)")
         val changed = listOf(
             replaceLastRow(ticked, "  \u2503  tool output: 3 passed"),
             replaceLastRow(ticked, "  \u2503  \u2819 pytest -q tests/"),
@@ -441,6 +441,32 @@ class CardSendCheck227Test {
             replaceLastRow(ticked, "  \u2503  Ask anything... \"Fix a TODO in the codebase\""),
         )
         openCodeGuardRuns("opencode", shown, ticked, changed)
+    }
+
+    /**
+     * 2.2.12 round 3 (Codex BLOCK): a bare path is not chrome. Only a row carrying OpenCode's own "ctrl+p commands"
+     * hint is the footer; a pwd result under the hint (absolute or tilde path) or a footer replaced by one must
+     * refuse in the app digest and both host checks, and send no keys.
+     */
+    @Test fun openCodeRefusesABareAbsolutePathOverABlankRowUnderTheHint() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-11-21/question-2.3.2.txt")).readText()
+        val ticked = replaceLastRow(shown.replace("1,234 tokens", "1,301 tokens"), "~/work  14.2K (7%)  ctrl+p commands")
+        val changed = listOf("/work/project", "  \u2503  /work/project", "/work/project  14.2K (7%)").map { replaceLastRow(ticked, it) }
+        openCodeGuardRuns("opencode", shown, ticked, changed)
+    }
+
+    @Test fun openCodeRefusesABareTildePathOverABlankRowUnderTheHint() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-11-21/question-2.3.2.txt")).readText()
+        val ticked = replaceLastRow(shown.replace("1,234 tokens", "1,301 tokens"), "~/work  14.2K (7%)  ctrl+p commands")
+        val changed = listOf("~/agents/opencode-x", "  \u2503  ~/agents/opencode-x", "~").map { replaceLastRow(ticked, it) }
+        openCodeGuardRuns("opencode", shown, ticked, changed)
+    }
+
+    @Test fun openCodeRefusesABareTildePathReplacingTheFooterRow() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
+        val ticked = shown.replace("\u2839", "\u283c").replace("13.9K (6%)", "14.2K (7%)")
+        val changed = listOf("~/agents/opencode-x", "/work/project", "/work/project  14.2K (7%)").map { replaceLastRow(ticked, it) }
+        for (agent in listOf("opencode", "opencode-work")) openCodeGuardRuns(agent, shown, ticked, changed)
     }
 
     private fun questionFile(name: String) = checkNotNull(javaClass.getResourceAsStream("/screens/hermes/derived-2.2.8-question/$name")) { name }

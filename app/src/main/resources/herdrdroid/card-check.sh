@@ -322,7 +322,7 @@ function occhrome(x, t,   c) {
   c = t
   sub(/^┃/, "", c)
   sub(/^[ \t\r\v\f]+/, "", c)
-  if (c == "" || c ~ /^(~(\/[^ ]*)?|\/[^ \/]+\/[^ ]*)( +[0-9][0-9.,]*[km]?( [(][0-9]+%[)])?)?( +ctrl[+]p commands)?$/) return "<opencode-quiet>"
+  if (c == "" || c ~ /^(~(\/[^ ]*)?|\/[^ \/]+\/[^ ]*)( +[0-9][0-9.,]*[km]?( [(][0-9]+%[)])?)? +ctrl[+]p commands$/) return "<opencode-quiet>"
   if (c == "press ctrl+b to move running work to the background") return "<opencode-bg>"
   if (c ~ /^([0-9][0-9.,]*[km]? tokens|[0-9]+% used|[$][0-9][0-9.,]* spent)$/) return "<opencode-side>"
   if (c ~ /^\342[\240-\243][\200-\277] ./) { sub(/\342[\240-\243][\200-\277]/, "*", x); return x }
