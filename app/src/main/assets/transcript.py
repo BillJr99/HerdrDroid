@@ -567,7 +567,7 @@ def codex(cwd, cur):
 def pi(cwd, cur, root=(".pi", "agent")):
     """pi, and Oh My Pi (root ~/.omp/agent), which keeps pi's session format.
 
-    pi names a session folder "--home-bill-agents-pi--". Oh My Pi names a folder inside the home
+    pi names a session folder "--home-user-projects-pi--". Oh My Pi names a folder inside the home
     directory relative to it ("-agents-omp" for ~/agents/omp) and others the pi way.
     """
     names = ["--" + cwd.strip("/").replace("/", "-") + "--"]

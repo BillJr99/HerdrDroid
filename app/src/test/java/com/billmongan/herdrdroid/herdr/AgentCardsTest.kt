@@ -16,9 +16,9 @@ class AgentCardsTest {
   Would you like to run the following command?
   Environment: local
   Reason: May I rerun this setup check outside the sandbox because sandbox restrictions prevented it from running normally?
-  ${'$'} bill-pane-send.py --list | head -2
+  ${'$'} tool-pane-send.py --list | head -2
 › 1. Yes, proceed (y)
-  2. Yes, and don't ask again for commands that start with `bill-pane-send.py --list` (p)
+  2. Yes, and don't ask again for commands that start with `tool-pane-send.py --list` (p)
   3. No, and tell Codex what to do differently (esc)
   Press enter to confirm or esc to cancel
 """.trimIndent()
@@ -147,7 +147,7 @@ esc to cancel                                                       Gemini 4 Arg
     // Antigravity's command card, live on 2026-11-13: blank lines separate the command from the
     // question, which before 1.2.5 left the question box with only "Run this command?".
     private val agyCommand = """
-● Ran 3 commands (bill-pane-send.py --list | head -1 · bill-agent-tasks.py list · ssh bill
+● Ran 3 commands (tool-pane-send.py --list | head -1 · tool-agent-tasks.py list · ssh bill
 ○ Exploring 1 file (AGENTS.md) (ctrl+o to expand)
 
 Command
@@ -174,7 +174,7 @@ esc to cancel
     }
 
     @Test fun activityAboveACardIsNotPartOfTheQuestion() {
-        val p = detectPrompt(codex.replace("  Would you like", "• Running bill-pane-send.py --list\n\n  Would you like"), blocked = true)!!
+        val p = detectPrompt(codex.replace("  Would you like", "• Running tool-pane-send.py --list\n\n  Would you like"), blocked = true)!!
         assertTrue(p.question, p.question.startsWith("Would you like to run the following command?"))
     }
 

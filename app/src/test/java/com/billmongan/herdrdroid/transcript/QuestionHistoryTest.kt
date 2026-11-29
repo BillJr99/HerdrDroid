@@ -62,9 +62,9 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
   Would you like to run the following command?
   Environment: local
   Reason: May I rerun this setup check outside the sandbox because sandbox restrictions prevented it from running normally?
-  ${'$'} bill-pane-send.py --list | head -2
+  ${'$'} tool-pane-send.py --list | head -2
 › 1. Yes, proceed (y)
-  2. Yes, and don't ask again for commands that start with `bill-pane-send.py --list` (p)
+  2. Yes, and don't ask again for commands that start with `tool-pane-send.py --list` (p)
   3. No, and tell Codex what to do differently (esc)
   Press enter to confirm or esc to cancel
 """.trimIndent()
@@ -175,7 +175,7 @@ esc to cancel
             clean(q)
         }
         assertEquals("mkdir -p sub && date > sub/now.txt", answeredIn(claudeBash, 0, "Claude").parts.single().command)
-        assertEquals("bill-pane-send.py --list | head -2", answeredIn(codex, 0, "Codex").parts.single().command)
+        assertEquals("tool-pane-send.py --list | head -2", answeredIn(codex, 0, "Codex").parts.single().command)
     }
 
     @Test fun grokPrivacyBannerIsRecorded() {

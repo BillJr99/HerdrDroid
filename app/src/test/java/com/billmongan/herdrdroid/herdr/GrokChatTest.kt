@@ -159,10 +159,10 @@ class GrokChatTest {
     // ---- 2.1.3: wrapped command rows (Bill: "grok pane still parses a little awkwardly in chat",
     // "Notice the vertical pipe glyphs coming through"). Grok draws a long command on rows with a
     // "┆" gutter and a "·" at the end of each row it wrapped; chat showed each row as prose, glyphs
-    // and all. bill-example.txt is his phone example in the approval box layout; multirow-approval.txt
+    // and all. user-example.txt is his phone example in the approval box layout; multirow-approval.txt
     // is a real capture from 2026-11-14; idle-compacted is the grok pane's own screen on 2026-11-21.
 
-    private val billExample by lazy { resource("/screens/grok/live-2026-11-21/bill-example.txt") }
+    private val userExample by lazy { resource("/screens/grok/live-2026-11-21/user-example.txt") }
     private val multirow by lazy { resource("/screens/grok/live-2026-11-21/multirow-approval.txt") }
 
     /** Every line of text the chat shows: prose, messages, code, chips and footer. */
@@ -180,7 +180,7 @@ class GrokChatTest {
     private val gutters = Regex("""[┆┊│┃╎╏]""")
 
     @Test fun billsExampleIsItsTitleThenOneCommand() {
-        val segs = Reflow.parse(billExample, grok = true)
+        val segs = Reflow.parse(userExample, grok = true)
         assertTrue(segs.contains(Seg.Para(0, null, "Retry removal of temporary CI files")))
         assertEquals(
             listOf("rm -f /tmp/hd-ui-attempt1.log /tmp/hd-ui-attempt1.err /tmp/hd-ci-a.zip /tmp/hd-ci-b.zip; " +
@@ -194,14 +194,14 @@ class GrokChatTest {
     }
 
     @Test fun billsExampleShowsNoGutterOrWrapMark() {
-        val lines = shown(Reflow.parse(billExample, grok = true))
+        val lines = shown(Reflow.parse(userExample, grok = true))
         lines.forEach { l ->
             assertFalse(l, gutters.containsMatchIn(l))
             assertFalse(l, l.trimEnd().endsWith("·"))
         }
         // A real pipe in the command stays.
         assertTrue(lines.any { "2>&1 | head" in it })
-        prose(Reflow.parse(billExample, grok = true)).forEach { assertFalse(it, leaks.containsMatchIn(it)) }
+        prose(Reflow.parse(userExample, grok = true)).forEach { assertFalse(it, leaks.containsMatchIn(it)) }
     }
 
     @Test fun capturedMultiRowCommandIsOneLine() {
@@ -258,18 +258,18 @@ class GrokChatTest {
     }
 
     @Test fun billsExampleMatchesItsSavedChat() =
-        matches(Reflow.parse(billExample, grok = true), "/screens/grok/live-2026-11-21/bill-example.chat", "grok-bill-example-chat.txt")
+        matches(Reflow.parse(userExample, grok = true), "/screens/grok/live-2026-11-21/user-example.chat", "grok-user-example-chat.txt")
 
     @Test fun wrappedRowsOnlyChangeGrok() {
         // Without the Grok flag the rows read as before.
-        assertTrue(Reflow.parse(billExample).filterIsInstance<Seg.Para>().any { "┆" in it.text })
+        assertTrue(Reflow.parse(userExample).filterIsInstance<Seg.Para>().any { "┆" in it.text })
     }
 
     // The question card for the same screens: Bill's example is how its card read before 2.1.3, the
     // title with every gutter row joined on ("Retry removal of temporary CI files ┆ rm -f ...· ┆ ...").
 
     @Test fun billsExampleCardIsTitleThenOneCommand() {
-        val p = checkNotNull(detectPrompt(billExample, blocked = true, agent = "grok"))
+        val p = checkNotNull(detectPrompt(userExample, blocked = true, agent = "grok"))
         val parts = p.shownParts()
         assertEquals("Retry removal of temporary CI files", parts.heading)
         assertEquals("rm -f /tmp/hd-ui-attempt1.log /tmp/hd-ui-attempt1.err /tmp/hd-ci-a.zip /tmp/hd-ci-b.zip; " +
