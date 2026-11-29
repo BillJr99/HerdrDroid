@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class BoardCommand(val wire: String) {
-    Info("info"), List("list"), Get("get"), Changes("changes"), Wait("wait"),
+    Info("info"), Locate("locate"), List("list"), Get("get"), Changes("changes"), Wait("wait"),
     Create("create"), Update("update"), Note("note"),
 }
 
@@ -49,6 +49,12 @@ internal class BoardFailure(val code: String, message: String, val current: Boar
 
 internal class BoardEndpoint(private val transport: BoardTransport) {
     private var storeId: String? = null
+    suspend fun locate(expectedRoot: String) {
+        val result = request(BoardCommand.Locate, JSONObject())
+        check(result.string("plugin_root") == expectedRoot)
+        check(result.string("store")?.startsWith("/") == true)
+    }
+
     suspend fun info(): String {
         val result = request(BoardCommand.Info, JSONObject())
         check(result.opt("interface_version") == 1) { "Unsupported Board plugin version." }
