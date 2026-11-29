@@ -86,8 +86,11 @@ prompt of that kind.
   same recovery is still current, so a newer session is never cleared or paused. A newer gap that
   arrives during a refresh triggers one more refresh. The refresh worker belongs to one
   attachment, and it checks for a pending gap and stops in a single step, so a gap that arrives as
-  it finishes is never lost. If the worker hits an unexpected error, it releases its slot under the
-  same lock (only if the slot is still its own) and logs the error once. Prompt actions pause and it
+  it finishes is never lost. If the worker hits an unexpected error, it changes state first, under one
+  lock: it releases its slot and clears its recovery, and only if both are still its own (same
+  socket, session and recovery counter). Then it writes one line to `errors.log` in the state
+  directory (mode 0600: where, exception type and code locations, never the message text) and
+  prints its notes, each guarded so a broken terminal cannot abort the cleanup. Prompt actions pause and it
   retries the resubscribe once. After that, `/pending` or the next gap refreshes again.
 - **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when the label could
   have been altered by Hermes's display projection (`_redact_approval_command`): a secret mask, a
