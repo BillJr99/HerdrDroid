@@ -3345,7 +3345,8 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
-        (it.agent == "agy" && !it.isProbe && it.status == Status.WORKING) ||
+        // 2.2.12: herdr also calls an agy pane done or idle while its File access or shell approval is open.
+        (it.agent == "agy" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
