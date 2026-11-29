@@ -712,6 +712,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.work[paneId]?.takeUnless { pane?.isProbe == true }?.let { w ->
                 runningPill(w, pane?.agent, vm.endedProcs[paneId].orEmpty().size)?.let { RunningPillChip(vm, paneId, it) }
             }
+            // 2.2.12: how much of the context window is in use, hidden while unknown.
+            vm.contextFor(pane)?.takeUnless { pane?.isProbe == true }?.let { ContextPie(it.percent, Modifier.padding(horizontal = 4.dp), it.window) }
             // Everything else lives in one menu, so the header stays readable on a phone.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }

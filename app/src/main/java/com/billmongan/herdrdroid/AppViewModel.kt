@@ -725,6 +725,15 @@ class AppViewModel internal constructor(
         private set
     var showKeys by mutableStateOf(prefs.showKeys)
         private set
+    /** 2.2.12: context-window use by tab label on the open server, refreshed with the usage checks. */
+    var contextUse by mutableStateOf<Map<String, com.billmongan.herdrdroid.herdr.ContextReading>>(emptyMap())
+        private set
+    private var lastContextTry = 0L
+    /** The shown context reading for a pane: recent, and only while connected; null reads as unknown. */
+    fun contextFor(pane: Pane?): com.billmongan.herdrdroid.herdr.ContextReading? =
+        if (link != Link.CONNECTED || pane == null || pane.tabLabel.isBlank()) null
+        else com.billmongan.herdrdroid.herdr.contextFresh(contextUse[pane.tabLabel], System.currentTimeMillis())
+
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
         private set
@@ -1092,6 +1101,7 @@ class AppViewModel internal constructor(
                 previews = previewCache[saved.id].orEmpty()
                 models = modelCache[saved.id].orEmpty()
                 efforts = emptyMap()
+                contextUse = emptyMap(); lastContextTry = 0L
                 quotas = prefs.quotas(saved.id).let { q -> q + serverQuotas[saved.id].orEmpty().filter { (k, r) -> (q[k]?.at ?: 0L) < r.at } }
                 lastQuotaTry.clear()
                 unlockedThisSession += saved.id
@@ -1561,6 +1571,7 @@ class AppViewModel internal constructor(
         current = null
         panes = emptyList()
         quotas = emptyMap()
+        contextUse = emptyMap(); lastContextTry = 0L
         linkTo(Link.CONNECTED, "left-quietly")
         linkProblem = null
     }
@@ -1579,6 +1590,7 @@ class AppViewModel internal constructor(
         current = null
         panes = emptyList()
         quotas = emptyMap()
+        contextUse = emptyMap(); lastContextTry = 0L
         linkTo(Link.CONNECTED, "disconnected")
         linkProblem = null
         screen = Screen.Servers
@@ -8060,6 +8072,13 @@ class AppViewModel internal constructor(
             }
         }
         jobs.joinAll()
+        // 2.2.12: context use rides the same cadence (every 30 minutes, or the two-minute floor on a refresh).
+        val lastCtx = lastContextTry
+        if (canPoll && current?.id == serverId && now - lastCtx > (if (force) 2 * 60_000L else 30 * 60_000L)) {
+            lastContextTry = now
+            val read = quietly { it.contextUse() }
+            if (current?.id == serverId && read != null) contextUse = read
+        }
     }
 
     fun quotaFor(pane: Pane?): QuotaReading? =
