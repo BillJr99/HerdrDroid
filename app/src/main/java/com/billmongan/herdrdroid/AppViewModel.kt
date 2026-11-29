@@ -6732,9 +6732,21 @@ class AppViewModel internal constructor(
                 return RecoveredTallAsk(cached.verifiedText ?: fallbackPlain, cached.styledVerifiedText, liveViewport)
             }
         }
-        if (!scanningTallAsk.add(cacheKey)) return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
+        val dispatchKey = serverId to pane.id
+        if (writeGate.isClosing(dispatchKey)) return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
+        val releaseDispatch = paneDispatch.tryAcquire(dispatchKey)
+            ?: return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
+        if (!scanningTallAsk.add(cacheKey)) {
+            releaseDispatch()
+            return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
+        }
         scanningTallAskKey = cacheKey
         return try {
+            if (!stillCurrent() || writeGate.isClosing(dispatchKey) ||
+                !tallAskScanClear(serverId, pane.id, liveViewport, requireClipped = true)
+            ) {
+                return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
+            }
             val result = com.billmongan.herdrdroid.herdr.scanTallClaudeAsk(
                 initialRaw = liveViewport,
                 blocked = blocked,
@@ -6752,11 +6764,14 @@ class AppViewModel internal constructor(
                     com.billmongan.herdrdroid.herdr.TallAskScanFrame(frameRaw, occupantOk = stillCurrent(), scrollOffset = 0)
                 },
                 sendArrow = send@{ arrow, expectedRaw ->
-                    if (!stillCurrent() || h.backend != Backend.TUI) return@send false
+                    if (!stillCurrent() || h.backend != Backend.TUI || writeGate.isClosing(dispatchKey)) return@send false
                     if (!tallAskScanClear(serverId, pane.id, expectedRaw, requireClipped = false)) return@send false
                     val (paneNowCheck, guardOcc) = h.cardPaneGuarded(pane.id, connection) ?: return@send false
-                    if (!stillCurrent() || !paneNowCheck.sameCardOccupant(pane) || paneNowCheck.scrollOffset != 0 ||
-                        paneNowCheck.status == Status.WORKING || paneNowCheck.backgroundBusy) return@send false
+                    if (!stillCurrent() || h.backend != Backend.TUI || writeGate.isClosing(dispatchKey) ||
+                        !tallAskScanClear(serverId, pane.id, expectedRaw, requireClipped = false) ||
+                        !paneNowCheck.sameCardOccupant(pane) || paneNowCheck.scrollOffset != 0 ||
+                        paneNowCheck.status == Status.WORKING || paneNowCheck.backgroundBusy
+                    ) return@send false
                     val guard = tallAskCardGuard(guardOcc, expectedRaw) ?: return@send false
                     try {
                         h.sendCardInput(
@@ -6792,6 +6807,7 @@ class AppViewModel internal constructor(
         } finally {
             if (scanningTallAskKey == cacheKey) scanningTallAskKey = null
             scanningTallAsk.remove(cacheKey)
+            releaseDispatch()
         }
     }
 
