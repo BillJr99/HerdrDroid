@@ -401,6 +401,52 @@ class SuccessiveCardAnswerTest {
         assertTrue(delivered)
     }
 
+    private fun ompFormScreen() = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-29-form/form-text-field.visible.txt")).readText()
+    private val ompFormValue = "REVIEW READY omp corpus-final2 SHIP|BLOCK"
+
+    /** 2.2.12: a new value for omp's form field: emptied (checked), then typed, and Enter submits it. */
+    @Test fun ompFormFieldIsEmptiedThenTypedAndSubmitted() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val edit = card.choices.single { it.keys == "omp-form:edit" }
+        afterSend = ompFormScreen().replace(ompFormValue, " ".repeat(ompFormValue.length))
+        var delivered = false
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, edit, "REVIEW READY omp corpus-final2 SHIP") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+e ctrl+u", "text:REVIEW READY omp corpus-final2 SHIP", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    /** 2.2.12: the field didn't empty: nothing is typed after the keys that tried. */
+    @Test fun ompFormFieldThatDidNotEmptyIsNotTypedInto() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val edit = card.choices.single { it.keys == "omp-form:edit" }
+        afterSend = ompFormScreen()
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, edit, "SHIP") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+e ctrl+u"), sent)
+    }
+
+    /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
+    @Test fun ompFormSkipGoesToTheComposer() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val skip = card.choices.single { it.keys == "omp-form:skip" }
+        afterSend = ompFormScreen().replace("❯ message", "  message")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, skip, "not now, carry on") {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc", "text:not now, carry on", "enter"), sent)
+    }
+
+    /** 2.2.12: Submit as shown is Enter in the field. */
+    @Test fun ompFormSubmitAsShownIsEnter() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        answer(card, index = card.choices.indexOfFirst { it.keys == "omp-form:submit" })
+        assertEquals(listOf("enter"), sent)
+    }
+
     /** 2.2.7: Submit moves the highlight down, one checked step at a time, and presses Enter only on Submit. */
     @Test fun ompSubmitStepsDownToSubmitThenEnter() = fixture("omp", ompScreen("ask-open-other.ansi")) {
         readSelectedPane()
