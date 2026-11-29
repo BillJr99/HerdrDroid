@@ -27,7 +27,7 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * 2.2.12, through the view model: a stale "herdr out of date" reading re-reads the pane list and the log by
- * itself. Reopening a pane whose cached reading is stale and unchanged restarts the retry, and a visit that
+ * itself. Reopening a pane whose cached reading is stale and unchanged restarts the retry, and a server that
  * changes while the pane list read is suspended never lets the old loop read the log.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -43,7 +43,7 @@ class StaleHerdrPollVm2212Test {
         assertTrue("log re-read: $logReads", logReads >= 1)
     }
 
-    @Test fun aVisitChangeWhileThePaneListReadIsSuspendedNeverReadsTheLog() = fixture {
+    @Test fun aServerChangeWhileThePaneListReadIsSuspendedNeverReadsTheLog() = fixture {
         staleReading()
         vm.staleDelayMs = { 0L }
         val held = CompletableDeferred<Unit>()
@@ -52,13 +52,14 @@ class StaleHerdrPollVm2212Test {
         vm.openPane("p1")
         withTimeout(5_000) { while (!held.isCompleted) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(30)); kotlinx.coroutines.delay(5) } }
         val logsBefore = logReads
-        // The visit changes while the old loop waits for the pane list: the new loop waits a long time.
+        // Another server becomes current while the loop waits for the pane list. Nothing reopens the pane, so
+        // the held loop is not cancelled: only the check after the pane list read can stop it (pane id p1 is
+        // still the open pane, now another server's).
         holdList = null
-        vm.staleDelayMs = { 600_000L }
-        vm.openPane("p1")
+        state("current", Server("other", "Other", "other.invalid", 22, "reader", "herdr"))
         release.complete(Unit)
         repeat(40) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(30)); kotlinx.coroutines.delay(5) }
-        assertEquals("the old loop must not read the log after the switch", logsBefore, logReads)
+        assertEquals("the old loop must not read the log after the server changed", logsBefore, logReads)
     }
 
     private fun fixture(test: suspend Fixture.() -> Unit) {
