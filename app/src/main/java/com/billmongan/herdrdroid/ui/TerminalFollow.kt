@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.cardRegionRow
+import com.billmongan.herdrdroid.herdr.cardRows
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.herdr.stripAnsi
@@ -85,23 +87,95 @@ private fun promptDialogDigest(prompt: Prompt): String {
     return sha256Hex(summary.toByteArray(Charsets.UTF_8))
 }
 
-internal fun terminalDialogIdentity(
+internal data class TerminalDialogState(
+    val identity: String?,
+    val focusedLine: Int?,
+)
+
+private val DIALOG_FOCUS_CURSOR = Regex("""^[\s│┃|]*([❯›>▶➤⟩→]|\[[ xX✓✔]\]|\d{1,2}\s+\([●◉]\))""")
+
+internal fun verifiedDialogFocusedLineIndex(frameText: String, prompt: Prompt): Int? {
+    val plainLines = cardRows(stripAnsi(frameText))
+    if (plainLines.isEmpty()) return null
+    val trimmed = plainLines.map { cardRegionRow(it) }
+
+    val dialog = prompt.dialogRows
+    if (dialog != null && dialog.rows.isNotEmpty() && dialog.rows.size <= trimmed.size) {
+        val start = (trimmed.size - dialog.rows.size downTo 0).firstOrNull { offset ->
+            trimmed.subList(offset, offset + dialog.rows.size) == dialog.rows
+        }
+        if (start != null) {
+            if (prompt.selected != null) {
+                val choiceIndex = prompt.choices.indexOfFirst { it.keys == prompt.selected }
+                if (choiceIndex in dialog.options.indices) {
+                    return start + dialog.options[choiceIndex]
+                }
+                val actionLabel = prompt.claudeCheckboxAction?.label
+                if (actionLabel != null) {
+                    val end = (start + dialog.rows.size + 4).coerceAtMost(plainLines.size)
+                    return (start until end).firstOrNull { i ->
+                        DIALOG_FOCUS_CURSOR.containsMatchIn(plainLines[i]) && actionLabel in plainLines[i]
+                    }
+                }
+                return null
+            }
+            return dialog.options
+                .asSequence()
+                .map { start + it }
+                .firstOrNull { idx -> idx in plainLines.indices && DIALOG_FOCUS_CURSOR.containsMatchIn(plainLines[idx]) }
+        }
+    }
+
+    val selectedKey = prompt.selected ?: return null
+    val selectedChoice = prompt.choices.firstOrNull { it.keys == selectedKey } ?: return null
+    val regionRows = prompt.region?.map { cardRegionRow(stripAnsi(it)) }?.filter { it.isNotEmpty() }.orEmpty()
+    val range: IntRange = if (regionRows.isNotEmpty() && regionRows.size <= trimmed.size) {
+        val start = (trimmed.size - regionRows.size downTo 0).firstOrNull { offset ->
+            trimmed.subList(offset, offset + regionRows.size) == regionRows
+        } ?: return null
+        start until (start + regionRows.size)
+    } else {
+        val nonBlank = plainLines.indices.filter { plainLines[it].isNotBlank() }
+        if (nonBlank.isEmpty()) return null
+        val start = nonBlank[maxOf(0, nonBlank.size - 40)]
+        start until plainLines.size
+    }
+    return range.lastOrNull { idx ->
+        val line = plainLines[idx]
+        (DIALOG_FOCUS_CURSOR.containsMatchIn(line) || '●' in line || '◉' in line) &&
+            selectedChoice.label in line
+    }
+}
+
+internal fun terminalDialogState(
     frameText: String?,
     agent: String?,
     version: String?,
     cardPrompt: Prompt?,
     status: Status,
-): String? {
+): TerminalDialogState {
     val verifiedFrame = frameText?.let { detectPrompt(it, blocked = false, agent = agent, version = version) }
         ?.takeUnless { it.unreadQuestion || it.readingQuestion }
     val verifiedCard = if (frameText == null) {
         cardPrompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     } else null
     val active = verifiedFrame ?: verifiedCard
-    return if (active != null) "dialog:" + promptDialogDigest(active)
+    val identity = if (active != null) "dialog:" + promptDialogDigest(active)
     else if (status == Status.NEEDS_YOU) "needs-you"
     else null
+    val focusedLine = if (frameText != null && verifiedFrame != null) {
+        verifiedDialogFocusedLineIndex(frameText, verifiedFrame)
+    } else null
+    return TerminalDialogState(identity = identity, focusedLine = focusedLine)
 }
+
+internal fun terminalDialogIdentity(
+    frameText: String?,
+    agent: String?,
+    version: String?,
+    cardPrompt: Prompt?,
+    status: Status,
+): String? = terminalDialogState(frameText, agent, version, cardPrompt, status).identity
 
 internal fun shouldReopenForDialog(previous: String?, current: String?): Boolean {
     if (current == null || current == previous) return false
@@ -110,25 +184,10 @@ internal fun shouldReopenForDialog(previous: String?, current: String?): Boolean
     return previous == null
 }
 
-private val FOCUSED_OPTION_LINE = Regex("""^\s*(?:[❯›]\s*(?:\d{1,2}\.\s+\S|(?:Next|Submit|Chat about this)\s*$)|>\s+\S)""")
-private val DIALOG_FOOTER_HINT = Regex("""(?i)(?:enter to (?:select|submit|confirm)|esc to (?:cancel|interrupt|close)|(?:↑/↓|arrow keys|tab)[^\n]{0,40}to (?:navigate|select|submit|amend))""")
-
-internal fun terminalFocusedLineIndex(text: String): Int? {
-    val lines = stripAnsi(text).lines()
-    val lastNonBlank = lines.indexOfLast { it.isNotBlank() }
-    if (lastNonBlank < 0) return null
-    val tail = lines.subList(0, lastNonBlank + 1).filter { it.isNotBlank() }.takeLast(8)
-    val hasDialogFooter = tail.any { DIALOG_FOOTER_HINT.containsMatchIn(it) }
-    val searchStart = (lastNonBlank - 60).coerceAtLeast(0)
-    val idx = (lastNonBlank downTo searchStart).firstOrNull { FOCUSED_OPTION_LINE.containsMatchIn(lines[it]) }
-        ?: return null
-    return idx.takeIf { hasDialogFooter || lastNonBlank - idx <= 6 }
-}
-
-internal fun terminalFollowTarget(scroll: ScrollState, text: String): Int {
-    if (scroll.maxValue <= 0 || scroll.viewportSize <= 0) return scroll.maxValue
-    val focusedLine = terminalFocusedLineIndex(text) ?: return scroll.maxValue
-    val totalLines = text.lines().size.coerceAtLeast(1)
+internal fun terminalFollowTarget(scroll: ScrollState, text: String, focusedLine: Int? = null): Int {
+    if (focusedLine == null || scroll.maxValue <= 0 || scroll.viewportSize <= 0) return scroll.maxValue
+    val totalLines = cardRows(stripAnsi(text)).size.coerceAtLeast(1)
+    if (focusedLine !in 0 until totalLines) return scroll.maxValue
     val contentHeight = (scroll.maxValue + scroll.viewportSize).toFloat()
     val lineHeightPx = contentHeight / totalLines.toFloat()
     val focusTopPx = focusedLine * lineHeightPx
@@ -137,13 +196,21 @@ internal fun terminalFollowTarget(scroll: ScrollState, text: String): Int {
 }
 
 /**
- * Keeps [scroll] on the live bottom (or the focused row of a tall dialog) while [follow] says so:
- * when the screen text changes, when the content grows, when a fling ends after
- * [TerminalFollow.reopen], and when the view opens. Dragging stops it; letting go near the target resumes it.
+ * Keeps [scroll] on the live bottom (or the verified focused row of a tall active dialog in full
+ * Terminal view) while [follow] says so: when the screen text changes, when the content grows,
+ * when a fling ends after [TerminalFollow.reopen], and when the view opens. Dragging stops it;
+ * letting go near the target resumes it.
  */
 @Composable
-internal fun TerminalFollowEffects(scroll: ScrollState, follow: TerminalFollow, text: String, enabled: Boolean = true) {
+internal fun TerminalFollowEffects(
+    scroll: ScrollState,
+    follow: TerminalFollow,
+    text: String,
+    enabled: Boolean = true,
+    focusedLine: Int? = null,
+) {
     val latestText by rememberUpdatedState(text)
+    val latestFocusedLine by rememberUpdatedState(focusedLine)
     LaunchedEffect(scroll, follow) {
         // collectLatest: a new drag cancels a pending settle check at once.
         scroll.interactionSource.interactions.collectLatest {
@@ -155,17 +222,17 @@ internal fun TerminalFollowEffects(scroll: ScrollState, follow: TerminalFollow, 
                     if (scroll.isScrollInProgress) {
                         snapshotFlow { scroll.isScrollInProgress }.first { !it }
                     }
-                    val target = terminalFollowTarget(scroll, latestText)
+                    val target = terminalFollowTarget(scroll, latestText, latestFocusedLine)
                     // A reopen (a key, the Latest chip, a dialog) since then wins over this stale check.
                     follow.onSettled(abs(scroll.value - target) <= TERMINAL_BOTTOM_SLOP, since)
                 }
             }
         }
     }
-    // maxValue, viewportSize, and isScrollInProgress are keys: relayout or post-fling idle must reach target.
-    LaunchedEffect(text, enabled, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress) {
+    // maxValue, viewportSize, focusedLine, and isScrollInProgress are keys: relayout or post-fling idle must reach target.
+    LaunchedEffect(text, enabled, focusedLine, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress) {
         if (enabled && follow.following && !scroll.isScrollInProgress) {
-            val target = terminalFollowTarget(scroll, text)
+            val target = terminalFollowTarget(scroll, text, focusedLine)
             if (scroll.value != target) scroll.scrollTo(target)
         }
     }

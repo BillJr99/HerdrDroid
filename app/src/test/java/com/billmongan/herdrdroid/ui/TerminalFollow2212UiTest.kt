@@ -279,40 +279,40 @@ class TerminalFollow2212UiTest {
         assertTrue(atBottom(h))
     }
 
-    @Test fun tallClaudeAskShowsFocusedOptionAndFollowsDownArrowInTerminalView() {
-        fun tallAskScreen(focusOption: Int): String {
-            fun mark(n: Int) = if (focusOption == n) "❯" else " "
-            val desc = listOf(
-                "     This option is described at length on purpose, so that",
-                "     the description wraps across several rows at narrow",
-                "     widths and makes this single-question dialog taller",
-                "     than a phone viewport when three long options stack.",
-                "     Keeping descriptions multi-line mirrors the live pane",
-                "     capture shape where option 1 starts above bottom.",
-            )
-            return buildList {
-                (1..18).forEach { add("prior output line $it") }
-                add("──────────────────────────────────────────────────────────")
-                add(" ☐ Layout")
-                add("")
-                add("How should cards show long questions?")
-                add("")
-                add("${mark(1)} 1. Scroll inside the card")
-                addAll(desc)
-                add("${mark(2)} 2. Expand on tap")
-                addAll(desc)
-                add("${mark(3)} 3. Open the terminal")
-                addAll(desc)
-                add("  4. Type something.")
-                add("──────────────────────────────────────────────────────────")
-                add("  5. Chat about this")
-                add("")
-                add("Enter to select · Tab/Arrow keys to navigate · Esc to cancel")
-            }.joinToString("\n")
-        }
+    private fun tallClaudeAskScreen(focusOption: Int): String {
+        fun mark(n: Int) = if (focusOption == n) "❯" else " "
+        val desc = listOf(
+            "     This option is described at length on purpose, so that",
+            "     the description wraps across several rows at narrow",
+            "     widths and makes this single-question dialog taller",
+            "     than a phone viewport when three long options stack.",
+            "     Keeping descriptions multi-line mirrors the live pane",
+            "     capture shape where option 1 starts above bottom.",
+        )
+        return buildList {
+            (1..18).forEach { add("prior output line $it") }
+            add("──────────────────────────────────────────────────────────")
+            add(" ☐ Layout")
+            add("")
+            add("How should cards show long questions?")
+            add("")
+            add("${mark(1)} 1. Scroll inside the card")
+            addAll(desc)
+            add("${mark(2)} 2. Expand on tap")
+            addAll(desc)
+            add("${mark(3)} 3. Open the terminal")
+            addAll(desc)
+            add("  4. Type something.")
+            add("──────────────────────────────────────────────────────────")
+            add("  5. Chat about this")
+            add("")
+            add("Enter to select · Tab/Arrow keys to navigate · Esc to cancel")
+        }.joinToString("\n")
+    }
 
+    @Test fun tallClaudeAskShowsFocusedOptionAndFollowsDownArrowInTerminalView() {
         var focus = 1
-        val h = Handles().apply { text = tallAskScreen(focus) }
+        val h = Handles().apply { text = tallClaudeAskScreen(focus) }
         val keys = mutableListOf<String>()
         rule.setContent {
             HerdrTheme(dark = false) {
@@ -320,15 +320,18 @@ class TerminalFollow2212UiTest {
                 val follow = remember { TerminalFollow() }
                 h.scroll = scroll
                 h.follow = follow
+                val dialogState = remember(h.text) {
+                    terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
+                }
                 Column(Modifier.fillMaxSize()) {
-                    TerminalFollowEffects(scroll, follow, h.text)
+                    TerminalFollowEffects(scroll, follow, h.text, focusedLine = dialogState.focusedLine)
                     Box(Modifier.height(220.dp)) {
                         Column(Modifier.fillMaxSize().testTag("term").verticalScroll(scroll)) {
                             TerminalView(h.text, readProblem = null, size = 14f)
                         }
                         if (!follow.following) {
                             TerminalJumpToBottom(scroll, follow, androidx.compose.runtime.rememberCoroutineScope(),
-                                target = terminalFollowTarget(scroll, h.text))
+                                target = terminalFollowTarget(scroll, h.text, dialogState.focusedLine))
                         }
                     }
                     KeyPad(
@@ -340,7 +343,7 @@ class TerminalFollow2212UiTest {
                             keys += k
                             if (k == "down") focus = (focus + 1).coerceAtMost(3)
                             if (k == "up") focus = (focus - 1).coerceAtLeast(1)
-                            h.text = tallAskScreen(focus)
+                            h.text = tallClaudeAskScreen(focus)
                             follow.reopen()
                         },
                         onCtrlC = {},
@@ -351,7 +354,8 @@ class TerminalFollow2212UiTest {
         rule.waitForIdle()
 
         fun assertFocusedLineVisible(expectedOption: Int) {
-            val focusedIdx = checkNotNull(terminalFocusedLineIndex(h.text))
+            val state = terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
+            val focusedIdx = checkNotNull(state.focusedLine)
             val totalLines = h.text.lines().size.coerceAtLeast(1)
             val lineHeightPx = (h.scroll.maxValue + h.scroll.viewportSize).toFloat() / totalLines.toFloat()
             val focusTopPx = focusedIdx * lineHeightPx
@@ -363,8 +367,11 @@ class TerminalFollow2212UiTest {
         }
 
         // Dialog is taller than viewport; opening shows focused option 1 above maxValue.
+        val initialState = terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
+        assertNotNull(initialState.focusedLine)
         assertTrue("expected tall dialog scroll range, max=${h.scroll.maxValue}", h.scroll.maxValue > h.scroll.viewportSize / 2)
-        assertTrue("expected option 1 scroll target above bottom", terminalFollowTarget(h.scroll, h.text) < h.scroll.maxValue)
+        assertTrue("expected option 1 scroll target above bottom",
+            terminalFollowTarget(h.scroll, h.text, initialState.focusedLine) < h.scroll.maxValue)
         assertFocusedLineVisible(1)
 
         // Pressing Down in Terminal view emits 'down', moves focus to option 2, and keeps it visible.
@@ -386,6 +393,145 @@ class TerminalFollow2212UiTest {
         rule.waitForIdle()
         assertEquals(listOf("down", "down", "up", "up"), keys)
         assertFocusedLineVisible(1)
+    }
+
+    @Test fun composerRowWithStatusLineBelowTargetsLiveBottom() {
+        val composerScreen = buildList {
+            (1..45).forEach { add("assistant output line $it") }
+            add("──────────────────────────────────────────────────────────")
+            add("> pending draft")
+            add("──────────────────────────────────────────────────────────")
+            add("  model ready · 42% ctx · ask")
+            (1..25).forEach { add("") }
+        }.joinToString("\n")
+        assertEquals(null, terminalDialogState(composerScreen, "claude", null, null, Status.IDLE).focusedLine)
+
+        val h = Handles().apply { text = composerScreen }
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val follow = remember { TerminalFollow() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val state = remember(h.text) { terminalDialogState(h.text, "claude", null, null, Status.IDLE) }
+            h.scroll = scroll; h.follow = follow; h.scope = scope
+            TerminalFollowEffects(scroll, follow, h.text, focusedLine = state.focusedLine)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
+                    h.text.lines().forEach { Text(it) }
+                }
+                if (!follow.following) {
+                    TerminalJumpToBottom(scroll, follow, scope,
+                        target = terminalFollowTarget(scroll, h.text, state.focusedLine))
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue("composer screen must start at live bottom: value=${h.scroll.value} max=${h.scroll.maxValue}", atBottom(h))
+
+        rule.onNodeWithTag("term").performTouchInput { swipeDown() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+        assertFalse(atBottom(h))
+
+        rule.onNodeWithContentDescription("Jump to the latest").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertTrue(h.follow.following)
+        assertTrue("Latest must return to live bottom: value=${h.scroll.value} max=${h.scroll.maxValue}", atBottom(h))
+    }
+
+    @Test fun historicalOptionFollowedByUndecoratedOutputTargetsLiveBottom() {
+        val oldDialogWithOutput = buildList {
+            (1..40).forEach { add("earlier line $it") }
+            add("Should this old step continue?")
+            add("❯ 1. Yes")
+            add("  2. No")
+            add("Esc to cancel")
+            add("Done running the build cleanly.")
+            add("All checks passed with exit 0.")
+            (1..24).forEach { add("") }
+        }.joinToString("\n")
+        val oldSingleOptionWithOutput = buildList {
+            (1..40).forEach { add("earlier line $it") }
+            add("❯ 1. Previous choice")
+            add("Done running the build cleanly.")
+            add("All checks passed with exit 0.")
+            add("Ready for the next instruction.")
+            (1..24).forEach { add("") }
+        }.joinToString("\n")
+        assertEquals(null, terminalDialogState(oldDialogWithOutput, "claude", null, null, Status.IDLE).focusedLine)
+        assertEquals(null, terminalDialogState(oldSingleOptionWithOutput, "claude", null, null, Status.IDLE).focusedLine)
+
+        val h = Handles().apply { text = oldSingleOptionWithOutput }
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val follow = remember { TerminalFollow() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val state = remember(h.text) { terminalDialogState(h.text, "claude", null, null, Status.IDLE) }
+            h.scroll = scroll; h.follow = follow; h.scope = scope
+            TerminalFollowEffects(scroll, follow, h.text, focusedLine = state.focusedLine)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
+                    h.text.lines().forEach { Text(it) }
+                }
+                if (!follow.following) {
+                    TerminalJumpToBottom(scroll, follow, scope,
+                        target = terminalFollowTarget(scroll, h.text, state.focusedLine))
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue("historical option screen must stay at live bottom: value=${h.scroll.value} max=${h.scroll.maxValue}", atBottom(h))
+
+        rule.onNodeWithTag("term").performTouchInput { swipeDown() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+
+        rule.onNodeWithContentDescription("Jump to the latest").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertTrue(h.follow.following)
+        assertTrue("Latest on historical option screen must jump to live bottom", atBottom(h))
+    }
+
+    @Test fun screenBuiltChatIgnoresRawTerminalDialogFocusAndTargetsLiveBottom() {
+        val fullTerminal = false
+        val rawTallScreen = tallClaudeAskScreen(1)
+        val renderedChatRows = (1..70).map { "rendered chat row $it" }
+        val h = Handles().apply { text = rawTallScreen }
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val follow = remember { TerminalFollow() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val dialogState = remember(fullTerminal, h.text) {
+                if (!fullTerminal) TerminalDialogState(identity = null, focusedLine = null)
+                else terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
+            }
+            val terminalFocusedLine = if (fullTerminal) dialogState.focusedLine else null
+            assertEquals(null, terminalFocusedLine)
+            h.scroll = scroll; h.follow = follow; h.scope = scope
+            TerminalFollowEffects(scroll, follow, h.text, focusedLine = terminalFocusedLine)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.height(200.dp).testTag("chat").verticalScroll(scroll)) {
+                    renderedChatRows.forEach { Text(it) }
+                }
+                if (!follow.following) {
+                    TerminalJumpToBottom(scroll, follow, scope,
+                        target = terminalFollowTarget(scroll, h.text, terminalFocusedLine))
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue("screen-built chat must follow live bottom: value=${h.scroll.value} max=${h.scroll.maxValue}", atBottom(h))
+
+        rule.onNodeWithTag("chat").performTouchInput { swipeDown() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+
+        rule.onNodeWithContentDescription("Jump to the latest").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertTrue(h.follow.following)
+        assertTrue("Latest on screen-built chat must jump to live bottom", atBottom(h))
     }
 
     @Test fun theKeyPadButtonsEmitRealKeyNames() {
