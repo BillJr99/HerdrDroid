@@ -185,11 +185,15 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 
 ### Board
 
-The Board shows the cards stored by the [Herdr Board plugin](herdr-plugin/board/README.md)
-on each server. Install and enable the plugin on the servers whose boards you want to use.
-**Board** appears in the scrolling drawer once HerdrDroid finds a plugin. There is no Board
-agent setting or phone-only board in 2.2.12. Cards from the previous phone-only board are
-not imported.
+HerdrDroid checks each connected server for the [Herdr Board plugin](herdr-plugin/board/README.md).
+When it finds the plugin, that server has its own Board view and appears in **All**. A server
+without the plugin has no board in the app. The drawer shows **Board** only when at least
+one server provides a board.
+
+Any server can provide a board by installing and enabling the plugin. A bridge can also
+keep an existing board in the plugin's format so the app can use it. Version 2.2.12 removes
+the Board agent setting and the phone-only board. Cards from the previous phone-only board
+are not imported.
 
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
@@ -203,7 +207,10 @@ not imported.
 - **Work offline.** A board the app has seen before keeps its last list. New cards,
   edits and notes wait on the phone and go to that board when it reconnects. If a server
   edit conflicts with a queued edit, inspect both values and choose what to keep. A
-  pending edit is tied to its original board so a replacement store cannot receive it.
+  pending edit is tied to its original board and card. If a card is removed and its ID is reused,
+  the original edit can be reviewed and discarded. During board maintenance, reads stay
+  available. Writes stay queued and resume after the board is thawed, while the Board is open
+  or when you next refresh.
 
 Board reads and edits use the existing SSH connection and do not use a model or type
 anything into an agent pane.

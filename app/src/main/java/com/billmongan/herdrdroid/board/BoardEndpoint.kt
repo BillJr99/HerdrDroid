@@ -33,6 +33,7 @@ internal data class BoardCard(val data: JSONObject) {
     val status: String get() = data.string("status").orEmpty()
     val owner: String get() = data.string("owner").orEmpty()
     val rev: String? get() = data.string("rev")
+    val incarnation: String = data.string("incarnation")?.takeIf(String::isNotBlank) ?: "legacy"
     val dependsOn: List<String> get() = data.strings("depends_on")
     val waitingOn: List<String> get() = data.strings("waiting_on")
     val notes: List<JSONObject> get() = data.objects("notes")
@@ -103,13 +104,13 @@ internal class BoardEndpoint(private val transport: BoardTransport) {
     suspend fun create(fields: JSONObject, token: String): BoardCard =
         write(BoardCommand.Create, JSONObject(fields.toString()).put("by", "Phone").put("client_id", token))
 
-    suspend fun update(id: String, rev: String, fields: JSONObject, token: String): BoardCard =
+    suspend fun update(id: String, rev: String, fields: JSONObject, token: String, incarnation: String? = null): BoardCard =
         write(BoardCommand.Update, JSONObject().put("id", id).put("base_rev", rev).put("set", fields)
-            .put("by", "Phone").put("mutation_id", token))
+            .put("by", "Phone").put("mutation_id", token).put("incarnation", incarnation))
 
-    suspend fun note(id: String, body: String, token: String): BoardCard =
+    suspend fun note(id: String, body: String, token: String, incarnation: String? = null): BoardCard =
         write(BoardCommand.Note, JSONObject().put("id", id).put("text", body)
-            .put("by", "Phone").put("mutation_id", token))
+            .put("by", "Phone").put("mutation_id", token).put("incarnation", incarnation))
 
     private suspend fun write(command: BoardCommand, body: JSONObject): BoardCard =
         BoardCard(request(command, body).getJSONObject("card"))

@@ -5342,25 +5342,36 @@ class AppViewModel internal constructor(
     /** The effect that calls this is cancelled when Board leaves the screen or goes behind. */
     internal suspend fun watchBoard(server: String, endpoint: BoardEndpoint) {
         refreshBoard(server)
+        var lastReplayAt = android.os.SystemClock.elapsedRealtime()
         while (screen == Screen.Board && readyBoardEndpoint(server) === endpoint) {
             try {
                 val cached = boardStore.state.value[server]
                 if (cached?.loaded != true) {
                     delay(5_000)
                     refreshBoard(server)
+                    lastReplayAt = android.os.SystemClock.elapsedRealtime()
                     continue
                 }
                 val since = cached.rev
                 val delta = endpoint.changes(since, wait = true)
                 if (readyBoardEndpoint(server) !== endpoint || screen != Screen.Board) return
-                if (delta.resync) refreshBoard(server)
-                else if (!delta.unchanged) boardLocks.getOrPut(server) { Mutex() }.withLock {
+                if (delta.resync) {
+                    refreshBoard(server)
+                    lastReplayAt = android.os.SystemClock.elapsedRealtime()
+                } else if (!delta.unchanged) boardLocks.getOrPut(server) { Mutex() }.withLock {
                     if (screen == Screen.Board && readyBoardEndpoint(server) === endpoint &&
                         boardStore.state.value[server]?.rev == since) {
                         boardStore.changes(server, delta, System.currentTimeMillis())
                     }
                 }
-                if (readyBoardEndpoint(server) === endpoint) boardErrors.remove(server)
+                if (readyBoardEndpoint(server) !== endpoint || screen != Screen.Board) return
+                boardErrors.remove(server)
+                // Thawing the Board does not change its revision. Retry queued work after
+                // the existing wait returns, with a floor even when changes arrive rapidly.
+                if (boardStore.replayDueAfterWatch(server, android.os.SystemClock.elapsedRealtime(), lastReplayAt)) {
+                    refreshBoard(server, read = false)
+                    lastReplayAt = android.os.SystemClock.elapsedRealtime()
+                }
                 if (delta.unchanged) delay(250)
             } catch (c: CancellationException) {
                 throw c
