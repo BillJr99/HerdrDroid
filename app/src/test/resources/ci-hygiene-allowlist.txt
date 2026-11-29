@@ -1,0 +1,45 @@
+# Explicit CI hygiene allow-list.
+# Format: <rule> | <repo-relative-path> | <reason>
+# Rules: host-names, personal-email, personal-prefix, em-dash
+
+em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/HermesClarifyTest.kt | Asserts literal Hermes CLI timeout banner text containing an em dash
+em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/MuseQuotaTest.kt | Constructs synthetic Muse quota menu text matching upstream CLI em dash delimiter
+em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/QuotaTest.kt | Tests literal upstream CLI quota warning string containing an em dash
+em-dash | app/src/test/resources/captures/agy-1.5.18/deny-approve-focused.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/agy-1.5.18/deny-completed.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/agy-1.5.18/question-answered.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/card-format/golden.txt | Golden card formatting output captured from Muse option rows with em dash
+em-dash | app/src/test/resources/screens/agy/captured-1.5.18-native-question/approval-picker.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/agy/derived-2.2.8-corpus/035-agy-idle-after-work.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/agy/live-2026-11-20/idle-after-work.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/agy/live-2026-11-20/idle-after-work.chat | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/agy/live-2026-11-20/idle-after-work.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329-auto-approval/after.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329-auto-approval/approval-down.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329-auto-approval/approval-down.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329-auto-approval/approval.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329-auto-approval/approval.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-answered-back.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-answered1.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-first.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-moved-back1.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-moved-right1.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-moved-right2.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.329/styled/mq-submit-tab.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.332-mcp-approval/screen.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/captured-2.1.332-mcp-approval/screen.expect | Expected option label verbatim from captured external agent CLI screen
+em-dash | app/src/test/resources/screens/claude/captured-2.1.332-mcp-approval/screen.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/claude/derived-2.1.329-hook/approval-helper-list.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/copilot/live-2026-11-25-probe/copilot-draft-cleared.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/copilot/live-2026-11-25-probe/copilot-draft.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/copilot/live-2026-11-25-probe/cp-ctrle-ctrlu.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/copilot/live-2026-11-25-probe/cp-left-ctrlu.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/hermes/derived-2.2.8-question/resolved-approval-timeout.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/hermes/derived-2.2.8-question/resolved-clarify-timeout.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/muse/captured-2026-11-20/quota-fast.expect | Expected option label verbatim from captured external agent CLI screen
+em-dash | app/src/test/resources/screens/muse/captured-2026-11-20/quota-fast.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/muse/derived-2.1.0/quota-fast-full.expect | Expected option label verbatim from captured external agent CLI screen
+em-dash | app/src/test/resources/screens/muse/derived-2.1.0/quota-fast-full.txt | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/muse/live-2026-11-20-composer/empty.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/omp/live-2026-11-26-tall/replacement-recent.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/omp/live-2026-11-26-tall/replacement-visible.ansi | Captured external agent CLI terminal output preserved verbatim for parser tests
