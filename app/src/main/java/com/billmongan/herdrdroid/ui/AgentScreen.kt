@@ -319,10 +319,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         onDispose { vm.clearTerminalFrame() }
     }
     val terminalFrame = vm.terminalFrame(paneId)
+    val follow = androidx.compose.runtime.key(paneId) { remember { TerminalFollow() } }
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
         vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, key))
+        if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
         if (alt == Hold.ONCE) alt = Hold.OFF
     }
@@ -415,29 +417,25 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // scroll up it stays where you put it, through updates and view switches (1.2.7; before, every
     // update jumped to the bottom). "Latest" below brings it back.
     val scroll = androidx.compose.runtime.key(paneId) { rememberScrollState() }
-    val termScope = androidx.compose.runtime.rememberCoroutineScope()
-    var termFollow by androidx.compose.runtime.key(paneId) { remember { mutableStateOf(true) } }
+    val termScope = androidx.compose.runtime.rememberCoroutineScope() // outlives the Latest chip, so its scroll finishes
+    var termFollow by follow::following
     val chatFollow = androidx.compose.runtime.key(paneId) { remember { ChatFollow() } }
-    // Following stops the moment your finger starts dragging (not when it lifts, which let new
-    // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
-    LaunchedEffect(scroll) {
-        scroll.interactionSource.interactions.collect {
-            when (it) {
-                is androidx.compose.foundation.interaction.DragInteraction.Start -> termFollow = false
-                is androidx.compose.foundation.interaction.DragInteraction.Stop,
-                is androidx.compose.foundation.interaction.DragInteraction.Cancel -> {
-                    kotlinx.coroutines.delay(400) // let a fling settle
-                    termFollow = scroll.value >= scroll.maxValue - 24
-                }
-            }
-        }
-    }
     val scrollingScreenText = if (screenView) {
         (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text).orEmpty()
     } else screenText
-    LaunchedEffect(scrollingScreenText, structured, termFollow) {
-        if (!structured && termFollow && !scroll.isScrollInProgress) scroll.scrollTo(scroll.maxValue)
+    // 2.2.12: the terminal view always opens at the live bottom, and a new question or approval
+    // dialog appearing brings it back there even when it directly replaces another dialog.
+    // Focus following uses only the active verified dialog on the full Terminal path.
+    val version = vm.versionOf(paneId)
+    val dialogState = remember(fullTerminal, terminalFrame?.text, pane?.agent, version, prompt, status) {
+        if (!fullTerminal) TerminalDialogState(identity = null, focusedLine = null)
+        else terminalDialogState(terminalFrame?.text, pane?.agent, version, prompt, status)
     }
+    val terminalFocusedLine = if (fullTerminal) dialogState.focusedLine else null
+    // Following stops the moment your finger starts dragging (not when it lifts, which let new
+    // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
+    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine)
+    TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
     val onZoom by rememberUpdatedState<(Float) -> Unit> { z -> pinch = (pinch * z) }
     val onZoomEnd by rememberUpdatedState<() -> Unit> {
         if (pinch != 1f) {
@@ -775,7 +773,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         })
                     }
                     // Kept out of the header so the agent's name has the room.
-                    if (!live) DropdownMenuItem(text = { Text(if (fullTerminal) "Chat view" else "Terminal view") }, onClick = { menu = false; fullTerminal = !fullTerminal })
+                    if (!live) DropdownMenuItem(text = { Text(if (fullTerminal) "Chat view" else "Terminal view") }, onClick = { menu = false; fullTerminal = !fullTerminal; if (fullTerminal) follow.reopen() })
                     // The permission mode (plan, accept edits, auto). 2.2.0: where the agent has a verified
                     // way to switch (PaneControls.modes), a menu of named modes, each switch confirmed from
                     // the footer; elsewhere the mode is only shown.
@@ -1043,16 +1041,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
             if (!termFollow && scrollingScreenText.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line), shadowElevation = 4.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                        .clickable { termFollow = true; termScope.launch { scroll.animateScrollTo(scroll.maxValue) } },
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Jump to the latest", tint = Palette.Blue, modifier = Modifier.size(18.dp))
-                        Text("Latest", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                    target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
             }
         }
 
@@ -1404,7 +1394,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             title = { Text("Send Ctrl+C?") },
             text = { Text("This interrupts whatever ${pane?.agentName ?: "the tab"} is doing right now.") },
             confirmButton = {
-                Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c") }) { Text("Interrupt") }
+                Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
             },
             dismissButton = { TextButton(onClick = { confirmCtrlC = false }) { Text("Cancel") } },
         )
@@ -1539,7 +1529,7 @@ internal fun PendingMessageRow(
 }
 
 @Composable
-private fun KeyPad(
+internal fun KeyPad(
     ctrl: Hold,
     alt: Hold,
     onCtrl: (Hold) -> Unit,
