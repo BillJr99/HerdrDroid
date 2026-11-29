@@ -59,8 +59,8 @@ internal fun needsConfirmation(p: Prompt): Boolean =
  * styled live read), Oh My Pi's boxed Ask and its one-field form, Muse's quota dialog (a styled read) and Grok's privacy
  * dialog (its settings box).
  */
-private fun selfFramed(p: Prompt): Boolean =
-    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p == GROK_PRIVACY_PROMPT
+internal fun selfFramed(p: Prompt): Boolean =
+    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p == GROK_PRIVACY_PROMPT
 
 /**
  * One read's card: [topped] when its top is proven (an edge from which the same card reads, with no

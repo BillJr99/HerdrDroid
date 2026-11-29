@@ -1791,6 +1791,8 @@ data class Prompt(
     internal val codexQuestion: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
     internal val museQuota: Boolean = false,
+    /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
+    internal val museTrust: Boolean = false,
     /** Claude's session moved to the background behind its sessions list (2.1.1): Esc returns to it. */
     internal val claudeBackground: Boolean = false,
     /**
@@ -3740,8 +3742,13 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         }
         para.joinToString(" ").trimEnd(':').ifBlank { null } ?: "Choose"
     } else {
-        nearby.firstOrNull { (idx, _) -> top - idx <= 4 }
-            ?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
+        val near = nearby.filter { (idx, _) -> top - idx <= 4 }
+        // 2.2.12 (Kiro V3): "<what> requires approval" over "shell → <command>"; the arrow row is the
+        // tool's echo, not the question, so the heading above it is.
+        val echo = near.firstOrNull()?.takeIf { (_, r) -> Regex("""^\w+ → \S""").containsMatchIn(r) }
+        val head = near.getOrNull(1)?.second?.takeIf { it.endsWith("requires approval") }
+        if (echo != null && head != null) head
+        else near.firstOrNull()?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
     }
     // Kiro: "shell requires approval" under a rule, with the tool and command just above the rule
     // ("↓ Shell mkdir -p sub && date > sub/now.txt"). The question carries the command too.
@@ -4959,6 +4966,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     }
     // Before the styles are stripped: they are the only mark of Muse's highlighted option (2.1.0).
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
+    if (agent.equals("muse", true)) detectMuseTrustDialog(plain)?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
@@ -7093,3 +7101,39 @@ internal val EXACT_VIEWPORT_CHECK = """
 
 internal fun sha256Hex(bytes: ByteArray): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+/**
+ * 2.2.12: Muse's native workspace-trust dialog. Proven only by its whole frame in the last rows of the
+ * screen: the heading "Do you trust this workspace?", its "Trusting allows ..." line, the two exact
+ * options and the closing key hint. Only this Muse parser sets museTrust; the shared menu parser never does.
+ */
+internal fun detectMuseTrustDialog(plain: String): Prompt? {
+    val rows = plain.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }.takeLast(14)
+    val head = rows.indexOfLast { it.trim() == "Do you trust this workspace?" }
+    if (head < 0) return null
+    val frame = rows.drop(head)
+    if (frame.none { it.trim().startsWith("Trusting allows project-local skills") }) return null
+    if (frame.last().trim() != "Use Up/Down or 1/2, then Enter. Esc quits.") return null
+    // The two native option rows must end immediately before the footer (blank rows ignored). The card is
+    // built from those same two rows; nothing else in the frame may look like a choice or carry a focus marker.
+    val body = frame.dropLast(1).dropLastWhile { it.isBlank() }
+    if (body.size < 2) return null
+    val optionRow = Regex("""^\s*([⟩❯›])?\s*(\d)\s+(\S.*)$""")
+    val last = optionRow.matchEntire(body[body.size - 1]) ?: return null
+    val first = optionRow.matchEntire(body[body.size - 2]) ?: return null
+    fun text(m: MatchResult) = m.groupValues[3].trim().replace(Regex("""\s+"""), " ")
+    if (first.groupValues[2] != "1" || text(first) != "Trust and continue") return null
+    if (last.groupValues[2] != "2" || text(last) != "Quit") return null
+    val marks = listOf(first, last).count { it.groupValues[1].isNotEmpty() }
+    if (marks != 1) return null
+    val others = body.dropLast(2)
+    if (others.any { Regex("""^\s*([⟩❯›]|\d+[.)]?\s+\S)""").containsMatchIn(it) }) return null
+    val question = others.lastOrNull { it.isNotBlank() }?.trim() ?: "Do you trust this workspace?"
+    val selected = if (first.groupValues[1].isNotEmpty()) "1" else "2"
+    return Prompt(
+        question,
+        listOf(Choice("Trust and continue", "1", false), Choice("Quit", "2", false)),
+        selected,
+        museTrust = true,
+    )
+}
