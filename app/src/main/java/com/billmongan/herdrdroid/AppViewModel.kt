@@ -2896,7 +2896,7 @@ class AppViewModel internal constructor(
             // while status still says Working. Probe only the selected, live-bottom viewport.
             val missingCodexCard = agent == "codex" && paneStatus == Status.WORKING && preview?.choices.isNullOrEmpty()
             val recentClippedDialog = isClippedDialogViewport(recent, agent)
-            val recentClaudeModel = preview?.claudeModelControl == true
+            val recentClaudeControl = preview?.claudeModelControl == true || preview?.claudeExitControl == true
             val recentAgyFiles = preview?.agyFileAccess == true
             val recentCodexCard = agent == "codex" && preview != null && client?.backend == Backend.TUI
             val recentCodexQuestion = recentCodexCard && preview?.codexQuestion == true
@@ -2921,11 +2921,11 @@ class AppViewModel internal constructor(
                 !com.billmongan.herdrdroid.herdr.questionRead(recent, preview.forCard(), agent, version, blocked).topped
             if (unprovenPreview) com.billmongan.herdrdroid.diag.DiagLog.log("prompt",
                 "$paneId: the recent read's dialog isn't proven (${preview!!.choices.size} choice(s)); reading the live screen")
-            val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked)
+            val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked || preview == null)
             val hasCachedTallScan = agent.equals("claude", true) && serverId != null &&
                 tallAskScans["$serverId|$paneId"]?.occupant == cardOwner?.pane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
             val liveViewport = terminalRead?.raw ?: if (liveUsage == null &&
-                (forceLive || verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi || verifyClaudeAsk || recentClaudeModel || recentCodexQuestion || recentCodexHooks || shownCodexCard || missingCodexCard || unfinishedChoicePreview || unprovenPreview ||
+                (forceLive || verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi || verifyClaudeAsk || recentClaudeControl || recentCodexQuestion || recentCodexHooks || shownCodexCard || missingCodexCard || unfinishedChoicePreview || unprovenPreview ||
                     hasCachedTallScan || recentAgyFiles || recentClippedDialog || preview?.terminalReview == true || preview?.topOffScreen == true || (blocked && preview?.choices.isNullOrEmpty())) && canUpgrade()) {
                 val owner = checkNotNull(cardOwner)
                 quietly { h ->
@@ -2983,7 +2983,7 @@ class AppViewModel internal constructor(
                 if (liveReport || continued && ready) HermesUsageRead(owner, ready) else null
             }
             val recentClarify = preview?.hermesClarify == true
-            val requiresLive = terminalRead != null || verifyOpenCode || verifyVibeRelease || recentClaudeModel || recentClarify || recentCodexQuestion || recentCodexHooks || recentAgyFiles || verifyPi
+            val requiresLive = terminalRead != null || verifyOpenCode || verifyVibeRelease || recentClaudeControl || recentClarify || recentCodexQuestion || recentCodexHooks || recentAgyFiles || verifyPi
             val codexQuestionCleared = liveCard != null && liveCandidate == null && (recentCodexQuestion || recentCodexHooks ||
                 agent == "codex" && com.billmongan.herdrdroid.herdr.hasCodexInputActivity(liveCard))
             // 2.2.8 (Codex's review 1): once the live screen was read for an unproven recent dialog, that read is
@@ -2999,10 +2999,11 @@ class AppViewModel internal constructor(
                 (liveCandidate.choices.isNotEmpty() || liveCard?.let {
                     com.billmongan.herdrdroid.herdr.claudeClippedAskReview(it)
                 } != null)
-            val cachedTall = cachedTallClaudeAsk(serverId, cardOwner?.pane, liveViewport)
-            val useLive = liveCard != null && ((forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeModel || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
+            val cachedTall = if (liveCandidate?.claudeExitControl == true) null
+                else cachedTallClaudeAsk(serverId, cardOwner?.pane, liveViewport)
+            val useLive = liveCard != null && ((forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
                 (blocked || preview != null || openCodeBackgroundDrawer(agent, recent) || openCodeBackgroundDrawer(agent, liveCard)))
-            val clippedCard = if ((liveClippedDialog || (forceLive && (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen))) && liveViewport != null && cardOwner != null && !nativeClaudeTall && cachedTall == null) {
+            val clippedCard = if (liveCandidate?.claudeExitControl != true && (liveClippedDialog || (forceLive && (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen))) && liveViewport != null && cardOwner != null && !nativeClaudeTall && cachedTall == null) {
                 quietly { h ->
                     if (h !== cardOwner.client || !canUpgrade()) null
                     else recoverClippedCard(h, cardOwner.pane, cardOwner.connection, liveViewport, agent,
@@ -6540,13 +6541,14 @@ class AppViewModel internal constructor(
 
     /**
      * The panes needing you now, on the open server and the watched ones, as the drawer lists them;
-     * and, as candidates, Oh My Pi and pi panes herdr calls working, whose approval or Ask dialog
-     * waits while herdr says so (the pane's card shows them whatever herdr reports).
+     * plus candidates whose blocking dialogs can be missed by herdr. Claude's exit dialog can
+     * appear with background work still running, even when herdr reports a different status.
      */
     private fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.status == Status.NEEDS_YOU
-            val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
+            val candidate = !waiting && (it.pane.agent.equals("claude", true) ||
+                it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
                 connection = if (it.current && link == Link.CONNECTED) herdr?.connectionIdentity else null)
@@ -6603,7 +6605,9 @@ class AppViewModel internal constructor(
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> detectPrompt(parseText, blocked, agent, version)
                 }
-                val cachedTall = cachedTallClaudeAsk(src.serverId, fresh, raw)
+                if (src.candidate && claude && !blocked && parsed?.claudeExitControl != true)
+                    return com.billmongan.herdrdroid.questions.QuestionRead(null, null)
+                val cachedTall = if (parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
                 if (cachedTall != null) {
                     plain = cachedTall.first
                     raw = cachedTall.first
@@ -6631,7 +6635,7 @@ class AppViewModel internal constructor(
                         parseText = recovered.styled ?: recovered.plain
                         parsed = detectPrompt(parseText, blocked, agent, version)
                     }
-                } else if (isClippedDialogViewport(raw, agent) &&
+                } else if (parsed?.claudeExitControl != true && isClippedDialogViewport(raw, agent) &&
                     (parsed == null || parsed.terminalReview || parsed.topOffScreen)) {
                     val recovered = recoverClippedCard(client, pane, connection, raw, agent, blocked, version, ::stillCurrent)
                     if (!stillCurrent()) return null
@@ -7120,7 +7124,7 @@ class AppViewModel internal constructor(
         if (!isCurrent(h) || !pane.sameCardOccupant(currentPane)) return null
         // The last read here; the keys then go with a check of this same read on the computer
         // ([Herdr.sendCardInput]), which types nothing if the pane or its screen changed since.
-        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval) && currentPane.scrollOffset != 0) return null
+        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval || shown.claudeExitControl) && currentPane.scrollOffset != 0) return null
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
         val raw = h.readStyledViewport(pane.id, connection)
         val text = when {

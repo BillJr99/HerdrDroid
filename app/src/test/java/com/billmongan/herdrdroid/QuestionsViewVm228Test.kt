@@ -130,6 +130,45 @@ class QuestionsViewVm228Test {
         assertTrue(sent.isEmpty())
     }
 
+    @Test fun claudeExitDialogChatShowsLiveFrameMissingFromRecentOutput() = fixture("claude", claudeExit()) {
+        status(Status.IDLE)
+        recent = "The sample build is complete."
+        vm.screen = Screen.Agent("p1")
+        runBlocking { repeat(2) { vm.readPane("p1") } }
+
+        val displayed = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude")
+        assertEquals(listOf("Stay", "Exit and stop tasks", "Move to background and exit"),
+            displayed?.choices?.map { it.label })
+        assertTrue(visibleReads >= 2)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun claudeExitDialogHasNoTypedAnswerOrRawKeyRoute() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        val prompt = e.prompt!!
+        val target = e.target as AppViewModel.CardTarget
+        frame = "The pane has returned to the composer."
+        vm.answerTyped(target, prompt, null, "do not send") { fail("Typed answer delivered") }
+        vm.answerCardKey(target, prompt, "enter", "Enter")
+        settle()
+        assertTrue(sent.isEmpty())
+        assertEquals(0, cardChecks)
+    }
+
+    @Test fun claudeExitDialogRefusesTheChoiceWhenFreshFocusIsAmbiguous() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        frame = frame.replace("  2.", "❯ 2.")
+        answer(e, choiceIndex = 1)
+        assertTrue(sent.isEmpty())
+        assertEquals(0, cardChecks)
+    }
+
+    @Test fun claudeExitDialogOrdinaryClaudePaneIsNotListedWhileIdle() = fixture("claude", "The sample build is complete.") {
+        status(Status.IDLE)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue(vm.questionsFeed.entries.isEmpty())
+    }
+
     private fun claudeExit(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-exit-dialog/screen.txt"
     )).readText()
