@@ -2435,7 +2435,9 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
     ),
     "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
     "kiro" to setOf("ask a question or describe a task ↵"),
-    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette"),
+    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
+        // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
+        "type 1/2/3, or use ↑/↓ then Enter"),
 )
 
 /**
@@ -2506,7 +2508,8 @@ private val ANSI_SEQ = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u00
 private fun inputRow(screen: String): Pair<String, String>? {
     val lead = INPUT_LEAD
     // Not an input line (from a review): a menu row ("❯ 1. Yes"), a ">>" or ">>>" prompt or nested quote.
-    val notInput = Regex("""^[\s\u00A0│┃|]*(?:[>❯›»]\s*\d{1,2}[.)]\s|>>)""")
+    // 2.2.12: a bracketed menu row ("❯ [1] Switch anyway", Hermes's confirm panel) is no input row either.
+    val notInput = Regex("""^[\s\u00A0│┃|]*(?:[>❯›»]\s*(?:\d{1,2}[.)]|\[\d{1,2}])\s|>>)""")
     // 1.4.1 (from a code review): colour codes taken out first, and only the composer's own row
     // counts: one between two rule lines (the box agents draw around it), else one inside a
     // "│ ... │" frame, else one with at most a three-line footer under it. A quoted or diff "> " row in the output above is not typing.
@@ -2678,7 +2681,8 @@ private val DRAFT_FRAMED = Regex("""^[\s ]*([│┃|]).*\1[\s ]*$""")
 private val DRAFT_FRAME_EDGE = Regex("""^[\s ]*[│┃|]""")
 private val DRAFT_BOTTOM_EDGE = Regex("""^[\s ]*[╰└]""")
 private val DRAFT_TOP_EDGE = Regex("""^[\s ]*[╭┌]""")
-private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*\d{1,2}[.)]\s|>>)""")
+/** A menu row ("❯ 1. Yes"; 2.2.12: "❯ [1] Switch anyway") or a ">>" prompt is never the composer. */
+private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*(?:\d{1,2}[.)]|\[\d{1,2}])\s|>>)""")
 /** The prompt glyph at column 0, as Codex and other unboxed agents draw it. */
 private val DRAFT_LEAD_AT_ZERO = Regex("""^[>❯›»][\s ]*""")
 /** A row of a command or suggestion list ("/clear  Clear the conversation", "@src/main.kt"). */
@@ -4712,7 +4716,13 @@ private fun detectOpenCodeWebSearch(text: String): Prompt? {
 
 private val HERMES_APPROVAL_FOOTER =
     Regex("""^↑/↓ to select, Enter to confirm(?:\s*\(\d+s\))?$""", RegexOption.IGNORE_CASE)
-private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›]$""")
+/**
+ * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (Bill, 2026-11-28: the
+ * "Switch anyway" confirm after a /model switch showed in neither view): under a slash-command confirm
+ * Hermes fills the row with its own hint, locales/en.yaml cli.tui.placeholder_choice ("type 1/2/3, or
+ * use ↑/↓ then Enter"), which a plain read can't tell from typing; that exact hint is the empty row too.
+ */
+private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
 private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
 private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?5\. Show full command$""", RegexOption.IGNORE_CASE)
 private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
