@@ -4397,7 +4397,11 @@ private fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     // Every button the dialog shows, Always allow included (2.1.2, Bill: "The alert should offer
     // whatever options the question does").
     return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused, escRejects = true, parts = details,
-        horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true)
+        horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true).also { p ->
+        // 2.2.12 (Bill: a tap on OpenCode's permission said the question changed): the send guard reads the
+        // dialog's own rows, the title down to the buttons, not the spinner, the background hint or the footer.
+        p.dialogRows = DialogRows(rows.subList(title, buttonRow + 1).map(::cardRegionRow), emptyList())
+    }
 }
 private val OPENCODE_WEB_SEARCH_OPTION = Regex("""^(?:[❯›>]\s*)?([1-3])[.]\s+(.+)$""")
 
@@ -4590,7 +4594,13 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     if (titled && custom == null) return review(question)
     // The send guard is the whole frame from its title: any change to the question is another card.
     return Prompt(question, choices, numberKeys = true, openCodeCustom = custom, parts = whole,
-        openCodeQuestionFrame = (panel.subList(if (titled) title else top, panel.size) + rows[footer]).joinToString("\n"))
+        openCodeQuestionFrame = (panel.subList(if (titled) title else top, panel.size) + rows[footer]).joinToString("\n")).also { p ->
+        // 2.2.12: the send guard reads the question's own rows (its title or header down to its footer hint).
+        // [frame] rows are the screen's last 80 rows, in step (see [openCodeFrame]).
+        val screen = text.lines().takeLast(80)
+        val first = footer - panel.size + (if (titled) title else top)
+        if (first in 0 until footer && footer < screen.size) p.dialogRows = DialogRows(screen.subList(first, footer + 1).map(::cardRegionRow), emptyList())
+    }
 }
 
 /**
@@ -6633,9 +6643,25 @@ private fun ompAskStatusRow(shown: List<String>): Int? {
     return (corner - 1).takeIf { top >= 0 && top < bottom - 1 && CARD_OMP_ASK_TOP.matches(shown[top]) }
 }
 
+/**
+ * 2.2.12 (Bill: tapping a button on OpenCode's question said it changed and sent nothing): OpenCode keeps
+ * redrawing under a live dialog (its status footer "~/dir  12K (6%)  ctrl+p commands", the right sidebar's
+ * counters, a path). Under the dialog's own last hint row ("⇆ select  enter confirm" on a permission,
+ * "enter submit  esc dismiss" on a question) every row counts as one fixed row. The dialog's rows, down to
+ * and including that hint, keep their bytes. The first row to fix, or -1. Only on a pane whose agent
+ * herdr names "opencode" or "opencode-…". [CARD_SEND_CHECK] and card-check.sh apply exactly this rule.
+ */
+private val CARD_OPENCODE_HINT = Regex("""(?:⇆|←→)[ \t]+select[ \t]+enter[ \t]+confirm$|enter[ \t]+(?:submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$""")
+internal fun isOpenCodeGuardAgent(agent: String?) = agent != null && (agent == "opencode" || agent.startsWith("opencode-"))
+private fun openCodeUnderStart(shown: List<String>): Int {
+    val hint = shown.indexOfLast { CARD_OPENCODE_HINT.containsMatchIn(it) }
+    return if (hint < 0) -1 else hint + 1
+}
+
 /** The screen's rows as the digest takes them: [cardTimerLine] on each, Oh My Pi's two running rows and Hermes's composer rows. */
 internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<String> {
     val shown = lines.map { cardShown(it) }
+    val ocUnder = if (isOpenCodeGuardAgent(agent)) openCodeUnderStart(shown).takeIf { it >= 0 } else null
     val r = ompApprovalRegion(shown)
     // Review 3 (Codex): only on a Hermes pane, as herdr names its agent in the occupant the checks read.
     val hermes = if (agent == "hermes") hermesComposerRows(shown) else null
@@ -6645,6 +6671,7 @@ internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<St
             i == hermes?.first -> "<hermes-rule>"
             i == hermes?.second -> "<hermes-footer>"
             i == ompAsk -> "<omp-ask-status>"
+            ocUnder != null && i >= ocUnder -> "<opencode-under>"
             r == null -> cardTimerLine(line)
             i in r.top..r.bottom -> line
             i == r.elapsed -> CARD_ELAPSED.replaceFirst(line, "elapsed N")
@@ -6732,7 +6759,8 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     // Options the dialog draws (the card's own rows, such as Oh My Pi's typed steer, have a ":" key).
     val options = p.choices.filter { ':' !in it.keys }
     // 2.2.12: Oh My Pi's Ask and form guard by the box's rows alone: their buttons are the card's own keys.
-    val boxOnly = p.ompAsk != null || p.ompForm != null
+    // 2.2.12: OpenCode's permission and question guard by the dialog's rows alone too (their buttons are the card's own keys).
+    val boxOnly = p.ompAsk != null || p.ompForm != null || p.openCodePermission || p.openCodeQuestionFrame != null
     if (!boxOnly && (options.isEmpty() || options.size != d.options.size)) return null
     if (boxOnly && d.options.isNotEmpty()) return null
     val n = d.rows.size
@@ -7006,8 +7034,14 @@ internal val CARD_SEND_CHECK = """
         while top >= 0 and t[top].startswith(V) and t[top].endswith(V):
             top -= 1
         return corner - 1 if top >= 0 and top < bottom - 1 and OMP_ASK_TOP.match(t[top]) else -1
+    # OpenCode's hint rows (openCodeUnderStart in Herdr.kt): every row under the last one is one fixed row.
+    OC_HINT = re.compile(('(?:\u21c6|\u2190\u2192)[ \t]+select[ \t]+enter[ \t]+confirm$|enter[ \t]+(?:submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$').encode('utf-8'))
     def rows(lines, agent):
         t = [shown(line) for line in lines]
+        oc_under = -1
+        if isinstance(agent, str) and (agent == 'opencode' or agent.startswith('opencode-')):
+            hints = [i for i, x in enumerate(t) if OC_HINT.search(x)]
+            oc_under = hints[-1] + 1 if hints else -1
         r = region(t)
         f = max((i for i, x in enumerate(t) if x), default=-1)
         hermes = (f - 3, f) if agent == 'hermes' and f >= 4 and HERMES_FOOTER.match(t[f]) and HERMES_BOTTOM.match(t[f - 1]) and \
@@ -7021,6 +7055,8 @@ internal val CARD_SEND_CHECK = """
                 out.append(b'<hermes-footer>')
             elif i == omp_ask:
                 out.append(b'<omp-ask-status>')
+            elif oc_under >= 0 and i >= oc_under:
+                out.append(b'<opencode-under>')
             elif r is None:
                 out.append(timer(line, t[i]))
             elif r[0] <= i <= r[1]:

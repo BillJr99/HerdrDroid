@@ -1488,6 +1488,34 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /**
+     * 2.2.12 (Bill: on OpenCode every permission card had to be answered in the terminal): the spinner glyph,
+     * the status footer and a sidebar counter redraw between the card's read and its send. Each choice still
+     * sends its keys, through the chat view's own path (a tap, then the confirm for Always allow).
+     */
+    @Test fun openCodePermissionChoicesSendFromChatWhileTheRunningRowsRedraw() {
+        val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val styled = listOf("Allow once", "Always allow", "Reject").fold(capture) { text, label ->
+            text.replace(label, "\u001B[${if (label == "Allow once") 44 else 49}m$label\u001B[0m")
+        }
+        val expected = listOf("enter", "right enter", "esc")
+        for (agent in listOf("opencode", "opencode-work")) for ((index, keys) in expected.withIndex()) fixture(agent, styled) {
+            readSelectedPane()
+            val card = displayed()
+            assertFalse(card.terminalReview)
+            val shown = frame
+            beforeCheck = { frame = shown.replace("⠹", "⠼").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands") }
+            answer(card, checkNotNull(vm.paneTextTarget), index = index)
+            if (index == 1) {
+                assertTrue("Always allow asks first", sent.isEmpty())
+                vm.confirmApproveAll()
+                drainUntil { !vm.answerInFlight("p1") }
+            }
+            assertEquals("$agent choice $index", listOf(keys), sent)
+            assertEquals(0, cardChecksRefused)
+        }
+    }
+
     @Test fun openCodePermissionWithoutBlankRowsStaysStrict() {
         val frame = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
         val changedFrames = listOf(

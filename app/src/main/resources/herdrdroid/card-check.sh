@@ -363,11 +363,17 @@ END {
           row[at] ~ /^╭(─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(─)*╮$/) ompask = f - 1
     }
   }
+  # OpenCode: every row under the last dialog hint row is one fixed row (openCodeUnderStart in Herdr.kt).
+  ocu = 0
+  if (agent ~ /^[0-9]+:opencode(-.*)?$/) {
+    for (i = NR; i >= 1; i--) if (row[i] ~ /(⇆|←→)[ \t]+select[ \t]+enter[ \t]+confirm$/ || row[i] ~ /enter[ \t]+(submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$/) { ocu = i + 1; break }
+  }
   for (i = 1; i <= NR; i++) {
     x = raw[i]
     if (i == hr) x = "<hermes-rule>"
     else if (i == hf) x = "<hermes-footer>"
     else if (i == ompask) x = "<omp-ask-status>"
+    else if (ocu > 0 && i >= ocu) x = "<opencode-under>"
     else if (!bottom) x = timer(x, row[i])
     else if (i >= top && i <= bottom) x = x
     else if (i == elapsed) sub(/elapsed [0-9hms.]+/, "elapsed N", x)
