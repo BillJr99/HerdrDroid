@@ -18,8 +18,8 @@ import org.junit.Test
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class HermesGatewayHandshake2212Test {
-    @Test fun observerHelloCarriesNoViewerRequestCapability() = runBlocking {
-        val messages = wireMessages(HermesGateway.observer(unusedLink()))
+    @Test fun observerHelloOmitsCapabilityAndCannotSendAnswers() = runBlocking {
+        val messages = wireMessages(HermesGateway.observer(unusedLink()), attemptAnswers = true)
         assertEquals(listOf("session.active_list"), messages.map { it.getString("method") })
     }
 
@@ -32,7 +32,7 @@ class HermesGatewayHandshake2212Test {
     private fun unusedLink(): HerdrSsh =
         HerdrSsh("127.0.0.1", 1, "fixture", Credentials(null, null), null, { null })
 
-    private suspend fun wireMessages(gateway: HermesGateway): List<JSONObject> = MockWebServer().use { server ->
+    private suspend fun wireMessages(gateway: HermesGateway, attemptAnswers: Boolean = false): List<JSONObject> = MockWebServer().use { server ->
         val received = ConcurrentLinkedQueue<JSONObject>()
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -43,6 +43,7 @@ class HermesGatewayHandshake2212Test {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val request = JSONObject(text)
                 received.add(request)
+                if (!request.has("method")) return
                 webSocket.send(JSONObject().put("jsonrpc", "2.0").put("id", request.get("id"))
                     .put("result", JSONObject()).toString())
             }
@@ -56,6 +57,10 @@ class HermesGatewayHandshake2212Test {
             withTimeout(6_000L) {
                 val request = Request.Builder().url(server.url("/").toString().replaceFirst("http", "ws")).build()
                 gateway.connectSocket(request, Forward(server.port) {})
+                if (attemptAnswers) {
+                    gateway.respond("fixture-answer", JSONObject().put("decision", "once"))
+                    gateway.decline("fixture-decline", "approval")
+                }
                 // Its response is a barrier after any earlier frame sent on this socket.
                 gateway.request("session.active_list")
             }
