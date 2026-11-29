@@ -1808,6 +1808,7 @@ data class Prompt(
     internal val kiroStartupMigration: Boolean = false,
     /** A proven Claude Code model control uses only keys named by its own picker. */
     internal val claudeModelControl: Boolean = false,
+    internal val claudeExitControl: Boolean = false,
     internal val copilotPermissionControl: Boolean = false,
     internal val letterKeys: Boolean = false,
     /** Claude AskUserQuestion answers require a key sequence verified from the current highlight. */
@@ -1820,7 +1821,7 @@ data class Prompt(
     /** Right-hand preview text for Claude Ask options, when one is shown on screen. */
     val preview: String? = null,
 ) {
-    internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
+    internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
 
     /**
@@ -3146,6 +3147,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly) return null
     if (prompt.claudeModelControl) return claudeModelKeys(prompt, choice)
+    if (prompt.claudeExitControl) return claudeExitKeys(prompt, choice)
     if (prompt.openCodeForm) {
         if (choice !in prompt.choices) return null
         if (choice.keys == "enter") return listOf("enter")
@@ -4887,6 +4889,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         if (codexHooksBrowserPassive(plain)) return null
     }
     if (agent.equals("claude", true)) {
+        claudeExitDialog(plain)?.let { return it }
         claudeModelCard(plain)?.let { return it }
         rebuiltClaudeAsk(plain, styled = text)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
