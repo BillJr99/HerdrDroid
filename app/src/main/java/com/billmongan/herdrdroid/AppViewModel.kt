@@ -4262,6 +4262,7 @@ class AppViewModel internal constructor(
                 val states = if (hasHermes && foreground && herdr != null) hermesChat()?.liveStates() else null
                 if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
                 hermesLiveStates = states.orEmpty()
+                refreshHermesGatewayPrompts(states)
                 val next = hermesState
                 if (next != before) {
                     com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "conversations: " +
@@ -4269,6 +4270,53 @@ class AppViewModel internal constructor(
                 }
                 delay(15_000)
             }
+        }
+    }
+
+    /**
+     * 2.2.12 (Bill, 2026-11-28: a Telegram conversation's approval showed nowhere in the app): the prompts
+     * Hermes's messaging conversations wait on, read with every gateway poll while one of them waits
+     * ([com.billmongan.herdrdroid.hermes.readGatewayPrompts]). The Hermes pane's chat and terminal views
+     * show each as its own card; the pane itself stays as herdr and its screen say (2.1.5).
+     */
+    internal var hermesGatewayPrompts by mutableStateOf<List<com.billmongan.herdrdroid.hermes.GatewayPrompt>>(emptyList())
+        private set
+    /** The prompt id whose answer is on its way, so its card can't be tapped twice. */
+    internal var hermesGatewayAnswering by mutableStateOf<String?>(null)
+        private set
+
+    private suspend fun refreshHermesGatewayPrompts(states: List<HermesLiveState>?) {
+        val read = if (states == null) null
+            else if (com.billmongan.herdrdroid.hermes.waitingMessagingSessions(states).isEmpty()) emptyList()
+            else hermesChat()?.gatewayPrompts(states, null)
+        val next = read.orEmpty()
+        if (next != hermesGatewayPrompts) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "messaging prompts: ${next.size} (" +
+                next.joinToString { "${it.kind} from ${it.sourceLabel}" } + ")")
+            hermesGatewayPrompts = next
+        }
+    }
+
+    /**
+     * 2.2.12: answers a messaging conversation's prompt from its card. "session" and "always" go only with
+     * their phrase typed in [confirmed]; the answer re-proves the prompt and the herdr-bridge mark first.
+     */
+    internal fun answerHermesGatewayPrompt(p: com.billmongan.herdrdroid.hermes.GatewayPrompt, choice: String,
+        answer: String? = null, confirmed: String? = null) {
+        if (hermesGatewayAnswering != null) return
+        val chat = hermesChat() ?: run { flash("Not sent. Hermes's gateway isn't connected."); return }
+        hermesGatewayAnswering = p.promptId
+        viewModelScope.launch {
+            val outcome = try {
+                chat.answerGateway(p, choice, answer, confirmed)
+            } finally {
+                hermesGatewayAnswering = null
+            }
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "Hermes ${p.sourceLabel} ${p.kind}: ${outcome.name.lowercase()}")
+            flash(outcome.note)
+            val states = chat.liveStates()
+            hermesLiveStates = states.orEmpty()
+            refreshHermesGatewayPrompts(states)
         }
     }
 
