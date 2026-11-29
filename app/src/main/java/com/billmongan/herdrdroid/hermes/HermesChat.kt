@@ -327,12 +327,6 @@ class HermesChat internal constructor(
         HermesLiveState.fromResult(r)
     }.getOrNull()
 
-    /** 2.2.12: answers a messaging conversation's prompt from its card, through [answerGatewayPrompt]. */
-    internal suspend fun answerGateway(p: GatewayPrompt, choice: String, answer: String?, confirmed: String?): GatewayAnswer {
-        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return GatewayAnswer.FAILED
-        return answerGatewayPrompt(gw, p, choice, answer, confirmed)
-    }
-
     fun showPicker() {
         leaveExternal()
         if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) {
