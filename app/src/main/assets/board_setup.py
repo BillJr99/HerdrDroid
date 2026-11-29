@@ -18,6 +18,7 @@ PLUGIN_ID = "herdrdroid.board"
 FILES = ("board.py", "herdr-plugin.toml", "README.md")
 LIMIT = 2_000_000
 SETUP_NONCE_FILE = ".board-setup-nonce"
+STATE_MARKER = "board-state.json"
 
 
 class Refused(Exception):
@@ -70,14 +71,54 @@ def exists(path):
     return True
 
 
-def check_config(herdr):
+def check_config(herdr, archive=None):
     # Invoke only after confirmation. Herdr can create the directory or seed legacy data.
     output = run(herdr, "plugin", "config-dir", PLUGIN_ID).strip()
     directory = Path(output)
     if not directory.is_absolute() or "\n" in output or directory.is_symlink():
         raise Refused("Herdr's Board configuration location could not be verified.")
-    if exists(directory) and (not directory.is_dir() or any(directory.iterdir())):
-        raise Refused("Board configuration already exists. Review it on the server.")
+    if not exists(directory):
+        return
+    if directory.is_dir():
+        entries = {item.name for item in directory.iterdir()}
+        if not entries:
+            return
+        marker = directory / STATE_MARKER
+        if archive is not None and entries == {STATE_MARKER} and marker.is_file() and not marker.is_symlink():
+            expected = json.loads(marker.read_bytes()).get("store")
+            try:
+                live = locate(archive)
+            except (OSError, ValueError, TypeError, Refused, subprocess.SubprocessError):
+                live = None
+            if live is not None and live == expected:
+                return
+    raise Refused("Board configuration already exists. Review it on the server.")
+
+
+def archived_setup(parent, files):
+    receipt = parent / ".board-setup-retry"
+    if not exists(receipt):
+        return None, None
+    if receipt.is_symlink() or not receipt.is_file():
+        raise Refused("The previous Board setup receipt could not be verified.")
+    name = receipt.read_text().strip()
+    if not re.fullmatch(r"[0-9a-f]{32}", name):
+        raise Refused("The previous Board setup receipt could not be verified.")
+    scratch = parent / "setup-scratch"
+    archive = scratch / name
+    if scratch.is_symlink() or archive.is_symlink() or not archive.is_dir():
+        raise Refused("The previous Board setup files could not be verified.")
+    marker = archive / SETUP_NONCE_FILE
+    if marker.is_symlink() or not marker.is_file():
+        raise Refused("The previous Board setup files could not be verified.")
+    nonce = marker.read_text().removesuffix("\n")
+    if not re.fullmatch(r"[0-9a-f]{32}", nonce):
+        raise Refused("The previous Board setup files could not be verified.")
+    for name, data in files.items():
+        saved = archive / name
+        if saved.is_symlink() or not saved.is_file() or saved.read_bytes() != data:
+            raise Refused("The previous Board setup used a different plugin bundle.")
+    return archive, nonce
 
 
 def move_exclusive(source, destination):
@@ -106,26 +147,33 @@ def write_bundle(stage, files, nonce):
         marker.write(nonce + "\n")
 
 
+def locate(target):
+    command = (sys.executable, "-I", "-B", str(target / "board.py"))
+    location = json.loads(run(*command, "locate", stdin="{}", timeout=2))
+    store = location.get("store")
+    if (location.get("ok") is True and location.get("plugin_root") == str(target)
+            and isinstance(store, str) and Path(store).is_absolute()):
+        return store
+    raise Refused("The Board did not confirm its own storage location.")
+
+
 def verify_ready(target):
     for _ in range(4):
         try:
+            locate(target)
             command = (sys.executable, "-I", "-B", str(target / "board.py"))
-            location = json.loads(run(*command, "locate", stdin="{}", timeout=2))
-            store = location.get("store")
-            if (location.get("ok") is True and location.get("plugin_root") == str(target)
-                    and isinstance(store, str) and Path(store).is_absolute()):
-                info = json.loads(run(*command, "info", stdin="{}", timeout=2))
-                identity = info.get("store_id")
-                if (info.get("ok") is True and info.get("interface_version") == 1
-                        and isinstance(identity, str) and re.fullmatch(r"[0-9a-f]{32}", identity)):
-                    return
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            info = json.loads(run(*command, "info", stdin="{}", timeout=2))
+            identity = info.get("store_id")
+            if (info.get("ok") is True and info.get("interface_version") == 1
+                    and isinstance(identity, str) and re.fullmatch(r"[0-9a-f]{32}", identity)):
+                return
+        except (OSError, ValueError, TypeError, Refused, subprocess.SubprocessError):
             pass
         time.sleep(0.4)
     raise Refused("The board did not become ready. Existing Board data was preserved.")
 
 
-def rollback(herdr, target, owned, nonce, link_attempted):
+def rollback(herdr, target, owned, nonce, link_attempted, initialization_attempted):
     notes = []
     if owned == target:
         try:
@@ -154,8 +202,17 @@ def rollback(herdr, target, owned, nonce, link_attempted):
         if scratch.is_symlink():
             raise Refused("The setup scratch folder is a symbolic link.")
         scratch.mkdir(mode=0o700, exist_ok=True)
-        move_exclusive(owned, scratch / nonce)
+        archive_name = uuid.uuid4().hex
+        move_exclusive(owned, scratch / archive_name)
         notes.append("Moved setup files to the server's setup scratch folder.")
+        if initialization_attempted:
+            receipt = target.parent / ".board-setup-retry"
+            pending = scratch / (archive_name + "-receipt")
+            with pending.open("x", encoding="ascii") as output:
+                output.write(archive_name + "\n")
+            if not exists(receipt):
+                move_exclusive(pending, receipt)
+            notes.append("A confirmed retry can resume any Board data created by this setup.")
     except (OSError, Refused):
         notes.append("Setup files could not be moved to scratch. Review them on the server.")
     return " ".join(notes)
@@ -165,6 +222,7 @@ def install():
     step = "checking"
     owned = None
     link_attempted = False
+    initialization_attempted = False
     nonce = uuid.uuid4().hex
     lock = None
     try:
@@ -184,8 +242,6 @@ def install():
             raise Refused("The Board plugin folder already exists. Review it on the server.")
         if target.parent.resolve() != home.resolve() / ".local/share/herdrdroid/plugins":
             raise Refused("The Board plugin folder points outside its expected location.")
-        check_config(herdr)
-
         step = "uploading"
         raw = sys.stdin.buffer.read(LIMIT + 1)
         if len(raw) > LIMIT:
@@ -206,12 +262,20 @@ def install():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refused("Another Board setup is already running.") from None
+        if exists(target):
+            raise Refused("The Board plugin folder already exists. Review it on the server.")
+        step = "checking"
+        archive, saved_nonce = archived_setup(target.parent, files)
+        if saved_nonce is not None:
+            nonce = saved_nonce
+        check_config(herdr, archive)
+        step = "uploading"
         owned = Path(tempfile.mkdtemp(prefix=".board-stage-", dir=target.parent))
         write_bundle(owned, files, nonce)
 
         step = "linking"
         absent(herdr)
-        check_config(herdr)
+        check_config(herdr, archive)
         move_exclusive(owned, target)
         owned = target
         link_attempted = True
@@ -220,18 +284,21 @@ def install():
         registered = board_entry(herdr)
         if registered_root(registered) != str(target) or registered["enabled"] is not True:
             raise Refused("Herdr did not enable the Board plugin from the verified setup folder.")
+        initialization_attempted = True
         run(herdr, "plugin", "action", "invoke", "initialize", "--plugin", PLUGIN_ID)
         step = "verifying"
         verify_ready(target)
         registered = board_entry(herdr)
         if registered_root(registered) != str(target) or registered["enabled"] is not True:
             raise Refused("Herdr's Board registration changed during setup.")
+        if archive is not None:
+            move_exclusive(target.parent / ".board-setup-retry", archive.parent / (uuid.uuid4().hex + "-completed"))
         return {"ok": True, "root": str(target)}
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         reply = {"ok": False, "step": step, "reason": str(error) if isinstance(error, Refused)
                  else "The server did not complete this step."}
         if owned is not None:
-            reply["rollback"] = rollback(herdr, target, owned, nonce, link_attempted)
+            reply["rollback"] = rollback(herdr, target, owned, nonce, link_attempted, initialization_attempted)
         return reply
     finally:
         if lock is not None:

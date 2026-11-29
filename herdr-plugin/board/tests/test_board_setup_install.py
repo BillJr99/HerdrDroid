@@ -27,6 +27,8 @@ class BoardInstallerTest(unittest.TestCase):
         self.registered = [[], []]
         self.entry = None
         self.fail_at = None
+        self.owned_state = None
+        self.reserve_state = False
         self.replacement = "/srv/fake-herdr/plugins/replacement"
         self.available = True
         self.version = "herdr 0.9.5"
@@ -62,6 +64,12 @@ class BoardInstallerTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, args)
             return ""
         if verb == ("plugin", "action", "invoke", "initialize", "--plugin", setup.PLUGIN_ID):
+            if self.reserve_state:
+                nonce = (self.target / setup.SETUP_NONCE_FILE).read_text()
+                if self.owned_state is None:
+                    self.owned_state = nonce
+                    (self.settings / setup.STATE_MARKER).write_text(json.dumps({"store": str(self.home / "board-state")}))
+                self.assertEqual(self.owned_state, nonce)
             if self.fail_at == "replacement":
                 self.entry["plugin_root"] = self.replacement
             if self.fail_at in {"initialize", "replacement", "disable"}:
@@ -78,7 +86,10 @@ class BoardInstallerTest(unittest.TestCase):
         if args[-1] == "locate":
             if self.fail_at == "verify":
                 raise subprocess.CalledProcessError(2, args)
-            return json.dumps({"ok": True, "plugin_root": str(self.target), "store": str(self.home / "board-state")})
+            path = Path(args[-2]).parent
+            if self.reserve_state:
+                self.assertEqual((path / setup.SETUP_NONCE_FILE).read_text(), self.owned_state)
+            return json.dumps({"ok": True, "plugin_root": str(path), "store": str(self.home / "board-state")})
         if args[-1] == "info":
             return json.dumps({"ok": True, "interface_version": 1, "store_id": "1" * 32})
         self.fail(f"Unexpected fake command: {verb}")
@@ -175,3 +186,21 @@ class BoardInstallerTest(unittest.TestCase):
         self.assertIn("Disabled the setup registration", reply["rollback"])
         self.assertFalse(self.entry["enabled"])
         self.assertFalse(self.target.exists())
+
+    def test_confirmed_retry_can_resume_the_state_reserved_during_timed_out_setup(self):
+        self.reserve_state = True
+        self.fail_at = "verify"
+        with patch.object(setup.time, "sleep"):
+            failure = self.install()
+        self.assertEqual(failure["step"], "verifying")
+        self.assertIn("can resume", failure["rollback"])
+        nonce = self.owned_state
+        self.assertIsNotNone(nonce)
+        self.assertIsNone(self.entry)
+        self.assertFalse(self.target.exists())
+
+        self.fail_at = None
+        self.assertTrue(self.install()["ok"])
+        self.assertEqual(self.owned_state, nonce)
+        self.assertEqual((self.target / setup.SETUP_NONCE_FILE).read_text(), nonce)
+        self.assertFalse((self.target.parent / ".board-setup-retry").exists())

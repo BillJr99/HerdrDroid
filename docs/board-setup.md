@@ -18,5 +18,7 @@ The app verifies the store with the plugin's `locate` and `info` commands.
 If setup stops, it reports the failed step and the cleanup result. Setup moves its
 own files to a scratch folder and checks ownership before unlinking a registration.
 If unlink fails and ownership still matches, setup tries to disable that registration.
-Herdr settings and board data are preserved. If setup could not finish cleanup, or
-initialization left board data behind, review it on the server before retrying.
+Herdr settings and board data are preserved. A newly confirmed retry can resume
+initialization if the saved setup files match the app's bundle and the Board can verify
+ownership of any data it finds. If setup could not finish cleanup or verify the data,
+review the server before retrying.
