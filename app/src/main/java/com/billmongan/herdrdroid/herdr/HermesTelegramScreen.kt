@@ -129,7 +129,13 @@ internal object HermesTelegramScreen {
                 out += Seg.Para(0, null, (if (block == "approval") "Approval #" else "Question #") + b.groupValues[2])
                 continue
             }
-            if (block == null && ECHO.matches(r)) { flushMsg(); flushCommand(); block = null; out += detail("> $r"); continue }
+            // With physical rows only, the displayed approval shortcut can wrap onto
+            // a row beginning "/deny". It is still a hint, not a command someone typed.
+            val wrappedHint = rows.getOrNull(i - 1)?.let {
+                it.startsWith("choices: ") && '(' in it && !it.endsWith(')') && r.endsWith(')')
+            } == true
+            if (wrappedHint) { out += detail(r); continue }
+            if (block == null && ECHO.matches(r)) { flushMsg(); flushCommand(); out += detail("> $r"); continue }
             if (block == null && msg != null && !isStatus(r) && LIST_ROW.matchEntire(r) == null && TOOL.matchEntire(r) == null) {
                 msg!!.second.append('\n').append(r)
                 continue

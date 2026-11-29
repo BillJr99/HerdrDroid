@@ -257,9 +257,11 @@ object Reflow {
         // Anchor Hermes's input to the status below it. At 40 columns a working
         // composer's rule can be identical to a message edge, so its width proves nothing.
         fun hermesComposerTop(row: String): Boolean = row.trim().let { it.startsWith("──") && it.endsWith('─') }
-        val hermesInput = if (hermes && boxAt == null) window.lastOrNull { i ->
+        val hermesInput = if (hermes) window.lastOrNull { i ->
             val active = raw[i].trim().startsWith("☤ ❯")
-            val idle = PROMPT_ONLY.matches(raw[i])
+            // A genuine idle box wins over an unboxed guess. A working prompt with
+            // its own marker wins over a preceding 40-column user-message box.
+            val idle = boxAt == null && PROMPT_ONLY.matches(raw[i])
             (active || idle) && (active || raw.getOrNull(i - 1)?.let(::hermesComposerTop) == true) &&
                 raw.subList(i + 1, raw.size).any { it.trim().startsWith("☤ ") && '·' in it }
         } else null
