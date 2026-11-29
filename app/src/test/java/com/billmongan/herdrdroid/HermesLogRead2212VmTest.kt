@@ -164,6 +164,195 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
+    @Test fun aNonConfirmingSessionChangeHidesOptimisticChatAndBlocksSendsUntilRebound() = fixture {
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        setPanes("session-c")
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.none { it.contains("send-keys") })
+        assertEquals(emptyList<String>(), texts())
+        assertNull(vm.hermesPendingSession("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        lines = listOf("Third")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val read = async { vm.readTranscript("p1") }
+                held.await()
+                assertEquals(emptyList<String>(), texts())
+                assertNull(vm.hermesPendingSession("p1"))
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                assertTrue(commands.last().contains("session-c"))
+                vm.sendKeys("p1", "enter")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+                assertTrue(commands.none { it.contains("send-keys") })
+                release.complete(Unit)
+                assertTrue(read.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(listOf("Third"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun anOccupantReplacementWhileOptimisticChatIsVisibleHidesItAndBlocksSendsUntilRebound() = fixture {
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        setPanes("session-a", terminalId = "terminal-b")
+        lines = listOf("Rebound")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val read = async { vm.readTranscript("p1") }
+                held.await()
+                assertEquals(emptyList<String>(), texts())
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                assertTrue(commands.last().contains("session-a"))
+                vm.sendKeys("p1", "enter")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+                assertTrue(commands.none { it.contains("send-keys") })
+                release.complete(Unit)
+                assertTrue(read.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(listOf("Rebound"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun aReconnectWhileOptimisticChatIsVisibleHidesItAndBlocksSendsUntilRebound() = fixture {
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        connection = Any()
+        lines = listOf("Rebound")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val read = async { vm.readTranscript("p1") }
+                held.await()
+                assertEquals(emptyList<String>(), texts())
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                assertTrue(commands.last().contains("session-a"))
+                vm.sendKeys("p1", "enter")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+                assertTrue(commands.none { it.contains("send-keys") })
+                release.complete(Unit)
+                assertTrue(read.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(listOf("Rebound"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun anIdentityChangeDuringRebindHoldKeepsSendsBlockedUntilTheNewIdentityReads() = fixture {
+        var now = 10_000L
+        vm.hermesResumeClock = { now }
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        now = 10_000L + vm.hermesResumeWaitMs
+        lines = listOf("StaleFirst")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val read = async { vm.readTranscript("p1") }
+                held.await()
+                setPanes("session-c")
+                vm.sendKeys("p1", "enter")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+                assertTrue(commands.none { it.contains("send-keys") })
+                release.complete(Unit)
+                assertFalse(read.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(emptyList<String>(), texts())
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.none { it.contains("send-keys") })
+
+        lines = listOf("Third")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Third"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun aFolderChangeDuringUnconfirmedResumeHidesChatAndBlocksSendsUntilRebound() = fixture {
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+        setPanes("session-a", cwd = "/other")
+        lines = listOf("Rebound")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val read = async { vm.readTranscript("p1") }
+                held.await()
+                assertEquals(emptyList<String>(), texts())
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                vm.sendKeys("p1", "enter")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+                assertTrue(commands.none { it.contains("send-keys") })
+                release.complete(Unit)
+                assertTrue(read.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(listOf("Rebound"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
     @Test fun aFollowThatNeverEndsIsCutOff() = fixture {
         blockFollow = true
         vm.transcriptFollowBoundMs = 1_000L
@@ -205,8 +394,8 @@ class HermesLogRead2212VmTest {
             vm.transcriptFollowBoundMs = 3_000L
         }
 
-        fun setPanes(sessionId: String, terminalId: String = "terminal-a") {
-            state("panes", listOf(Pane("p1", "tab", "w1", "hermes", Status.IDLE, "", "/demo",
+        fun setPanes(sessionId: String, terminalId: String = "terminal-a", cwd: String = "/demo") {
+            state("panes", listOf(Pane("p1", "tab", "w1", "hermes", Status.IDLE, "", cwd,
                 sessionId = sessionId, scrollOffset = 0, terminalId = terminalId)))
         }
 

@@ -74,15 +74,17 @@ class HermesSessionMenu2212VmTest {
         assertTrue(sent.any { it.contains("resume") && it.contains("session-b") })
         assertEquals("session-b", vm.hermesPendingSession("p1"))
         assertEquals("session-b", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        // Herdr naming any other session ends the guess, and the old report coming back does not revive it.
+        // Herdr naming any other session ends the guess and holds sends until that session rebinds;
+        // the old report coming back does not revive the expired guess.
         setPanes("session-c")
         assertNull(vm.hermesPendingSession("p1"))
         assertEquals("session-c", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        assertFalse(vm.hermesUnconfirmed("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
         vm.noteHermesResumeReported("p1")
         setPanes("session-a")
         assertNull(vm.hermesPendingSession("p1"))
         assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+        assertTrue(vm.hermesUnconfirmed("p1"))
         assertNull(vm.error)
     }
 
@@ -140,11 +142,13 @@ class HermesSessionMenu2212VmTest {
         setPanes("session-a", terminalId = "terminal-b")
         assertNull(vm.hermesPendingSession("p1"))
         assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        assertFalse(vm.hermesUnconfirmed("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
         setPanes("session-a", terminalId = "terminal-a")
-        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertNull(vm.hermesPendingSession("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
         setPanes("session-a", paneId = "p2")
         assertNull(vm.hermesPendingSession("p2"))
+        assertFalse(vm.hermesUnconfirmed("p2"))
         assertNull(vm.hermesPendingSession("p1"))
     }
 
@@ -152,13 +156,12 @@ class HermesSessionMenu2212VmTest {
         allowSend = true
         rows = listOf("session-a", "session-b")
         vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0)).getOrThrow()
-        val first = connection
         connection = Any()
         assertNull(vm.hermesPendingSession("p1"))
         assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
-        assertFalse(vm.hermesUnconfirmed("p1"))
-        connection = first
-        assertEquals("session-b", vm.hermesPendingSession("p1"))
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        vm.noteHermesResumeReported("p1")
+        assertNull(vm.hermesPendingSession("p1"))
         assertTrue(vm.hermesUnconfirmed("p1"))
     }
 
