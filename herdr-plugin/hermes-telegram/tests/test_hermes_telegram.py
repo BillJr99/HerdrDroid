@@ -1101,6 +1101,75 @@ class RecoveryCleanupTests(Harness):
         self.assertFalse(app.needs_resync)
 
 
+class WorkerFailureTests(Harness):
+    def gap(self, latest=50):
+        return {"type": "session.replay_gap", "session_id": SID, "payload": {"replay_epoch": "e1", "latest_seq": latest}}
+
+    def wait_for(self, pred, n=400):
+        for _ in range(n):
+            if pred():
+                return True
+            threading.Event().wait(0.01)
+        return False
+
+    def setUp(self):
+        import logging
+        logging.getLogger("hermes_telegram").disabled = True  # the expected traceback stays out of the test log
+
+    def tearDown(self):
+        import logging
+        logging.getLogger("hermes_telegram").disabled = False
+
+    def test_decode_failure_releases_slot_and_retries_once(self):
+        app = self.attached()
+        original, fails = app._adopt, {"n": 0}
+
+        def adopt(snap):
+            if fails["n"] == 0:
+                fails["n"] += 1
+                raise ValueError("bad snapshot")
+            return original(snap)
+        app._adopt = adopt
+        app.on_event(self.gap())
+        self.assertTrue(self.wait_for(lambda: app.resync is None and not app.needs_resync and fails["n"] == 1))
+        self.assertIn("(retrying the refresh once)", self.lines)
+        self.assertFalse(app.recovering)
+
+    def test_repeated_failure_pauses_then_a_later_gap_still_refreshes(self):
+        app = self.attached()
+        original = app._adopt
+        app._adopt = lambda snap: (_ for _ in ()).throw(ValueError("bad snapshot"))
+        app.on_event(self.gap())
+        self.assertTrue(self.wait_for(lambda: app.resync is None and any("failed again" in l for l in self.lines)))
+        self.assertTrue(app.needs_resync)
+        self.assertFalse(app.recovering)
+        self.assertEqual(app.deny(None), "none")  # paused
+        app._adopt = original
+        n = self.conn.methods().count("session.resume")
+        app.on_event(self.gap(latest=60))  # the slot was released: a later gap refreshes again
+        self.assertTrue(self.wait_for(lambda: self.conn.methods().count("session.resume") > n
+                                      and app.resync is None and not app.needs_resync))
+
+    def test_failure_of_an_old_worker_never_touches_a_newer_slot(self):
+        app = self.attached()
+        newer = {"conn": app.conn, "sid": SID, "again": False}
+        release = threading.Event()
+        original = app._adopt
+
+        def adopt(snap):
+            release.wait(5)
+            with app.lock:
+                app.resync = newer  # a newer worker took the slot meanwhile
+            raise ValueError("bad snapshot")
+        app._adopt = adopt
+        app.on_event(self.gap())
+        release.set()
+        self.assertTrue(self.wait_for(lambda: app.resync is newer))
+        threading.Event().wait(0.1)
+        self.assertIs(app.resync, newer)
+        app._adopt = original
+
+
 class WsUrlTests(unittest.TestCase):
     def test_loopback_only(self):
         for ok in ("ws://127.0.0.1:1/x", "ws://localhost:2/", "ws://[::1]:3/a"):

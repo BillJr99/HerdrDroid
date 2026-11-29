@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import queue
 import re
@@ -787,10 +788,15 @@ class App:
             return
         # No worker for this attachment (none at all, or an older session's worker still retiring):
         # this attachment gets its own; the older one notices it is no longer current and exits.
+        self._start_resync(conn, sid, retries=1)
+
+    def _start_resync(self, conn, sid, retries):
+        """Lock held: start this attachment's replay-gap worker. ``retries``: how many fresh
+        resubscribes it may schedule if it dies of an unexpected error."""
         state = {"conn": conn, "sid": sid, "again": False}
         self.resync = state
 
-        def resync():
+        def loop():
             while True:
                 with self.lock:
                     if self.resync is not state:
@@ -807,6 +813,26 @@ class App:
                         # Checked and cleared in one acquisition: a gap after this starts a new worker.
                         self.resync = None
                         return
+
+        def resync():
+            try:
+                loop()
+            except Exception:  # an unexpected decode or replay failure must never strand the slot
+                logging.getLogger(__name__).exception("replay-gap refresh failed")
+                with self.lock:
+                    if self.resync is not state:
+                        return  # a newer worker owns the slot now
+                    self.resync = None
+                    if self.recovering and self.pending_sid == sid:
+                        self.recovering, self.pending_sid, self.buffer = False, None, []
+                    if self.conn is not conn or self.session_id != sid:
+                        return
+                    self._invalidate("the refresh failed")
+                    if retries > 0 and conn.alive:
+                        self.out("(retrying the refresh once)")
+                        self._start_resync(conn, sid, retries - 1)
+                    else:
+                        self.out("(the refresh failed again; /pending retries it)")
         threading.Thread(target=resync, name="replay-gap-resync", daemon=True).start()
 
     def _display_only(self, params):

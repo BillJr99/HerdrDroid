@@ -86,7 +86,9 @@ prompt of that kind.
   same recovery is still current, so a newer session is never cleared or paused. A newer gap that
   arrives during a refresh triggers one more refresh. The refresh worker belongs to one
   attachment, and it checks for a pending gap and stops in a single step, so a gap that arrives as
-  it finishes is never lost.
+  it finishes is never lost. If the worker hits an unexpected error, it releases its slot under the
+  same lock (only if the slot is still its own) and logs the error once. Prompt actions pause and it
+  retries the resubscribe once. After that, `/pending` or the next gap refreshes again.
 - **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when the label could
   have been altered by Hermes's display projection (`_redact_approval_command`): a secret mask, a
   `head...tail` mask, an escaped hidden character, or a `⟨…⟩` whitespace or blank-line marker. In
