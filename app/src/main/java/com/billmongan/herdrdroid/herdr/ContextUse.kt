@@ -4,8 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** How much of an agent session's context window is in use, read from the server (2.2.12). */
-data class ContextReading(val percent: Double, val at: Long)
+/**
+ * How much of an agent session's context window is in use, read from the server (2.2.12). [window] is the real
+ * size in tokens that the report looked up for that session, or null when the report did not give one.
+ */
+data class ContextReading(val percent: Double, val at: Long, val window: Long? = null)
 
 /** Where the percent falls against the handoff (70) and reset (85) thresholds. */
 enum class ContextBand { OK, HANDOFF, RESET }
@@ -41,9 +44,26 @@ internal fun parseContextUse(text: String, now: Long): Map<String, ContextReadin
             val label = (row.opt("pane") as? String)?.takeIf { it.isNotBlank() } ?: continue
             val pct = (row.opt("pct") as? Number)?.toDouble() ?: continue
             if (!pct.isFinite() || pct < 0.0 || pct > 100.0) continue
-            put(label, ContextReading(pct, now))
+            put(label, ContextReading(pct, now, parseContextWindow(row.opt("window"))))
         }
     }
+}
+
+/** A window in tokens: a positive whole number from the report, else null (never a guessed size). */
+internal fun parseContextWindow(value: Any?): Long? {
+    val n = (value as? Number)?.toDouble() ?: return null
+    return if (n.isFinite() && n >= 1.0 && n <= 1e9) Math.round(n) else null
+}
+
+/** "1M", "1.5M", "202K", "128K": a short name for a window size in tokens. */
+internal fun contextWindowText(window: Long): String = when {
+    window >= 1_000_000L -> {
+        val m = window / 1_000_000.0
+        val text = if (Math.abs(m - Math.round(m)) < 0.005) "${Math.round(m)}" else String.format(java.util.Locale.US, "%.2f", m).trimEnd('0').trimEnd('.')
+        text + "M"
+    }
+    window >= 1_000L -> "${Math.round(window / 1_000.0)}K"
+    else -> "$window"
 }
 
 internal fun contextBand(percent: Double): ContextBand = when {
@@ -57,13 +77,14 @@ internal fun contextSweep(percent: Double): Float = (percent.coerceIn(0.0, 100.0
 
 internal fun contextLabel(percent: Double): String = "context ${Math.round(percent)}%"
 
-internal fun contextDescription(percent: Double): String {
+internal fun contextDescription(percent: Double, window: Long? = null): String {
     val note = when (contextBand(percent)) {
         ContextBand.OK -> ""
         ContextBand.HANDOFF -> ", time to write a handoff"
         ContextBand.RESET -> ", close to full"
     }
-    return "Context window ${Math.round(percent)} percent in use$note"
+    val of = if (window != null) " of ${contextWindowText(window)}" else ""
+    return "Context window ${Math.round(percent)} percent$of in use$note"
 }
 
 /** A reading is shown only while it is recent; an old one reads as unknown. */
