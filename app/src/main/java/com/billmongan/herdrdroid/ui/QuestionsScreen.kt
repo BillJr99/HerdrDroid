@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +51,8 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.HermesPromptActivity
+import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import kotlinx.coroutines.delay
 
@@ -139,8 +140,21 @@ fun QuestionsScreen(vm: AppViewModel) {
                 feed.poke()
             },
             onType = { e, p, c -> typing = TypedAnswer(e, p, c) },
-            gateway = vm.hermesGatewayPrompts, gatewaySending = vm.hermesGatewayAnswering != null,
+            gateway = vm.additionalGatewayPrompts, gatewaySending = vm.hermesGatewayAnswering != null,
             onGateway = { g, choice, answer, confirmed -> vm.answerHermesGatewayPrompt(g, choice, answer, confirmed) },
+            hermes = vm.hermesPromptCards,
+            hermesActivity = vm.hermesPromptActivity,
+            hermesCard = { card ->
+                // Answers go only through the app's chat attached to this conversation (bridge check, mark tokens, confirms).
+                val chat = card.native?.let { vm.existingHermesChat() }?.takeIf { it.externalSession?.id == card.session.id }
+                HermesQuestionCard(
+                    card.takeIf { chat != null } ?: card.copy(native = null), now,
+                    status = card.native?.let { p -> chat?.nativePromptStatus(p.target) },
+                    actionsAvailable = chat?.nativePromptActionsAvailable == true,
+                    onShow = { vm.loadHermesPrompt(card) },
+                    onOpen = { vm.openHermesConversation(card.session) },
+                ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } }
+            },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -215,16 +229,21 @@ internal fun QuestionsList(
     gateway: List<com.billmongan.herdrdroid.hermes.GatewayPrompt> = emptyList(),
     gatewaySending: Boolean = false,
     onGateway: (com.billmongan.herdrdroid.hermes.GatewayPrompt, String, String?, String?) -> Unit = { _, _, _, _ -> },
+    /** 2.2.12: Hermes messaging prompts on the open server, each drawn by [hermesCard]. */
+    hermes: List<HermesPromptCard> = emptyList(),
+    hermesActivity: List<HermesPromptActivity> = emptyList(),
+    hermesCard: @Composable (HermesPromptCard) -> Unit = {},
 ) {
-    if (entries.isEmpty() && gateway.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No open questions", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
+            if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (gateway.isNotEmpty()) {
-            item(key = "h:hermes-gateway") {
+            if (hermes.isEmpty()) item(key = "h:hermes-gateway") {
                 Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
@@ -234,6 +253,14 @@ internal fun QuestionsList(
                 }
             }
         }
+        if (hermes.isNotEmpty()) {
+            item(key = "hermes-header") {
+                Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            }
+            items(hermes, key = { "hermes:" + it.id }) { hermesCard(it) }
+        }
+        if (hermesActivity.isNotEmpty()) item(key = "hermes-activity") { HermesPromptActivityList(hermesActivity, now) }
         val groups = entries.groupBy { it.source.serverId }
         for ((serverId, rows) in groups) {
             item(key = "h:$serverId") {

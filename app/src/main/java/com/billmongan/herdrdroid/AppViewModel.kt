@@ -42,6 +42,19 @@ import com.billmongan.herdrdroid.hermes.HermesGateway
 import com.billmongan.herdrdroid.hermes.HermesGatewayPromptObserver
 import com.billmongan.herdrdroid.hermes.answerGatewayPromptFromCard
 import com.billmongan.herdrdroid.hermes.HermesLiveState
+import com.billmongan.herdrdroid.hermes.HermesNativePrompt
+import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
+import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
+import com.billmongan.herdrdroid.hermes.readOnly
+import com.billmongan.herdrdroid.questions.GatewayPrompt
+import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
+import com.billmongan.herdrdroid.questions.HermesPromptActivity
+import com.billmongan.herdrdroid.questions.HermesPromptCard
+import com.billmongan.herdrdroid.questions.HermesPromptOpenTokens
+import com.billmongan.herdrdroid.questions.HermesQuestionWatch
+import com.billmongan.herdrdroid.questions.hermesPromptAlerts
+import com.billmongan.herdrdroid.questions.mergeHermesPromptCards
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.NotifyAction
@@ -1337,6 +1350,7 @@ class AppViewModel internal constructor(
         startBackgroundChecks()
         autoOpen()
         pendingNotification?.let { (s, p) -> pendingNotification = null; openFromNotification(s, p) }
+        resumePendingHermesPrompt()
     }
 
     private var pendingNotification: Pair<String, String>? = null
@@ -1548,6 +1562,15 @@ class AppViewModel internal constructor(
         stopHermesGatewayObserver()
         hermesGatewayAnswerAttempt = null
         hermesGatewayAnswering = null
+        hermesLiveStates = emptyList()
+        stopHermesPromptWatch()
+        hermesFeedPrompts = emptyList()
+        hermesFeedRetryAt = 0L
+        hermesFeedFailures = 0
+        hermesPromptCards = emptyList()
+        hermesPromptActivity = emptyList()
+        pendingHermesOpen = null
+        clearHermesPromptNotifications()
         rawWorkPanes = emptyList()
         workCounts = emptyMap()
         busyCounts = emptyMap()
@@ -1653,6 +1676,8 @@ class AppViewModel internal constructor(
         backgroundAt = 0L
         agentMessagingForeground = true
         updateAgentMessagingSession()
+        alertHermesPrompts()
+        resumePendingHermesPrompt()
     }
 
     internal fun onHandsFreeEnded() {
@@ -1666,6 +1691,7 @@ class AppViewModel internal constructor(
             writeGate.revokeAll()
             locked = true
             stopHermesGatewayObserver()
+            stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
         }
@@ -1689,10 +1715,17 @@ class AppViewModel internal constructor(
         fleet?.watch(watchable())
         // Close a WebSocket connection right away: holding it open would keep that server awake.
         if (current?.overWebSocket == true) {
+            stopHermesPromptWatch()
             hermes?.close()
             hermes = null
+            hermesFeedPrompts = emptyList()
+            hermesPromptCards = emptyList()
+            clearHermesPromptNotifications()
             ssh?.reset()
             linkLost(null, "background")
+        } else {
+            if (!watching) stopHermesPromptWatch()
+            alertHermesPrompts()
         }
     }
 
@@ -4609,11 +4642,13 @@ class AppViewModel internal constructor(
             while (isActive) {
                 val before = hermesState
                 refreshHermesGatewayPrompts()
-                if (!isActive) return@launch
+                readHermesPrompts()
+                if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
+                val states = hermesLiveStates
                 val next = hermesState
                 if (next != before) {
                     com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "conversations: " +
-                        (hermesLiveStates.joinToString { it.status }.ifBlank { "gateway not answering" }) + " -> ${next ?: "pane status"}")
+                        states.joinToString { it.status }.ifBlank { "gateway not answering" } + " -> ${next ?: "pane status"}")
                 }
                 delay(15_000)
             }
@@ -4628,6 +4663,12 @@ class AppViewModel internal constructor(
      */
     internal var hermesGatewayPrompts by mutableStateOf<List<com.billmongan.herdrdroid.hermes.GatewayPrompt>>(emptyList())
         private set
+    internal val additionalGatewayPrompts: List<com.billmongan.herdrdroid.hermes.GatewayPrompt>
+        get() = hermesGatewayPrompts.filter { prompt ->
+            prompt.sessionId != hermes?.externalPromptSnapshotSession?.id && hermesPromptCards.none {
+                it.key.sessionId == prompt.sessionId && it.key.promptId == prompt.promptId
+            }
+        }
     /** The prompt id whose answer is on its way, so its card can't be tapped twice. */
     internal var hermesGatewayAnswering by mutableStateOf<String?>(null)
         private set
@@ -4712,13 +4753,230 @@ class AppViewModel internal constructor(
     }
 
     /** The native Hermes chat for this server, made and connected on first use. */
-    fun hermesChat(): HermesChat? {
+    internal fun existingHermesChat(): HermesChat? = hermes
+
+    fun hermesChat(externalFirst: Boolean = false): HermesChat? {
         hermes?.let { return it }
         val s = ssh ?: return null
-        return HermesChat(s, viewModelScope).also {
-            hermes = it
-            it.start()
+        return HermesChat(s, viewModelScope, externalFirst || pendingHermesOpen != null).also { chat ->
+            hermes = chat
+            // 2.2.12: the attached conversation's prompts reach the Questions view, the alerts and the activity list.
+            chat.onNativePromptActivity = { if (hermes === chat) refreshHermesPromptCards() }
+            chat.onNativePromptAnswered = { prompt, action -> if (hermes === chat) recordHermesPromptAnswer(chat, prompt, action) }
+            chat.start()
         }
+    }
+
+    // ---- Hermes messaging prompts from any screen (2.2.12) --------------------------------------
+
+    /** Waiting Hermes messaging prompts (Telegram approvals and questions) on the open server. */
+    internal var hermesPromptCards by mutableStateOf<List<HermesPromptCard>>(emptyList())
+        private set
+    /** Hermes prompts answered from this phone, newest first. The response text is never kept. */
+    internal var hermesPromptActivity by mutableStateOf<List<HermesPromptActivity>>(emptyList())
+        private set
+    /** A conversation for the Hermes pane's live chat to open, taken by that screen. */
+    internal var pendingHermesOpen by mutableStateOf<HermesSession?>(null)
+    private var hermesQuestionWatch: HermesQuestionWatch? = null
+    private var hermesFeedPrompts = emptyList<GatewayPrompt>()
+    private val hermesPromptAlerted = linkedMapOf<String, String>()
+    private val hermesPromptOpenTokens = HermesPromptOpenTokens()
+    private var pendingHermesPromptOpenKey: String? = null
+    private var openingHermesPrompt: Job? = null
+    private var hermesFeedRetryAt = 0L
+    private var hermesFeedFailures = 0
+    private var hermesPromptLoadingNotice: String? = null
+
+    /**
+     * Reads the summaries of every waiting messaging prompt except the attached conversation's, on a
+     * read-only gateway socket of its own. Only on a server with a Hermes pane, and only while the
+     * app is in front or alerts are on. A failed read keeps the last list and waits longer each time.
+     */
+    internal suspend fun readHermesPrompts() {
+        val s = ssh
+        if (hermesPaneId() == null || s == null || herdr == null) {
+            stopHermesPromptWatch()
+            hermesFeedPrompts = emptyList()
+            hermesLiveStates = emptyList()
+            refreshHermesPromptCards()
+            return
+        }
+        if (locked || (!foreground && (!watching || current?.overWebSocket == true))) {
+            stopHermesPromptWatch()
+            return
+        }
+        if (System.currentTimeMillis() < hermesFeedRetryAt) return
+        val watch = hermesPromptWatch(s)
+        val read = watch.readState(setOfNotNull(hermes?.externalPromptSnapshotSession?.id))
+        if (hermesQuestionWatch !== watch || ssh !== s) return
+        if (read == null) {
+            hermesLiveStates = emptyList()
+            hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
+            hermesFeedRetryAt = System.currentTimeMillis() + 30_000L * hermesFeedFailures
+            return
+        }
+        hermesFeedFailures = 0
+        hermesFeedRetryAt = 0L
+        hermesFeedPrompts = read.prompts
+        hermesLiveStates = if (foreground) read.states else emptyList()
+        refreshHermesPromptCards()
+    }
+
+    private fun hermesPromptWatch(link: HerdrSsh): HermesQuestionWatch =
+        hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway.observer(link)).also { hermesQuestionWatch = it }
+
+    private fun stopHermesPromptWatch() {
+        hermesQuestionWatch?.close()
+        hermesQuestionWatch = null
+    }
+
+    private fun clearHermesPromptNotifications() {
+        hermesPromptAlerted.values.forEach { Notify.clearHermesPrompt(getApplication<Application>(), it) }
+        hermesPromptAlerted.clear()
+    }
+
+    private fun refreshHermesPromptCards() {
+        val serverId = current?.id
+        if (serverId == null) {
+            hermesPromptCards = emptyList()
+            alertHermesPrompts()
+            return
+        }
+        val chat = hermes
+        val snapshot = chat?.externalPromptSnapshotSession
+        if (snapshot != null) {
+            hermesFeedPrompts = hermesFeedPrompts.filterNot { it.key.sessionId == snapshot.id }
+            if (notice == hermesPromptLoadingNotice) notice = null
+            hermesPromptLoadingNotice = null
+        }
+        hermesPromptCards = mergeHermesPromptCards(serverId, hermesFeedPrompts, snapshot,
+            chat?.externalPrompts.orEmpty(), hermesPromptCards, System.currentTimeMillis())
+        alertHermesPrompts()
+    }
+
+    /** One alert per waiting prompt, with no answer buttons: tapping it opens the conversation's prompt in the app. */
+    private fun alertHermesPrompts() {
+        val app = getApplication<Application>()
+        val pane = hermesPaneId()
+        val plan = hermesPromptAlerts(hermesPromptAlerted.keys, hermesPromptCards) { card ->
+            val shown = foreground && (screen == Screen.Questions ||
+                (card.native != null && pane != null && (screen as? Screen.Agent)?.paneId == pane))
+            watching && !shown
+        }
+        plan.gone.forEach { cardId ->
+            hermesPromptAlerted.remove(cardId)?.let { openKey ->
+                hermesPromptOpenTokens.forget(openKey)
+                Notify.clearHermesPrompt(app, openKey)
+            }
+        }
+        if (current == null) return
+        for (card in plan.added) {
+            val openKey = hermesPromptOpenTokens.issue(card)
+            if (Notify.hermesPrompt(app, openKey, card.summary)) hermesPromptAlerted[card.id] = openKey
+            else hermesPromptOpenTokens.forget(openKey)
+        }
+    }
+
+    private fun recordHermesPromptAnswer(chat: HermesChat, prompt: HermesNativePrompt, action: String) {
+        val source = hermesPromptCards.firstOrNull {
+            it.key.sessionId == prompt.target.sessionId && it.key.promptId == prompt.target.promptId
+        }?.sourceLabel ?: chat.externalSession?.takeIf { it.id == prompt.target.sessionId }?.let { hermesSessionSourceLabel(it.source) }
+            ?: "Hermes"
+        val row = HermesPromptActivity(System.currentTimeMillis(), source, prompt.kind == HermesNativePromptKind.APPROVAL, action)
+        hermesPromptActivity = (listOf(row) + hermesPromptActivity).take(HERMES_PROMPT_ACTIVITY_MAX)
+        com.billmongan.herdrdroid.diag.DiagLog.log("hermes", row.text)
+    }
+
+    private fun hermesPaneId(): String? = panes.firstOrNull { it.agent?.lowercase() == "hermes" && !it.isProbe }?.id
+
+    /**
+     * Attaches the app's Hermes chat to [card]'s conversation, so the Questions view shows the whole
+     * prompt with the chat's own answer controls (the bridge check, mark tokens and confirm dialogs).
+     */
+    internal fun loadHermesPrompt(card: HermesPromptCard) {
+        if (card.serverId != current?.id || !card.session.readOnly()) return
+        val chat = hermesChat(externalFirst = true)
+        val loading = if (chat == null) "Hermes is offline. Reconnect to load this question."
+            else chat.showExternalQuestion(card.session)
+        if (loading != null) {
+            hermesPromptLoadingNotice = loading
+            notice = loading
+        }
+    }
+
+    /** Shows [session] in the Hermes pane's live chat, or in the Questions view when no Hermes pane is open here. */
+    internal fun openHermesConversation(session: HermesSession) {
+        // Only a messaging conversation: a local one would be resumed as this phone's own chat.
+        if (!session.readOnly()) return
+        val pane = hermesPaneId()
+        if (pane == null) {
+            hermesChat(externalFirst = true)?.let { if (it.externalSession?.id != session.id) it.open(session) }
+            drawerOpen = false
+            screen = Screen.Questions
+            return
+        }
+        pendingHermesOpen = session
+        drawerOpen = false
+        openPane(pane, "hermes-prompt")
+    }
+
+    private fun resumePendingHermesPrompt() {
+        if (locked || !foreground) return
+        pendingHermesPromptOpenKey?.let {
+            pendingHermesPromptOpenKey = null
+            openHermesPromptFromNotification(it)
+        }
+    }
+
+    /** Resolve only a privately issued, one-use route and reread its exact pending prompt. */
+    fun openHermesPromptFromNotification(openKey: String) {
+        if (locked || !foreground) {
+            if (hermesPromptOpenTokens.recognized(openKey)) pendingHermesPromptOpenKey = openKey
+            return
+        }
+        openingHermesPrompt?.cancel()
+        val target = hermesPromptOpenTokens.take(openKey)
+        if (target == null) {
+            showUnavailableHermesPrompt()
+            return
+        }
+        openingHermesPrompt = viewModelScope.launch {
+            if (target.serverId != current?.id) {
+                switchTo(target.serverId, null)
+                connectJob?.join()
+            }
+            if (current?.id != target.serverId) {
+                showUnavailableHermesPrompt()
+                return@launch
+            }
+            val visit = screen
+            val connected = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                while (link != Link.CONNECTED && current?.id == target.serverId && screen == visit) delay(100)
+                ssh?.takeIf { link == Link.CONNECTED && current?.id == target.serverId }
+            }
+            fun stillHere() = foreground && !locked && screen == visit && current?.id == target.serverId
+            if (!stillHere()) return@launch
+            if (connected == null) {
+                showUnavailableHermesPrompt()
+                return@launch
+            }
+            val identity = connected.connectionIdentity
+            val watch = hermesPromptWatch(connected)
+            val currentPrompt = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                watch.contains(target.session, target.key)
+            } == true
+            if (!stillHere()) return@launch
+            if (currentPrompt && identity != null && connected.connectionIdentity === identity &&
+                ssh === connected && hermesQuestionWatch === watch && link == Link.CONNECTED) {
+                openHermesConversation(target.session)
+            } else showUnavailableHermesPrompt()
+        }
+    }
+
+    private fun showUnavailableHermesPrompt() {
+        drawerOpen = false
+        screen = Screen.Questions
+        notice = "That Hermes question is no longer available. Refresh Questions to see what is waiting."
     }
 
     fun pane(id: String): Pane? = panes.firstOrNull { it.id == id }
@@ -7006,8 +7264,7 @@ class AppViewModel internal constructor(
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
         visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        // 2.2.12: and each prompt a Hermes messaging conversation waits on (on no pane's screen).
-        hermesGatewayPrompts.size
+        hermesPromptCards.size + additionalGatewayPrompts.size
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
@@ -8454,6 +8711,7 @@ class AppViewModel internal constructor(
             watchJob?.cancel()
             WatchService.stop(getApplication())
         }
+        alertHermesPrompts()
     }
 
     fun changeWatchOthers(on: Boolean) {
@@ -11294,6 +11552,8 @@ class AppViewModel internal constructor(
         fleet?.stop()
         fleet = null
         stopHermesGatewayObserver()
+        stopHermesPromptWatch()
+        clearHermesPromptNotifications()
         hermes?.close()
         updates.release()
         if (com.billmongan.herdrdroid.diag.NetworkWatch.listener === networkListener) com.billmongan.herdrdroid.diag.NetworkWatch.listener = null
