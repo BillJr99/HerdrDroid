@@ -111,12 +111,15 @@ class BoardEndpoint2212Test {
         val fields = JSONObject().put("title", text)
 
         val created = endpoint.create(fields, "offline-identity")
-        endpoint.update(created.id, created.rev!!, fields, "update-identity")
-        endpoint.note(created.id, text, "note-identity")
+        endpoint.update(created.id, created.rev!!, fields, "update-identity", "sample-card")
+        endpoint.note(created.id, text, "note-identity", "sample-card")
 
         assertEquals(listOf(BoardCommand.Create, BoardCommand.Update, BoardCommand.Note), requests.map { it.first })
         assertEquals(text, requests[0].second.getString("title"))
         assertEquals("offline-identity", requests[0].second.getString("client_id"))
+        assertFalse(requests[0].second.has("incarnation"))
+        assertEquals("sample-card", requests[1].second.getString("incarnation"))
+        assertEquals("sample-card", requests[2].second.getString("incarnation"))
         assertEquals(nextRevision, requests[1].second.getString("base_rev"))
         assertEquals(text, requests[1].second.getJSONObject("set").getString("title"))
         assertEquals("update-identity", requests[1].second.getString("mutation_id"))
@@ -206,7 +209,7 @@ class BoardEndpoint2212Test {
         store.connected("one", endpoint.info())
         val cached = BoardCard(card("original", "Saved board", "doing"))
         store.snapshot("one", BoardSnapshot(revision, listOf(cached)))
-        val edit = store.queueNote("one", cached.id, "Offline note")
+        val edit = store.queueNote("one", cached, "Offline note")
         val operations = listOf<suspend () -> Unit>(
             { store.snapshot("one", endpoint.snapshot()) },
             { store.changes("one", endpoint.changes(revision)) },
