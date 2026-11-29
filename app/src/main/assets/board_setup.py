@@ -19,6 +19,7 @@ FILES = ("board.py", "herdr-plugin.toml", "README.md")
 LIMIT = 2_000_000
 SETUP_NONCE_FILE = ".board-setup-nonce"
 STATE_MARKER = "board-state.json"
+ARCHIVE_FOLDER = "herdrdroid-setup-archive"
 
 
 class Refused(Exception):
@@ -58,11 +59,6 @@ def registered_root(entry):
     return root
 
 
-def absent(herdr):
-    if board_entry(herdr) is not None:
-        raise Refused("The Board plugin is already registered on this server.")
-
-
 def exists(path):
     try:
         path.lstat()
@@ -71,21 +67,26 @@ def exists(path):
     return True
 
 
-def check_config(herdr, archive=None):
-    # Invoke only after confirmation. Herdr can create the directory or seed legacy data.
+def reported_config(herdr):
+    # Invoke only after confirmation. Herdr can create its directories and seed legacy data.
     output = run(herdr, "plugin", "config-dir", PLUGIN_ID).strip()
     directory = Path(output)
     if not directory.is_absolute() or "\n" in output or directory.is_symlink():
         raise Refused("Herdr's Board configuration location could not be verified.")
+    return directory
+
+
+def check_config(directory, archive=None):
     if not exists(directory):
         return
     if directory.is_dir():
-        entries = {item.name for item in directory.iterdir()}
+        entries = {item.name for item in directory.iterdir() if item.name != ARCHIVE_FOLDER}
         if not entries:
             return
         marker = directory / STATE_MARKER
         if archive is not None and entries == {STATE_MARKER} and marker.is_file() and not marker.is_symlink():
-            expected = json.loads(marker.read_bytes()).get("store")
+            data = json.loads(marker.read_bytes())
+            expected = data.get("store") if isinstance(data, dict) else None
             try:
                 live = locate(archive)
             except (OSError, ValueError, TypeError, Refused, subprocess.SubprocessError):
@@ -95,7 +96,21 @@ def check_config(herdr, archive=None):
     raise Refused("Board configuration already exists. Review it on the server.")
 
 
-def archived_setup(parent, files):
+def archive_root(directory, create=False):
+    root = directory / ARCHIVE_FOLDER
+    marker = root / "layout"
+    if not exists(root):
+        if not create:
+            return root
+        root.mkdir(mode=0o700)
+        with marker.open("x", encoding="ascii") as stream:
+            stream.write("1\n")
+    if root.is_symlink() or not root.is_dir() or marker.is_symlink() or not marker.is_file() or marker.read_bytes() != b"1\n":
+        raise Refused("The Board setup archive could not be verified.")
+    return root
+
+
+def archived_setup(parent, scratch, files):
     receipt = parent / ".board-setup-retry"
     if not exists(receipt):
         return None, None
@@ -104,7 +119,6 @@ def archived_setup(parent, files):
     name = receipt.read_text().strip()
     if not re.fullmatch(r"[0-9a-f]{32}", name):
         raise Refused("The previous Board setup receipt could not be verified.")
-    scratch = parent / "setup-scratch"
     archive = scratch / name
     if scratch.is_symlink() or archive.is_symlink() or not archive.is_dir():
         raise Refused("The previous Board setup files could not be verified.")
@@ -173,12 +187,14 @@ def verify_ready(target):
     raise Refused("The board did not become ready. Existing Board data was preserved.")
 
 
-def rollback(herdr, target, owned, nonce, link_attempted, initialization_attempted):
+def rollback(herdr, target, owned, nonce, link_attempted, initialization_attempted, settings):
     notes = []
+    disabled = False
+    receipted = False
     if owned == target:
         try:
             if owned.is_symlink() or (owned / SETUP_NONCE_FILE).read_text() != nonce + "\n":
-                return "Setup could not verify ownership of the published files for rollback."
+                return "Setup could not verify ownership of the published files for rollback.", False
             if link_attempted:
                 registered = board_entry(herdr)
                 if registered_root(registered) == str(target):
@@ -188,23 +204,21 @@ def rollback(herdr, target, owned, nonce, link_attempted, initialization_attempt
                         verified = board_entry(herdr)
                         if registered_root(verified) == str(target):
                             run(herdr, "plugin", "disable", PLUGIN_ID)
-                            notes.append("Disabled the setup registration. Unlink it manually before retrying.")
+                            notes.append("Disabled the setup registration. A confirmed retry can re-enable it.")
                     remaining = board_entry(herdr)
                     if registered_root(remaining) == str(target):
-                        if remaining.get("enabled") is not False:
-                            return "Setup could not unlink or disable its registration. Review it on the server."
+                        disabled = remaining.get("enabled") is False
+                        if not disabled:
+                            return "Setup could not unlink or disable its registration. Review it on the server.", False
                     else:
                         notes.append("Removed the setup registration.")
-        except (OSError, ValueError, KeyError, TypeError, Refused, subprocess.SubprocessError):
-            return "Setup could not verify or roll back its registration. Review it on the server."
+        except Exception:
+            return "Setup could not verify or roll back its registration. Review it on the server.", False
     try:
-        scratch = target.parent / "setup-scratch"
-        if scratch.is_symlink():
-            raise Refused("The setup scratch folder is a symbolic link.")
-        scratch.mkdir(mode=0o700, exist_ok=True)
+        scratch = archive_root(settings, create=True)
         archive_name = uuid.uuid4().hex
         move_exclusive(owned, scratch / archive_name)
-        notes.append("Moved setup files to the server's setup scratch folder.")
+        notes.append("Moved setup files to the archive under Herdr's reported configuration folder.")
         if initialization_attempted:
             receipt = target.parent / ".board-setup-retry"
             pending = scratch / (archive_name + "-receipt")
@@ -212,10 +226,11 @@ def rollback(herdr, target, owned, nonce, link_attempted, initialization_attempt
                 output.write(archive_name + "\n")
             if not exists(receipt):
                 move_exclusive(pending, receipt)
+            receipted = True
             notes.append("A confirmed retry can resume any Board data created by this setup.")
-    except (OSError, Refused):
-        notes.append("Setup files could not be moved to scratch. Review them on the server.")
-    return " ".join(notes)
+    except Exception:
+        notes.append("Setup files could not be moved to the Herdr setup archive. Review them on the server.")
+    return " ".join(notes), disabled and receipted
 
 
 def install():
@@ -234,7 +249,9 @@ def install():
             raise Refused("Board setup needs Herdr 0.9.5 or later.")
         if sys.version_info < (3, 12) or not shutil.which("git"):
             raise Refused("Board setup needs Python 3.12 and Git.")
-        absent(herdr)
+        initial_entry = board_entry(herdr)
+        if initial_entry is not None and initial_entry["enabled"]:
+            raise Refused("The Board plugin is already registered on this server.")
 
         home = Path.home()
         target = home.resolve() / ".local/share/herdrdroid/plugins/board"
@@ -265,26 +282,39 @@ def install():
         if exists(target):
             raise Refused("The Board plugin folder already exists. Review it on the server.")
         step = "checking"
-        archive, saved_nonce = archived_setup(target.parent, files)
+        if initial_entry is not None and (registered_root(initial_entry) != str(target)
+                or not exists(target.parent / ".board-setup-retry")):
+            raise Refused("The Board plugin is already registered on this server.")
+        settings = reported_config(herdr)
+        scratch = archive_root(settings)
+        archive, saved_nonce = archived_setup(target.parent, scratch, files)
         if saved_nonce is not None:
             nonce = saved_nonce
-        check_config(herdr, archive)
+        if initial_entry is not None and (archive is None or registered_root(initial_entry) != str(target)):
+            raise Refused("The existing disabled Board registration does not belong to this setup.")
+        check_config(settings, archive)
         step = "uploading"
         owned = Path(tempfile.mkdtemp(prefix=".board-stage-", dir=target.parent))
         write_bundle(owned, files, nonce)
 
         step = "linking"
-        absent(herdr)
-        check_config(herdr, archive)
+        if board_entry(herdr) != initial_entry:
+            raise Refused("The Board registration changed during setup.")
+        if reported_config(herdr) != settings:
+            raise Refused("Herdr's Board configuration changed during setup.")
+        check_config(settings, archive)
         move_exclusive(owned, target)
         owned = target
         link_attempted = True
-        run(herdr, "plugin", "link", "--enabled", str(target))
+        initialization_attempted = True  # A concurrent Herdr startup can run the enabled hook.
+        if initial_entry is None:
+            run(herdr, "plugin", "link", "--enabled", str(target))
+        else:
+            run(herdr, "plugin", "enable", PLUGIN_ID)
         step = "initializing"
         registered = board_entry(herdr)
         if registered_root(registered) != str(target) or registered["enabled"] is not True:
             raise Refused("Herdr did not enable the Board plugin from the verified setup folder.")
-        initialization_attempted = True
         run(herdr, "plugin", "action", "invoke", "initialize", "--plugin", PLUGIN_ID)
         step = "verifying"
         verify_ready(target)
@@ -294,11 +324,13 @@ def install():
         if archive is not None:
             move_exclusive(target.parent / ".board-setup-retry", archive.parent / (uuid.uuid4().hex + "-completed"))
         return {"ok": True, "root": str(target)}
-    except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+    except Exception as error:
         reply = {"ok": False, "step": step, "reason": str(error) if isinstance(error, Refused)
                  else "The server did not complete this step."}
         if owned is not None:
-            reply["rollback"] = rollback(herdr, target, owned, nonce, link_attempted, initialization_attempted)
+            reply["rollback"], reply["retry_disabled"] = rollback(
+                herdr, target, owned, nonce, link_attempted, initialization_attempted, settings,
+            )
         return reply
     finally:
         if lock is not None:

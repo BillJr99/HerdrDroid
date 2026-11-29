@@ -83,7 +83,12 @@ class BoardInstallerTest(unittest.TestCase):
         if verb == ("plugin", "disable", setup.PLUGIN_ID):
             self.entry["enabled"] = False
             return ""
+        if verb == ("plugin", "enable", setup.PLUGIN_ID):
+            self.entry["enabled"] = True
+            return ""
         if args[-1] == "locate":
+            if self.fail_at == "unexpected-json":
+                return "[]"
             if self.fail_at == "verify":
                 raise subprocess.CalledProcessError(2, args)
             path = Path(args[-2]).parent
@@ -106,7 +111,7 @@ class BoardInstallerTest(unittest.TestCase):
         self.assertEqual([command[-1] for command in self.commands[-3:-1]], ["locate", "info"])
 
     def test_refuses_a_disabled_registration_before_resolving_settings(self):
-        self.registered[0] = [{"plugin_id": setup.PLUGIN_ID, "enabled": False}]
+        self.registered[0] = [{"plugin_id": setup.PLUGIN_ID, "enabled": False, "plugin_root": self.replacement}]
         self.assertIn("already registered", self.install()["reason"])
         self.assertFalse(self.settings.exists())
         self.assertFalse(self.target.exists())
@@ -154,9 +159,9 @@ class BoardInstallerTest(unittest.TestCase):
         with patch.object(setup, "write_bundle", side_effect=fail):
             reply = self.install()
         self.assertEqual(reply["step"], "uploading")
-        self.assertIn("scratch folder", reply["rollback"])
+        self.assertIn("reported configuration", reply["rollback"])
         self.assertFalse(self.target.exists())
-        staged = list((self.target.parent / "setup-scratch").glob("*/first-file"))
+        staged = list((self.settings / setup.ARCHIVE_FOLDER).glob("*/first-file"))
         self.assertEqual([p.read_text() for p in staged], ["incomplete"])
 
     def test_link_action_and_readiness_failures_unlink_and_permit_retry(self):
@@ -186,6 +191,11 @@ class BoardInstallerTest(unittest.TestCase):
         self.assertIn("Disabled the setup registration", reply["rollback"])
         self.assertFalse(self.entry["enabled"])
         self.assertFalse(self.target.exists())
+        self.assertTrue(reply["retry_disabled"])
+        self.fail_at = None
+        self.assertTrue(self.install()["ok"])
+        self.assertTrue(self.entry["enabled"])
+        self.assertIn(("herdr", "plugin", "enable", setup.PLUGIN_ID), self.commands)
 
     def test_confirmed_retry_can_resume_the_state_reserved_during_timed_out_setup(self):
         self.reserve_state = True
@@ -204,3 +214,11 @@ class BoardInstallerTest(unittest.TestCase):
         self.assertEqual(self.owned_state, nonce)
         self.assertEqual((self.target / setup.SETUP_NONCE_FILE).read_text(), nonce)
         self.assertFalse((self.target.parent / ".board-setup-retry").exists())
+
+    def test_unexpected_json_shape_also_rolls_back(self):
+        self.fail_at = "unexpected-json"
+        reply = self.install()
+        self.assertEqual(reply["step"], "verifying")
+        self.assertIsNone(self.entry)
+        self.assertFalse(self.target.exists())
+        self.assertIn("reported configuration", reply["rollback"])
