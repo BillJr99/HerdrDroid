@@ -1686,7 +1686,10 @@ class AppViewModel internal constructor(
             clearHermesPromptNotifications()
             ssh?.reset()
             linkLost(null, "background")
-        } else alertHermesPrompts()
+        } else {
+            if (!watching) stopHermesPromptWatch()
+            alertHermesPrompts()
+        }
     }
 
     private fun linkLost(e: Exception?, reason: String? = null) {
@@ -4293,7 +4296,7 @@ class AppViewModel internal constructor(
                     com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "conversations: " +
                         (states?.joinToString { it.status } ?: "gateway not answering") + " -> ${next ?: "pane status"}")
                 }
-                readHermesPrompts(hasHermes)
+                readHermesPrompts()
                 if (!isActive) return@launch
                 delay(15_000)
             }
@@ -4338,10 +4341,15 @@ class AppViewModel internal constructor(
      * read-only gateway socket of its own. Only on a server with a Hermes pane, and only while the
      * app is in front or alerts are on. A failed read keeps the last list and waits longer each time.
      */
-    private suspend fun readHermesPrompts(hasHermes: Boolean) {
+    internal suspend fun readHermesPrompts() {
         val s = ssh
-        if (!hasHermes || s == null || herdr == null || locked ||
-            (!foreground && (!watching || current?.overWebSocket == true))) {
+        if (hermesPaneId() == null || s == null || herdr == null) {
+            stopHermesPromptWatch()
+            hermesFeedPrompts = emptyList()
+            refreshHermesPromptCards()
+            return
+        }
+        if (locked || (!foreground && (!watching || current?.overWebSocket == true))) {
             stopHermesPromptWatch()
             return
         }
