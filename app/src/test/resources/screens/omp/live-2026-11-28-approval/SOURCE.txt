@@ -1,0 +1,3 @@
+2.2.12 (card hd2212-omp-ask-fix): Oh My Pi 19.1.1's tool approval box ("Allow tool: bash") from the hd2212
+agent lab (real omp in a herdr 0.9.5 pane, scripted fake model, 134x47): the styled viewport as herdr
+reads it and the recent (scrollback) read of the same moment, before anything was pressed.

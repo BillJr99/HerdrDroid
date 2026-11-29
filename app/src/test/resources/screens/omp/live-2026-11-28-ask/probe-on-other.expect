@@ -1,0 +1,4 @@
+blocked: false
+card: options
+heading: There is a file named 'sample' in /home/user/project/tools/ that conflicts with the required directory. To proceed with creating the directory, we need to remove this file. Please confirm that you want to delete this file.
+options: Yes, delete the file | No, keep the file | Other: type your own | Submit all answers | Cancel the questions (Esc)
