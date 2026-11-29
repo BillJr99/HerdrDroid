@@ -3487,7 +3487,9 @@ private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
  */
 private fun onlyPiFooter(rows: List<String>): Boolean {
     val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
-    return r.size in 2..5 && PI_FOOTER_FOLDER.matches(r[0]) && (PI_FOOTER_STATS.matches(r[1]) || PI_FOOTER_STATS_CUT.matches(r[1]))
+    return r.size in 2..5 && PI_FOOTER_FOLDER.matches(r[0]) &&
+        (PI_FOOTER_STATS.matches(r[1]) || PI_FOOTER_STATS_CUT.matches(r[1])) &&
+        r.drop(2).all { it.startsWith("widget: ") || it.startsWith("status: ") }
 }
 
 private var piTailDiag = ""

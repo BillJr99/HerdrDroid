@@ -632,7 +632,8 @@ class SuccessiveCardAnswerTest {
         val tabs = plain.indexOfFirst { it.startsWith("←") }
         val box = plain.indexOfFirst { it.startsWith("│") }
         // Recent reads that show the options but can't prove the dialog: its top gone by in the
-        // scrollback, or a row of the chat in between. The one that parses with options is the case.
+        // scrollback, or a row of the chat in between. Either a review card or an unproven
+        // read with options must defer to the live composer.
         val shapes = listOf(
             listOf("❯ a stray echoed message") + plain.dropWhile { !it.startsWith("❯ 1.") },
             listOf("❯ a stray echoed message") + plain.drop(box),
@@ -641,7 +642,8 @@ class SuccessiveCardAnswerTest {
         ).map { it.joinToString("\n") }
         val stale = checkNotNull(shapes.firstOrNull { r ->
             val p = detectPrompt(r, true, "claude")?.forCard()
-            p != null && p.choices.isNotEmpty() && !p.terminalReview && !com.billmongan.herdrdroid.herdr.questionRead(r, p, "claude", null, true).topped
+            p != null && (p.terminalReview ||
+                p.choices.isNotEmpty() && !com.billmongan.herdrdroid.herdr.questionRead(r, p, "claude", null, true).topped)
         }) { "no unproven recent shape" }
         recentResult = ExecResult(0, stale, "")
         repeat(com.billmongan.herdrdroid.herdr.FALLBACK_READS + 4) {
@@ -1648,15 +1650,16 @@ class SuccessiveCardAnswerTest {
         assertEquals(3, guardedVisibleReads)
 
         recentResult = ExecResult(0, card, "")
+        frame = card
         readSelectedPane()
-        assertEquals(3, guardedVisibleReads)
+        assertEquals(4, guardedVisibleReads)
         assertEquals(card, vm.paneText)
 
         status(Status.WORKING, scrollOffset = 1)
         recentResult = ExecResult(0, recent, "")
         frame = card
         readSelectedPane()
-        assertEquals(3, guardedVisibleReads)
+        assertEquals(4, guardedVisibleReads)
         assertEquals(recent, vm.paneText)
         assertTrue(sent.isEmpty())
     }
