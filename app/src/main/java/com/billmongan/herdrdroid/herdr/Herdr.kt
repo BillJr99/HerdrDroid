@@ -3412,6 +3412,32 @@ internal fun piLiveSelectHint(plain: String): Int {
 }
 
 /**
+ * pi 1.6.0's ExtensionSelectorComponent (2.2.12): a rule, its title text (for ctx.ui.confirm, the title,
+ * then the message: "Run this shell command? (…)" over the command, "…: rm needs your OK" over "Run
+ * this?" and the indented command), the options, the hint. The question is the title up to its first row
+ * that ends in "?" or ")", the rest (the command or path) its command block; rows keep pi's wrapping.
+ */
+internal fun piDialogQuestion(plain: String, p: Prompt): Prompt? {
+    val rows = plain.lines()
+    val hint = rows.indexOfLast { PI_SELECT_FOOTER.matches(it.trim()) }
+    if (hint < 0) return null
+    val first = p.choices.first().label
+    val opt = (hint - 1 downTo 0).firstOrNull { rows[it].trim().removePrefix("→").trim() == first } ?: return null
+    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_DIALOG_RULE.matches(rows[it]) } ?: return null
+    val title = rows.subList(top + 1, opt).map { it.removePrefix(" ").trimEnd() }.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
+    if (title.isEmpty()) return null
+    val end = title.indexOfFirst { it.endsWith("?") || it.endsWith(")") }.takeIf { it >= 0 } ?: (title.size - 1)
+    val heading = title.subList(0, end + 1).joinToString(" ") { it.trim() }
+    val rest = title.drop(end + 1).dropWhile { it.isBlank() }
+    val command = rest.takeIf { it.isNotEmpty() }?.let { r ->
+        val col = r.filter { it.isNotBlank() }.minOf { l -> l.indexOfFirst { !it.isWhitespace() } }
+        r.joinToString("\n") { if (it.isBlank()) "" else it.drop(col) }
+    }
+    val blocks = listOf(QBlock(QKind.HEADING, heading)) + listOfNotNull(command?.let { QBlock(QKind.COMMAND, it) })
+    return p.copy(question = listOfNotNull(heading, command).joinToString("\n"), parts = QuestionParts(emptyList(), blocks)).withSpanOf(p)
+}
+
+/**
  * Pi's native select footer must still be at the bottom (under it only its dialog's closing rule and
  * pi's own footer, [piLiveSelectHint]); a footer in old output is not a card. herdr calls pi working
  * while an extension's dialog waits (its integration goes blocked only on a "herdr:blocked" event, which
@@ -4452,6 +4478,12 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
+    // 2.2.12: pi's extension dialogs (the approval and rm gates' confirm, any select): the card's question
+    // is the dialog's whole title and message, not only the row above its options.
+    if (agent.equals("pi", true) && plain.lines().any { PI_SELECT_FOOTER.matches(it.trim()) }) {
+        val p = detectPlainPrompt(plain, blocked, agent, version)
+        if (p != null && p.choices.isNotEmpty() && !p.terminalReview) return piDialogQuestion(plain, p) ?: p
+    }
     // 2.2.8 (Bill: "OMP popped up another question it won't let me answer"): Oh My Pi's tool approval
     // box ("Allow tool: bash", "↑/↓ choose · ⏎ select · … · ⎋ deny · … · type to deny and steer") waits
     // for you whatever herdr reports (it runs the tool, so herdr may call it working, and the spinner
