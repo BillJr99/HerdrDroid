@@ -62,7 +62,8 @@ class HermesIdlePlaceholder2212Test {
         for (ext in listOf("txt", "ansi")) {
             val q = checkNotNull(detectPrompt(idle("pane-clarify-134.visible.$ext"), blocked = false, agent = "hermes")) { "clarify $ext" }
             assertEquals("Which color do you pick?", q.question)
-            assertEquals(3, q.choices.size)
+            assertEquals(listOf("1", "2", "3", "4"), q.choices.map { it.keys })
+            assertEquals("Other", q.choices.last().label)
             assertTrue(q.hermesClarify)
             val a = detectPrompt(idle("pane-approve-134.visible.$ext"), blocked = false, agent = "hermes")
             assertNotNull("approval $ext", a)
