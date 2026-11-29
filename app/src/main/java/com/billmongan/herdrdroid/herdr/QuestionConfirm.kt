@@ -742,6 +742,7 @@ internal val CLAUDE_SINGLE_CLIP_COUNT = Regex("""^↑ [1-9][0-9]* more lines?$""
 internal val CLAUDE_SCROLL_INDICATOR = Regex("""^(?:↑ [1-9][0-9]* more lines?(?:\s*·\s*↓ [1-9][0-9]* more lines?)?|↓ [1-9][0-9]* more lines?)$""")
 private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
 private val CLAUDE_CLIPPED_TYPE = Regex("""^  (\d{1,2})\. Type something\.$""")
+private val CLAUDE_CLIPPED_TYPE_FOCUSABLE = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Type something\.$""")
 private val CLAUDE_CLIPPED_CHAT_PLAIN = Regex("""^  (\d{1,2})\. Chat about this$""")
 private val CLAUDE_SINGLE_DESCRIPTION = Regex("""^ {5,}\S.*$""")
 
@@ -792,11 +793,11 @@ internal fun claudeGutteredVisibleAsk(text: String, styled: String? = null): Pro
 private fun claudeClippedSingleRows(frame: List<String>): List<String>? {
     val rows = frame.filter { it.isNotBlank() }.map { it.trimEnd() }
     if (rows.size < 5 || !CLAUDE_SINGLE_CLIP_COUNT.matches(rows.last().trim())) return null
-    val chat = CLAUDE_CLIPPED_CHAT_PLAIN.matchEntire(rows[rows.lastIndex - 1]) ?: return null
+    val chat = CLAUDE_CLIPPED_CHAT.matchEntire(rows[rows.lastIndex - 1]) ?: return null
     if (!CLAUDE_DIALOG_TOP_RULE.matches(rows[rows.lastIndex - 2])) return null
-    val typed = CLAUDE_CLIPPED_TYPE.matchEntire(rows[rows.lastIndex - 3]) ?: return null
-    val typeNumber = typed.groupValues[1].toInt()
-    if (typeNumber !in 3..5 || chat.groupValues[1].toInt() != typeNumber + 1) return null
+    val typed = CLAUDE_CLIPPED_TYPE_FOCUSABLE.matchEntire(rows[rows.lastIndex - 3]) ?: return null
+    val typeNumber = typed.groupValues[2].toInt()
+    if (typeNumber !in 3..5 || chat.groupValues[2].toInt() != typeNumber + 1) return null
     val body = rows.dropLast(4)
     val firstOption = body.indexOfFirst {
         !CLAUDE_SINGLE_DESCRIPTION.matches(it) && CLAUDE_CLIPPED_OPTION.matches(it)
@@ -815,6 +816,8 @@ private fun claudeClippedSingleRows(frame: List<String>): List<String>? {
     val numbers = options.map { it.groupValues[2].toInt() }
     val firstNumber = numbers.firstOrNull() ?: return null
     if (numbers != (firstNumber until typeNumber).toList()) return null
+    val totalFocus = options.count { it.groupValues[1].isNotEmpty() } +
+        listOf(typed, chat).count { it.groupValues[1].isNotEmpty() }
     if (firstNumber == 1) {
         // A wrapped question starts above the viewport (guttered on long text, un-guttered on short text).
         val hasGutter = leadingRows.any { it.startsWith("│ ") }
@@ -826,8 +829,8 @@ private fun claudeClippedSingleRows(frame: List<String>): List<String>? {
                     it.trimStart().firstOrNull()?.let { ch -> ch in "❯›>" } == true
             }
         }
-        if (badLeading || options.count { it.groupValues[1].isNotEmpty() } != 1) return null
-    } else if (firstNumber < 2 || leadingRows.any { !CLAUDE_SINGLE_DESCRIPTION.matches(it) }) return null
+        if (badLeading || totalFocus != 1) return null
+    } else if (firstNumber < 2 || leadingRows.any { !CLAUDE_SINGLE_DESCRIPTION.matches(it) } || totalFocus !in 0..1) return null
     val visibleQuestion = leadingRows.map { it.removePrefix("│ ") }
     val visibleOptions = body.drop(firstOption).map { row ->
         if (!CLAUDE_SINGLE_DESCRIPTION.matches(row) && CLAUDE_CLIPPED_OPTION.matches(row)) {
