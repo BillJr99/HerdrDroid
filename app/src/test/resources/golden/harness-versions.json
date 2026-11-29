@@ -8,7 +8,7 @@
     "hermes":   {"version": "0.23.3",  "cmd": "hermes --version",   "re": "Hermes Agent v([0-9]+(?:\\.[0-9]+)*)"},
     "opencode": {"version": "2.3.2",   "cmd": "opencode --version", "re": "opencode v([0-9]+(?:\\.[0-9]+)*)"},
     "grok":     {"version": "1.0.92",  "cmd": "grok --version",     "re": "grok ([0-9]+(?:\\.[0-9]+)*)"},
-    "kiro":     {"version": "3.6.2",   "cmd": "kiro-cli --version", "re": "kiro-cli ([0-9]+(?:\\.[0-9]+)*)"},
+    "kiro":     {"version": "3.7.1",   "cmd": "kiro-cli --version", "re": "kiro-cli ([0-9]+(?:\\.[0-9]+)*)"},
     "vibe":     {"version": "3.1.5",   "cmd": "vibe --version",     "re": "vibe ([0-9]+(?:\\.[0-9]+)*)"},
     "copilot":  {"version": "1.0.117", "cmd": "copilot --version",  "re": "Copilot CLI ([0-9]+(?:\\.[0-9]+)*)"},
     "agy":      {"version": "1.5.19",  "cmd": "agy --version",      "re": "^([0-9]+(?:\\.[0-9]+)*)"},
