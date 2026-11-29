@@ -497,7 +497,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     vm.answerCardKey(shownTarget, p, k, label)
                 },
                 onTypeAnswer = { answerDraft = CardAnswerDraft(shownTarget, p, null) },
-                onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c) },
+                // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
+                onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c,
+                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else "") },
                 // The terminal is always one tap away from a card, on every agent (1.4.2).
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
@@ -1982,7 +1984,7 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +
@@ -2296,6 +2298,13 @@ private fun FullMessage(text: String, size: Float, family: FontFamily, onQuote: 
         }
     }
 }
+
+/**
+ * Whether the card offers "Type a different answer", text not bound to any of its rows. Never for Oh My
+ * Pi's Ask (2.2.12, Codex's review): there text goes only into its Other row, which its own button opens.
+ */
+internal fun offersUnboundTypedAnswer(p: com.billmongan.herdrdroid.herdr.Prompt): Boolean =
+    !p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null && p.ompAsk == null && p.ompForm == null
 
 /** The keys a question-box choice sends, as its button says them: "sends ↓ ↓ Enter", "sends Esc". */
 internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Choice): String {
