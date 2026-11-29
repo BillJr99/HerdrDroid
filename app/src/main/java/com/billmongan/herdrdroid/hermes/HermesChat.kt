@@ -139,7 +139,14 @@ internal suspend fun hermesReadExternalSession(
     return JSONArray().apply { sorted.forEach { put(it.safe) } }
 }
 
-internal data class HermesLiveState(val sessionKey: String?, val status: String) {
+internal data class HermesLiveState(
+    val sessionKey: String?,
+    val status: String,
+    /** 2.2.12: the gateway's session id for the row ("id"), what session.resume takes. */
+    val id: String? = null,
+    /** 2.2.12: where the conversation came from ("telegram", "cli", "tui", ...), when the gateway says. */
+    val source: String? = null,
+) {
     companion object {
         fun fromResult(result: JSONObject): List<HermesLiveState> {
             val rows = result.optJSONArray("sessions") ?: return emptyList()
@@ -147,7 +154,9 @@ internal data class HermesLiveState(val sessionKey: String?, val status: String)
                 val row = rows.getJSONObject(index)
                 // Herdr reports the stored session ID, not the gateway runtime ID.
                 val key = (row.opt("session_key") as? String)?.takeIf { it.isNotBlank() }
-                HermesLiveState(key, row.optString("status"))
+                HermesLiveState(key, row.optString("status"),
+                    id = (row.opt("id") as? String)?.takeIf { it.isNotBlank() },
+                    source = (row.opt("source") as? String))
             }
         }
     }
@@ -317,6 +326,22 @@ class HermesChat internal constructor(
         val r = gw.request("session.active_list", JSONObject(), timeoutMs = 15_000)
         HermesLiveState.fromResult(r)
     }.getOrNull()
+
+    /**
+     * 2.2.12: the prompts Hermes's messaging conversations (Telegram and the like) wait on, read from
+     * [states] (session.active_list) as the herdr Telegram pane reads them (HermesGatewayPrompts.kt).
+     * Null when the gateway can't be asked.
+     */
+    internal suspend fun gatewayPrompts(states: List<HermesLiveState>, ownKey: String?): List<GatewayPrompt>? {
+        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return null
+        return runCatching { readGatewayPrompts(gw, states, ownKey) }.getOrNull()
+    }
+
+    /** 2.2.12: answers a messaging conversation's prompt from its card, through [answerGatewayPrompt]. */
+    internal suspend fun answerGateway(p: GatewayPrompt, choice: String, answer: String?, confirmed: String?): GatewayAnswer {
+        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return GatewayAnswer.FAILED
+        return answerGatewayPrompt(gw, p, choice, answer, confirmed)
+    }
 
     fun showPicker() {
         leaveExternal()
