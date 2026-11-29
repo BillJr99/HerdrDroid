@@ -16,7 +16,9 @@ object OmpAsk {
         /** Each question's chosen answer as the dialog shows it (a typed Other with its text); Submit is bound to these. */
         val answers: List<String?> = emptyList(),
         /** Where each chosen answer sits among its question's options (0-based), when the dialog shows it. */
-        val answerAt: List<Int?> = emptyList()) {
+        val answerAt: List<Int?> = emptyList(),
+        /** Which question holds the highlight (0-based), when one does. */
+        val openAt: Int? = null) {
         val hasAllQuestions: Boolean get() = total > 0 && questions.size == total && answered in 0..total
         val allAnswered: Boolean get() = hasAllQuestions && answered == total
         /**
@@ -31,7 +33,11 @@ object OmpAsk {
     data class Question(val number: Int, val text: String, val answered: Boolean, val options: List<String>,
         val chosen: String?, val expanded: Boolean, val cursor: Int?, val chosenAt: Int? = null)
 
-    data class Dialog(val lead: List<String>, val questions: List<Question>, val answered: Int, val total: Int, val onSubmit: Boolean)
+    data class Dialog(val lead: List<String>, val questions: List<Question>, val answered: Int, val total: Int, val onSubmit: Boolean,
+        /** 2.2.12: text under the questions ("Reason: ..."), shown on the card after them. */
+        val notes: List<String> = emptyList(),
+        /** 2.2.12: false for the html-form layout, whose questions carry no "Q1:" or "1." number. */
+        val numbered: Boolean = true)
 
     /**
      * The same answers in two reads (Grok's review: strictly). Each question's choice must sit at
@@ -56,7 +62,16 @@ object OmpAsk {
     /** A typed answer (or one the app can't place) is never submitted from the card. */
     const val TERMINAL_SUBMIT = "Submit these answers in the terminal: one of them is typed text, or can't be checked in full from here."
 
-    private val HEADER = Regex("""^\s*╭─+\s*Ask\s*·\s*(\d+)\s+of\s+(\d+)\s+answered\s*─*╮\s*$""")
+    /**
+     * 2.2.12: "Ask · N of M answered" over several questions; a single question's box is headed
+     * "Ask" alone (omp 19.1.1's html-form dialog), either with a "(30s)" countdown when it has a
+     * timeout. The finished tool's own box ("╭─── ? Ask ───") is history and never matches.
+     */
+    private val HEADER = Regex("""^\s*╭─+\s*Ask(?:\s*·\s*(\d+)\s+of\s+(\d+)\s+answered)?(?:\s*\(\d+s\))?\s*─*╮\s*$""")
+    /** 2.2.12, the html-form layout: an option row, its "❯" focus or two spaces, then "◉"/"○". */
+    private val FORM_OPTION = Regex("""^(❯ |  )([◉○])\s+(.+)$""")
+    /** 2.2.12, the html-form layout: a folded question at the margin, "✓" answered or "○" not yet. */
+    private val FORM_FOLDED = Regex("""^([✓○])\s+(.+)$""")
     private val QUESTION = Regex("""^([✓○]\s+)?(?:Q(\d+):|(\d+)\.)\s+(.+)$""")
     private val OPTION = Regex("""^(❯\s+)?([◉○])\s+(.+)$""")
     private val SUBMIT_ROW = Regex("""^(❯\s+)?Submit$""")
@@ -67,6 +82,12 @@ object OmpAsk {
     private fun clean(s: String) = s.replace(Regex("""\s{2,}"""), " ").trim()
 
     /**
+     * 2.2.12: the Other row with its field empty: its placeholder shows ("Other: type your own", drawn
+     * "Other:  type your own" with the field's cursor while focused). Text typed there goes in whole.
+     */
+    fun isEmptyOther(label: String): Boolean = clean(label).equals("Other: type your own", ignoreCase = true)
+
+    /**
      * The rows Oh My Pi and pi draw under a live dialog, by their exact shapes (Grok's review):
      * the dialog's own "⎋ <what it asks>" row; Oh My Pi's status row (a glyph, then " > " segments
      * with the "📁 <folder>" one, then the "▶───" gauge to the row's end); its "╰─" editor corner;
@@ -74,13 +95,14 @@ object OmpAsk {
      * under the box (a lone path, other text with a gauge in it) makes the box history.
      */
     private val DIALOG_ROW = Regex("""^⎋ \S.*$""")
-    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ ▶─[─0-9%K╎┃]*$""")
+    // 2.2.12: the gauge shows a decimal while the context is nearly empty ("▶─0.0%───").
+    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ ▶─[─0-9.%K╎┃]*$""")
     private val OMP_CORNER = Regex("""^╰─$""")
     // pi's token row, with its optional ↑/↓/R/CH stats first: "↑2.5M ↓94k R10M CH0.0% 36.4%/128k (auto) …".
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
     private val PI_FOLDER = Regex("""^~?/\S*$""")
 
-    private fun onlyStatusRows(rows: List<String>): Boolean {
+    internal fun onlyStatusRows(rows: List<String>): Boolean {
         val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
         return r.indices.all { i ->
             val t = r[i]
@@ -94,8 +116,9 @@ object OmpAsk {
         val top = lines.indexOfLast { HEADER.matches(it) }
         if (top < 0) return null
         val h = HEADER.matchEntire(lines[top])!!
-        val answeredCount = h.groupValues[1].toIntOrNull() ?: return null
-        val total = h.groupValues[2].toIntOrNull() ?: return null
+        val counted = h.groupValues[1].isNotEmpty()
+        val answeredCount = if (counted) h.groupValues[1].toIntOrNull() ?: return null else -1
+        val total = if (counted) h.groupValues[2].toIntOrNull() ?: return null else 1
         val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("╰") } ?: return null
         // Grok's review: only a live dialog, the bottom-most thing on screen: under it only blank
         // rows and the agent's own status rows. An old box above newer output is history.
@@ -105,6 +128,12 @@ object OmpAsk {
             if (!t.startsWith("│") || !t.endsWith("│") || t.length < 2) return null
             t.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd()
         }
+        return parseNumbered(rows, answeredCount, total) ?: parseForm(rows, answeredCount, total)
+    }
+
+    /** The dialog whose questions are numbered ("Q1:", "1."), as 2.2.7 and 2.2.8 read it. */
+    private fun parseNumbered(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+        if (answeredCount < 0) return null
         val lead = mutableListOf<String>()
         var para = StringBuilder()
         val questions = mutableListOf<Question>()
@@ -213,8 +242,126 @@ object OmpAsk {
         return Dialog(lead, questions, answeredCount, total, onSubmit)
     }
 
+    /**
+     * 2.2.12 (Bill: the omp Ask card showed only the last line of the question): omp 19.1.1's
+     * html-form dialog. A question is its legend at the margin, wrapped over as many rows as it
+     * takes, then its options ("❯ ◉ …" / "  ○ …", a wrapped option going on four columns in), the
+     * last one "Other: type your own" (drawn "Other:  type your own", with its empty field's cursor,
+     * while it has the focus). Another question is folded to "○ <question>" or "✓ <question>" over a
+     * row of its shortened options. Text at the margin after a blank row is a note ("Reason: …").
+     * "Submit" ends the box. Rows of any other shape (a checkbox list, a text field) are refused.
+     */
+    private fun parseForm(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+        // A numbered dialog the numbered reading refused is never read again without its numbers.
+        if (rows.any { !it.startsWith(" ") && QUESTION.matches(it.trim()) }) return null
+        val lead = mutableListOf<String>()
+        val notes = mutableListOf<String>()
+        val questions = mutableListOf<Question>()
+        val para = mutableListOf<String>()
+        var onSubmit = false
+        var submitSeen = false
+        // The open question being read.
+        var text: String? = null
+        var options = mutableListOf<String>(); var cursor: Int? = null; var chosen: String? = null; var chosenAt: Int? = null
+        var lastOption = false
+        // A folded question waiting for its row of shortened options.
+        var foldedText: StringBuilder? = null; var foldedDone = false
+        fun flushPara() {
+            if (para.isEmpty()) return
+            (if (questions.isEmpty() && text == null && foldedText == null) lead else notes) += clean(para.joinToString(" "))
+            para.clear()
+        }
+        fun closeOpen() {
+            val q = text ?: return
+            questions += Question(questions.size + 1, clean(q), chosen != null, options.map(::clean), chosen?.let(::clean), true, cursor, chosenAt)
+            text = null; options = mutableListOf(); cursor = null; chosen = null; chosenAt = null; lastOption = false
+        }
+        fun closeFolded(summary: List<String>) {
+            val q = foldedText ?: return
+            var pick: String? = null; var at: Int? = null
+            val opts = summary.map { p -> val c = p.removePrefix("✓").trim(); if (p.startsWith("✓")) { pick = c; at = summary.indexOf(p) }; c }
+            questions += Question(questions.size + 1, clean(q.toString()), foldedDone, opts.map(::clean), pick?.let(::clean), false, null, at)
+            foldedText = null
+        }
+        for (row in rows) {
+            val t = row.trim()
+            if (submitSeen) { if (t.isEmpty()) continue else return null }
+            if (t.isEmpty()) {
+                if (foldedText != null) closeFolded(emptyList())
+                if (text != null && options.isNotEmpty()) closeOpen()
+                flushPara()
+                lastOption = false
+                continue
+            }
+            val submit = SUBMIT_ROW.matchEntire(t)
+            if (submit != null && (row.startsWith("  ") || row.startsWith("❯ "))) {
+                if (foldedText != null) closeFolded(emptyList())
+                closeOpen(); flushPara()
+                submitSeen = true; onSubmit = submit.groupValues[1].isNotEmpty()
+                continue
+            }
+            val o = FORM_OPTION.matchEntire(row)
+            if (o != null) {
+                if (foldedText != null) return null
+                if (text == null) {
+                    if (para.isEmpty()) return null
+                    text = para.joinToString(" "); para.clear()
+                } else if (para.isNotEmpty()) return null
+                if (o.groupValues[1] == "❯ ") { if (cursor != null) return null; cursor = options.size }
+                if (o.groupValues[2] == "◉") { chosen = o.groupValues[3]; chosenAt = options.size }
+                options += o.groupValues[3]
+                lastOption = true
+                continue
+            }
+            if (row.startsWith("    ") && lastOption && options.isNotEmpty()) {
+                // A wrapped option label (the chosen one included, by its place).
+                options[options.size - 1] = options.last() + " " + t
+                if (chosenAt == options.size - 1) chosen = options.last()
+                continue
+            }
+            if (row.startsWith("   ") && !row.startsWith("    ") && foldedText != null) {
+                closeFolded(t.split(Regex("""\s{3,}""")))
+                continue
+            }
+            if (row.startsWith(" ")) return null
+            val f = FORM_FOLDED.matchEntire(row)
+            if (f != null) {
+                if (foldedText != null) closeFolded(emptyList())
+                closeOpen(); flushPara()
+                foldedText = StringBuilder(f.groupValues[2]); foldedDone = f.groupValues[1] == "✓"
+                continue
+            }
+            if (foldedText != null) { foldedText!!.append(' ').append(t); continue }
+            if (text != null && options.isNotEmpty()) {
+                // Text right under the options, with no blank row: refused rather than guessed at.
+                return null
+            }
+            para += t
+        }
+        if (foldedText != null) closeFolded(emptyList())
+        closeOpen(); flushPara()
+        if (questions.isEmpty() || !submitSeen || questions.count { it.expanded } > 1) return null
+        val answered = if (answeredCount >= 0) answeredCount else questions.count { it.chosen != null }
+        return Dialog(lead, questions, answered, total, onSubmit, notes, numbered = false)
+    }
+
     /** The card for the dialog on [plain], or null when there is none (or it isn't all on screen). */
-    fun prompt(plain: String): Prompt? {
+    fun prompt(plain: String): Prompt? = promptCore(plain)?.also { it.dialogRows = boxRows(plain) }
+
+    /**
+     * 2.2.12 (review of omp-ask2): the box's own rows under its header, as the approval box has them
+     * ([Prompt.dialogRows]), so the send guard reads those and the rows under them, not the header's
+     * "(30s)" countdown. The header's answered count shows again in the rows (the ticks on the questions).
+     */
+    private fun boxRows(plain: String): DialogRows? {
+        val lines = plain.lines()
+        val top = lines.indexOfLast { HEADER.matches(it) }
+        if (top < 0) return null
+        val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("╰") } ?: return null
+        return DialogRows((top + 1..bottom).map { cardRegionRow(lines[it]) }, emptyList())
+    }
+
+    private fun promptCore(plain: String): Prompt? {
         val screen = plain.lines()
         val start = screen.indexOfLast { HEADER.matches(it) }
         if (start >= 0) {
@@ -238,11 +385,12 @@ object OmpAsk {
         // The open question, when the highlight is on one of its options (only then can its keys be worked out).
         val current = d.questions.firstOrNull { it.expanded && it.cursor != null }
         val state = State(d.questions.map { "${it.number}. ${it.text}" }, d.answered, d.total, d.onSubmit,
-            d.questions.map { it.chosen }, d.questions.map { it.chosenAt })
+            d.questions.map { it.chosen }, d.questions.map { it.chosenAt }, d.questions.indexOf(current).takeIf { it >= 0 })
         val tabs = d.questions.map { QTab(it.text, it.answered, current == it && !d.onSubmit) } +
             QTab("Submit", false, d.onSubmit, submit = true)
+        fun title(q: Question) = if (d.numbered) "${q.number}. ${q.text}" else q.text
         val others = d.questions.filter { it != current }.map { q ->
-            "${if (q.answered) "✓ " else ""}${q.number}. ${q.text}" + when {
+            "${if (q.answered) "✓ " else ""}${title(q)}" + when {
                 q.answered && q.chosen != null -> ": ${q.chosen}"
                 q.expanded -> " (" + q.options.joinToString(" / ") + ")"
                 else -> ""
@@ -261,12 +409,78 @@ object OmpAsk {
                 else -> "Answer the remaining questions in the terminal, or cancel them."
             }
             return Prompt(heading, extra, parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, heading)) +
-                d.lead.map { QBlock(QKind.TEXT, it) } + others.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
+                d.lead.map { QBlock(QKind.TEXT, it) } + others.map { QBlock(QKind.TEXT, it) } + d.notes.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
         }
-        val heading = "${current.number}. ${current.text}"
+        val heading = title(current)
         val choices = current.options.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) } + extra
         return Prompt(heading, choices, selected = (current.cursor!! + 1).toString(),
             parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, heading)) + d.lead.map { QBlock(QKind.TEXT, it) } +
-                others.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
+                others.map { QBlock(QKind.TEXT, it) } + d.notes.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
+    }
+
+    // ---- 2.2.12 (Bill: omp's form Ask showed as an odd card labelled "Ask"): a form with one text field.
+
+    /**
+     * Oh My Pi 19.1.1's html-form Ask with one single-line text field, as dialog.ts draws it: a title,
+     * the field's name ("❯ message" while it has the focus), its value on the row under it ("  │ …"),
+     * then Submit. Keys, from dialog.ts and its input: the field takes typed characters at its cursor,
+     * which starts at the beginning of the value (so typing goes in front of it); Ctrl+E then Ctrl+U
+     * empty it; Enter in the field submits (one field); Up and Down move between the field and Submit;
+     * Esc hands the keys to the composer (it does not cancel), where a typed message and Enter skip the form.
+     */
+    data class FormState(val title: String, val field: String, val value: String,
+        /** The value row is full to the box's edge: the value may go on past it. */
+        val clipped: Boolean)
+
+    const val FORM_SUBMIT = "omp-form:submit"
+    const val FORM_EDIT = "omp-form:edit"
+    const val FORM_SKIP = "omp-form:skip"
+    const val FORM_SUBMIT_LABEL = "Submit as shown"
+    const val FORM_SKIP_LABEL = "Skip (send a reply instead)"
+    fun formEditLabel(field: String) = "Type a new $field"
+
+    private val FORM_FIELD = Regex("""^(❯ |  )([^\s◉○✓].*)$""")
+    private val FORM_VALUE = Regex("""^  │(?: (.*))?$""")
+
+    /** The form on [plain], or null when the screen holds no such form whole and live. */
+    fun form(plain: String): Prompt? = formCore(plain)?.also { it.dialogRows = boxRows(plain) }
+
+    private fun formCore(plain: String): Prompt? {
+        val lines = plain.lines()
+        val top = lines.indexOfLast { HEADER.matches(it) }
+        if (top < 0) return null
+        if (HEADER.matchEntire(lines[top])!!.groupValues[1].isNotEmpty()) return null
+        val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("╰") } ?: return null
+        if (!onlyStatusRows(lines.drop(bottom + 1))) return null
+        val raw = lines.subList(top + 1, bottom).map { it.trim() }
+        if (raw.any { it.length < 2 || !it.startsWith("│") || !it.endsWith("│") }) return null
+        val rows = raw.map { it.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd() }
+        val inner = raw.map { it.removePrefix("│").removeSuffix("│") }
+        val fieldAt = rows.indexOfFirst { FORM_FIELD.matches(it) && !OPTION.matches(it.trim()) && !SUBMIT_ROW.matches(it.trim()) }
+        if (fieldAt < 0 || fieldAt + 1 >= rows.size) return null
+        val title = rows.take(fieldAt)
+        if (title.any { it.startsWith(" ") || it.isBlank() }) return null
+        val v = FORM_VALUE.matchEntire(rows[fieldAt + 1]) ?: return null
+        val rest = rows.drop(fieldAt + 2)
+        val submitAt = rest.indexOfFirst { SUBMIT_ROW.matches(it.trim()) && (it.startsWith("  ") || it.startsWith("❯ ")) }
+        if (submitAt < 0 || rest.withIndex().any { (i, r) -> i != submitAt && r.isNotBlank() }) return null
+        val f = FORM_FIELD.matchEntire(rows[fieldAt])!!
+        val onField = f.groupValues[1] == "❯ "
+        val onSubmit = rest[submitAt].startsWith("❯ ")
+        if (onField && onSubmit) return null
+        val field = f.groupValues[2].trim()
+        val value = v.groupValues[1].trimEnd()
+        // The value row's own width: fewer than two blank columns before the edge, and it may go on.
+        val clipped = inner[fieldAt + 1].length - inner[fieldAt + 1].trimEnd().length < 2
+        val state = FormState(clean(title.joinToString(" ")), field, value, clipped)
+        val heading = state.title.ifEmpty { "Ask" }
+        val choices = buildList {
+            if (!clipped && (onField || onSubmit)) add(Choice(FORM_SUBMIT_LABEL, FORM_SUBMIT, false))
+            if (onField || onSubmit) add(Choice(formEditLabel(field), FORM_EDIT, false))
+            add(Choice(FORM_SKIP_LABEL, FORM_SKIP, false))
+        }
+        val shownValue = if (value.isEmpty()) "$field: (empty)" else "$field: $value" + if (clipped) " (may go on past the edge; open Terminal to see it all)" else ""
+        return Prompt(heading, choices, selected = if (onField) FORM_EDIT else if (onSubmit) FORM_SUBMIT else null,
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.TEXT, shownValue))), ompForm = state)
     }
 }

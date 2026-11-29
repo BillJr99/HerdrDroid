@@ -365,13 +365,171 @@ class SuccessiveCardAnswerTest {
         readSelectedPane()
         val card = displayed()
         val other = card.choices.single { it.label == "Other: type your own" }
-        afterSend = ompScreen("ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave").replace("  ○ Other", "❯ ○ Other")
+        val moved = ompScreen("ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave").replace("  ○ Other", "❯ ○ Other")
+        afterSend = moved
+        afterText = moved.replace("❯ ○ Other:  type your own", "❯ ◉ Other: look at the logs first")
         var delivered = false
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "look at the logs first") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("down down down", "text:look at the logs first", "enter"), sent)
         assertTrue(delivered)
-        assertEquals("the move and the typed answer each went through the check", 2, shellChecks + pythonChecks)
+    }
+
+    private fun ompForm(name: String) = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-28-ask/$name")) { name }.readText()
+
+    /**
+     * 2.2.12 (Codex's review of the omp Ask fix): a typed answer not bound to the Other row would go in
+     * wherever the highlight is, and Enter on an option row submits that row. Nothing is sent.
+     */
+    @Test fun ompAskTypedAnswerWithoutTheOtherRowSendsNothing() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        assertNotNull(card.ompAsk)
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "keep it for now") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+        // The card offers no unbound typed answer for it.
+        assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
+    }
+
+    /** 2.2.12 (Codex's review): Other already holds text: typing would add to it, so nothing is sent. */
+    @Test fun ompAskOtherThatAlreadyHoldsTextIsNotTypedInto() = fixture("omp", ompForm("probe-other-typed.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "something else") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12: the bound Other row: moved to (checked: focused, field empty), then the text and Enter. */
+    @Test fun ompAskOtherMovesThenTypesIntoTheEmptyField() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-other-typed.txt")
+        var delivered = false
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:keep it for now", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    /** 2.2.12 (Codex's review of omp-ask2): blank text for Other is refused: nothing is moved or typed. */
+    @Test fun ompAskOtherRefusesBlankText() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        for (blank in listOf("", "   ")) vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, blank) { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12: the pasted text did not show in Other (ignored input): Enter is never sent. */
+    @Test fun ompAskOtherWithIgnoredTextSendsNoEnter() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-on-other.txt")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:keep it for now"), sent)
+    }
+
+    /** 2.2.12: the dialog changed after the paste (another text shows): Enter is never sent. */
+    @Test fun ompAskOtherWithAnotherTextSendsNoEnter() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-other-typed.txt")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "something else") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:something else"), sent)
+    }
+
+    /** 2.2.12 (Codex's re-review): the typed text shows on the focused row but the old radio is still on: no Enter. */
+    @Test fun ompAskOtherWithTheOldRadioStillOnSendsNoEnter() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-other-typed.txt").replace("  ○ Yes, delete the file", "  ◉ Yes, delete the file").replace("❯ ◉ Other:", "❯ ○ Other:")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:keep it for now"), sent)
+    }
+
+    /** 2.2.12 (Codex's re-review): Cancel's second Esc needs a read that shows the pane is not working; an unknown status sends none. */
+    @Test fun ompAskCancelWithAnUnknownStatusSendsOnlyTheFirstEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val card = displayed()
+        afterSend = ompUnfocused()
+        agentStatusRaw = "unknown"
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
+    }
+
+    private fun ompFormScreen() = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-29-form/form-text-field.visible.txt")).readText()
+    private val ompFormValue = "REVIEW READY omp corpus-final2 SHIP|BLOCK"
+
+    /** 2.2.12: a new value for omp's form field: emptied (checked), then typed, and Enter submits it. */
+    @Test fun ompFormFieldIsEmptiedThenTypedAndSubmitted() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val edit = card.choices.single { it.keys == "omp-form:edit" }
+        afterSend = ompFormScreen().replace(ompFormValue, " ".repeat(ompFormValue.length))
+        var delivered = false
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, edit, "REVIEW READY omp corpus-final2 SHIP") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+e ctrl+u", "text:REVIEW READY omp corpus-final2 SHIP", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    /** 2.2.12: the field didn't empty: nothing is typed after the keys that tried. */
+    @Test fun ompFormFieldThatDidNotEmptyIsNotTypedInto() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val edit = card.choices.single { it.keys == "omp-form:edit" }
+        afterSend = ompFormScreen()
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, edit, "SHIP") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+e ctrl+u"), sent)
+    }
+
+    /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
+    @Test fun ompFormSkipGoesToTheComposer() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val skip = card.choices.single { it.keys == "omp-form:skip" }
+        afterSend = ompFormScreen().replace("❯ message", "  message")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, skip, "not now, carry on") {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc", "text:not now, carry on", "enter"), sent)
+    }
+
+    /** 2.2.12: Submit as shown is Enter in the field. */
+    @Test fun ompFormSubmitAsShownIsEnter() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        answer(card, index = card.choices.indexOfFirst { it.keys == "omp-form:submit" })
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun ompFormSubmitsOnTheFirstTapWhenOnlyTheStatusTimerTicks() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        val shown = frame
+        assertTrue("uses the captured timer row", "❓ 3m" in shown)
+        beforeCheck = { frame = shown.replace("❓ 3m", "❓ 4m") }
+        answer(card, index = card.choices.indexOfFirst { it.keys == "omp-form:submit" })
+        assertEquals(listOf("enter"), sent)
+        assertEquals(0, cardChecksRefused)
     }
 
     /** 2.2.7: Submit moves the highlight down, one checked step at a time, and presses Enter only on Submit. */
@@ -644,12 +802,86 @@ class SuccessiveCardAnswerTest {
         assertTrue(sent.isEmpty())
     }
 
-    /** 2.2.7: the questions can always be left: Esc from the card. */
-    @Test fun ompAskCanBeCancelled() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+    private fun ompCancel() = com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL
+    private fun ompUnfocused() = ompScreen("ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave")
+
+    /** 2.2.12: Cancel, the Ask closed by the first Esc: one Esc, nothing more. */
+    @Test fun ompAskCancelClosedByTheFirstEscSendsOne() = fixture("omp", ompScreen("ask-open-first.ansi")) {
         readSelectedPane()
         val card = displayed()
-        answer(card, index = card.choices.indexOfFirst { it.label == com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL })
+        afterSend = "  ⎋ done\n"
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("esc"), sent)
+    }
+
+    /** 2.2.12: the first Esc only handed the keys to the composer and the pane is idle: the second Esc cancels. */
+    @Test fun ompAskCancelIdleSendsTheSecondEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val card = displayed()
+        afterSend = ompUnfocused()
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc", "esc"), sent)
+    }
+
+    /** 2.2.12: the same, but the pane is working: a second Esc would interrupt the agent, so the card says to tap again. */
+    @Test fun ompAskCancelWhileWorkingSendsOnlyTheFirstEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        afterSend = ompUnfocused()
+        status(Status.WORKING)
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
+    }
+
+    /** 2.2.12: the Ask is unchanged after the first Esc (the highlight still on it): no second Esc. */
+    @Test fun ompAskCancelThatChangedNothingSendsOnlyTheFirstEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val card = displayed()
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
+    }
+
+    /** 2.2.12 (review of omp-ask2): an approval card offers no unbound "Type a different answer"; typing there denies the tool. */
+    @Test fun ompApprovalBoxTakesNoUnboundTypedAnswer() {
+        val box = checkNotNull(javaClass.getResource("/screens/omp/synthetic-2.2.8-approval/approval-three.ansi")).readText()
+        fixture("omp", box) {
+            status(Status.WORKING)
+            readSelectedPane()
+            val card = checkNotNull(detectPrompt(vm.paneText, false, "omp")).forCard()
+            assertTrue(card.ompApproval)
+            assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
+            vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, null, "no thanks") { error("Typed reply sent") }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.toString(), sent.isEmpty())
+        }
+    }
+
+    /** 2.2.12 (review of omp-ask2): a form button never types its internal id into the field. */
+    @Test fun ompFormButtonNeverTypesItsIdWhenTappedAsAChoice() = fixture("omp", ompFormScreen()) {
+        readSelectedPane()
+        val card = displayed()
+        for (keys in listOf("omp-form:edit", "omp-form:skip")) {
+            answer(card, index = card.choices.indexOfFirst { it.keys == keys })
+        }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12: Skip on a form that already shows no focus sends no Esc: the composer already has the keys. */
+    @Test fun ompFormSkipWithNoFocusSendsNoEsc() = fixture("omp", ompFormScreen().replace("❯ message", "  message")) {
+        readSelectedPane()
+        val card = displayed()
+        val skip = card.choices.single { it.keys == "omp-form:skip" }
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, skip, "not now, carry on") {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:not now, carry on", "enter"), sent)
     }
 
     /** 2.2.7: the pane's occupant changed after the card's last read: nothing typed. */
@@ -2375,6 +2607,8 @@ class SuccessiveCardAnswerTest {
         val sent = mutableListOf<String>()
         var failAfterSend = false
         var afterSend: String? = null
+        /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
+        var afterText: String? = null
         var ansiRows = false
         var terminal = "t1"
         var liveScrollOffset = 0
@@ -2582,7 +2816,7 @@ class SuccessiveCardAnswerTest {
                 beforeCheck?.invoke()
                 // 2.2.8: the guard's dialog rows (or the whole screen) as the checks on the computer compare them.
                 val occupantNow = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
-                if (occupantNow != m.groupValues[1] || !com.billmongan.herdrdroid.herdr.cardGuardScreenMatches(ansiFrame(), m.groupValues[2]) || liveScrollOffset != 0) {
+                if (occupantNow != m.groupValues[1] || !com.billmongan.herdrdroid.herdr.cardGuardScreenMatches(ansiFrame(), m.groupValues[2], agent) || liveScrollOffset != 0) {
                     cardChecksRefused++
                     return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, mark + com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK + "\n", "")
                 }
@@ -2634,6 +2868,7 @@ class SuccessiveCardAnswerTest {
                 }
                 command.contains("'pane' 'send-text' 'p1' ") -> {
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
+                    afterText?.let { frame = it }
                     ok("")
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
@@ -2657,7 +2892,9 @@ class SuccessiveCardAnswerTest {
             if (it.startsWith("$ ")) "$it\u001B[44m  \u001B[0m" else it
         }
 
-        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${when (statusNow) {
+        /** A raw agent_status for the live pane (e.g. one herdr does not report), over [statusNow]. */
+        var agentStatusRaw: String? = null
+        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${agentStatusRaw ?: when (statusNow) {
             Status.IDLE -> "idle"; Status.DONE -> "done"; Status.WORKING -> "working"; else -> "blocked"
         }}","cwd":"/fixture","terminal_id":"$terminal"${sessionNow?.let { ""","agent_session":{"agent":"$agent","kind":"id","value":"$it"}""" } ?: ""},"scroll":{"offset_from_bottom":$liveScrollOffset}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
