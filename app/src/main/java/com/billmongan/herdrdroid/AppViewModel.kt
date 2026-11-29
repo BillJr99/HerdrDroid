@@ -1650,7 +1650,9 @@ class AppViewModel internal constructor(
         // The open chat is written to the phone, so reopening the app shows it at once (1.2.9).
         val open = transcriptPane
         val sid = current?.id
-        if (open != null && sid != null && transcriptState == TranscriptMode.ON && transcriptCursor.isNotEmpty()) persistChat(sid, open, openChatNow(open))
+        if (open != null && sid != null && transcriptState == TranscriptMode.ON && transcriptCursor.isNotEmpty() &&
+            !hermesResumeWait.containsKey(ck(open)) && !hermesRebindHold.containsKey(ck(open))
+        ) persistChat(sid, open, openChatNow(open))
         // Other servers reached over a WebSocket are let go too (watchable() now leaves them out).
         fleet?.watch(watchable())
         // Close a WebSocket connection right away: holding it open would keep that server awake.
@@ -3516,6 +3518,8 @@ class AppViewModel internal constructor(
     private val saveCounter = java.util.concurrent.atomic.AtomicLong()
     /** In-memory disk-restore fence kept while a persisted-chat eviction is still queued on [chatSaveDispatcher]. */
     private val chatDiskEvicting = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Per-key monotonic generation of the latest persisted-chat eviction, retained after fence lift. */
+    private val chatDiskEvictEpoch = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun persistChat(serverId: String, paneId: String, chat: CachedChat) {
         val ckKey = "$serverId|$paneId"
@@ -3613,9 +3617,11 @@ class AppViewModel internal constructor(
         val sid = current?.id ?: return null
         val ckKey = ck(paneId)
         val agent = pane(paneId)?.agent?.lowercase()
+        val evictBefore = chatDiskEvictEpoch[ckKey]
         val c = transcriptCache[ckKey]
             ?: if (chatDiskEvicting.containsKey(ckKey)) null
-            else chatStore?.load(sid, paneId)?.takeUnless { chatDiskEvicting.containsKey(ckKey) }
+            else chatStore?.load(sid, paneId)
+                ?.takeUnless { chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore }
                 ?.also { transcriptCache[ckKey] = it }
         if (c != null && c.agent != null && agent != null && c.agent != agent) {
             forgetChat(sid, paneId)
@@ -3629,13 +3635,18 @@ class AppViewModel internal constructor(
         persistedAt.remove(ckKey)
         val key = "chat|$serverId|$paneId"
         val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
+        chatDiskEvictEpoch[ckKey] = gen
         chatDiskEvicting[ckKey] = gen
         viewModelScope.launch(chatSaveDispatcher) {
-            try {
-                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId)
-            } finally {
-                chatDiskEvicting.remove(ckKey, gen)
+            val removed = try {
+                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId) ?: true else true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: clearing saved chat failed: ${e.message ?: e.javaClass.simpleName}")
+                false
             }
+            if (removed) chatDiskEvicting.remove(ckKey, gen)
         }
     }
 
@@ -3706,7 +3717,7 @@ class AppViewModel internal constructor(
         settleHermesResume(p.id)
         if (!r.ok || current?.id != sid || transcriptPane == p.id ||
             hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key) ||
-            !logBoundCurrent(p.id, bound)
+            transcriptCache[key] !== c || !logBoundCurrent(p.id, bound)
         ) return
         val next = mergeRead(c, r)
         transcriptCache[key] = next
@@ -3741,12 +3752,17 @@ class AppViewModel internal constructor(
                 if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
                 // A chat kept from before (this run, or on the phone) is only caught up from its cursor.
                 val ckKey = ck(p.id)
+                val evictBefore = chatDiskEvictEpoch[ckKey]
                 val kept = transcriptCache[ckKey]
                     ?: if (chatDiskEvicting.containsKey(ckKey)) null
                     else withContext(Dispatchers.IO) {
-                        if (chatDiskEvicting.containsKey(ckKey)) null
+                        if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) null
                         else chatStore?.load(sid ?: return@withContext null, p.id)
-                    }?.takeIf { !chatDiskEvicting.containsKey(ckKey) && (it.agent == null || p.agent == null || it.agent == p.agent.lowercase()) }
+                    }?.takeIf {
+                        !chatDiskEvicting.containsKey(ckKey) &&
+                            chatDiskEvictEpoch[ckKey] == evictBefore &&
+                            (it.agent == null || p.agent == null || it.agent == p.agent.lowercase())
+                    }
                 if (current?.id != sid) return@launch
                 settleHermesResume(p.id)
                 if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
