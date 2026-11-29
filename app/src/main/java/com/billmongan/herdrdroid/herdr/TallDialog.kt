@@ -25,11 +25,27 @@ private val VERIFIED_TALL_ASK_MARK = "\u2060\u2060\u2060\u2060${java.util.UUID.r
 internal val VERIFIED_SCANNED_ASK_MARK = "\u2060\u2060\u2060\u2060\u2060${java.util.UUID.randomUUID()}"
 private const val TALL_ASK_MARK = "\u2060\u2060"
 
+private val UNTRUSTED_INVISIBLE_MARKS = Regex("""[\u2060\u200B\u200C\u200D\uFEFF]""")
+private const val INVISIBLE_MARK_CHARS = "\u2060\u200B\u200C\u200D\uFEFF"
+
 internal fun sanitizeLivePaneText(text: String): String =
     text.lines().filterNot { line ->
         val t = line.trim()
         t.isNotEmpty() && t.all { it == '\u2060' }
     }.joinToString("\n")
+
+/**
+ * Untrusted styled terminal read boundary: keeps ANSI SGR sequences needed to distinguish
+ * Claude Ask label continuations from grey descriptions and tab highlights, while dropping
+ * spoofed invisible-only marker rows and stripping inline U+2060 and other zero-width marks.
+ */
+internal fun sanitizeStyledLivePaneText(raw: String): String =
+    raw.lines()
+        .filterNot { line ->
+            val plain = stripAnsi(line).trim()
+            plain.isNotEmpty() && plain.all { it in INVISIBLE_MARK_CHARS }
+        }
+        .joinToString("\n") { it.replace(UNTRUSTED_INVISIBLE_MARKS, "") }
 
 internal fun rebuiltClaudeAsk(text: String, styled: String? = null): Prompt? {
     val head = text.substringBefore('\n')

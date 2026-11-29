@@ -80,7 +80,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
     val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
-    return if (p.choices.isEmpty()) regionRead(rows, p) else dialogRead(rows, p, agent, version, blocked, styledRows)
+    return if (p.choices.isEmpty()) regionRead(rows, p, agent) else dialogRead(rows, p, agent, version, blocked, styledRows)
 }
 
 private fun letters(s: String) = s.filter(Char::isLetterOrDigit).lowercase()
@@ -151,7 +151,7 @@ internal fun dialogRead(
     val heads = p.choices.filter { it.keys != OMP_STEER }.map(::headOf)
     if (heads.any { it.isEmpty() }) return unproven
     // Each option's row, from the last one up, each at or above the one after it.
-    var at = rows.indexOfLast { letters(it).contains(heads.last()) && !isDialogFooterRow(it) }
+    var at = rows.indexOfLast { letters(it).contains(heads.last()) && !isDialogFooterRow(it, agent) }
     if (at < 0) return unproven
     val last = at
     for (h in heads.dropLast(1).asReversed()) {
@@ -160,7 +160,7 @@ internal fun dialogRead(
     }
     val first = at
     val footer = (last + (if (p.horizontal) 0 else 1)..rows.lastIndex).filter { rows[it].isNotBlank() }
-        .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it]) || claudeAskFooterAt(rows, it) }
+        .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
     // The user's echoed message (numbered or not) as a menu with nothing of a dialog above or under it: the chat, never a card.
     val echoed = footer == null && (ECHO_ROW.containsMatchIn(rows[first]) || NUMBERED_ECHO_ROW.containsMatchIn(rows[first]))
     val width = widthOf(rows)
@@ -191,9 +191,9 @@ internal fun dialogRead(
  * dialog they show must have a proven top (an edge with no echoed prompt between it and the
  * bottom) and, to be complete, its footer near the bottom.
  */
-private fun regionRead(rows: List<String>, p: Prompt): QuestionRead {
+private fun regionRead(rows: List<String>, p: Prompt, agent: String?): QuestionRead {
     val text = rows.withIndex().filter { it.value.isNotBlank() }
-    val footer = text.takeLast(FOOTER_WITHIN).lastOrNull { isDialogFooterRow(it.value) }?.index
+    val footer = text.takeLast(FOOTER_WITHIN).lastOrNull { isDialogFooterRow(it.value, agent) }?.index
     val bottom = footer ?: text.lastOrNull()?.index ?: return QuestionRead(p, topped = false, complete = false)
     val width = widthOf(rows)
     val top = (bottom - 1 downTo maxOf(0, bottom - 40)).firstOrNull { topEdge(rows[it], width) }

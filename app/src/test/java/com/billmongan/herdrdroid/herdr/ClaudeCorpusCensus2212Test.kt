@@ -103,6 +103,51 @@ class ClaudeCorpusCensus2212Test {
         if (bad.isNotEmpty()) fail(bad.joinToString("\n"))
     }
 
+    @Test fun plainCaptureCensus() {
+        val bad = mutableListOf<String>()
+        for ((capture, e) in EXPECT) {
+            if (e.kind != "ANSWER") continue
+            val base = File(root, capture).path
+            val plainFile = File("$base.visible.txt")
+            if (!plainFile.isFile) continue
+            val (_, blocked) = read(capture)
+            val why = check(e, plainFile.readText(), blocked)
+            if (why != null) bad += "PLAIN $capture: $why"
+        }
+        if (bad.isNotEmpty()) fail(bad.joinToString("\n"))
+    }
+
+    @Test fun nearEdgeSingleRowLabelKeepsGreyDescriptionOnStyledRead() {
+        val label1 = "Configure profile behavior without extra prompts."
+        // 60-col screen, rule width 58: "❯ 1. " (5) + 49 chars = 54 cols; "Lazy." (5) => 54+1+5=60 >= 56 on plain heuristic.
+        org.junit.Assert.assertEquals(54, "❯ 1. $label1".length)
+        val raw = listOf(
+            "─".repeat(58),
+            "←  \u001B[38;5;15m\u001B[48;5;153m ☐ Choice \u001B[39m\u001B[49m  ☐ Submit  →",
+            "",
+            "Which mode should apply?",
+            "",
+            "\u001B[39m❯ 1. $label1\u001B[39m",
+            "     \u001B[90mLazy.\u001B[39m",
+            "  2. Keep existing settings",
+            "     \u001B[90mStay put.\u001B[39m",
+            "  3. Type something.",
+            "  4. Chat about this",
+            "",
+            "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+        ).joinToString("\n")
+        // Plain path hits the wrap-width heuristic because "Lazy." fits inside the 56..60 threshold:
+        val plainPrompt = detectPrompt(sanitizeLivePaneText(stripUntrustedAnsi(raw)), true, "claude")!!.forCard()
+        org.junit.Assert.assertTrue(plainPrompt.choices[0].label.endsWith("Lazy."))
+        // Sanitized styled path uses grey ANSI styling and keeps the description separate:
+        val styled = sanitizeStyledLivePaneText(raw)
+        val styledPrompt = detectPrompt(styled, true, "claude")!!.forCard()
+        org.junit.Assert.assertEquals(label1, styledPrompt.choices[0].label)
+        org.junit.Assert.assertEquals("Lazy.", styledPrompt.choices[0].description)
+        org.junit.Assert.assertEquals("Keep existing settings", styledPrompt.choices[1].label)
+        org.junit.Assert.assertEquals("Stay put.", styledPrompt.choices[1].description)
+    }
+
     private companion object {
         private const val LONG_DESC_TAIL =
             "This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
