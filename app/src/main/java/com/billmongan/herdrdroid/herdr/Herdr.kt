@@ -5936,6 +5936,8 @@ private val CARD_NO_MATCH = "0".repeat(64)
  * [CARD_SEND_CHECK] and card-check.sh apply exactly these rules.
  */
 private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ ▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
+private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$""")
 private val CARD_ELAPSED_ROW = Regex("""^╰─+ elapsed [0-9hms.]+ ─+╯$""")
 private val CARD_ELAPSED = Regex("""elapsed [0-9hms.]+""")
 private val CARD_OMP_BOX_TOP = Regex("""^╭─ allow tool: .*╮$""", RegexOption.DOT_MATCHES_ALL)
@@ -6010,16 +6012,36 @@ private fun hermesComposerRows(shown: List<String>): Pair<Int, Int>? {
     return if (ok) (footer - 3) to footer else null
 }
 
+/**
+ * Oh My Pi's Ask status is volatile while the rest of the question is unchanged. Only normalize
+ * the status directly above the final editor corner and below the hint of a complete Ask box.
+ * Other text, every row of the box, the hint, and a different occupant all remain part of the check.
+ * Keep this proof in step with the Python and POSIX checks.
+ */
+private fun ompAskStatusRow(shown: List<String>): Int? {
+    val corner = shown.indexOfLast { it.isNotEmpty() }
+    if (corner < 4 || shown[corner] != "╰─" || !CARD_OMP_ASK_STATUS.matches(shown[corner - 1]) ||
+        !shown[corner - 2].startsWith("⎋ ")) return null
+    var bottom = corner - 3
+    while (bottom >= 0 && shown[bottom].isEmpty()) bottom--
+    if (bottom < 2 || !CARD_BOX_BOTTOM.matches(shown[bottom])) return null
+    var top = bottom - 1
+    while (top >= 0 && shown[top].startsWith("│") && shown[top].endsWith("│")) top--
+    return (corner - 1).takeIf { top >= 0 && top < bottom - 1 && CARD_OMP_ASK_TOP.matches(shown[top]) }
+}
+
 /** The screen's rows as the digest takes them: [cardTimerLine] on each, Oh My Pi's two running rows and Hermes's composer rows. */
 internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<String> {
     val shown = lines.map { cardShown(it) }
     val r = ompApprovalRegion(shown)
     // Review 3 (Codex): only on a Hermes pane, as herdr names its agent in the occupant the checks read.
     val hermes = if (agent == "hermes") hermesComposerRows(shown) else null
+    val ompAsk = if (agent == "omp") ompAskStatusRow(shown) else null
     return lines.mapIndexed { i, line ->
         when {
             i == hermes?.first -> "<hermes-rule>"
             i == hermes?.second -> "<hermes-footer>"
+            i == ompAsk -> "<omp-ask-status>"
             r == null -> cardTimerLine(line)
             i in r.top..r.bottom -> line
             i == r.elapsed -> CARD_ELAPSED.replaceFirst(line, "elapsed N")
@@ -6273,6 +6295,8 @@ internal val CARD_SEND_CHECK = """
     HERMES_BOTTOM = re.compile(b'^(?:' + RULE + b')+$')
     HERMES_FOOTER = re.compile('^\u2624 [^ ]+ \u00b7 ~?[0-9][0-9.,]*[km]?/[0-9][0-9.,]*[km]?(?: \u00b7 .*)?$'.encode('utf-8'))
     OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ ' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
+    OMP_ASK_TOP = re.compile(r'^╭(?:─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(?:─)*╮$'.encode('utf-8'))
+    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$'.encode('utf-8'))
     ELAPSED_ROW = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + rb')+ elapsed [0-9hms.]+ (?:' +
                              '\u2500'.encode('utf-8') + b')+' + '\u256f'.encode('utf-8') + b'$')
     # Oh My Pi's approval box (cardScreenRows in Herdr.kt): its rows count as they are.
@@ -6365,18 +6389,33 @@ internal val CARD_SEND_CHECK = """
             if j < 0 or not t[j].startswith(TL):
                 elapsed = -1
         return top, bottom, elapsed
-    def rows(lines, hermes_pane):
+    def omp_ask_status(t, corner):
+        if corner < 4 or t[corner] != '╰─'.encode('utf-8') or not OMP_ASK_STATUS.match(t[corner - 1]) or not t[corner - 2].startswith('⎋ '.encode('utf-8')):
+            return -1
+        bottom = corner - 3
+        while bottom >= 0 and not t[bottom]:
+            bottom -= 1
+        if bottom < 2 or not BOX_BOTTOM.match(t[bottom]):
+            return -1
+        top = bottom - 1
+        while top >= 0 and t[top].startswith(V) and t[top].endswith(V):
+            top -= 1
+        return corner - 1 if top >= 0 and top < bottom - 1 and OMP_ASK_TOP.match(t[top]) else -1
+    def rows(lines, agent):
         t = [shown(line) for line in lines]
         r = region(t)
         f = max((i for i, x in enumerate(t) if x), default=-1)
-        hermes = (f - 3, f) if hermes_pane and f >= 4 and HERMES_FOOTER.match(t[f]) and HERMES_BOTTOM.match(t[f - 1]) and \
+        hermes = (f - 3, f) if agent == 'hermes' and f >= 4 and HERMES_FOOTER.match(t[f]) and HERMES_BOTTOM.match(t[f - 1]) and \
             HERMES_INPUT.match(t[f - 2]) and HERMES_RULE.match(t[f - 3]) and HERMES_HINT.match(t[f - 4]) else (-1, -1)
+        omp_ask = omp_ask_status(t, f) if agent == 'omp' else -1
         out = []
         for i, line in enumerate(lines):
             if i == hermes[0]:
                 out.append(b'<hermes-rule>')
             elif i == hermes[1]:
                 out.append(b'<hermes-footer>')
+            elif i == omp_ask:
+                out.append(b'<omp-ask-status>')
             elif r is None:
                 out.append(timer(line, t[i]))
             elif r[0] <= i <= r[1]:
@@ -6433,7 +6472,7 @@ internal val CARD_SEND_CHECK = """
             lines = visible.split(b'\n')
             if visible.endswith(b'\n'):
                 lines = lines[:-1]
-            r = rows(lines, SEEN.get('agent') == 'hermes')
+            r = rows(lines, SEEN.get('agent'))
             start = len(r) - below - count
             seen = None
             if start >= 0:
@@ -6447,7 +6486,7 @@ internal val CARD_SEND_CHECK = """
             # The dialog's rows changed or aren't there: refused, as the whole-screen check refuses.
             print('@@herdrdroid-card-refused@@', flush=True)
             sys.exit(3)
-        visible = b'\n'.join(rows(visible.split(b'\n'), SEEN.get('agent') == 'hermes'))
+        visible = b'\n'.join(rows(visible.split(b'\n'), SEEN.get('agent')))
         if visible and not visible.endswith(b'\n'):
             visible += b'\n'
         seen = hashlib.sha256(visible).hexdigest()
