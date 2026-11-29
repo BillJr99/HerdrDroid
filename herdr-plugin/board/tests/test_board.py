@@ -192,11 +192,13 @@ class BoardTest(unittest.TestCase):
         card = self.create()["card"]
         self.assertTrue(self.call("freeze", reason="cutover")["frozen"])
         self.assertTrue(self.call("info")["frozen"])
+        fixture = Path(__file__).resolve().parents[3] / "app/src/test/resources/board/protocol/frozen-write.json"
+        frozen_write = json.loads(fixture.read_text(encoding="utf-8"))
         for command, data in (("create", {"card": {"id": "other", "title": "X"}}),
                               ("update", {"id": "sample", "base_rev": card["rev"], "set": {"title": "Y"}}),
                               ("note", {"id": "sample", "text": "n"}), ("move", {"id": "sample", "status": "doing"}),
                               ("remove", {"id": "sample", "receipt": "a" * 64})):
-            self.assertEqual(self.call(command, ok=False, by="editor", **data)["error"]["code"], "frozen")
+            self.assertEqual(self.call(command, ok=False, by="editor", **data), frozen_write)
         self.assertEqual(self.call("get", id="sample")["card"]["title"], "Sample")
         self.assertFalse(self.call("thaw")["frozen"])
         self.call("note", by="editor", id="sample", text="after thaw")
