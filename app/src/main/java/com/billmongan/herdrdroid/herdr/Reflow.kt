@@ -258,7 +258,9 @@ object Reflow {
         // composer's rule can be identical to a message edge, so its width proves nothing.
         fun hermesComposerTop(row: String): Boolean = row.trim().let { it.startsWith("──") && it.endsWith('─') }
         val hermesInput = if (hermes) window.lastOrNull { i ->
-            val active = raw[i].trim().startsWith("☤ ❯")
+            val active = raw[i].trim().let { t ->
+                t == "❯" || (t.endsWith("❯") || t.contains("❯ ")) && HERMES_KNOWN_ICONS.any { ic -> t.startsWith("$ic ❯") }
+            }
             // A genuine idle box wins over an unboxed guess. A working prompt with
             // its own marker wins over a preceding 40-column user-message box.
             val idle = boxAt == null && PROMPT_ONLY.matches(raw[i])
@@ -268,7 +270,8 @@ object Reflow {
         val hermesTop = hermesInput?.minus(1)?.takeIf { it >= 0 && hermesComposerTop(raw[it]) }
         val footerAt = when {
             hermesInput != null -> hermesTop ?: hermesInput
-            hermes -> boxAt ?: raw.size
+            // Full-width composers of every state ("⚠ ❯", "? ❯", a spinner): from their top rule.
+            hermes -> boxAt ?: hermesComposer(text)?.chromeStart?.takeIf { it in raw.indices } ?: raw.size
             else -> footerAt0
         }
         // Logical rows come from Herdr. When unavailable, keeping the physical lines
@@ -286,7 +289,7 @@ object Reflow {
             }
             .filter { it.isNotEmpty() }
             // An empty box's own hint ("describe a task for a new session") is not text either.
-            .filterNot { boxAt != null && isComposerHint(agent, it) }
+            .filterNot { (boxAt != null || (hermes && footerAt < raw.size)) && isComposerHint(agent, it) }
 
         val width = body.maxOfOrNull { it.length }?.coerceAtLeast(20) ?: 80
         // Grok's box rows and status row sit left of its text; they don't set the margin.

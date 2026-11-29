@@ -23,7 +23,7 @@ internal object HermesTelegramScreen {
     private val COMMAND = Regex("""^ {2}\| ?(.*)$""")
     private val TOOL = Regex("""^ {2}\[tool] (.*)$""")
     /** A pane command typed while the pane printed, so its echo has no prompt in front of it. */
-    private val ECHO = Regex("""^/(?:back|list|ls|open|pending|approve|deny|answer|skip|help|\?|quit|exit)\b.*""")
+    private val ECHO = Regex("""^/(?:back|list|ls|open|pending|approve|deny|answer|skip|reconnect|help|\?|quit|exit)\b.*""")
 
     /** Lines only the pane prints (never a message's own text): they end a message. */
     private val STATUS = listOf(
@@ -43,7 +43,7 @@ internal object HermesTelegramScreen {
     private fun isStatus(t: String) = STATUS.any { it.matches(t) }
 
     private const val TITLE = "Hermes Telegram"
-    private val CLIPPED_PROMPT = Regex("""^([^>]{1,20})> ?(.*)$""")
+    private val CLIPPED_PROMPT = Regex("""^([^>]{1,20})>(?:$| (.*)$)""")
 
     /** The plug-in launches under this title; this only picks the renderer. */
     fun identified(pane: Pane) = pane.agent.isNullOrBlank() && (pane.title == TITLE || pane.tabLabel == TITLE)
@@ -91,14 +91,23 @@ internal object HermesTelegramScreen {
             // "Title> " then the pane's own output on the same row: the prompt was empty.
             // A capture may have lost the attachment header. Don't infer a session from prose.
             val known = title.orEmpty()
-            val typed = r.takeIf { it == "$known>" || it.startsWith("$known> ") }
-                ?.removePrefix("$known>")?.removePrefix(" ")
+            // title == null: the header scrolled off, so a "> " row may be a Markdown quote in a clipped
+            // message. Only a bare ">" (or a slash command) outside an open message is the detached prompt.
+            // title == "": detached, where the pane rejects plain text, so "> text" is just text.
+            val typed = r.takeIf {
+                when {
+                    title.isNullOrEmpty() -> (it == ">" && (title == "" || msg == null || i == lastAt)) ||
+                        (msg == null && it.startsWith("> /"))
+                    else -> it == "$known>" || it.startsWith("$known> ")
+                }
+            }?.removePrefix("$known>")?.removePrefix(" ")
             val clipped = if (title == null && typed == null && !MESSAGE.matches(r)) {
                 CLIPPED_PROMPT.matchEntire(r)?.takeIf {
                     // A title may have been clipped at a space in column 20. A shorter
                     // prefix ending in a space is prose such as "value > threshold".
                     val prefix = it.groupValues[1]
-                    prefix.length == 20 || !prefix.last().isWhitespace()
+                    (prefix.length == 20 || !prefix.last().isWhitespace()) &&
+                        (prefix.length == 20 || (prefix.last() !in "-=|" && '<' !in prefix))
                 }
             } else null
             val suffix = typed ?: clipped?.groupValues?.get(2)
