@@ -3297,6 +3297,9 @@ class AppViewModel internal constructor(
         transcriptWaitReads = 0
         transcriptSlowReads = 0
         takePanePreview(paneId)
+        // 2.2.12: this visit's token exists now. A cached stale reading that a reopen finds unchanged never
+        // reaches the changed-session branch of applyTranscript, so the poll is armed here too.
+        pollStaleHerdr(paneId)
     }
 
     // ---- Confirmed question cards (2.2.2) --------------------------------------------------------
@@ -10513,6 +10516,9 @@ class AppViewModel internal constructor(
     /** Running "herdr out of date" re-read loops, by "server|pane" (2.2.12). */
     private val staleJobs = HashMap<String, Pair<String, kotlinx.coroutines.Job>>()
 
+    /** The wait before re-read number [attempt]; tests shorten it. */
+    internal var staleDelayMs: (Int) -> Long = { com.billmongan.herdrdroid.herdr.SessionRefresh.delayMs(it) }
+
     private fun staleToken(paneId: String): String? =
         if ((screen as? Screen.Agent)?.paneId == paneId) com.billmongan.herdrdroid.herdr.SessionRefresh.token(current?.id, paneId, paneVisit) else null
 
@@ -10533,9 +10539,12 @@ class AppViewModel internal constructor(
         job = viewModelScope.launch {
             var attempt = 0
             while (com.billmongan.herdrdroid.herdr.SessionRefresh.keepPolling(liveSession(paneId), token, staleToken(paneId))) {
-                kotlinx.coroutines.delay(com.billmongan.herdrdroid.herdr.SessionRefresh.delayMs(attempt++))
+                kotlinx.coroutines.delay(staleDelayMs(attempt++))
                 if (staleToken(paneId) != token) break
                 refreshPanes(allowBackground = true)
+                // refreshPanes suspends: the server or visit may have changed meanwhile, and the pane id may
+                // now be another occupant's. Check again before reading the log.
+                if (!com.billmongan.herdrdroid.herdr.SessionRefresh.keepPolling(liveSession(paneId), token, staleToken(paneId))) break
                 readTranscript(paneId, allowBackground = true)
             }
             if (staleJobs[key]?.second === job) staleJobs.remove(key)
