@@ -169,6 +169,7 @@ class Herdr internal constructor(
         val connection: Any?
         suspend fun bulk(command: String): com.billmongan.herdrdroid.ssh.ExecResult
         suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): com.billmongan.herdrdroid.ssh.ExecResult
+        suspend fun beforeAdmit(command: String, expectedConnection: Any?) {}
         suspend fun input(command: String, input: ByteArray, expectedConnection: Any): com.billmongan.herdrdroid.ssh.ExecResult =
             error("Unexpected command with stdin")
     }
@@ -493,9 +494,14 @@ class Herdr internal constructor(
         }
         // One write, the permit claimed once: the failover to the shell check happens inside it,
         // on the computer, so a voice answer's single-use permit is never needed twice.
+        val command = cardSendCommand(paneId, input, guard, shellOnly)
         val r = kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
-            commands?.let { permit.admit(); it.immediate(cardSendCommand(paneId, input, guard, shellOnly), 30, connection) }
-                ?: ssh.execNow(cardSendCommand(paneId, input, guard, shellOnly), 30, connection, permit)
+            commands?.let {
+                it.beforeAdmit(command, connection)
+                permit.admit()
+                it.immediate(command, 30, connection)
+            }
+                ?: ssh.execNow(command, 30, connection, permit)
         }
         val lines = r.out.lines().map { it.trim() }
         if (!shellOnly && SHELL_CHECK_MARK in lines) onShellFallback()
