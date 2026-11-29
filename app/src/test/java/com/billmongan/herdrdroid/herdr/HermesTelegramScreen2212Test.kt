@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,6 +126,55 @@ class HermesTelegramScreen2212Test {
         assertTrue(paras(segs).any { it.text == "An older session> visible text" })
         assertTrue(you(segs).isEmpty())
         assertEquals(Seg.Footer(listOf(">")), segs.last())
+    }
+
+    @Test fun aBlockquoteInAClippedMessageIsNotTheDetachedPrompt() {
+        for (name in listOf("hermes> ", "user> ")) {
+            val segs = Reflow.parse("${name}first line\n> quoted line\n>\nmore text\n> last quote", hermesTelegramPane = true)
+            assertTrue(segs.toString(), segs.none { it is Seg.Footer })
+            if (name == "user> ") assertEquals(listOf("first line\n> quoted line\n>\nmore text\n> last quote"), you(segs))
+            else assertTrue(segs.toString(), paras(segs).map { it.text }.containsAll(listOf("first line", "> quoted line", "more text", "> last quote")))
+        }
+    }
+
+    @Test fun aDetachedPlainTextRowIsNotAReplyButASlashCommandIsQuiet() {
+        val segs = Reflow.parse("--- detached ---\n> hello\n> /list", hermesTelegramPane = true)
+        assertTrue(you(segs).isEmpty())
+        assertTrue(paras(segs).any { it.text == "> hello" })
+    }
+
+    @Test fun aClippedReplyWithAngleBracketsButNoPromptSpaceIsProse() {
+        for (line in listOf("<div>hi</div>", "x>0", "foo -> bar", "foo -> (note)")) {
+            val segs = Reflow.parse("hermes> start\n$line", hermesTelegramPane = true)
+            assertTrue(line + segs, segs.none { it is Seg.Footer })
+            assertTrue(line + segs, paras(segs).any { it.text == line })
+        }
+    }
+
+    @Test fun reconnectIsAQuietPaneCommand() {
+        val segs = Reflow.parse("hermes> hi\n/reconnect\nconnected", hermesTelegramPane = true)
+        assertTrue(segs.toString(), paras(segs).any { it.text == "> /reconnect" && it.detail })
+    }
+
+    @Test fun noCapturedHermesScreenRaisesAQuestion() {
+        for (name in listOf("list-134.txt", "pending-134.txt", "stream-134.txt", "stream-60.txt", "stream-60-unwrapped.txt")) {
+            assertNull(name, detectPrompt(res(name), blocked = false, agent = ""))
+            assertNull(name, detectPrompt(res(name), blocked = false, agent = "hermes"))
+        }
+        val dir = java.io.File(checkNotNull(javaClass.getResource("/screens/hermes/captured-2.2.12-render/idle-134.txt")).toURI()).parentFile
+        for (f in dir.listFiles { x -> x.name.endsWith(".txt") }!!.sortedBy { it.name }) {
+            assertNull(f.name, detectPrompt(f.readText().replace("\r", ""), blocked = false, agent = "hermes"))
+        }
+    }
+
+    @Test fun modernHermesApprovalAndConfirmComposersStayInTheFooter() {
+        for (name in listOf("approval-modern.txt", "slash-confirm-modern.txt")) {
+            val text = checkNotNull(javaClass.getResource("/screens/hermes/derived-2.2.7/$name")).readText().replace("\r", "").trimEnd('\n')
+            val segs = Reflow.parse(text, agent = "hermes")
+            val footer = segs.filterIsInstance<Seg.Footer>().flatMap { it.lines }
+            assertTrue(name + footer, footer.any { it.startsWith("☤ gpt-6.2-sol") })
+            assertTrue(name, paras(segs).none { it.text.startsWith("☤ gpt-6.2-sol") || it.text.startsWith("──") })
+        }
     }
 
     @Test fun anotherPaneWithNoAgentIsReadAsBefore() {

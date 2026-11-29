@@ -45,7 +45,7 @@ internal data class HermesComposer(
 
 private const val HERMES_SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 private val HERMES_WAITING_ICONS = setOf("⚠", "?", "✎", "🔐", "🔑", "⚙")
-private val HERMES_KNOWN_ICONS = HERMES_WAITING_ICONS + setOf("☤", "●", "◉", "🎤") + HERMES_SPIN.map { it.toString() }
+internal val HERMES_KNOWN_ICONS = HERMES_WAITING_ICONS + setOf("☤", "●", "◉", "🎤") + HERMES_SPIN.map { it.toString() }
 private val HERMES_PURE_RULE = Regex("""^─{10,}$""")
 private val HERMES_SPINNING_TOP = Regex("""^── [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?:\s|$)""")
 private val HERMES_STOP_HINT = Regex("""\bctrl\+c stop\s*$""")
