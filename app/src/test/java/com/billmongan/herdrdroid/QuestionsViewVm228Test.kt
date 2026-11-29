@@ -86,6 +86,54 @@ class QuestionsViewVm228Test {
         assertEquals(1, cardChecksRefused)
     }
 
+    @Test fun claudeExitDialogIsListedInQuestionsWhileWorking() = fixture("claude", claudeExit()) {
+        status(Status.WORKING)
+        val e = readEntry()
+        assertEquals(listOf("Stay", "Exit and stop tasks", "Move to background and exit"),
+            e.prompt!!.choices.map { it.label })
+        assertTrue(e.prompt!!.shownParts().details.contains("shell · Run the sample test service"))
+        answer(e)
+        assertEquals(listOf("down down enter"), sent)
+        assertEquals(1, cardChecks)
+    }
+
+    @Test fun claudeExitDialogUsesTheCurrentFocusForExit() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        frame = frame.replace("❯ 1.", "  1.").replace("  3.", "❯ 3.")
+        answer(e, choiceIndex = 1)
+        assertEquals(listOf("up up enter"), sent)
+        assertEquals(1, cardChecks)
+    }
+
+    @Test fun claudeExitDialogChangedTaskBeforeCheckSendsNothing() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        beforeCheck = { frame = frame.replace("sample test service", "another task") }
+        answer(e, choiceIndex = 2)
+        assertTrue(sent.isEmpty())
+        assertEquals(1, cardChecksRefused)
+    }
+
+    @Test fun claudeExitDialogChangedTaskBeforeFreshReadSendsNothing() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        frame = frame.replace("sample test service", "another task")
+        answer(e, choiceIndex = 2)
+        assertTrue(sent.isEmpty())
+        assertEquals(0, cardChecks)
+    }
+
+    @Test fun claudeExitDialogAmbiguousFocusOffersNoChoices() = fixture("claude", claudeExit()) {
+        frame = frame.replace("  2.", "❯ 2.")
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val prompt = vm.questionsFeed.entries.single().prompt!!
+        assertTrue(prompt.terminalReview)
+        assertTrue(prompt.choices.isEmpty())
+        assertTrue(sent.isEmpty())
+    }
+
+    private fun claudeExit(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-exit-dialog/screen.txt"
+    )).readText()
+
     private fun claudePicker(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
     )).readText()
