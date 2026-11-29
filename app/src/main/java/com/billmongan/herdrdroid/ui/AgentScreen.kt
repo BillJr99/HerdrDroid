@@ -307,10 +307,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         onDispose { vm.clearTerminalFrame() }
     }
     val terminalFrame = vm.terminalFrame(paneId)
+    val follow = androidx.compose.runtime.key(paneId) { remember { TerminalFollow() } }
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
         vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, key))
+        if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
         if (alt == Hold.ONCE) alt = Hold.OFF
     }
@@ -404,26 +406,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // update jumped to the bottom). "Latest" below brings it back.
     val scroll = androidx.compose.runtime.key(paneId) { rememberScrollState() }
     val termScope = androidx.compose.runtime.rememberCoroutineScope()
-    var termFollow by androidx.compose.runtime.key(paneId) { remember { mutableStateOf(true) } }
+    var termFollow by follow::following
     val chatFollow = androidx.compose.runtime.key(paneId) { remember { ChatFollow() } }
+    val scrollingScreenText = if (screenView) terminalFrame?.text.orEmpty() else screenText
     // Following stops the moment your finger starts dragging (not when it lifts, which let new
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
-    LaunchedEffect(scroll) {
-        scroll.interactionSource.interactions.collect {
-            when (it) {
-                is androidx.compose.foundation.interaction.DragInteraction.Start -> termFollow = false
-                is androidx.compose.foundation.interaction.DragInteraction.Stop,
-                is androidx.compose.foundation.interaction.DragInteraction.Cancel -> {
-                    kotlinx.coroutines.delay(400) // let a fling settle
-                    termFollow = scroll.value >= scroll.maxValue - 24
-                }
-            }
-        }
-    }
-    val scrollingScreenText = if (screenView) terminalFrame?.text.orEmpty() else screenText
-    LaunchedEffect(scrollingScreenText, structured, termFollow) {
-        if (!structured && termFollow && !scroll.isScrollInProgress) scroll.scrollTo(scroll.maxValue)
-    }
+    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured)
+    // 2.2.12: the terminal view always opens at the live bottom, and a question or approval dialog
+    // appearing brings it back there, so the dialog and its options are in view.
+    val dialogShowing = prompt != null || status == Status.NEEDS_YOU
+    LaunchedEffect(fullTerminal, dialogShowing) { if (fullTerminal) follow.reopen() }
     val onZoom by rememberUpdatedState<(Float) -> Unit> { z -> pinch = (pinch * z) }
     val onZoomEnd by rememberUpdatedState<() -> Unit> {
         if (pinch != 1f) {
@@ -743,7 +735,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         })
                     }
                     // Kept out of the header so the agent's name has the room.
-                    if (!live) DropdownMenuItem(text = { Text(if (fullTerminal) "Chat view" else "Terminal view") }, onClick = { menu = false; fullTerminal = !fullTerminal })
+                    if (!live) DropdownMenuItem(text = { Text(if (fullTerminal) "Chat view" else "Terminal view") }, onClick = { menu = false; fullTerminal = !fullTerminal; if (fullTerminal) follow.reopen() })
                     // The permission mode (plan, accept edits, auto). 2.2.0: where the agent has a verified
                     // way to switch (PaneControls.modes), a menu of named modes, each switch confirmed from
                     // the footer; elsewhere the mode is only shown.
@@ -991,16 +983,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
             if (!termFollow && scrollingScreenText.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line), shadowElevation = 4.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                        .clickable { termFollow = true; termScope.launch { scroll.animateScrollTo(scroll.maxValue) } },
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Jump to the latest", tint = Palette.Blue, modifier = Modifier.size(18.dp))
-                        Text("Latest", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                TerminalJumpToBottom(scroll, follow, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
             }
         }
 
@@ -1501,7 +1484,7 @@ internal fun PendingMessageRow(
 }
 
 @Composable
-private fun KeyPad(
+internal fun KeyPad(
     ctrl: Hold,
     alt: Hold,
     onCtrl: (Hold) -> Unit,
