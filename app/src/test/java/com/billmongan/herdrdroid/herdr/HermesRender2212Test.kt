@@ -120,7 +120,7 @@ class HermesRender2212Test {
         assertEquals(1, screen.count { it == "❯" })
         val text = screen.joinToString("\n")
         val segs = Reflow.parse(text, agent = "hermes")
-        assertTrue(you(segs).isEmpty())
+        assertEquals(you(chat("long-reply-60.txt")), you(segs))
         assertTrue(paras(segs).none { it.text.contains("❯") || it.text.contains("Find and fix") })
         val footer = segs.last() as Seg.Footer
         assertTrue(footer.lines.toString(), footer.lines.any { it.startsWith("☤ lab-model") })

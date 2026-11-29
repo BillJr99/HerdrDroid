@@ -110,8 +110,9 @@ class HermesTelegramScreen2212Test {
         assertEquals(Seg.Footer(listOf(">")), segs.last())
 
         val equal = Reflow.parse("hermes> ${"a".repeat(22)}\n$b\n>", hermesTelegramPane = true)
-        assertEquals(listOf("a".repeat(22), b), paras(equal).map { it.text })
-        assertEquals(Seg.Footer(listOf(">")), equal.last())
+        // No detached evidence: a final bare ">" is the reply's own last line, never the prompt.
+        assertEquals(listOf("a".repeat(22), b, ">"), paras(equal).map { it.text })
+        assertTrue(equal.none { it is Seg.Footer })
     }
 
     @Test fun aComparisonAtTheEndOfAClippedReplyIsStillProse() {
