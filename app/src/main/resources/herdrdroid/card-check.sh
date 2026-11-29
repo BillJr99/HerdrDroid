@@ -316,6 +316,18 @@ function timer(x, t,   head) {
 }
 { raw[NR] = $0; row[NR] = shown($0); if (row[NR] ~ /^╭─ allow tool: .*╮$/) { tops++; top = NR } }
 function boxrow(x) { return index(x, "│") == 1 || index(x, "├") == 1 }
+# OpenCode: positively identified chrome under the hint (openCodeChromeRow in Herdr.kt); "" for any other row,
+# which then keeps its bytes. The patterns are the same text as there.
+function occhrome(x, t,   c) {
+  c = t
+  sub(/^┃/, "", c)
+  sub(/^[ \t\r\v\f]+/, "", c)
+  if (c == "" || c ~ /^(~(\/[^ ]*)?|\/[^ \/]+\/[^ ]*)( +[0-9][0-9.,]*[km]?( [(][0-9]+%[)])?)?( +ctrl[+]p commands)?$/) return "<opencode-quiet>"
+  if (c == "press ctrl+b to move running work to the background") return "<opencode-bg>"
+  if (c ~ /^([0-9][0-9.,]*[km]? tokens|[0-9]+% used|[$][0-9][0-9.,]* spent)$/) return "<opencode-side>"
+  if (c ~ /^\342[\240-\243][\200-\277] ./) { sub(/\342[\240-\243][\200-\277]/, "*", x); return x }
+  return ""
+}
 END {
   # The one proven approval box (ompApprovalRegion in Herdr.kt), or none.
   bottom = 0
@@ -363,7 +375,7 @@ END {
           row[at] ~ /^╭(─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(─)*╮$/) ompask = f - 1
     }
   }
-  # OpenCode: every row under the last dialog hint row is one fixed row (openCodeUnderStart in Herdr.kt).
+  # OpenCode: only identified chrome rows under the last dialog hint row are normalized (openCodeUnderStart in Herdr.kt).
   ocu = 0
   if (agent ~ /^[0-9]+:opencode(-.*)?$/) {
     for (i = NR; i >= 1; i--) if (row[i] ~ /(⇆|←→)[ \t]+select[ \t]+enter[ \t]+confirm$/ || row[i] ~ /enter[ \t]+(submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$/) { ocu = i + 1; break }
@@ -373,7 +385,7 @@ END {
     if (i == hr) x = "<hermes-rule>"
     else if (i == hf) x = "<hermes-footer>"
     else if (i == ompask) x = "<omp-ask-status>"
-    else if (ocu > 0 && i >= ocu) x = "<opencode-under>"
+    else if (ocu > 0 && i >= ocu && (oc = occhrome(x, row[i])) != "") x = oc
     else if (!bottom) x = timer(x, row[i])
     else if (i >= top && i <= bottom) x = x
     else if (i == elapsed) sub(/elapsed [0-9hms.]+/, "elapsed N", x)
