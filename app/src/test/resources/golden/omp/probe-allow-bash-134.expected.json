@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Command: sudo -n true",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": [
+    "Approve",
+    "Approve bash for this session",
+    "Deny",
+    "Type to deny and steer"
+  ],
+  "source": "live probe capture (omp/allow-bash-134.visible.txt)",
+  "multi": false
+}

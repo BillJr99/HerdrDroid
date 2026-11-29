@@ -115,6 +115,8 @@ private val CLASSIC_TOP = Regex("""^╭─ (.+ needs your input) ─+╮$""")
 private val CLASSIC_HEADER = Regex("""^([1-9][0-9]*) questions?$""")
 private val CLASSIC_MARKER = Regex("""^([✓▸·]) (\S.*)$""")
 private val CLASSIC_CHOICE = Regex("""^  ([❯ ]) (\[[ x]\] )?([0-9])\. (\S.*)$""")
+/** A wrapped choice's next row: indented past the choice's own "  ❯ N. " lead, not a choice itself. */
+private val CLASSIC_CHOICE_WRAP = Regex("""^ {6,}\S.*$""")
 private const val CLASSIC_OTHER = "Other (type your answer)"
 private const val CLASSIC_OTHER_TYPING = "Other (type below)"
 private const val CLASSIC_GUIDANCE = "Type your answer in the prompt below, then press Enter."
@@ -196,7 +198,7 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     }
     if (active.rows.isEmpty()) return terminalClarify(question)
 
-    // The choices: a strict run 1, 2, 3 … ending in Other, each on one row (a wrapped one refuses).
+    // The choices: a strict run 1, 2, 3 … ending in Other. Join wrapped labels only on indented continuation rows.
     val options = mutableListOf<MatchResult>()
     val labels = mutableListOf<String>()
     for (row in active.rows) {
@@ -204,7 +206,7 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
         if (option != null) {
             options += option
             labels += option.groupValues[4]
-        } else if (options.isNotEmpty() && row.takeWhile(Char::isWhitespace).length >= 6 && row.isNotBlank()) {
+        } else if (options.isNotEmpty() && CLASSIC_CHOICE_WRAP.matches(row)) {
             labels[labels.lastIndex] += " " + row.trim()
         } else return terminalClarify(question)
     }

@@ -1,0 +1,47 @@
+
+────────────────────────────────────────
+❯ LABCASE hermes-long-clarify: call the tool exactly as scripted.
+────────────────────────────────────────
+╭─ Hermes Agent needs your input ──────────────────────────────────╮
+│ 1 question                                                       │
+│ ▸ Start of the long lab question: the release notes for 2.2.12   │
+│   need one decision before anything is written. Context sentence │
+│   1 explains one more constraint on how the notes wrap on a      │
+│   narrow phone screen and in the terminal. Context sentence 2    │
+│   explains one more constraint on how the notes wrap on a narrow │
+│   phone screen and in the terminal. Context sentence 3 explains  │
+│   one more constraint on how the notes wrap on a narrow phone    │
+│   screen and in the terminal. Context sentence 4 explains one    │
+│   more constraint on how the notes wrap on a narrow phone screen │
+│   and in the terminal. Context sentence 5 explains one more      │
+│   constraint on how the notes wrap on a narrow phone screen and  │
+│   in the terminal. Context sentence 6 explains one more          │
+│   constraint on how the notes wrap on a narrow phone screen and  │
+│   in the terminal. Context sentence 7 explains one more          │
+│   constraint on how the notes wrap on a narrow phone screen and  │
+│   in the terminal. Context sentence 8 explains one more          │
+│   constraint on how the notes wrap on a narrow phone screen and  │
+│   in the terminal.  ``` lab_layout = {'columns': 2, 'wrap':      │
+│   True} print(lab_layout) ```  | size | rows | |---|---| | 60x21 │
+│   | short | | 134x47 | tall |  End of the long lab question:     │
+│   which layout should the lab pick?                              │
+│   ❯ 1. Single column: A long description of Single column that   │
+│       keeps going so the option row wraps over several lines at  │
+│       sixty columns and pushes the menu past the bottom of a     │
+│       short screen. (Recommended)                                │
+│     2. Two columns: A long description of Two columns that keeps │
+│       going so the option row wraps over several lines at sixty  │
+│       columns and pushes the menu past the bottom of a short     │
+│       screen.                                                    │
+│     3. Stacked cards: A long description of Stacked cards that   │
+│       keeps going so the option row wraps over several lines at  │
+│       sixty columns and pushes the menu past the bottom of a     │
+│       short screen.                                              │
+│     4. Other (type your answer)                                  │
+╰──────────────────────────────────────────────────────────────────╯
+
+  ↑/↓ to select, Enter to lock, Tab next question  (74s)
+── ⠇ ❓ Start of the long lab question: the release notes for 2.2.12 need one decision before anything is written. Context sentenc...
+? ❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ lab-model · 50/128K pinned · [░░░░░░░░░░] 0% · ◷ 1.9s · ↑ 11 t/s · 58s · ⏱ 21s · …lab/labwork/hermes-long-clarify-134x47-pick-2

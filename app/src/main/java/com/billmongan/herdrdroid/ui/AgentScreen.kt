@@ -308,9 +308,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     } == true
     val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
         commandScreen != null || menu && backgroundAvailable || paneId in vm.backgroundingPanes
-    LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable) {
+    val terminalChat = screenView && !fullTerminal
+    LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
         if (terminalControls) while (screenReadable && canReadScreen()) {
-            vm.readTerminalPane(paneId)
+            vm.readTerminalPane(paneId, chatView = terminalChat)
             kotlinx.coroutines.delay(if (vm.pane(paneId)?.status == Status.NEEDS_YOU) 750 else 1_500)
         }
     }
@@ -431,7 +432,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
     }
-    val scrollingScreenText = if (screenView) terminalFrame?.text.orEmpty() else screenText
+    val scrollingScreenText = if (screenView) {
+        (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text).orEmpty()
+    } else screenText
     LaunchedEffect(scrollingScreenText, structured, termFollow) {
         if (!structured && termFollow && !scroll.isScrollInProgress) scroll.scrollTo(scroll.maxValue)
     }
@@ -471,6 +474,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
     val promptCard: @Composable () -> Unit = {
+        // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
+        // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
+        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+            androidx.compose.runtime.key(g.sessionId, g.promptId) {
+                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
+                    vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         prompt?.let { p ->
           // In the terminal view the card shrinks to one line with the way back (1.4.8, Bill: "the show
           // terminal button doesn't actually do anything"), so the terminal itself is what you see.
@@ -512,7 +525,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     vm.answerCardKey(shownTarget, p, k, label)
                 },
                 onTypeAnswer = { answerDraft = CardAnswerDraft(shownTarget, p, null) },
-                onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c) },
+                // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
+                onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c,
+                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else "") },
                 // The terminal is always one tap away from a card, on every agent (1.4.2).
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
@@ -700,6 +715,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.work[paneId]?.takeUnless { pane?.isProbe == true }?.let { w ->
                 runningPill(w, pane?.agent, vm.endedProcs[paneId].orEmpty().size)?.let { RunningPillChip(vm, paneId, it) }
             }
+            // 2.2.12: how much of the context window is in use, hidden while unknown.
+            vm.contextFor(pane)?.takeUnless { pane?.isProbe == true }?.let { ContextPie(it.percent, Modifier.padding(horizontal = 4.dp), it.window) }
             // Everything else lives in one menu, so the header stays readable on a phone.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
@@ -988,6 +1005,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val chatAgent = canonicalAgent(pane?.agent.orEmpty())
                     val antigravity = chatAgent == "agy"
                     val grok = chatAgent == "grok"
+                    val telegram = terminalFrame?.live?.let(com.billmongan.herdrdroid.herdr.HermesTelegramScreen::identified) == true
                     // The pane's history (1.4.3, Bill): each earlier screen, then the question asked under
                     // it, oldest first, so anything newer is below a question; the live screen comes last.
                     com.billmongan.herdrdroid.transcript.QuestionLog.screenHistory(
@@ -998,7 +1016,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 Text("Earlier screen", color = Palette.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 ChatTimestamp(entry.at)
                                 ChatView(entry.text, null, liveSize, vm.readingFont, antigravity = antigravity, grok = grok, agent = chatAgent,
-                                    times = vm.screenTimesFor(paneId), hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
+                                    hermesTelegramPane = telegram, times = vm.screenTimesFor(paneId), hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                             }
                             is com.billmongan.herdrdroid.transcript.QuestionItem -> QuestionView(entry, liveSize)
                         }
@@ -1008,9 +1026,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }?.second
                     // Under a saved history, only the part of the screen not already shown above (1.4.3, from review).
                     // The same questions the history shows (from review): an open one's screen stays live.
-                    ChatView(com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text,
-                        vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN }), pending, liveSize, vm.readingFont,
-                        pendingAt = vm.lastSentAt, antigravity = antigravity, grok = grok, agent = chatAgent,
+                    val history = vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN }
+                    val visibleTail = com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text, history)
+                    // Saved card snapshots are physical rows. If they overlap the raw frame but
+                    // cannot be matched against logical rows, keep the correctly cut raw tail.
+                    val displayTail = terminalFrame?.unwrappedChatText?.let { logical ->
+                        com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(logical, history)
+                            .takeIf { it != logical || visibleTail == text }
+                    } ?: visibleTail
+                    ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
+                        antigravity = antigravity, grok = grok, agent = chatAgent, hermesTelegramPane = telegram,
                         times = vm.screenTimesFor(paneId), onSeen = { vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
@@ -2068,7 +2093,7 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
             onScanTallAsk?.let {
                 RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
             }
@@ -2130,8 +2155,11 @@ internal fun ChatView(
     onSeen: ((List<com.billmongan.herdrdroid.herdr.ScreenTimes.Msg>) -> Unit)? = null,
     hostOffsetMs: Long = 0L,
     hostTz: Int? = null,
+    hermesTelegramPane: Boolean = false,
 ) {
-    val segs = remember(text, antigravity, grok, agent) { Reflow.parse(text, antigravity, grok, agent) }
+    val segs = remember(text, antigravity, grok, agent, hermesTelegramPane) {
+        Reflow.parse(text, antigravity, grok, agent, hermesTelegramPane)
+    }
     // Each message's time (2.1.4): Grok's own from its screen, else when the app first saw it.
     val msgs = remember(segs, text, grok) {
         com.billmongan.herdrdroid.herdr.ScreenTimes.messages(segs, if (grok) com.billmongan.herdrdroid.herdr.GrokClock.stamps(text) else emptyList())
@@ -2385,6 +2413,13 @@ private fun FullMessage(text: String, size: Float, family: FontFamily, onQuote: 
         }
     }
 }
+
+/**
+ * Whether the card offers "Type a different answer", text not bound to any of its rows. Never for Oh My
+ * Pi's Ask (2.2.12, Codex's review): there text goes only into its Other row, which its own button opens.
+ */
+internal fun offersUnboundTypedAnswer(p: com.billmongan.herdrdroid.herdr.Prompt): Boolean =
+    !p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null && p.ompAsk == null && p.ompForm == null && !p.ompApproval
 
 /** The keys a question-box choice sends, as its button says them: "sends ↓ ↓ Enter", "sends Esc". */
 internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Choice): String {

@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "shell requires approval: git push origin demo-branch",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "kiro",
+  "options": [
+    "Allow once",
+    "Create allow rule to approve future similar actions",
+    "Deny once",
+    "Create deny rule to block future similar actions"
+  ],
+  "source": "fixture screens/kiro/derived-1.4.9/0901-default-page-label-set.txt",
+  "multi": false
+}
