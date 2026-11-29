@@ -102,7 +102,7 @@ class QuestionFormatTest {
         assertFalse(card.terminalReview)
         assertTrue(card.hermesExpandCommand)
         assertEquals(listOf("Show full command"), card.choices.map { it.label })
-        assertEquals(listOf("Show full command"), com.billmongan.herdrdroid.notify.alertPlan(card).buttons.map { it.title })
+        assertTrue(com.billmongan.herdrdroid.notify.alertPlan(card).buttons.isEmpty())
         assertEquals("execute_code <<'PY'\nprint('preview')", card.shownParts().command)
         val oldEsc = com.billmongan.herdrdroid.notify.NotifyAction("demo", "p1", "esc", false, card.question, isKey = true)
         assertFalse(com.billmongan.herdrdroid.notify.notificationAnswerStillFits(card, oldEsc))
