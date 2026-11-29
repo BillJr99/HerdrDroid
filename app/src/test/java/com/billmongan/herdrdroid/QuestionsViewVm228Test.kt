@@ -88,6 +88,8 @@ class QuestionsViewVm228Test {
 
     @Test fun claudeExitDialogIsListedInQuestionsWhileWorking() = fixture("claude", claudeExit()) {
         status(Status.WORKING)
+        runBlocking { vm.refreshPanes() }
+        assertEquals(Status.NEEDS_YOU, vm.pane("p1")?.status)
         val e = readEntry()
         assertEquals(listOf("Stay", "Exit and stop tasks", "Move to background and exit"),
             e.prompt!!.choices.map { it.label })
@@ -131,7 +133,7 @@ class QuestionsViewVm228Test {
     }
 
     @Test fun claudeExitDialogChatShowsLiveFrameMissingFromRecentOutput() = fixture("claude", claudeExit()) {
-        status(Status.IDLE)
+        status(Status.WORKING)
         recent = "The sample build is complete."
         vm.screen = Screen.Agent("p1")
         runBlocking { repeat(2) { vm.readPane("p1") } }
@@ -165,7 +167,8 @@ class QuestionsViewVm228Test {
 
     @Test fun claudeExitDialogOrdinaryClaudePaneIsNotListedWhileIdle() = fixture("claude", "The sample build is complete.") {
         status(Status.IDLE)
-        runBlocking { vm.questionsFeed.refreshNow() }
+        runBlocking { vm.refreshPanes(); vm.questionsFeed.refreshNow() }
+        assertEquals(Status.IDLE, vm.pane("p1")?.status)
         assertTrue(vm.questionsFeed.entries.isEmpty())
     }
 
@@ -566,10 +569,12 @@ class QuestionsViewVm228Test {
             fail("Answer handler did not finish")
         }
 
-        override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[$pane]}}
-            |@@herdrdroid-tabs@@
-            |{"result":{"tabs":[]}}
-        """.trimMargin())
+        override suspend fun bulk(command: String): ExecResult =
+            if ("@@herdrdroid@@p1" in command) ok("@@herdrdroid@@p1\n" + (recent ?: frame))
+            else ok("""{"result":{"panes":[$pane]}}
+                |@@herdrdroid-tabs@@
+                |{"result":{"tabs":[]}}
+            """.trimMargin())
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
