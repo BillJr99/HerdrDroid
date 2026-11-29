@@ -3366,6 +3366,8 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
         // 2.2.12: herdr also calls an agy pane done or idle while its File access or shell approval is open.
         (it.agent == "agy" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
+        // 2.2.12: herdr calls a Copilot pane working (or done) while its hook permission box is open.
+        (it.agent == "copilot" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
@@ -3396,6 +3398,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             tail == null -> null
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "codex" -> codexNeedsYouReason(tail)
+            p.agent == "copilot" -> copilotNeedsYouReason(tail)
             p.agent == "vibe" -> detectVibeRelease(tail)?.let { "a release dialog is open" }
             p.agent == "agy" -> when {
                 agySubagentApproval(tail) != null -> "a subagent approval is open"
@@ -3410,7 +3413,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         when {
             why == null -> p
-            isOpenCode(p.agent) || p.agent in setOf("agy", "codex", "pi") -> {
+            isOpenCode(p.agent) || p.agent in setOf("agy", "codex", "pi", "copilot") -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
                 p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
@@ -3486,6 +3489,25 @@ internal fun claudeNeedsYouReason(tail: String): String? {
         claudeSessionsAwaiting(tail) > 0 -> "Claude's sessions list shows a session awaiting input"
         else -> null
     }
+}
+
+private val COPILOT_NAV_HINT = Regex("""^↑/↓\s+(?:to\s+)?navigate\b.*\besc\b.*$""", RegexOption.IGNORE_CASE)
+private val COPILOT_CHOICE = Regex("""^(?:❯\s*)?\d{1,2}\.\s+\S""")
+
+/**
+ * 2.2.12: a Copilot permission or question box that is open now: the box's bottom rule is the last
+ * row, its "navigate ... esc" hint the row above it, numbered choices and a question line over that.
+ * A bare "esc" footer, or a box answered and scrolled above newer output, does not count.
+ */
+internal fun copilotNeedsYouReason(tail: String): String? {
+    val rows = stripAnsi(tail).lines().map { it.trim().trim('│').trim() }.filter { it.isNotBlank() }
+    if (rows.size < 4 || !rows.last().startsWith("╰")) return null
+    if (!COPILOT_NAV_HINT.matches(rows[rows.size - 2])) return null
+    val above = rows.dropLast(2).takeLast(8)
+    val lastChoice = above.indexOfLast { COPILOT_CHOICE.containsMatchIn(it) }
+    if (lastChoice < 0) return null
+    if (above.take(lastChoice + 1).none { it.startsWith("Do you want to") || it.endsWith("?") }) return null
+    return "a permission dialog is open"
 }
 
 internal fun codexNeedsYouReason(tail: String): String? {
