@@ -6,4 +6,4 @@
   ┃  $ python3 tools/inline_changes.py -c 12345 -a "$API_KEY" -f /home/user/work/
   ┃  changes.json
   ┃   Allow once   Always allow   Reject                                                 ctrl+f fullscreen  ⇆ select  enter confirm
-  ┃                                                                                                                                       ~/agents/opencode-x
+  ┃                                                                                                                                       ~/agents/opencode-x  13.9K (6%)  ctrl+p commands

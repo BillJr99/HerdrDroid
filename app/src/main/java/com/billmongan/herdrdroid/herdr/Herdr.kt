@@ -6669,7 +6669,7 @@ private fun openCodeUnderStart(shown: List<String>): Int {
  *  - sidebar counters ("1,234 tokens", "1% used", "$0.12 spent"): "<opencode-side>"
  *  - the running-tool spinner row (a braille glyph, a space, text): its first glyph becomes "*", the rest stays
  */
-private val CARD_OC_FOOTER = Regex("""^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)?(?: +ctrl\+p commands)?$""")
+private val CARD_OC_FOOTER = Regex("""^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)? +ctrl\+p commands$""")
 private val CARD_OC_SIDE = Regex("""^(?:[0-9][0-9.,]*[km]? tokens|[0-9]+% used|\$[0-9][0-9.,]* spent)$""")
 private val CARD_OC_SPIN = Regex("""^[\u2800-\u28ff] .""")
 private val CARD_OC_SPIN_GLYPH = Regex("""[\u2800-\u28ff]""")
@@ -7063,13 +7063,13 @@ internal val CARD_SEND_CHECK = """
     # OpenCode's hint rows (openCodeUnderStart in Herdr.kt): every row under the last one is one fixed row.
     OC_HINT = re.compile(('(?:\u21c6|\u2190\u2192)[ \t]+select[ \t]+enter[ \t]+confirm$|enter[ \t]+(?:submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$').encode('utf-8'))
     # OpenCode's positively identified chrome under the hint (openCodeChromeRow in Herdr.kt); every other row stays as it is.
-    OC_FOOTER = re.compile(rb'^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)?(?: +ctrl\+p commands)?$')
+    OC_FOOTER = re.compile(rb'^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)? +ctrl\+p commands$')
     OC_SIDE = re.compile(rb'^(?:[0-9][0-9.,]*[km]? tokens|[0-9]+% used|\$[0-9][0-9.,]* spent)$')
     OC_SPIN = re.compile(rb'^\xe2[\xa0-\xa3][\x80-\xbf] .', re.S)
     def oc_chrome(line, x):
         c = x[3:] if x.startswith('\u2503'.encode('utf-8')) else x
         c = c.lstrip(b' \t\r\x0b\x0c')
-        if c == b'' or OC_FOOTER.match(c):
+        if c == b'' or OC_FOOTER.match(c):  # a footer needs the native hint on its row; a bare path is not chrome
             return b'<opencode-quiet>'
         if c == b'press ctrl+b to move running work to the background':
             return b'<opencode-bg>'
