@@ -412,17 +412,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Following stops the moment your finger starts dragging (not when it lifts, which let new
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
     TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured)
-    // 2.2.12: the terminal view always opens at the live bottom, and a question or approval dialog
-    // appearing brings it back there, so the dialog and its options are in view.
-    // The terminal view is not re-read for the chat card, so also look at the terminal's own frame.
-    val frameDialog = fullTerminal && terminalFrame?.text?.let {
-        detectPrompt(it, blocked = false, pane?.agent, vm.versionOf(paneId)) != null
-    } == true
-    val dialogShowing = prompt != null || status == Status.NEEDS_YOU || frameDialog
-    // Only entering the terminal view or a dialog appearing re-arms following. A dialog going away
-    // must not pull back a user who scrolled up on purpose.
-    LaunchedEffect(fullTerminal) { if (fullTerminal) follow.reopen() }
-    LaunchedEffect(dialogShowing) { if (fullTerminal && dialogShowing) follow.reopen() }
+    // 2.2.12: the terminal view always opens at the live bottom, and a new question or approval
+    // dialog appearing brings it back there even when it directly replaces another dialog.
+    val version = vm.versionOf(paneId)
+    val dialogIdentity = remember(fullTerminal, terminalFrame?.text, pane?.agent, version, prompt, status) {
+        if (!fullTerminal) null
+        else terminalDialogIdentity(terminalFrame?.text, pane?.agent, version, prompt, status)
+    }
+    TerminalDialogFollowEffect(fullTerminal, dialogIdentity, follow)
     val onZoom by rememberUpdatedState<(Float) -> Unit> { z -> pinch = (pinch * z) }
     val onZoomEnd by rememberUpdatedState<() -> Unit> {
         if (pinch != 1f) {
@@ -990,7 +987,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
             if (!termFollow && scrollingScreenText.isNotBlank()) {
-                TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), target = terminalFollowTarget(scroll, scrollingScreenText))
             }
         }
 
