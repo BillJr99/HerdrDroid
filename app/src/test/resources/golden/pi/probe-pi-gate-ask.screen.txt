@@ -1,0 +1,13 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: gh/env classifier unavailable, so this asks)
+ echo "README READY pi" > /tmp/scan.txt && ~/bin/user-pane-send.py claude --prompt-file /tmp/scan.txt
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+~/agents/pi
+↑3.9M ↓143k R16M CH99.8% 76.2%/128k (auto)                                                   (compat-llmproxy) llmproxy/flagship__free

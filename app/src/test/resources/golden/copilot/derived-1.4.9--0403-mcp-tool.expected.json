@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "demo-notes: search_notes: {\"query\": \"release checklist\"} Do you want to run this tool?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "copilot",
+  "options": [
+    "Yes",
+    "Yes, and don't ask again for tool \"search_notes\" from \"demo-notes\" in this directory (/home/user/work/demo)",
+    "Yes, and approve all tools from server demo-notes for the rest of the running session",
+    "No, and tell Copilot what to do differently (Esc to stop)"
+  ],
+  "source": "fixture screens/copilot/derived-1.4.9/0403-mcp-tool.txt",
+  "multi": false
+}

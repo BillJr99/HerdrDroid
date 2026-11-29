@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "",
+  "review": true,
+  "kind": "NO_CARD",
+  "harness": "hermes",
+  "options": [],
+  "source": "live probe capture (hermes-false/hermes-telegram.visible.txt)",
+  "multi": false
+}

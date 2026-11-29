@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Would you like to allow this network access? Host: registry.example.org:443 Reason: install demo dependencies",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "muse",
+  "options": [
+    "Allow once (y)",
+    "Allow for this session (s)",
+    "Always allow this network destination (p)",
+    "Reject (esc)"
+  ],
+  "source": "fixture screens/muse/derived-1.4.9/1201-other-approval-kinds.txt",
+  "multi": false
+}

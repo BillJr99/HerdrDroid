@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "marker.txt",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": [
+    "1. Allow once",
+    "2. Allow for this session",
+    "3. Add to permanent allowlist",
+    "4. Deny"
+  ],
+  "source": "live probe capture (hermes/approve-60.visible.txt)",
+  "multi": false
+}
