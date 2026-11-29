@@ -7114,7 +7114,26 @@ internal fun detectMuseTrustDialog(plain: String): Prompt? {
     val frame = rows.drop(head)
     if (frame.none { it.trim().startsWith("Trusting allows project-local skills") }) return null
     if (frame.last().trim() != "Use Up/Down or 1/2, then Enter. Esc quits.") return null
-    val options = frame.filter { Regex("""^\s*[⟩❯›]?\s*\d\s+\S""").containsMatchIn(it) }.map { it.trim().removePrefix("⟩").trim() }
-    if (options.map { it.replace(Regex("""\s+"""), " ") } != listOf("1 Trust and continue", "2 Quit")) return null
-    return detectUnnumberedMenu(frame.joinToString("\n"))?.takeIf { p -> p.choices.size == 2 }?.copy(museTrust = true)
+    // The two native option rows must end immediately before the footer (blank rows ignored). The card is
+    // built from those same two rows; nothing else in the frame may look like a choice or carry a focus marker.
+    val body = frame.dropLast(1).dropLastWhile { it.isBlank() }
+    if (body.size < 2) return null
+    val optionRow = Regex("""^\s*([⟩❯›])?\s*(\d)\s+(\S.*)$""")
+    val last = optionRow.matchEntire(body[body.size - 1]) ?: return null
+    val first = optionRow.matchEntire(body[body.size - 2]) ?: return null
+    fun text(m: MatchResult) = m.groupValues[3].trim().replace(Regex("""\s+"""), " ")
+    if (first.groupValues[2] != "1" || text(first) != "Trust and continue") return null
+    if (last.groupValues[2] != "2" || text(last) != "Quit") return null
+    val marks = listOf(first, last).count { it.groupValues[1].isNotEmpty() }
+    if (marks != 1) return null
+    val others = body.dropLast(2)
+    if (others.any { Regex("""^\s*([⟩❯›]|\d+[.)]?\s+\S)""").containsMatchIn(it) }) return null
+    val question = others.lastOrNull { it.isNotBlank() }?.trim() ?: "Do you trust this workspace?"
+    val selected = if (first.groupValues[1].isNotEmpty()) "1" else "2"
+    return Prompt(
+        question,
+        listOf(Choice("Trust and continue", "1", false), Choice("Quit", "2", false)),
+        selected,
+        museTrust = true,
+    )
 }
