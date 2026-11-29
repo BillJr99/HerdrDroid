@@ -1791,6 +1791,8 @@ data class Prompt(
     internal val codexQuestion: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
     internal val museQuota: Boolean = false,
+    /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
+    internal val museTrust: Boolean = false,
     /** Claude's session moved to the background behind its sessions list (2.1.1): Esc returns to it. */
     internal val claudeBackground: Boolean = false,
     /**
@@ -3740,8 +3742,13 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         }
         para.joinToString(" ").trimEnd(':').ifBlank { null } ?: "Choose"
     } else {
-        nearby.firstOrNull { (idx, _) -> top - idx <= 4 }
-            ?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
+        val near = nearby.filter { (idx, _) -> top - idx <= 4 }
+        // 2.2.12 (Kiro V3): "<what> requires approval" over "shell → <command>"; the arrow row is the
+        // tool's echo, not the question, so the heading above it is.
+        val echo = near.firstOrNull()?.takeIf { (_, r) -> Regex("""^\w+ → \S""").containsMatchIn(r) }
+        val head = near.getOrNull(1)?.second?.takeIf { it.endsWith("requires approval") }
+        if (echo != null && head != null) head
+        else near.firstOrNull()?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
     }
     // Kiro: "shell requires approval" under a rule, with the tool and command just above the rule
     // ("↓ Shell mkdir -p sub && date > sub/now.txt"). The question carries the command too.
@@ -3775,7 +3782,8 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         val head = question.substringBefore(": ").replaceFirstChar { it.uppercase() }
         QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, head), QBlock(QKind.COMMAND, kiroRows?.joinToString("\n") ?: cmd)))
     }
-    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, selected.toString(), parts = parts)
+    val museTrust = labels.map { it.substringAfter(" · ") } == listOf("Trust and continue", "Quit") && question.contains("trust", ignoreCase = true)
+    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, selected.toString(), parts = parts, museTrust = museTrust)
 }
 
 /**
