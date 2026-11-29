@@ -633,6 +633,11 @@ class AgyReviewTests(Harness):
         app.handle("/answer something else")
         self.assertEqual(hermes_clean_answer(self.sent(conn)[1][1], True), ["something else"])
 
+    def test_single_select_free_text_is_sent_as_is(self):
+        app, conn = self.clarify_app(1)
+        app.handle('/answer ["a","b"]')
+        self.assertEqual(hermes_clean_answer(self.sent(conn)[0][1], False), '["a","b"]')
+
     def test_single_select_sends_the_label(self):
         app, conn = self.clarify_app(1)
         app.handle("/answer #2")
@@ -902,6 +907,84 @@ class ReplayGapTests(Harness):
         app.open(1)
         self.assertFalse(app.needs_resync)
         self.assertEqual(app.approve(1, "once"), "resolved")
+
+
+class RecoveryPinTests(Harness):
+    def test_late_snapshot_after_back_and_open_elsewhere_is_discarded(self):
+        app = self.attached()  # session A
+        conn = self.conn
+        b_snap = dict(conn.responses["session.resume"], session_id="tg-old", subscription_id="sub-B",
+                      prompts=[approval("pB")], last_sequence=3)
+        a_late = dict(conn.responses["session.resume"], subscription_id="sub-A-late", prompts=[approval("pA")],
+                      last_sequence=50)
+
+        def resume(params):
+            if params.get("omit_messages"):
+                # While A's refresh is in flight the user leaves A and opens B.
+                conn.responses["session.resume"] = lambda p: b_snap
+                app.back()
+                app.open(2)
+                return a_late
+            return b_snap
+        conn.responses["session.resume"] = resume
+        app._reattach(conn)
+        self.assertEqual(app.session_id, "tg-old")
+        self.assertEqual(app.subscription_id, "sub-B")
+        self.assertEqual(set(app.prompts), {"pB"})
+        self.assertEqual(app.last_seq, 3)
+        self.assertIn(("session.detach", {"session_id": SID, "subscription_id": "sub-A-late"}), conn.calls)
+        self.assertIn("superseded", self.text())
+
+    def test_late_error_after_back_does_not_touch_new_state(self):
+        app = self.attached()
+        conn = self.conn
+
+        def resume(params):
+            app.back()
+            raise GatewayError("timeout", "slow")
+        conn.responses["session.resume"] = resume
+        self.assertFalse(app._reattach(conn))
+        self.assertIsNone(app.session_id)
+        self.assertFalse(app.needs_resync)
+        self.assertNotIn("could not reattach", self.text())
+
+    def test_newer_gap_during_inflight_resync_refreshes_again(self):
+        app = self.attached()
+        conn = self.conn
+        calls = {"n": 0}
+        base = dict(conn.responses["session.resume"], last_sequence=20)
+
+        def resume(params):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                # a second overflow while the first refresh is in flight (buffered: recovering)
+                app.on_event({"type": "session.replay_gap", "session_id": SID,
+                              "payload": {"replay_epoch": "e1", "latest_seq": 99}})
+            return base
+        conn.responses["session.resume"] = resume
+        app.on_event({"type": "session.replay_gap", "session_id": SID,
+                      "payload": {"replay_epoch": "e1", "latest_seq": 10}})
+        for _ in range(300):
+            if calls["n"] >= 2 and not app.resync_running:
+                break
+            threading.Event().wait(0.01)
+        self.assertGreaterEqual(calls["n"], 2)
+        self.assertFalse(app.needs_resync)
+        self.assertEqual(app.session_id, SID)
+
+    def test_json_looking_free_text_stays_one_typed_answer(self):
+        conn = FakeConn()
+        q = clarify()
+        q["multi_select"] = True
+        q["choices"] = ["a", "b"]
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], prompts=[q])
+        conn.responses["clarify.respond"] = lambda p: {"status": "resolved", "prompt_id": p["prompt_id"]}
+        app = self.attached(conn=conn)
+        for typed in ('["a","b"]', '[1, 2]', '[]', '"quoted"', 'plain'):
+            app.prompts = {"q1": q}
+            app.handle(f"/answer {typed}")
+            wire = [p["answer"] for m, p in conn.calls if m == "clarify.respond"][-1]
+            self.assertEqual(hermes_clean_answer(wire, True), [typed], typed)
 
 
 class WsUrlTests(unittest.TestCase):

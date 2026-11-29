@@ -311,6 +311,28 @@ def main():
             check("multi-select: the agent received two separate selections", picked == ["red", "blue"], picked)
         idle(gw, drv)
 
+        # G4. JSON-looking free text on a multi-select question stays ONE typed answer
+        director.script("cl4", ToolCall("clarify", {"questions": [{"question": "Which colors?", "multi_select": True,
+                                                                    "choices": ["red", "green", "blue"]}]}),
+                        Text("[A-cl4] thanks [/A-cl4]"))
+        drv.dm("pick colors again [in:cl4]")
+        got = wait(lambda: [p for p in app.prompts.values() if p.get("kind") == "clarify"], 45)
+        if got:
+            st = app.answer(None, '["red","blue"]')
+            check("multi-select free text: clarify.respond resolved", st == "resolved", st)
+            wait(lambda: has_text(drv, "A-cl4"), 40)
+            reqs = director.requests.get("cl4") or []
+            tool_msgs = [m for r in reqs for m in r.get("messages", []) if m.get("role") == "tool"]
+            try:
+                picked = json.loads(str(tool_msgs[-1].get("content")))["responses"][0].get("user_response")
+            except Exception:
+                picked = None
+            check("multi-select free text: the agent received one typed answer, not selections",
+                  picked == ['["red","blue"]'], picked)
+        else:
+            check("multi-select free text: clarify.request reached pane", False, lines[-4:])
+        idle(gw, drv)
+
         # H. already_resolved: Telegram tap first, then the pane
         token = "ap5"
         director.script(token, ToolCall("terminal", {"command": "rm -rf /tmp/hdlive-five"}), Text("[A-ap5] ok [/A-ap5]"))
@@ -373,8 +395,38 @@ def main():
         stall = _t.Event()
         inner = app.on_event
 
+        gaps = {"n": 0}
+        other_sid = {"v": None}
+        # a second Telegram chat (another allowlisted user) to switch to while a refresh is in flight
+        director.script("other", Text("[A-other] other chat [/A-other]"))
+        drv.dm("hello from another chat [in:other]", user_id="112")
+        wait(lambda: any("A-other" in re.sub(r"\\", "", v.text) for v in drv.visible("112")), 60)
+        idle(gw, drv)
+
+        def switch_away():
+            app.back()
+            app.list_sessions()
+            ids = session_row_ids(app)
+            others = [i for i, x in enumerate(ids, 1) if x != sid_before]
+            if others:
+                other_sid["v"] = ids[others[0] - 1]
+                app.open(others[0])
+        switcher = {"t": None}
+
         def stalled(params, replay=False):
             stall.wait(20)
+            if isinstance(params, dict) and params.get("type") == "session.replay_gap":
+                gaps["n"] += 1
+                r = inner(params, replay=replay)
+                if gaps["n"] == 1:
+                    # Hold the reader: the refresh's session.resume reply is now in flight. Meanwhile the
+                    # user leaves this chat and opens the other one; the late snapshot must be discarded.
+                    in_flight = wait(lambda: app.recovering and app.pending_sid == sid_before, 5, 0.01)
+                    print(f"INFO forced gap: refresh resume in flight before the switch: {bool(in_flight)}", flush=True)
+                    switcher["t"] = _t.Thread(target=switch_away, daemon=True)
+                    switcher["t"].start()
+                    time.sleep(4)
+                return r
             return inner(params, replay=replay)
         app.on_event = stalled
         app.conn.on_event = stalled
@@ -382,15 +434,34 @@ def main():
         director.script("gap", Text("[A-gap] " + "word " * 600 + "[/A-gap]", chunk_chars=20))
         drv.dm("long one [in:gap]")
         wait(lambda: has_text(drv, "A-gap"), 60)
-        os.unlink(GAP_FLAG)
         stall.set()
+        wait(lambda: gaps["n"] >= 1, 30)
+        if switcher["t"] is not None:
+            switcher["t"].join(60)
+        os.unlink(GAP_FLAG)
         app.on_event = inner
         app.conn.on_event = inner
         check("forced gap: Hermes's native session.replay_gap reached the pane",
               wait(lambda: any("event subscription overflowed" in l for l in lines), 30),
               [l for l in lines if "overflow" in l or "missed" in l][-2:])
-        check("forced gap: the pane resubscribed and resumed prompt actions",
-              wait(lambda: not app.needs_resync and any("reattached" in l for l in lines), 40),
+        check("forced gap: a refresh in flight across Back and Open elsewhere was discarded",
+              any("superseded" in l for l in lines) and app.session_id == other_sid["v"] and other_sid["v"] is not None,
+              f"now_on_other={app.session_id == other_sid['v']} superseded={any('superseded' in l for l in lines)}")
+        n = len(lines)
+        director.script("leak", Text("[A-leak] first chat only [/A-leak]"))
+        drv.dm("only for the first chat [in:leak]")
+        wait(lambda: has_text(drv, "A-leak"), 60)
+        idle(gw, drv)
+        check("forced gap: the discarded snapshot left no view of the first chat",
+              "first chat only" not in "".join(lines[n:]), "".join(lines[n:])[-160:])
+        # back to the first chat for the remaining checks
+        app.back()
+        app.list_sessions()
+        ids = session_row_ids(app)
+        if sid_before in ids:
+            app.open(ids.index(sid_before) + 1)
+        check("forced gap: the pane is attached and prompt actions are live again",
+              wait(lambda: not app.needs_resync and app.session_id == sid_before, 40),
               f"needs_resync={app.needs_resync}")
         idle(gw, drv)
         director.script("aftergap", Text("[A-aftergap] live again [/A-aftergap]"))

@@ -31,7 +31,7 @@ Hermes the way Hermes supports for a client running as the same user:
 | `/approve [N] session` | Approve for the rest of this session. You must type `approve for session` |
 | `/approve [N] always` | Add the command to Hermes's permanent allowlist. You must type `always approve` |
 | `/deny [N]` | Deny |
-| `/answer [@N] TEXT` or `/answer [@N] #K` | Answer a question, by text or by choice number. `#1,#3` picks several on a multi-select question (sent as the JSON array of labels that Hermes decodes as separate selections). `/answer 42` answers "42"; pick question 2 with `@2` |
+| `/answer [@N] TEXT` or `/answer [@N] #K` | Answer a question, by text or by choice number. `#1,#3` picks several on a multi-select question (sent as the JSON array of labels that Hermes decodes as separate selections). Typed text on a multi-select question is sent as a one-item JSON array, so text that looks like an array stays one answer. `/answer 42` answers "42"; pick question 2 with `@2` |
 | `/skip [N]` | Skip a question |
 | `/back` | Leave the session (plain detach) |
 | `/reconnect` | Reconnect now |
@@ -78,7 +78,10 @@ prompt of that kind.
   past the snapshot's watermark are applied, in order. A changed `replay_epoch` pauses all prompt actions until `/pending` resyncs from a fresh
   snapshot. Hermes's own `session.replay_gap` (gateway/session_events.py:93-100) has no top-level
   `seq` and means this socket's event subscription ended. It is handled before the sequence check:
-  prompt actions pause and the pane resubscribes at once with `session.resume`.
+  prompt actions pause and the pane resubscribes at once with `session.resume`. Every snapshot fetch
+  is pinned to its socket, session and a recovery generation. A result that comes back after Back,
+  another Open, a reconnect or a newer refresh is discarded, and its subscription is plainly
+  detached. A newer gap that arrives during a refresh triggers one more refresh.
 - **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when the label could
   have been altered by Hermes's display projection (`_redact_approval_command`): a secret mask, a
   `head...tail` mask, an escaped hidden character, or a `⟨…⟩` whitespace or blank-line marker. In

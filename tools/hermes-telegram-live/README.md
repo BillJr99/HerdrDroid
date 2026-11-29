@@ -34,4 +34,7 @@ It covers:
 - a forced replay gap. While a flag file exists, the check lowers Hermes's per-viewer fanout backlog
   limit to 2, in the container's copy only (`patch_fanout_for_forced_gap`). It then stalls the
   pane's reader during a long streamed reply, so Hermes itself sends its native
-  `session.replay_gap`. The pane must resubscribe and keep receiving events.
+  `session.replay_gap`. The pane must resubscribe and keep receiving events. While that refresh's
+  `session.resume` reply is held in flight, the check switches the pane to a second Telegram chat.
+  The late snapshot must be discarded and its subscription detached;
+- JSON-looking free text on a multi-select question must reach the agent as one typed answer.
