@@ -50,14 +50,14 @@ class StaleHerdrPollVm2212Test {
         val release = CompletableDeferred<Unit>()
         holdList = held to release
         vm.openPane("p1")
-        withTimeout(5_000) { while (!held.isCompleted) { shadowOf(Looper.getMainLooper()).idle(); kotlinx.coroutines.delay(5) } }
+        withTimeout(5_000) { while (!held.isCompleted) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(30)); kotlinx.coroutines.delay(5) } }
         val logsBefore = logReads
         // The visit changes while the old loop waits for the pane list: the new loop waits a long time.
         holdList = null
         vm.staleDelayMs = { 600_000L }
         vm.openPane("p1")
         release.complete(Unit)
-        repeat(40) { shadowOf(Looper.getMainLooper()).idle(); kotlinx.coroutines.delay(5) }
+        repeat(40) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(30)); kotlinx.coroutines.delay(5) }
         assertEquals("the old loop must not read the log after the switch", logsBefore, logReads)
     }
 
@@ -101,7 +101,7 @@ class StaleHerdrPollVm2212Test {
         suspend fun waitFor(done: () -> Boolean) {
             val deadline = System.nanoTime() + 8_000_000_000L
             while (!done() && System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle()
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(30))
                 kotlinx.coroutines.delay(5)
             }
         }
