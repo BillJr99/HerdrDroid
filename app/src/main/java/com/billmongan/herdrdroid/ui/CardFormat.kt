@@ -224,6 +224,11 @@ object CardFormat {
     private fun command(ls: List<String>, located: List<Line>?): List<CardBlock> {
         val lines = if (located != null && located.size >= 2) dedented(located) else ls
         val trimmed = lines.map { it.trim() }.filter { it.isNotEmpty() }
+        val tableRows = ls.map(String::trim).filter(String::isNotEmpty)
+        if (tableRows.size >= 2 && tableRows.all { it.startsWith('|') && it.endsWith('|') } &&
+            tableRows.any { row -> row.any { it == '-' } && row.all { it in "|-: " } }) {
+            return listOf(CardBlock.Code(ls, exact = true))
+        }
         if (trimmed.size >= 2 && HEADER.matches(trimmed.first()) && trimmed.drop(1).all { BULLET.matches(it) }) {
             return listOf(CardBlock.Subhead(HEADER.find(trimmed.first())!!.groupValues[1]),
                 CardBlock.Items(trimmed.drop(1).map { BULLET.find(it)!!.let { m -> CardItem(m.groupValues[1], m.groupValues[2]) } }))
