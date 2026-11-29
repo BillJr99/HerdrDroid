@@ -4013,7 +4013,21 @@ class AppViewModel internal constructor(
         r.title?.let { transcriptTitle = it }
         // 2.2.0: the session the terminal is really in, as the reader found it (the chat already follows it).
         val liveKey = ck(paneId)
-        if (r.live != null && liveSessions[liveKey] != r.live) liveSessions = liveSessions + (liveKey to r.live)
+        if (r.live != null && liveSessions[liveKey] != r.live) {
+            val plan = com.billmongan.herdrdroid.herdr.SessionRefresh.plan(liveSessions[liveKey], r.live)
+            liveSessions = liveSessions + (liveKey to r.live)
+            // 2.2.12: the terminal moved to another session (a fresh restart): the chat kept for the old one
+            // goes, and the new one is read from its start without any action.
+            if (plan.dropOldChat) {
+                current?.id?.let { forgetChat(it, paneId) }
+                if (!r.reset) {
+                    transcriptItems = emptyList(); transcriptTimes = emptyMap(); transcriptLogTimes = emptyMap()
+                    transcriptSeen = emptyMap(); transcriptShown = emptyMap(); transcriptCursor = ""
+                    rebindSoon(paneId)
+                }
+            }
+            if (plan.pollHerdr) pollStaleHerdr(paneId) else staleJobs.remove(liveKey)?.cancel()
+        }
         transcriptState = TranscriptMode.ON
         releaseHermesRebind(paneId, bound)
         if (chatShownVisit != paneVisit) {
@@ -10493,6 +10507,29 @@ class AppViewModel internal constructor(
             }
             readPane(paneId)
             rebindSoon(paneId)
+        }
+    }
+
+    /** Running "herdr out of date" re-read loops, by "server|pane" (2.2.12). */
+    private val staleJobs = HashMap<String, kotlinx.coroutines.Job>()
+
+    /**
+     * 2.2.12: while herdr's session for the open pane is behind the terminal's, re-reads the pane list (herdr's
+     * answer) and the log on a backoff (10 s, 20 s, 40 s ... capped at three minutes) until herdr catches up.
+     * One loop per pane; none for a pane that is not stale. The app never reports a session to herdr.
+     */
+    private fun pollStaleHerdr(paneId: String) {
+        val key = ck(paneId)
+        if (staleJobs[key]?.isActive == true) return
+        staleJobs[key] = viewModelScope.launch {
+            var attempt = 0
+            while (liveSession(paneId)?.herdrStale == true && (screen as? Screen.Agent)?.paneId == paneId) {
+                kotlinx.coroutines.delay(com.billmongan.herdrdroid.herdr.SessionRefresh.delayMs(attempt++))
+                if ((screen as? Screen.Agent)?.paneId != paneId) break
+                refreshPanes(allowBackground = true)
+                readTranscript(paneId, allowBackground = true)
+            }
+            staleJobs.remove(key)
         }
     }
 
