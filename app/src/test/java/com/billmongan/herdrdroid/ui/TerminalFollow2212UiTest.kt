@@ -34,6 +34,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -532,6 +533,126 @@ class TerminalFollow2212UiTest {
         rule.waitForIdle()
         assertTrue(h.follow.following)
         assertTrue("Latest on screen-built chat must jump to live bottom", atBottom(h))
+    }
+
+    @Test fun footerlessHistoricalTwoOptionMenuFollowedByOutputTargetsLiveBottom() {
+        val historicalMenu = buildList {
+            (1..40).forEach { add("earlier line $it") }
+            add("Should this old step continue?")
+            add("❯ 1. Yes")
+            add("  2. No")
+            add("Done running the build cleanly.")
+            add("All checks passed with exit 0.")
+            (1..24).forEach { add("") }
+        }.joinToString("\n")
+        val rawParsed = detectPrompt(historicalMenu, blocked = false, agent = "claude")
+        assertNotNull("generic parser still accepts footerless historical menu", rawParsed)
+        assertEquals("1", rawParsed?.selected)
+
+        val state = terminalDialogState(historicalMenu, "claude", null, null, Status.IDLE)
+        assertNull("footerless historical menu must not carry active dialog identity", state.identity)
+        assertNull("footerless historical menu must not focus above live bottom", state.focusedLine)
+
+        val h = Handles().apply { text = historicalMenu }
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val follow = remember { TerminalFollow() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val dialogState = remember(h.text) {
+                terminalDialogState(h.text, "claude", null, null, Status.IDLE)
+            }
+            h.scroll = scroll; h.follow = follow; h.scope = scope
+            TerminalFollowEffects(scroll, follow, h.text, focusedLine = dialogState.focusedLine)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
+                    h.text.lines().forEach { Text(it) }
+                }
+                if (!follow.following) {
+                    TerminalJumpToBottom(scroll, follow, scope,
+                        target = terminalFollowTarget(scroll, h.text, dialogState.focusedLine))
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue("footerless historical menu must open at live bottom: value=${h.scroll.value} max=${h.scroll.maxValue}", atBottom(h))
+
+        rule.onNodeWithTag("term").performTouchInput { swipeDown() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+
+        rule.onNodeWithContentDescription("Jump to the latest").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertTrue(h.follow.following)
+        assertTrue("Latest on footerless historical menu must jump to live bottom", atBottom(h))
+    }
+
+    @Test fun duplicateChoiceLabelOutsideActiveDialogNeverPullsFocusAboveLiveBottom() {
+        val buttonRowDuplicateScreen = buildList {
+            (1..25).forEach { add("scrollback line $it") }
+            add("❯ Allow once")
+            add("● Allow once")
+            (1..10).forEach { add("later build line $it") }
+            add("──────────────────────────────────────────────────────────")
+            add("Allow this folder?")
+            add("  Allow once    Deny    ⇆ select")
+            (1..20).forEach { add("") }
+        }.joinToString("\n")
+        val parsed = detectPrompt(buttonRowDuplicateScreen, blocked = false, agent = "vibe")
+        assertNotNull(parsed)
+        assertEquals("1", parsed?.selected)
+        assertNull("button-row dialog has no dialogRows span", parsed?.dialogRows)
+        assertNull("unpinned fallback choice must not match scrollback label",
+            verifiedDialogFocusedLineIndex(buttonRowDuplicateScreen, parsed!!, "vibe"))
+        val buttonState = terminalDialogState(buttonRowDuplicateScreen, "vibe", null, null, Status.NEEDS_YOU)
+        assertNotNull(buttonState.identity)
+        assertNull(buttonState.focusedLine)
+
+        val h = Handles().apply { text = buttonRowDuplicateScreen }
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val follow = remember { TerminalFollow() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val dialogState = remember(h.text) {
+                terminalDialogState(h.text, "vibe", null, null, Status.NEEDS_YOU)
+            }
+            h.scroll = scroll; h.follow = follow; h.scope = scope
+            TerminalFollowEffects(scroll, follow, h.text, focusedLine = dialogState.focusedLine)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
+                    h.text.lines().forEach { Text(it) }
+                }
+                if (!follow.following) {
+                    TerminalJumpToBottom(scroll, follow, scope,
+                        target = terminalFollowTarget(scroll, h.text, dialogState.focusedLine))
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue("button-row fallback screen must start at live bottom: value=${h.scroll.value} max=${h.scroll.maxValue}", atBottom(h))
+
+        rule.onNodeWithTag("term").performTouchInput { swipeDown() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertFalse(h.follow.following)
+
+        rule.onNodeWithContentDescription("Jump to the latest").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertTrue(h.follow.following)
+        assertTrue("Latest on button-row fallback screen must jump to live bottom", atBottom(h))
+
+        val duplicatePrefix = "❯ 1. Scroll inside the card\n● Expand on tap\nprior continuation row\n"
+        val tallFocus1 = duplicatePrefix + tallClaudeAskScreen(1)
+        val lines1 = tallFocus1.lines()
+        val state1 = terminalDialogState(tallFocus1, "claude", null, null, Status.NEEDS_YOU)
+        assertEquals(lines1.lastIndexOf("❯ 1. Scroll inside the card"), state1.focusedLine)
+        assertTrue(state1.focusedLine!! > 2)
+
+        val tallFocus2 = duplicatePrefix + tallClaudeAskScreen(2)
+        val lines2 = tallFocus2.lines()
+        val state2 = terminalDialogState(tallFocus2, "claude", null, null, Status.NEEDS_YOU)
+        assertEquals(lines2.lastIndexOf("❯ 2. Expand on tap"), state2.focusedLine)
+        assertTrue(state2.focusedLine!! > 2)
     }
 
     @Test fun theKeyPadButtonsEmitRealKeyNames() {

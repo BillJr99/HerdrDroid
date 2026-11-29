@@ -27,13 +27,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import com.billmongan.herdrdroid.herdr.GROK_PRIVACY_PROMPT
+import com.billmongan.herdrdroid.herdr.MENU_OPTION_ROW
+import com.billmongan.herdrdroid.herdr.OmpAsk
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardRegionRow
 import com.billmongan.herdrdroid.herdr.cardRows
+import com.billmongan.herdrdroid.herdr.claudeAskFooterStart
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.isDialogFooterRow
+import com.billmongan.herdrdroid.herdr.menuOptionKey
+import com.billmongan.herdrdroid.herdr.menuOptionLabel
 import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.herdr.withoutClaudeChromeUnderDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -93,9 +101,113 @@ internal data class TerminalDialogState(
 )
 
 private val DIALOG_FOCUS_CURSOR = Regex("""^[\s│┃|]*([❯›>▶➤⟩→]|\[[ xX✓✔]\]|\d{1,2}\s+\([●◉]\))""")
+private val DIALOG_BORDER_ONLY = Regex("""^[\s─━═│┃║┌┐└┘├┤┬┴┼╭╮╰╯]+$""")
+private val DIALOG_SCROLL_HINT = Regex("""^(?:[↑↓↕](?:\s+\d+\s+more(?:\s+lines?)?)?|\(\d+/\d+\))$""")
+private val HERMES_EMPTY_INPUT = Regex("""^(?:⚠\s*)?❯$""")
+private val CODEX_UPDATE_FOOTER = Regex("""^Press enter to continue$""", RegexOption.IGNORE_CASE)
 
-internal fun verifiedDialogFocusedLineIndex(frameText: String, prompt: Prompt): Int? {
-    val plainLines = cardRows(stripAnsi(frameText))
+private fun activeDialogFooterStart(lines: List<String>, minIndex: Int, agent: String?): Int? {
+    val lastNonBlank = lines.indexOfLast { it.isNotBlank() }
+    if (lastNonBlank < minIndex) return null
+    var effectiveBottom = lastNonBlank
+    if (agent.equals("hermes", true) && HERMES_EMPTY_INPUT.matches(lines[effectiveBottom].trim())) {
+        effectiveBottom = (effectiveBottom - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+        if (effectiveBottom < minIndex) return null
+    }
+    fun footerStartAt(bottom: Int): Int? {
+        if (isDialogFooterRow(lines[bottom], agent)) return bottom
+        if (agent.equals("codex", true) && CODEX_UPDATE_FOOTER.matches(lines[bottom].trim())) return bottom
+        val wrapped = claudeAskFooterStart(lines.take(bottom + 1))
+        if (wrapped >= minIndex) return wrapped
+        return null
+    }
+    footerStartAt(effectiveBottom)?.let { return it }
+    if (DIALOG_BORDER_ONLY.matches(lines[effectiveBottom])) {
+        var idx = effectiveBottom - 1
+        while (idx >= minIndex && (lines[idx].isBlank() || DIALOG_BORDER_ONLY.matches(lines[idx]))) {
+            idx--
+        }
+        if (idx >= minIndex) return footerStartAt(idx)
+    }
+    return null
+}
+
+private fun hasValidDialogTail(
+    lines: List<String>,
+    start: Int,
+    end: Int,
+    prompt: Prompt,
+    agent: String?,
+): Int? {
+    if ((prompt.ompApproval || prompt.ompAsk != null || prompt.ompForm != null) &&
+        isDialogFooterRow(lines[end], agent) &&
+        OmpAsk.onlyStatusRows(lines.drop(end + 1))) {
+        return end
+    }
+    val footerStart = activeDialogFooterStart(lines, start, agent) ?: return null
+    if (footerStart > end) {
+        val between = ((end + 1) until footerStart).filter { lines[it].isNotBlank() }
+        if (between.size > 6) return null
+        val lastDesc = prompt.choices.lastOrNull()?.description
+        val actionLabel = prompt.claudeCheckboxAction?.label
+        val allValid = between.all { idx ->
+            val line = lines[idx]
+            DIALOG_BORDER_ONLY.matches(line) ||
+                isDialogFooterRow(line, agent) ||
+                DIALOG_SCROLL_HINT.matches(line.trim()) ||
+                (actionLabel != null && actionLabel in line) ||
+                (lastDesc != null &&
+                    (line.startsWith("    ") || line.trimStart().startsWith("│    ") || line.trimStart().startsWith("┃    ")) &&
+                    line.trim(' ', '│', '┃', '|').let { it.isNotEmpty() && it in lastDesc })
+        }
+        if (!allValid) return null
+    }
+    return footerStart
+}
+
+private fun isSelfFramedLivePrompt(p: Prompt): Boolean =
+    p.ompAsk != null || p.ompForm != null || p.ompApproval || p.guardedShortcutApproval ||
+        p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission ||
+        p.openCodeForm || p.museQuota || p.claudeBackground || p == GROK_PRIVACY_PROMPT ||
+        p.choices.map { it.keys } == listOf("y", "n")
+
+private fun dialogCheckLines(frameText: String, agent: String?): List<String> {
+    val rawLines = cardRows(stripAnsi(frameText))
+    return if (agent.equals("claude", true)) {
+        cardRows(withoutClaudeChromeUnderDialog(rawLines.joinToString("\n")))
+    } else rawLines
+}
+
+private fun hasCurrentDialogEvidence(frameText: String, prompt: Prompt, agent: String?): Boolean {
+    val plainLines = dialogCheckLines(frameText, agent)
+    if (plainLines.isEmpty()) return false
+    val trimmed = plainLines.map { cardRegionRow(it) }
+    val dialog = prompt.dialogRows
+    if (dialog != null && dialog.rows.isNotEmpty()) {
+        if (dialog.rows.size > trimmed.size) return false
+        val start = (trimmed.size - dialog.rows.size downTo 0).firstOrNull { offset ->
+            trimmed.subList(offset, offset + dialog.rows.size) == dialog.rows
+        } ?: return false
+        return hasValidDialogTail(plainLines, start, start + dialog.rows.size - 1, prompt, agent) != null
+    }
+    val openCodeFrame = prompt.openCodeQuestionFrame
+    if (openCodeFrame != null) {
+        val frameRows = cardRows(stripAnsi(openCodeFrame)).map { cardRegionRow(it) }
+        if (frameRows.isEmpty() || frameRows.size > trimmed.size) return false
+        val start = (trimmed.size - frameRows.size downTo 0).firstOrNull { offset ->
+            trimmed.subList(offset, offset + frameRows.size) == frameRows
+        } ?: return false
+        return hasValidDialogTail(plainLines, start, start + frameRows.size - 1, prompt, agent) != null
+    }
+    return activeDialogFooterStart(plainLines, 0, agent) != null || isSelfFramedLivePrompt(prompt)
+}
+
+internal fun verifiedDialogFocusedLineIndex(
+    frameText: String,
+    prompt: Prompt,
+    agent: String? = null,
+): Int? {
+    val plainLines = dialogCheckLines(frameText, agent)
     if (plainLines.isEmpty()) return null
     val trimmed = plainLines.map { cardRegionRow(it) }
 
@@ -103,47 +215,43 @@ internal fun verifiedDialogFocusedLineIndex(frameText: String, prompt: Prompt): 
     if (dialog != null && dialog.rows.isNotEmpty() && dialog.rows.size <= trimmed.size) {
         val start = (trimmed.size - dialog.rows.size downTo 0).firstOrNull { offset ->
             trimmed.subList(offset, offset + dialog.rows.size) == dialog.rows
-        }
-        if (start != null) {
-            if (prompt.selected != null) {
-                val choiceIndex = prompt.choices.indexOfFirst { it.keys == prompt.selected }
-                if (choiceIndex in dialog.options.indices) {
-                    return start + dialog.options[choiceIndex]
-                }
-                val actionLabel = prompt.claudeCheckboxAction?.label
-                if (actionLabel != null) {
-                    val end = (start + dialog.rows.size + 4).coerceAtMost(plainLines.size)
-                    return (start until end).firstOrNull { i ->
-                        DIALOG_FOCUS_CURSOR.containsMatchIn(plainLines[i]) && actionLabel in plainLines[i]
-                    }
-                }
-                return null
+        } ?: return null
+        val end = start + dialog.rows.size - 1
+        val footerStart = hasValidDialogTail(plainLines, start, end, prompt, agent) ?: return null
+        val answerChoices = prompt.choices.filter { ':' !in it.keys }
+        if (prompt.selected != null) {
+            val choiceIndex = answerChoices.indexOfFirst { it.keys == prompt.selected }
+            if (choiceIndex in dialog.options.indices) {
+                return (start + dialog.options[choiceIndex]).takeIf { it in start..end }
             }
-            return dialog.options
-                .asSequence()
-                .map { start + it }
-                .firstOrNull { idx -> idx in plainLines.indices && DIALOG_FOCUS_CURSOR.containsMatchIn(plainLines[idx]) }
+            val action = prompt.claudeCheckboxAction
+            if (action != null && prompt.selected == action.keys) {
+                val searchEnd = maxOf(end, footerStart - 1).coerceAtMost(plainLines.lastIndex)
+                return (start..searchEnd).firstOrNull { i ->
+                    DIALOG_FOCUS_CURSOR.containsMatchIn(plainLines[i]) && action.label in plainLines[i]
+                }
+            }
+            return null
         }
+        return dialog.options
+            .asSequence()
+            .map { start + it }
+            .firstOrNull { idx -> idx in start..end && DIALOG_FOCUS_CURSOR.containsMatchIn(plainLines[idx]) }
     }
 
+    val openCodeFrame = prompt.openCodeQuestionFrame ?: return null
+    val frameRows = cardRows(stripAnsi(openCodeFrame)).map { cardRegionRow(it) }
+    if (frameRows.isEmpty() || frameRows.size > trimmed.size) return null
+    val start = (trimmed.size - frameRows.size downTo 0).firstOrNull { offset ->
+        trimmed.subList(offset, offset + frameRows.size) == frameRows
+    } ?: return null
+    val end = start + frameRows.size - 1
+    if (hasValidDialogTail(plainLines, start, end, prompt, agent) == null) return null
     val selectedKey = prompt.selected ?: return null
     val selectedChoice = prompt.choices.firstOrNull { it.keys == selectedKey } ?: return null
-    val regionRows = prompt.region?.map { cardRegionRow(stripAnsi(it)) }?.filter { it.isNotEmpty() }.orEmpty()
-    val range: IntRange = if (regionRows.isNotEmpty() && regionRows.size <= trimmed.size) {
-        val start = (trimmed.size - regionRows.size downTo 0).firstOrNull { offset ->
-            trimmed.subList(offset, offset + regionRows.size) == regionRows
-        } ?: return null
-        start until (start + regionRows.size)
-    } else {
-        val nonBlank = plainLines.indices.filter { plainLines[it].isNotBlank() }
-        if (nonBlank.isEmpty()) return null
-        val start = nonBlank[maxOf(0, nonBlank.size - 40)]
-        start until plainLines.size
-    }
-    return range.lastOrNull { idx ->
-        val line = plainLines[idx]
-        (DIALOG_FOCUS_CURSOR.containsMatchIn(line) || '●' in line || '◉' in line) &&
-            selectedChoice.label in line
+    return (start..end).firstOrNull { idx ->
+        val m = MENU_OPTION_ROW.find(trimmed[idx])
+        m != null && menuOptionKey(m) == selectedKey && menuOptionLabel(m) == selectedChoice.label
     }
 }
 
@@ -154,8 +262,11 @@ internal fun terminalDialogState(
     cardPrompt: Prompt?,
     status: Status,
 ): TerminalDialogState {
-    val verifiedFrame = frameText?.let { detectPrompt(it, blocked = false, agent = agent, version = version) }
-        ?.takeUnless { it.unreadQuestion || it.readingQuestion }
+    val verifiedFrame = frameText?.let { text ->
+        detectPrompt(text, blocked = false, agent = agent, version = version)
+            ?.takeUnless { it.unreadQuestion || it.readingQuestion }
+            ?.takeIf { hasCurrentDialogEvidence(text, it, agent) }
+    }
     val verifiedCard = if (frameText == null) {
         cardPrompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     } else null
@@ -164,7 +275,7 @@ internal fun terminalDialogState(
     else if (status == Status.NEEDS_YOU) "needs-you"
     else null
     val focusedLine = if (frameText != null && verifiedFrame != null) {
-        verifiedDialogFocusedLineIndex(frameText, verifiedFrame)
+        verifiedDialogFocusedLineIndex(frameText, verifiedFrame, agent)
     } else null
     return TerminalDialogState(identity = identity, focusedLine = focusedLine)
 }
