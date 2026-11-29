@@ -23,6 +23,11 @@ class ContextPie2212UiTest {
             .assertContentDescriptionContains("42 percent", substring = true)
     }
 
+    @Test fun descriptionNamesTheWindowWhenKnown() {
+        rule.setContent { ContextPie(23.0, window = 1_000_000L) }
+        rule.onNodeWithText("context 23%").assertContentDescriptionContains("of 1M", substring = true)
+    }
+
     @Test fun highReadingsMentionTheHandoff() {
         rule.setContent { ContextPie(78.0) }
         rule.onNodeWithText("context 78%").assertContentDescriptionContains("handoff", substring = true)

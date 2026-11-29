@@ -25,10 +25,11 @@ import com.billmongan.herdrdroid.herdr.contextSweep
 /**
  * A small pie (a ring with a filled wedge) and "context NN%" for the header (2.2.12). The wedge
  * turns orange at 70% (time for a handoff) and dark orange at 85% (time to reset). An unknown
- * reading is not drawn at all, like a usage limit with no reading.
+ * reading is not drawn at all, like a usage limit with no reading. The window the report looked up for the
+ * session ("of 1M") is in the spoken description (the header has no tooltip surface).
  */
 @Composable
-fun ContextPie(percent: Double, modifier: Modifier = Modifier) {
+fun ContextPie(percent: Double, modifier: Modifier = Modifier, window: Long? = null) {
     val color = when (contextBand(percent)) {
         ContextBand.OK -> Palette.Blue
         ContextBand.HANDOFF -> Palette.Orange
@@ -36,7 +37,7 @@ fun ContextPie(percent: Double, modifier: Modifier = Modifier) {
     }
     val track = Palette.Muted
     Row(
-        modifier.semantics(mergeDescendants = true) { contentDescription = contextDescription(percent) },
+        modifier.semantics(mergeDescendants = true) { contentDescription = contextDescription(percent, window) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.size(14.dp)) {
