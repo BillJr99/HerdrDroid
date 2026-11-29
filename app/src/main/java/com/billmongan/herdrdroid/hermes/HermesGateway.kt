@@ -59,7 +59,18 @@ internal interface HermesGatewayPort {
  * so the connection arrives from 127.0.0.1 exactly as a local client's would; nothing on the
  * computer is changed or exposed. The ticket is kept only in memory for the one connection.
  */
-class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
+class HermesGateway private constructor(
+    private val ssh: HerdrSsh,
+    receiveServerRequests: Boolean,
+) : HermesGatewayPort {
+    private val viewerRequests = HermesViewerRequests(receiveServerRequests)
+
+    constructor(ssh: HerdrSsh) : this(ssh, receiveServerRequests = true)
+
+    internal companion object {
+        fun observer(link: HerdrSsh): HermesGateway = HermesGateway(link, receiveServerRequests = false)
+    }
+
     private val http = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -96,13 +107,22 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
         val (host, port, path) = parseGatewayUrl(url)
         val protos: JSONArray = attach.getJSONArray("protocols")
         val f = ssh.forward(host, port)
-        fwd = f
+        val req = try {
+            Request.Builder()
+                .url("ws://127.0.0.1:${f.localPort}$path")
+                .header("Host", (if (host.contains(':')) "[$host]" else host) + ":$port")
+                .header("Sec-WebSocket-Protocol", (0 until protos.length()).joinToString(", ") { protos.getString(it) })
+                .build()
+        } catch (e: Exception) {
+            f.close()
+            throw e
+        }
+        connectSocket(req, f)
+    }
+
+    internal suspend fun connectSocket(req: Request, forward: Forward) {
+        fwd = forward
         val ready = CompletableDeferred<Unit>()
-        val req = Request.Builder()
-            .url("ws://127.0.0.1:${f.localPort}$path")
-            .header("Host", (if (host.contains(':')) "[$host]" else host) + ":$port")
-            .header("Sec-WebSocket-Protocol", (0 until protos.length()).joinToString(", ") { protos.getString(it) })
-            .build()
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 open = true
@@ -116,7 +136,7 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
                 }
                 if (o.has("id") && method.isEmpty() && (o.has("result") || o.has("error"))) {
                     waiting.remove(o.get("id").toString())?.complete(o)
-                } else {
+                } else if (viewerRequests.allowsFrame(o, method)) {
                     _frames.tryEmit(o)
                 }
             }
@@ -136,7 +156,7 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
             close()
             throw HermesError("Hermes's gateway didn't answer: ${e.message}")
         }
-        request("client.capabilities", JSONObject().put("server_requests", true))
+        viewerRequests.capabilities()?.let { request("client.capabilities", it) }
     }
 
     private fun shut(why: String) {
@@ -168,11 +188,13 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
 
     /** Answers a question Hermes asked (approval, clarify). */
     override fun respond(id: Any, result: JSONObject) {
+        if (!viewerRequests.enabled) return
         ws?.send(JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
     }
 
     /** Declines a question this app doesn't answer, so the agent doesn't wait out a timeout. */
     override fun decline(id: Any, method: String) {
+        if (!viewerRequests.enabled) return
         ws?.send(
             JSONObject().put("jsonrpc", "2.0").put("id", id)
                 .put("error", JSONObject().put("code", -32601).put("message", "HerdrDroid does not answer $method"))

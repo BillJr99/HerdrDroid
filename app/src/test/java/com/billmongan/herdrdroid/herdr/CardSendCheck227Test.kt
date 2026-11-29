@@ -300,6 +300,46 @@ class CardSendCheck227Test {
         }
     }
 
+    @Test fun ompAskTimerHasHostParityAndLeavesThePromptFocusAndOccupantGuarded() {
+        val dir = "/screens/omp/live-2026-11-29-form"
+        val shown = checkNotNull(javaClass.getResource("$dir/form-text-field.visible.txt")).readText()
+        val ticked = shown.replace("❓ 3m", "❓ 4m")
+        val hostJson = getJson.replace("hermes", "omp")
+        assertNotEquals(shown, ticked)
+        val prompt = checkNotNull(detectPrompt(shown, false, "omp"))
+        assertNotNull(prompt.ompForm)
+        val region = cardGuardScreen(shown, prompt, "omp")
+        assertTrue(region.startsWith("r:"))
+        val whole = cardScreenDigest(shown, "omp")
+        val occupant = guard(hostJson).occupant
+        assertEquals(whole, cardScreenDigest(ticked, "omp"))
+        assertNotEquals(cardScreenDigest(shown, "pi"), cardScreenDigest(ticked, "pi"))
+        assertTrue(cardGuardScreenMatches(ticked, region, "omp"))
+        val changed = listOf(
+            ticked.replace("Message for claude pane", "Another title for the form"),
+            ticked.replace("❯ message", "  message"),
+            ticked.replace("Send message to claude pane", "Send another form"),
+            "$ticked\nAnother dialog is now below the form",
+        )
+        assertTrue(changed.all { it != ticked })
+        bothChecks { mode ->
+            for (digest in listOf(whole, region)) {
+                val g = CardGuard(occupant, digest)
+                val run = runReal(g, hostJson, ticked, input = CardInput.Keys(listOf("enter")), mode = mode)
+                assertEquals("$mode $digest", 0, run.exit)
+                assertEquals("send-keys p1 enter\n", run.sent)
+                for (screen in changed) {
+                    val refused = runReal(g, hostJson, screen, mode = mode)
+                    assertEquals("$mode $digest", 3, refused.exit)
+                    assertTrue(refused.sent.isEmpty())
+                }
+                val replaced = runReal(g, hostJson.replace("term-1", "term-2"), ticked, mode = mode)
+                assertEquals(3, replaced.exit)
+                assertTrue(replaced.sent.isEmpty())
+            }
+        }
+    }
+
     private fun questionFile(name: String) = checkNotNull(javaClass.getResourceAsStream("/screens/hermes/derived-2.2.8-question/$name")) { name }
         .use { it.readBytes().toString(Charsets.UTF_8) }
 

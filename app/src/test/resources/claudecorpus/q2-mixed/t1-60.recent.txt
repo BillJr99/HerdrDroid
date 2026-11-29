@@ -1,0 +1,45 @@
+  the AskUserQuestion tool once with exactly that JSON as
+  its input (verbatim, every field including preview).
+  No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which log line format should we use? (Compact /
+     Verbose / JSON)
+
+❯ Read q1-preview-multiline.json in this folder, then
+  call the AskUserQuestion tool once with exactly that
+  JSON as its input (verbatim, every field including
+  preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which retry helper should I add? (Loop
+     (Recommended) / Flow / Library)
+
+❯ Read q2-mixed.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+←  ☐ Branch  ☒ Platforms  ✔ Submit  →
+
+Which platforms should the smoke test cover?
+
+  1. [✔] Android 14
+         Pixel image.
+  2. [ ] Android 15
+         Pixel image.
+  3. [ ] Android 16
+         Preview image.
+❯ 4. [ ] Type something
+     Submit
+──────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · ctrl+g to
+edit in Vim · Esc to cancel

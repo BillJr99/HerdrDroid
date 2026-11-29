@@ -1,0 +1,41 @@
+
+          ⣀⣤⣤⣶⣶⣤⣤⣄⡀
+        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄
+        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄
+       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿
+      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience instead
+      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃
+        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁
+         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉
+
+
+▸ What's new
+  Approve for me, cloud sessions, memory, local sandbox and specs.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  › Run exactly this shell command in the current folder: touch probe-marker.txt
+
+• Rejected touch probe-marker.txt
+
+• The command was rejected. I don't have permission to run it in this session. You'll need to either approve the command when
+  prompted, or run it yourself:
+
+  touch probe-marker.txt
+
+▸ Credits: turn 0.11 • session 0.11 | Time: 38s
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  › Read the file /etc/hostname with your file read tool and tell me its contents.
+
+↓ Read /etc/hostname
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Read File requires approval
+ fs_read → /etc/hostname
+
+ ❯ Allow once
+   Deny once
+   Create allow rule to approve future similar actions
+   Create deny rule to block future similar actions
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ esc to close · ↑↓ to navigate · ↵ to select · Tab to edit

@@ -1,0 +1,45 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.332[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mHaiku 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m~/…/probe-root-dir00/claude-corpus/wd[0m
+
+[0m[38;2;255;193;7m⚠ Your login expires in 2 days[0m[38;2;153;153;153m · run /login to renew[0m
+[0m[38;2;153;153;153m  ⎿  [0m[38;2;255;107;128mSessionStart:startup hook failed[0m
+     [0m[38;2;153;153;153mrm guard: rm needs User's OK in agent panes [0m
+     [0m[38;2;153;153;153m(AGENTS.md). Use git rm / git clean for tracked [0m
+     [0m[38;2;153;153;153mfiles, or mv the files into ~/scratch instead; after [0m
+     [0m[38;2;153;153;153mUser approves an …[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-basic.json in this folder, then call the [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Color [0m
+
+[0m[1m[38;2;255;255;255mWhich color should the status badge use?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mBlue (Recommended)[0m
+     [0m[38;2;153;153;153mMatches the existing theme.[0m
+  [0m[38;2;153;153;153m2. [0mGreen
+     [0m[38;2;153;153;153mSignals success more strongly.[0m
+  [0m[38;2;153;153;153m3. [0mOrange
+     [0m[38;2;153;153;153mStands out on dark backgrounds.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

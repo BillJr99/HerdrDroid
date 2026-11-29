@@ -1,0 +1,45 @@
+     [0m[38;2;153;153;153mevery night, which is slow but always clean. Option C[0m
+     [0m[38;2;153;153;153muses a remote cache keyed by the lockfile hash (see [0m
+     [0m[38;2;153;153;153mbuild.gradle.kts, line 118: `buildCache { [0m
+     [0m[38;2;153;153;153mremote<HttpBuildCache>() }`), which needs a small [0m
+     [0m[38;2;153;153;153mserver. Note: whatever you pick, the weekly full [0m
+     [0m[38;2;153;153;153mrebuild (Sundays at 03:00) stays as it is. Which one?[0m
+     [0m[38;2;153;153;153m(Named volume (Recommended) / Rebuild nightly / [0m
+     [0m[38;2;153;153;153mRemote cache)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-nodesc-2opt.json in this folder, then call the [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Proceed with the dry run? (Yes / No)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-multi.json in this folder, then call the [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Checks  [0m✔ Submit  →
+
+[0m[1m[38;2;255;255;255mWhich checks should run before every push?[0m
+
+  [0m[38;2;153;153;153m1. [0m[38;2;78;186;101m[✔] [0mUnit tests
+         [0m[38;2;153;153;153mAbout 4 minutes.[0m
+  [0m[38;2;153;153;153m2. [0m[ ] Lint
+         [0m[38;2;153;153;153mAbout 40 seconds.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Link check
+         [0m[38;2;153;153;153mNeeds the network.[0m
+  [0m[38;2;153;153;153m4. [0m[ ] Screenshot diff
+         [0m[38;2;153;153;153mNeeds an emulator.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m5. [0m[ ] [0m[2mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · ctrl+g to edit in Vim [0m
+[0m[38;2;153;153;153m· Esc to cancel[0m

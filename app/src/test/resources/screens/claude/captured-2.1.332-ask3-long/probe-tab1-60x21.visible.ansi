@@ -1,0 +1,21 @@
+     [0m[38;2;153;153;153mqueries and transactions, survives crashes well, and [0m
+     [0m[38;2;153;153;153mis easy to back up by copying one file. Best balance [0m
+     [0m[38;2;153;153;153mof simplicity and reliability.[0m
+  [0m[38;2;153;153;153m2.[0m JSON flat files
+     [0m[38;2;153;153;153mWrite tasks to plain JSON files on disk. This is the [0m
+     [0m[38;2;153;153;153msimplest option to read, edit by hand, and diff in [0m
+     [0m[38;2;153;153;153mgit, but it lacks transactions and indexing, so [0m
+     [0m[38;2;153;153;153mconcurrent writes or large datasets can cause [0m
+     [0m[38;2;153;153;153mcorruption or slow loading.[0m
+  [0m[38;2;153;153;153m3. [0mLocal Postgres
+     [0m[38;2;153;153;153mRun a PostgreSQL server locally, perhaps in Docker. [0m
+     [0m[38;2;153;153;153mThis gives full relational power, migrations, and a [0m
+     [0m[38;2;153;153;153mpath to production parity, but adds setup overhead, a[0m
+     [0m[38;2;153;153;153mbackground service to manage, and more moving parts [0m
+     [0m[38;2;153;153;153mthan a small local app needs.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 9 more lines [0m
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

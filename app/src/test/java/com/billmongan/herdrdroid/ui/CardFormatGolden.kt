@@ -12,7 +12,7 @@ object CardFormatGolden {
         is CardBlock.Prose -> "PROSE " + b.text
         is CardBlock.Labelled -> "LABEL " + b.label + " = " + b.value
         is CardBlock.Items -> "LIST\n" + b.items.joinToString("\n") { "  " + it.mark + " " + it.text }
-        is CardBlock.Code -> (if (b.diff) "DIFF" else if (b.wrap) "CODE wrap" else "CODE") + "\n" + b.lines.joinToString("\n") { "  | $it" }
+        is CardBlock.Code -> (if (b.diff) "DIFF" else if (b.wrap) "CODE wrap" else "CODE") + "\n" + b.lines.joinToString("\n") { if (it.isEmpty()) "  |" else "  | $it" }
     }
 
     /** The golden text split by screen, so a screen added later (not in the golden file yet) is left out. */

@@ -1,0 +1,23 @@
+────────────────────────────────────────
+☤ Hermes
+LAB render reply. This first paragraph is long on purpose so that the terminal has to wrap it at the pane's width more than once, including in the middle of averyveryverylongwordthatkeepsgoing and again near the end of the line.
+
+Here is a list:
+
+- first item with a short line
+- second item that is also long enough to wrap across the edge of a narrow pane when it is shown at sixty columns
+- third
+
+A code block:
+
+
+for i in range(3):
+    print(i)
+
+
+| col one | col two |
+|---------|---------|
+| a       | b       |
+
+LAB REPLY END
+────────────────────────────────────────

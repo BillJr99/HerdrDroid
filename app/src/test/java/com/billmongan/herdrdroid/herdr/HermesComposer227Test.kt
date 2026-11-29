@@ -105,12 +105,13 @@ class HermesComposer227Test {
     @Test fun aTruncatedModernApprovalAsksForTheTerminal() {
         // The live 2026-11-23 case: a heredoc too long for the panel, so Hermes hides its middle.
         val card = requireNotNull(detectPrompt(hidden, blocked = false, agent = "hermes"))
-        assertTrue(card.terminalReview)
-        assertTrue(card.choices.isEmpty())
+        assertTrue(card.hermesExpandCommand && !card.terminalReview)
+        assertEquals(listOf("Show full command"), card.choices.map { it.label })
+        assertEquals(listOf("down", "down", "down", "down", "enter"), menuKeys(card, card.choices.single()))
         assertEquals("Review the full command", card.question)
         assertEquals("python3 -B - <<'PY'\nimport pathlib,subprocess,sys\nroot=pathlib.Path.home()/'.demo'", card.shownParts().command)
         assertNull(menuKeys(card, Choice("Allow once", "1", false)))
-        assertFalse(cardAnswerStillFits(card, card))
+        assertTrue(cardAnswerStillFits(card, card))
     }
 
     @Test fun theSlashConfirmPanelIsACardToo() {

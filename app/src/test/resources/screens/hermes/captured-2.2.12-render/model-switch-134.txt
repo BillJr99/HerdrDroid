@@ -1,0 +1,55 @@
+  ✓ Model switched: gpt-6.2-sol
+    Provider: ChatGPT or Codex Subscription
+    Context: 500,000 tokens
+    Max output: 128,000 tokens
+    Capabilities: reasoning, tools, vision, PDF, structured output
+    ⚠ Session is ~253,230 tokens; gpt-6.2-sol allows 500,000 (auto-compress at ~250,000). Your next message will run preflight compre
+ssion before the model replies.
+    (session only — add --global to persist)
+
+
+────────────────────────────────────────
+❯ Switch anyway
+────────────────────────────────────────
+
+────────────────────────────────────────
+**Confirming model switch**
+∴ Thought for 0s
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+This session is already on gpt-6.2-sol, so no further switch is needed.
+────────────────────────────────────────
+
+─ 9.4s · 10:19 PM
+
+
+────────────────────────────────────────
+❯ Switch anyway
+────────────────────────────────────────
+
+📚 Skill hermes-agent  0.4s
+🔎 Grep /model
+
+────────────────────────────────────────
+**Awaiting target clarification**
+∴ Thought for 0s
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+To explicitly reselect gpt-6.2-sol for this session, enter /model gpt-6.2-sol. I can’t run an in-session slash command from a reply,
+and I haven’t changed your global default.
+────────────────────────────────────────
+
+─ 23.1s · read 1 skill · searched 1 path · 10:20 PM
+
+
+────────────────────────────────────────
+❯ Switch anyway
+────────────────────────────────────────
+── ⠸ (´･_･`) processing... · 3s ────────────────────────────────────────────────────────────────────────────────────────── Bot Chat ─
+☤ ❯ type to redirect this turn · Tab queues it for after
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ gpt-6.2-sol · ~210K/500K · [████░░░░░░] ~42% · ◎ 99.2% · ◷ 5.8s · ↑ 9 t/s · 6.2d · ⏱ 3s enter interrupt · tab queue · ctrl+c stop

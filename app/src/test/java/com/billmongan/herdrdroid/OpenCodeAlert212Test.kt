@@ -85,11 +85,11 @@ class OpenCodeAlert212Test {
         assertEquals(p, markScreenNeedsYou(listOf(p), emptyMap()).single())
     }
 
-    @Test fun onlyDoneAndIdleOpenCodePanesAreRead() {
+    @Test fun workingAndAlreadyBlockedOpenCodeAreNotReadButCodexIsEligible() {
         val working = pane("opencode", Status.WORKING)
-        val blocked = pane("opencode", Status.NEEDS_YOU)
-        val codex = pane("codex", Status.DONE)
-        assertTrue(screenAskable(listOf(working, blocked, codex)).isEmpty())
+        val blocked = pane("opencode", Status.NEEDS_YOU).copy(id = "w1:p2")
+        val codex = pane("codex", Status.DONE).copy(id = "w1:p3")
+        assertEquals(listOf(codex), screenAskable(listOf(working, blocked, codex)))
         val marked = markScreenNeedsYou(listOf(working, blocked, codex), mapOf(working.id to tail(frame), blocked.id to tail(frame), codex.id to tail(frame)))
         assertEquals(listOf(working, blocked, codex), marked)
         assertNull(marked[1].screenNeedsYouFrom)
