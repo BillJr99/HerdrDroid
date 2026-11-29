@@ -81,7 +81,12 @@ prompt of that kind.
   prompt actions pause and the pane resubscribes at once with `session.resume`. Every snapshot fetch
   is pinned to its socket, session and a recovery generation. A result that comes back after Back,
   another Open, a reconnect or a newer refresh is discarded, and its subscription is plainly
-  detached. A newer gap that arrives during a refresh triggers one more refresh.
+  detached. The pane never detaches the subscription it holds now. Every recovery state change,
+  including the cleanup after a mismatch or an error, happens under one lock and only while that
+  same recovery is still current, so a newer session is never cleared or paused. A newer gap that
+  arrives during a refresh triggers one more refresh. The refresh worker belongs to one
+  attachment, and it checks for a pending gap and stops in a single step, so a gap that arrives as
+  it finishes is never lost.
 - **Clarify choices.** `#K` sends the choice text exactly as shown. It refuses when the label could
   have been altered by Hermes's display projection (`_redact_approval_command`): a secret mask, a
   `head...tail` mask, an escaped hidden character, or a `⟨…⟩` whitespace or blank-line marker. In
