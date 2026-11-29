@@ -32,6 +32,7 @@ class ClaudeTallAskScan2212Test {
         initialClippedAnsi: String,
         initialFocus: Int,
         private val wrapUpFromFirst: Boolean = false,
+        private val reanchorOnDown: Boolean = false,
     ) {
         private val footer: List<String>
         private val dialogBody: List<String>
@@ -76,7 +77,7 @@ class ClaudeTallAskScan2212Test {
             } else if (rowIdx >= viewTop + viewportBodyCap) {
                 viewTop = (rowIdx - viewportBodyCap + 1).coerceAtLeast(0)
             }
-            if (focusPos == 0) viewTop = 0
+            if (focusPos == 0 && !wrapUpFromFirst) viewTop = 0
         }
 
         fun send(arrow: ScanArrow): Boolean {
@@ -94,6 +95,9 @@ class ClaudeTallAskScan2212Test {
                     if (focusPos < optionIndices.lastIndex) {
                         focusPos++
                         ensureFocusVisible()
+                        if (reanchorOnDown && viewTop > 0 && optionIndices[focusPos].second < (viewTop - 1) + viewportBodyCap) {
+                            viewTop -= 1
+                        }
                     } else if (wrapUpFromFirst) {
                         focusPos = 0
                         if (optionIndices[focusPos].second !in viewTop until (viewTop + viewportBodyCap)) {
@@ -367,6 +371,41 @@ class ClaudeTallAskScan2212Test {
         assertNull(res.verifiedText)
         assertFalse(res.record.restoredVerified)
         assertEquals("restore-mismatch", res.record.outcome)
+        assertEquals("restored-focus, frame-mismatch", res.record.reason)
+        assertEquals(listOf("up", "down"), res.record.steps)
+    }
+
+    @Test fun reanchoredViewportStopsAtActualUpsWithoutExtraDownsAndStaysReviewOnly() = runBlocking {
+        val sim = Tall60x21Simulator(
+            readAnsi("q3-longdesc/t1-60"),
+            readAnsi("q3-longdesc/t1-60x21"),
+            initialFocus = 4,
+            reanchorOnDown = true,
+        )
+        val initialRaw = sim.currentRaw
+        val expectedFocusPos = sim.focusPos
+        var upCount = 0
+        var downCount = 0
+        val res = scanTallClaudeAsk(
+            initialRaw = initialRaw,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(sim.currentRaw, occupantOk = true, scrollOffset = 0) },
+            sendArrow = { arrow, _ ->
+                if (arrow == ScanArrow.UP) upCount++ else downCount++
+                sim.send(arrow)
+            },
+            pause = {},
+        )
+        assertNull(res.verifiedText)
+        assertFalse(res.record.restoredVerified)
+        assertEquals("restore-mismatch", res.record.outcome)
+        assertEquals("restored-focus, frame-mismatch", res.record.reason)
+        assertTrue(upCount > 0)
+        assertEquals(upCount, downCount)
+        assertEquals(expectedFocusPos, sim.focusPos)
+        assertFalse(stripAnsi(sim.currentRaw) == stripAnsi(initialRaw))
+        assertEquals("4", res.record.finalFocus)
     }
 
     @Test fun wrapOnLaterUpStopsRestoresExactFrameAndReturnsWrapped() = runBlocking {
@@ -423,7 +462,7 @@ class ClaudeTallAskScan2212Test {
         assertTrue(res.record.restoredVerified)
         assertEquals("wrapped", res.record.outcome)
         assertEquals("2", res.record.finalFocus)
-        assertEquals(listOf("up", "up", "down", "down"), res.record.steps)
+        assertEquals(listOf("up", "up", "up"), res.record.steps)
         assertEquals(frames[1], res.restoredLiveRaw)
     }
 
@@ -443,8 +482,89 @@ class ClaudeTallAskScan2212Test {
         assertFalse(isDialogFooterRow("ctrl+g to edit in Vim", "codex"))
         assertFalse(isDialogFooterRow("ctrl+g to edit in Vim"))
 
-        val dirty = "\u001B[90m\u2060\u2060\u001B[39m\n\u2060←  ☐ A\u200B  \u001B[48;5;153m☐ B\u001B[49m  ✔ Submit  →\uFEFF"
+        val dirty = "\u001B[90m\u2060\u2060\u001B[39m\n\u2060←  ☐ A\u2060  \u001B[48;5;153m☐ B\u001B[49m  ✔ Submit  →\u2060"
         val cleaned = sanitizeStyledLivePaneText(dirty)
         assertEquals("←  ☐ A  \u001B[48;5;153m☐ B\u001B[49m  ✔ Submit  →", cleaned)
+    }
+
+    @Test fun sanitizeStyledLivePaneTextPreservesEmojiZwjAndZwnjIdenticallyToPlain() {
+        val zwjLabel = "Ship 👩\u200D💻 team\u200Cbuild\uFEFF"
+        val raw = listOf(
+            "─".repeat(58),
+            "\u001B[90m\u2060\u200D\u001B[39m",
+            "←  \u001B[48;5;153m☐ Mode\u001B[49m  \u2060☐ Submit  →",
+            "",
+            "Which build mode?",
+            "",
+            "❯ 1. $zwjLabel",
+            "     \u001B[90mUses emoji ZWJ.\u001B[39m",
+            "  2. Keep current",
+            "  3. Chat about this",
+            "",
+            "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+        ).joinToString("\n")
+
+        val styled = sanitizeStyledLivePaneText(raw)
+        val plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
+        val styledPrompt = detectPrompt(styled, blocked = true, agent = "claude")!!.forCard()
+        val plainPrompt = detectPrompt(plain, blocked = true, agent = "claude")!!.forCard()
+        assertEquals(zwjLabel, styledPrompt.choices[0].label)
+        assertEquals(plainPrompt.choices[0].label, styledPrompt.choices[0].label)
+        assertTrue(cardAnswerStillFits(plainPrompt, styledPrompt))
+    }
+
+    @Test fun styledScanAndHistoryRebuildPreserveNearEdgeLabelAndGreyDescription() = runBlocking {
+        val nearEdgeLabel = "Configure profile behavior without extra prompts."
+        val fullLines = listOf(
+            "←  \u001B[48;5;153m ☐ Ask \u001B[49m  ✔ Submit  →",
+            "",
+            "Pick an option:",
+            "",
+            "❯ 1. $nearEdgeLabel",
+            "     \u001B[90mLazy.\u001B[39m",
+            "  2. Second option",
+            "     \u001B[90mMore details line one\u001B[39m",
+            "     \u001B[90mMore details line two\u001B[39m",
+            "  3. Third option",
+            "  4. Type something.",
+            "─".repeat(58),
+            "  5. Chat about this",
+            "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+        )
+        val topFrame = (fullLines.take(9) + listOf(" ↓ 4 more lines", fullLines.last())).joinToString("\n")
+        // Bottom clipped frame omits tab bar and option 1, focuses option 4 (scroll indicator sits above footer)
+        val bottomLines = fullLines.drop(6).dropLast(1).map { line ->
+            if (line.startsWith("  4. ")) "❯ 4. Type something." else line
+        }
+        val bottomFrame = (bottomLines + listOf(" ↑ 6 more lines", fullLines.last())).joinToString("\n")
+
+        // 1) History recovery carries styledVerified into rebuiltClaudeAsk
+        val historyFull = (fullLines.take(6).map { it.replace("❯ 1.", "  1.") } + bottomFrame.lines()).joinToString("\n")
+        val historyRebuilt = completeTallDialogStyled(bottomFrame, blocked = true, version = "2.1.332") { historyFull }!!
+        val histCard = detectPrompt(historyRebuilt.styled!!, blocked = true, agent = "claude")!!.forCard()
+        assertFalse(histCard.terminalReview)
+        assertEquals(nearEdgeLabel, histCard.choices[0].label)
+        assertEquals("Lazy.", histCard.choices[0].description)
+
+        // 2) Arrow scan carries styledVerifiedText through stitchClaudeAskFramesStyled
+        var atTop = false
+        val scanRes = scanTallClaudeAsk(
+            initialRaw = bottomFrame,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(if (atTop) topFrame else bottomFrame, occupantOk = true, scrollOffset = 0) },
+            sendArrow = { arrow, _ ->
+                atTop = (arrow == ScanArrow.UP)
+                true
+            },
+            pause = {},
+        )
+        assertEquals("recovered", scanRes.record.outcome)
+        val styledOut = checkNotNull(scanRes.styledVerifiedText)
+        assertFalse(scanRes.verifiedText!!.contains("\u001B["))
+        val scanCard = detectPrompt(styledOut, blocked = true, agent = "claude")!!.forCard()
+        assertFalse(scanCard.terminalReview)
+        assertEquals(nearEdgeLabel, scanCard.choices[0].label)
+        assertEquals("Lazy.", scanCard.choices[0].description)
     }
 }

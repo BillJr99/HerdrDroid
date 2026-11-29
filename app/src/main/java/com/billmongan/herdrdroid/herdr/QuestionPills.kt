@@ -47,7 +47,7 @@ internal object QuestionPills {
 
     /** The last tab bar on [text] (as [stripAnsi] gives it, with [TAB_CURRENT_MARK] kept), or null. */
     fun bar(text: String): Bar? {
-        val rows = text.lines().takeLast(if (isVerifiedTallAsk(text)) TALL_DIALOG_MAX_LINES else 80)
+        val rows = stripAnsi(text).lines().takeLast(if (isVerifiedTallAsk(text)) TALL_DIALOG_MAX_LINES else 80)
         val line = rows.lastOrNull { parseTabBar(it.trim()) != null }
         if (line != null) {
             val tabs = parseTabBar(line.trim())?.first ?: return null

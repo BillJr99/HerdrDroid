@@ -25,8 +25,9 @@ private val VERIFIED_TALL_ASK_MARK = "\u2060\u2060\u2060\u2060${java.util.UUID.r
 internal val VERIFIED_SCANNED_ASK_MARK = "\u2060\u2060\u2060\u2060\u2060${java.util.UUID.randomUUID()}"
 private const val TALL_ASK_MARK = "\u2060\u2060"
 
-private val UNTRUSTED_INVISIBLE_MARKS = Regex("""[\u2060\u200B\u200C\u200D\uFEFF]""")
 private const val INVISIBLE_MARK_CHARS = "\u2060\u200B\u200C\u200D\uFEFF"
+
+internal data class RebuiltTallDialog(val plain: String, val styled: String?)
 
 internal fun sanitizeLivePaneText(text: String): String =
     text.lines().filterNot { line ->
@@ -37,7 +38,7 @@ internal fun sanitizeLivePaneText(text: String): String =
 /**
  * Untrusted styled terminal read boundary: keeps ANSI SGR sequences needed to distinguish
  * Claude Ask label continuations from grey descriptions and tab highlights, while dropping
- * spoofed invisible-only marker rows and stripping inline U+2060 and other zero-width marks.
+ * spoofed invisible-only marker rows and stripping inline U+2060.
  */
 internal fun sanitizeStyledLivePaneText(raw: String): String =
     raw.lines()
@@ -45,7 +46,7 @@ internal fun sanitizeStyledLivePaneText(raw: String): String =
             val plain = stripAnsi(line).trim()
             plain.isNotEmpty() && plain.all { it in INVISIBLE_MARK_CHARS }
         }
-        .joinToString("\n") { it.replace(UNTRUSTED_INVISIBLE_MARKS, "") }
+        .joinToString("\n") { it.replace(TAB_CURRENT_MARK.toString(), "") }
 
 internal fun rebuiltClaudeAsk(text: String, styled: String? = null): Prompt? {
     val head = text.substringBefore('\n')
@@ -89,6 +90,16 @@ private fun screenRows(s: String) = sanitizeLivePaneText(stripUntrustedAnsi(s)).
     .map { it.replace("\r", "").trimEnd() }
     .dropLastWhile { it.isBlank() }
 
+private fun styledScreenRows(s: String): Pair<List<String>, List<String>> {
+    val cleaned = sanitizeStyledLivePaneText(s)
+    val rawAll = cleaned.lines().map { it.replace("\r", "").trimEnd() }
+    val plainRows = stripAnsi(cleaned).lines()
+        .map { it.replace("\r", "").trimEnd() }
+        .dropLastWhile { it.isBlank() }
+    val rawRows = if (rawAll.size >= plainRows.size) rawAll.take(plainRows.size) else plainRows
+    return plainRows to rawRows
+}
+
 private fun recoveredAskFocusSafe(card: Prompt, visible: List<String>, body: List<String>, visibleStart: Int): Boolean {
     val selected = card.selected ?: return false
     if (selected == CLAUDE_CHECKBOX_ACTION) {
@@ -106,10 +117,14 @@ private fun recoveredAskFocusSafe(card: Prompt, visible: List<String>, body: Lis
  * read of the same pane): [TALL_DIALOG_MARK], then the dialog from its top rule to the bottom of the
  * screen, or null when the history does not prove it.
  */
-internal fun extendFramedDialog(screen: String, history: String, blocked: Boolean, version: String?): String? {
-    val base = detectPrompt(screen, blocked, "claude", version)?.takeIf { it.topOffScreen } ?: return null
-    val b = screenRows(screen)
-    val d = screenRows(history)
+internal fun extendFramedDialog(screen: String, history: String, blocked: Boolean, version: String?): String? =
+    extendFramedDialogStyled(screen, history, blocked, version)?.plain
+
+internal fun extendFramedDialogStyled(screen: String, history: String, blocked: Boolean, version: String?): RebuiltTallDialog? {
+    val cleanScreen = sanitizeStyledLivePaneText(screen)
+    val base = detectPrompt(cleanScreen, blocked, "claude", version)?.takeIf { it.topOffScreen } ?: return null
+    val (b, _) = styledScreenRows(screen)
+    val (d, dRaw) = styledScreenRows(history)
     if (b.isEmpty() || d.size <= b.size || d.takeLast(b.size) != b) return null
     val start = d.size - b.size
     // The screen's own top rows again right above it are a redraw left in the history.
@@ -119,20 +134,22 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
         val startTab = (start - 1 downTo 0).firstOrNull { claudeAskTab(d[it]) || claudeAskFooterAt(d, it) }
             ?.takeIf { claudeAskTab(d[it]) } ?: return null
         val body = d.drop(startTab)
+        val bodyRaw = dRaw.drop(startTab)
         val bodyFooter = claudeAskFooterStart(body)
         val footerLimit = if (bodyFooter >= 0) bodyFooter else body.size
         if (body.size > TALL_DIALOG_MAX_LINES || (0 until footerLimit).any { claudeAskFooterAt(body, it) }) return null
         val plainVerified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
-        val card = rebuiltClaudeAsk(plainVerified)
+        val styledVerified = (listOf(VERIFIED_TALL_ASK_MARK) + bodyRaw).joinToString("\n")
+        val card = rebuiltClaudeAsk(plainVerified, styled = styledVerified)
         if (card != null && recoveredAskFocusSafe(card, b, body, start - startTab))
-            return plainVerified
+            return RebuiltTallDialog(plainVerified, styledVerified)
         // The earlier rows must contain the first option of this dialog, not a stray tab label.
         if (bodyFooter < 0) return null
         val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.take(bodyFooter)
             else d.subList(startTab + 1, start)
         if (leadingOptions.none { CLAUDE_FIRST_ASK_OPTION.matches(it) }) return null
         val candidate = (listOf(TALL_ASK_MARK) + body).joinToString("\n")
-        return candidate.takeIf { rebuiltClaudeAsk(it) != null }
+        return candidate.takeIf { rebuiltClaudeAsk(it) != null }?.let { RebuiltTallDialog(it, null) }
     }
     if (base.choices.isEmpty()) return null
     // The nearest top rule above the screen; the parser then proves every row from it down.
@@ -140,7 +157,7 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
     val candidate = (listOf(TALL_DIALOG_MARK) + d.drop(top)).joinToString("\n")
     val whole = detectPrompt(candidate, blocked, "claude", version) ?: return null
     if (whole.topOffScreen || !tallDialogFits(whole, base)) return null
-    return candidate
+    return RebuiltTallDialog(candidate, null)
 }
 
 /**
@@ -148,17 +165,21 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
  * [screen] unchanged (its card keeps [CLAUDE_TOP_OFF_NOTE]). [read] returns the pane's recent output
  * of that many lines, or null when it can't be read.
  */
-internal suspend fun completeTallDialog(screen: String, blocked: Boolean, version: String?, read: suspend (Int) -> String?): String {
-    val base = detectPrompt(screen, blocked, "claude", version) ?: return screen
-    if (!base.topOffScreen) return screen
+internal suspend fun completeTallDialog(screen: String, blocked: Boolean, version: String?, read: suspend (Int) -> String?): String =
+    completeTallDialogStyled(screen, blocked, version, read)?.plain ?: screen
+
+internal suspend fun completeTallDialogStyled(screen: String, blocked: Boolean, version: String?, read: suspend (Int) -> String?): RebuiltTallDialog? {
+    val cleanScreen = sanitizeStyledLivePaneText(screen)
+    val base = detectPrompt(cleanScreen, blocked, "claude", version) ?: return null
+    if (!base.topOffScreen) return null
     for (n in TALL_DIALOG_READS) {
-        val history = read(n) ?: return screen
-        if (history.isBlank()) return screen
-        extendFramedDialog(screen, history, blocked, version)?.let { return it }
+        val history = read(n) ?: return null
+        if (history.isBlank()) return null
+        extendFramedDialogStyled(screen, history, blocked, version)?.let { return it }
         // The pane has no more history than this.
-        if (screenRows(history).size < n - 1) return screen
+        if (screenRows(history).size < n - 1) return null
     }
-    return screen
+    return null
 }
 
 /**

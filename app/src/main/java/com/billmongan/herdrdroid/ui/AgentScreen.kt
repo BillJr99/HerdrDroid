@@ -476,9 +476,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
                 } else null)
             Spacer(Modifier.height(10.dp))
-            val canScanTallAsk = pane?.agent.equals("claude", true) &&
-                p.terminalReview && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion &&
-                shownTarget != null && openingPreview == null
+            val canRescan = pane != null && !p.readingQuestion && openingPreview == null
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
@@ -486,7 +484,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 sending = vm.answerInFlight(paneId),
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
-                onScanTallAsk = if (canScanTallAsk) ({ vm.scanTallClaudeAskForPane(paneId) }) else null,
+                scanNote = vm.questionRescanNote(vm.current?.id, paneId),
+                onScanTallAsk = if (canRescan) ({ vm.scanTallClaudeAskForPane(paneId) }) else null,
                 readOnlyPreview = openingPreview != null ||
                     ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
                 onChoice = { c ->
@@ -783,6 +782,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         HorizontalDivider(color = Palette.Line)
         ServerBanners(vm)
         val warningReview = vm.paneWarningReview?.takeIf { it.paneId == paneId }
+        val warningCount = pane?.takeIf { it.agent == "codex" && warningReview == null }?.let { vm.warningFor(it) }
+        if (warningCount != null) {
+            PaneWarningSummaryCard(
+                count = warningCount,
+                onViewWarnings = { vm.openPaneWarnings(paneId) },
+                onTerminal = {
+                    hermesLive = false
+                    fullTerminal = true
+                    termFollow = true
+                },
+            )
+        }
         warningReview?.let { review ->
             fun openWarningTerminal() {
                 vm.closePaneWarnings()
@@ -1729,6 +1740,46 @@ internal fun CardOrTerminalBar(showingTerminal: Boolean, agent: String, onBackTo
     }
 }
 
+@Composable
+private fun RescanQuestionAction(
+    primary: Boolean,
+    sending: Boolean,
+    scanning: Boolean,
+    scanNote: String?,
+    onRescan: () -> Unit,
+) {
+    val label = if (scanning) "Reading the whole question…" else "Read the whole question"
+    if (primary) {
+        Text(
+            if (scanning) "Reading the whole question (temporarily moving terminal focus)…"
+            else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
+            color = Palette.Muted,
+            fontSize = 12.5.sp,
+        )
+        Button(
+            enabled = !sending && !scanning,
+            onClick = onRescan,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-scan-tall"),
+        ) {
+            Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+    } else {
+        OutlinedButton(
+            enabled = !sending && !scanning,
+            onClick = onRescan,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
+        ) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+    scanNote?.let { note ->
+        Text(note, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-scan-note"))
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PromptCard(
@@ -1748,6 +1799,7 @@ internal fun PromptCard(
     /** 2.2.8: the card was just brought up to the question on screen at a tap (nothing was sent). */
     updated: Boolean = false,
     scanningTallAsk: Boolean = false,
+    scanNote: String? = null,
     onScanTallAsk: (() -> Unit)? = null,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
@@ -1775,26 +1827,10 @@ internal fun PromptCard(
             }
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.terminalReview) {
-                if (onScanTallAsk != null) {
-                    Text(
-                        if (scanningTallAsk) "Reading the whole question (temporarily moving terminal focus)…"
-                        else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
-                        color = Palette.Muted,
-                        fontSize = 12.5.sp,
-                    )
-                    Button(
-                        enabled = !sending && !scanningTallAsk,
-                        onClick = onScanTallAsk,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-scan-tall"),
-                    ) {
-                        Text(
-                            if (scanningTallAsk) "Reading the whole question…" else "Read the whole question",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                val isPrimaryClaudeScan = onScanTallAsk != null &&
+                    agent.startsWith("Claude", ignoreCase = true) && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion
+                if (isPrimaryClaudeScan) {
+                    RescanQuestionAction(primary = true, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = onScanTallAsk!!)
                 } else {
                     Text(when {
                         p.hermesClarify -> "Answer this Hermes question in Terminal."
@@ -1809,6 +1845,9 @@ internal fun PromptCard(
                         else -> "This preview is incomplete. Open the terminal to review the full command before answering."
                     },
                         color = Palette.Muted, fontSize = 12.5.sp)
+                    onScanTallAsk?.let {
+                        RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
+                    }
                 }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
@@ -1827,6 +1866,9 @@ internal fun PromptCard(
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-expand"),
                 ) { Text("Show the whole command (Ctrl+F)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                onScanTallAsk?.let {
+                    RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
+                }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -1844,6 +1886,9 @@ internal fun PromptCard(
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Return to the session (Esc)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                onScanTallAsk?.let {
+                    RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
+                }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -2015,6 +2060,9 @@ internal fun PromptCard(
                 }
             }
             if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            onScanTallAsk?.let {
+                RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
+            }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +
