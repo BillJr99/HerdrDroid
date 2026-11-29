@@ -31,7 +31,8 @@ class PiGate2212Test {
     @Test fun theLibraryHasTheLiveCaptureAndItsVariants() {
         val all = names()
         for (n in listOf("approval-134", "approval-134-focus-no", "approval-60-wrapped", "approval-60x21", "approval-60x21-long",
-            "rm-gate-134", "rm-gate-60x21", "write-gate-60", "select-three-134")) assertTrue(n, n in all)
+            "rm-gate-134", "rm-gate-60x21", "write-gate-60", "select-three-134",
+            "lab-long-60x21", "lab-rm-134", "lab-write-60", "lab-approval-134-focus-no", "lab-approval-60x21")) assertTrue(n, n in all)
     }
 
     @Test fun everyGateIsALiveQuestionWhileHerdrSaysWorking() {
@@ -57,6 +58,10 @@ class PiGate2212Test {
         check("rm-gate-134", "rm needs your OK", "rm -rf /tmp/demo-build/out")
         check("rm-gate-60x21", "rsync --delete needs your OK", "rsync -a --delete build/ /tmp/demo-mirror/")
         check("write-gate-60", "Write a file outside the workspace?", "/etc/demo.conf")
+        // Real frames from the lab (pi 1.6.0 running the gate extensions).
+        check("lab-long-60x21", "Run this shell command?", "for f in build/out/*.log;", "> /tmp/lab-long.txt")
+        check("lab-rm-134", "rm needs your OK", "rm -rf /tmp/lab-pigate-none")
+        check("lab-write-60", "Write a file outside the workspace?", "/etc/lab-demo.conf")
     }
 
     /** pi moves its focus with the arrows (j and k too) and takes Enter; digits and letters do nothing there. */
