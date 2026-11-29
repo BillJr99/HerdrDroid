@@ -1488,6 +1488,65 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /**
+     * 2.2.12 (Bill: on OpenCode every permission card had to be answered in the terminal): the spinner glyph,
+     * the status footer and a sidebar counter redraw between the card's read and its send. Each choice still
+     * sends its keys, through the chat view's own path (a tap, then the confirm for Always allow).
+     */
+    @Test fun openCodePermissionChoicesSendFromChatWhileTheRunningRowsRedraw() {
+        val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val styled = listOf("Allow once", "Always allow", "Reject").fold(capture) { text, label ->
+            text.replace(label, "\u001B[${if (label == "Allow once") 44 else 49}m$label\u001B[0m")
+        }
+        val expected = listOf("enter", "right enter", "esc")
+        for (agent in listOf("opencode", "opencode-work")) for ((index, keys) in expected.withIndex()) fixture(agent, styled) {
+            readSelectedPane()
+            val card = displayed()
+            assertFalse(card.terminalReview)
+            val shown = frame
+            beforeCheck = { frame = shown.replace("⠹", "⠼").replace("13.9K (6%)", "14.2K (7%)") }
+            answer(card, checkNotNull(vm.paneTextTarget), index = index)
+            if (index == 1) {
+                assertTrue("Always allow asks first", sent.isEmpty())
+                vm.confirmApproveAll()
+                drainUntil { !vm.answerInFlight("p1") }
+            }
+            assertEquals("$agent choice $index", listOf(keys), sent)
+            assertEquals(0, cardChecksRefused)
+        }
+    }
+
+    /** 2.2.12 round 2 (Codex BLOCK): a row under the hint overwritten by new output, same height, sends nothing. */
+    @Test fun openCodePermissionSendsNothingWhenARowUnderTheHintIsOverwritten() {
+        val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val styled = capture.replace("Allow once", "\u001B[44mAllow once\u001B[0m")
+        val replacements = listOf("  ┃  ⠙ pytest -q tests/", "  ┃  Ask anything... \"Fix a TODO in the codebase\"", "  ┃  3 passed in 0.4s")
+        for (row in replacements) fixture("opencode", styled) {
+            readSelectedPane()
+            val card = displayed()
+            val shown = frame
+            beforeCheck = { frame = (shown.trimEnd('\n').lines().dropLast(1) + row).joinToString("\n") + "\n" }
+            answer(card, checkNotNull(vm.paneTextTarget), index = 0)
+            assertTrue("sent nothing for $row: $sent", sent.isEmpty())
+            assertTrue(cardChecksRefused > 0)
+        }
+    }
+
+    /** 2.2.12 round 3 (Codex BLOCK): a bare path replacing the footer row is not chrome; nothing is sent. */
+    @Test fun openCodePermissionSendsNothingWhenABarePathReplacesTheFooter() {
+        val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val styled = capture.replace("Allow once", "\u001B[44mAllow once\u001B[0m")
+        for (row in listOf("~/agents/opencode-x", "/work/project")) fixture("opencode", styled) {
+            readSelectedPane()
+            val card = displayed()
+            val shown = frame
+            beforeCheck = { frame = (shown.trimEnd('\n').lines().dropLast(1) + row).joinToString("\n") + "\n" }
+            answer(card, checkNotNull(vm.paneTextTarget), index = 0)
+            assertTrue("sent nothing for $row: $sent", sent.isEmpty())
+            assertTrue(cardChecksRefused > 0)
+        }
+    }
+
     @Test fun openCodePermissionWithoutBlankRowsStaysStrict() {
         val frame = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
         val changedFrames = listOf(
