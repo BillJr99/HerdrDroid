@@ -3782,8 +3782,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         val head = question.substringBefore(": ").replaceFirstChar { it.uppercase() }
         QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, head), QBlock(QKind.COMMAND, kiroRows?.joinToString("\n") ?: cmd)))
     }
-    val museTrust = labels.map { it.substringAfter(" · ") } == listOf("Trust and continue", "Quit") && question.contains("trust", ignoreCase = true)
-    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, selected.toString(), parts = parts, museTrust = museTrust)
+    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, selected.toString(), parts = parts)
 }
 
 /**
@@ -4967,6 +4966,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     }
     // Before the styles are stripped: they are the only mark of Muse's highlighted option (2.1.0).
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
+    if (agent.equals("muse", true)) detectMuseTrustDialog(plain)?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
@@ -7101,3 +7101,20 @@ internal val EXACT_VIEWPORT_CHECK = """
 
 internal fun sha256Hex(bytes: ByteArray): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+/**
+ * 2.2.12: Muse's native workspace-trust dialog. Proven only by its whole frame in the last rows of the
+ * screen: the heading "Do you trust this workspace?", its "Trusting allows ..." line, the two exact
+ * options and the closing key hint. Only this Muse parser sets museTrust; the shared menu parser never does.
+ */
+internal fun detectMuseTrustDialog(plain: String): Prompt? {
+    val rows = plain.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }.takeLast(14)
+    val head = rows.indexOfLast { it.trim() == "Do you trust this workspace?" }
+    if (head < 0) return null
+    val frame = rows.drop(head)
+    if (frame.none { it.trim().startsWith("Trusting allows project-local skills") }) return null
+    if (frame.last().trim() != "Use Up/Down or 1/2, then Enter. Esc quits.") return null
+    val options = frame.filter { Regex("""^\s*[⟩❯›]?\s*\d\s+\S""").containsMatchIn(it) }.map { it.trim().removePrefix("⟩").trim() }
+    if (options.map { it.replace(Regex("""\s+"""), " ") } != listOf("1 Trust and continue", "2 Quit")) return null
+    return detectUnnumberedMenu(frame.joinToString("\n"))?.takeIf { p -> p.choices.size == 2 }?.copy(museTrust = true)
+}
