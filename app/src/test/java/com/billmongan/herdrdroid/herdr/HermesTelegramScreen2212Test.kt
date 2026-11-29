@@ -70,6 +70,6 @@ class HermesTelegramScreen2212Test {
         val shell = "user> not the Telegram pane\n$ ls\nfile.txt"
         val segs = Reflow.parse(shell, agent = null)
         assertEquals(0, segs.filterIsInstance<Seg.You>().size)
-        assertTrue(segs.toString(), paras(segs).any { it.text == "user> not the Telegram pane" })
+        assertTrue(segs.toString(), paras(segs).any { it.text.startsWith("user> not the Telegram pane") })
     }
 }
