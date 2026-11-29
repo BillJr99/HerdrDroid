@@ -62,7 +62,7 @@ class HermesExactReply2212Test {
             chat.showExternalQuestion(selected)
             assertNull(chat.externalPromptSnapshotSession)
             assertEquals(pending.key, summaries().single().key)
-            resumed.complete(gateway.snapshot(selected.id, JSONArray()))
+            resumed.complete(snapshot(selected.id, JSONArray()))
             withTimeout(2_000) { while (chat.externalPromptSnapshotSession == null) yield() }
             assertTrue(summaries().isEmpty())
             assertTrue(selected in notices)
