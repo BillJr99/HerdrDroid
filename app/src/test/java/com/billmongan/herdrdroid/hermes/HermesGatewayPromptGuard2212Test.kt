@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.hermes
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -7,12 +8,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 2.2.12 guard tests: no lifecycle, poll, streaming, or state-transition path on [HermesChat] may
@@ -265,16 +268,55 @@ class HermesGatewayPromptGuard2212Test {
     }
 
     @Test fun readOnlyExternalSessionBlocksExplicitAnswerMethodsFromSendingAnyResponse() = runBlocking {
-        val gw = RecordingGateway()
+        val polls = AtomicInteger(0)
+        val polledTwice = CompletableDeferred<Unit>()
+        lateinit var gw: RecordingGateway
+        gw = RecordingGateway(
+            onRequest = { method, params ->
+                when (method) {
+                    "commands.catalog" -> JSONObject().put("pairs", JSONArray())
+                    "session.list" -> JSONObject().put("sessions", JSONArray())
+                    "session.resume" -> JSONObject()
+                        .put("session_id", "gw-local-1")
+                        .put("stored_session_id", params.optString("session_id", "stored-local-1"))
+                        .put("messages", JSONArray())
+                        .put("running", false)
+                    "session.transcript" -> {
+                        if (polls.incrementAndGet() >= 2) polledTwice.complete(Unit)
+                        JSONObject().put("session_id", "ext-1").put("rows", JSONArray())
+                    }
+                    else -> JSONObject()
+                }
+            },
+        )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val chat = HermesChat(gw, scope, pollDelayMs = 60_000L)
+            val chat = HermesChat(gw, scope, pollDelayMs = 15L)
             chat.start()
             delay(20)
+
+            // Pending local prompts before opening an external read-only session must never be declined.
+            chat.open(localSession())
+            delay(20)
+            gw.frames.emit(approvalFrame("pre-ext-apr"))
+            gw.frames.emit(clarifyFrame("pre-ext-clr"))
+            delay(20)
+            assertEquals(2, chat.asks.size)
 
             val external = HermesSession("ext-1", "Telegram conversation", "", 100.0, "telegram", false, null)
             chat.open(external)
             delay(20)
+            assertTrue(chat.asks.isEmpty())
+            assertTrue(
+                "opening external session with pending local asks must emit zero settlement frames, saw: ${gw.settlementFrames()}",
+                gw.settlementFrames().isEmpty(),
+            )
+
+            // Fresh incoming approval/clarify frames while external is open must never be declined or settled.
+            gw.frames.emit(approvalFrame("in-ext-apr"))
+            gw.frames.emit(clarifyFrame("in-ext-clr"))
+            withTimeout(3_000) { polledTwice.await() }
+            assertTrue(chat.asks.isEmpty())
 
             val syntheticApproval = Ask.Approval("ext-a", "cmd", "desc", listOf("once", "deny"))
             val syntheticClarify = Ask.Clarify("ext-c", listOf(Ask.Question("q1", "Q?", listOf("Yes"))))
@@ -284,7 +326,7 @@ class HermesGatewayPromptGuard2212Test {
             chat.cancelAsk(syntheticClarify)
 
             assertTrue(
-                "external read-only session must never send responses or bridge calls, saw: ${gw.settlementFrames()}",
+                "external read-only session must never send responses, declines, or bridge calls, saw: ${gw.settlementFrames()}",
                 gw.settlementFrames().isEmpty(),
             )
             chat.close()
