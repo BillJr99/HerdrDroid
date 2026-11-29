@@ -3445,6 +3445,7 @@ internal fun openCodeStaleBlocked(tail: String): Boolean {
 internal fun claudeNeedsYouReason(tail: String): String? {
     val plain = withoutClaudeChromeUnderDialog(stripAnsi(tail))
     return when {
+        claudeExitDialog(plain) != null -> "a background-work exit dialog is open"
         showsQuestionDialog(plain) -> "a question dialog is open"
         claudePermissionFooterAtBottom(tail) -> "a permission dialog is open"
         plain.contains("Quick safety check:") &&

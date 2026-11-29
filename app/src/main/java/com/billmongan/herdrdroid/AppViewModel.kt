@@ -2921,7 +2921,7 @@ class AppViewModel internal constructor(
                 !com.billmongan.herdrdroid.herdr.questionRead(recent, preview.forCard(), agent, version, blocked).topped
             if (unprovenPreview) com.billmongan.herdrdroid.diag.DiagLog.log("prompt",
                 "$paneId: the recent read's dialog isn't proven (${preview!!.choices.size} choice(s)); reading the live screen")
-            val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked || preview == null)
+            val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked)
             val hasCachedTallScan = agent.equals("claude", true) && serverId != null &&
                 tallAskScans["$serverId|$paneId"]?.occupant == cardOwner?.pane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
             val liveViewport = terminalRead?.raw ?: if (liveUsage == null &&
@@ -6541,14 +6541,13 @@ class AppViewModel internal constructor(
 
     /**
      * The panes needing you now, on the open server and the watched ones, as the drawer lists them;
-     * plus candidates whose blocking dialogs can be missed by herdr. Claude's exit dialog can
-     * appear with background work still running, even when herdr reports a different status.
+     * and, as candidates, Oh My Pi and pi panes herdr calls working, whose approval or Ask dialog
+     * waits while herdr says so (the pane's card shows them whatever herdr reports).
      */
     private fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.status == Status.NEEDS_YOU
-            val candidate = !waiting && (it.pane.agent.equals("claude", true) ||
-                it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
+            val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
                 connection = if (it.current && link == Link.CONNECTED) herdr?.connectionIdentity else null)
@@ -6605,8 +6604,6 @@ class AppViewModel internal constructor(
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> detectPrompt(parseText, blocked, agent, version)
                 }
-                if (src.candidate && claude && !blocked && parsed?.claudeExitControl != true)
-                    return com.billmongan.herdrdroid.questions.QuestionRead(null, null)
                 val cachedTall = if (parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
                 if (cachedTall != null) {
                     plain = cachedTall.first
