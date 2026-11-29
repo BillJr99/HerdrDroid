@@ -3492,21 +3492,32 @@ internal fun claudeNeedsYouReason(tail: String): String? {
 }
 
 private val COPILOT_NAV_HINT = Regex("""^↑/↓\s+(?:to\s+)?navigate\b.*\besc\b.*$""", RegexOption.IGNORE_CASE)
-private val COPILOT_CHOICE = Regex("""^(?:❯\s*)?\d{1,2}\.\s+\S""")
+private val COPILOT_CHOICE_ROW = Regex("""^(❯\s*)?(\d{1,2})\.\s+\S.*$""")
+private val COPILOT_BOTTOM_BORDER = Regex("""^╰─{3,}╯$""")
 
 /**
- * 2.2.12: a Copilot permission or question box that is open now: the box's bottom rule is the last
- * row, its "navigate ... esc" hint the row above it, numbered choices and a question line over that.
- * A bare "esc" footer, or a box answered and scrolled above newer output, does not count.
+ * 2.2.12: a Copilot permission or question box that is open now. The last non-blank row is the box's
+ * complete bottom border (corner, a run of rules, closing corner); the "navigate ... esc" hint is the row
+ * above it; over that sits a run of at least two numbered choices in order (1, 2, ...), one with Copilot's
+ * focus marker; and over the first choice a separate question row (not a choice row) that ends in "?" or
+ * starts "Do you want to". A bare "esc" footer, a clipped one-choice capture, or a box answered and
+ * scrolled above newer output does not count.
  */
 internal fun copilotNeedsYouReason(tail: String): String? {
     val rows = stripAnsi(tail).lines().map { it.trim().trim('│').trim() }.filter { it.isNotBlank() }
-    if (rows.size < 4 || !rows.last().startsWith("╰")) return null
+    if (rows.size < 5 || !COPILOT_BOTTOM_BORDER.matches(rows.last())) return null
     if (!COPILOT_NAV_HINT.matches(rows[rows.size - 2])) return null
-    val above = rows.dropLast(2).takeLast(8)
-    val lastChoice = above.indexOfLast { COPILOT_CHOICE.containsMatchIn(it) }
-    if (lastChoice < 0) return null
-    if (above.take(lastChoice + 1).none { it.startsWith("Do you want to") || it.endsWith("?") }) return null
+    val body = rows.dropLast(2)
+    var start = body.size
+    while (start > 0 && COPILOT_CHOICE_ROW.matches(body[start - 1])) start--
+    val choices = body.subList(start, body.size)
+    if (choices.size < 2) return null
+    val numbers = choices.map { COPILOT_CHOICE_ROW.matchEntire(it)!!.groupValues[2].toInt() }
+    if (numbers != (1..choices.size).toList()) return null
+    if (choices.count { COPILOT_CHOICE_ROW.matchEntire(it)!!.groupValues[1].isNotEmpty() } != 1) return null
+    if (start == 0) return null
+    val question = body[start - 1]
+    if (!(question.startsWith("Do you want to") || question.endsWith("?"))) return null
     return "a permission dialog is open"
 }
 
