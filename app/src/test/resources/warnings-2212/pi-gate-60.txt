@@ -1,0 +1,45 @@
+
+
+ The command ls /var/tmp was executed successfully. The
+ output shows the contents of the /var/tmp directory:
+
+ - user-r9-fix
+ - hermes-pytest-1000
+ - probe-marker-omp.txt
+ - Several systemd private service directories
+ - systemd-private-e98fbedf6a414e988f21f09c149363ec-Modem
+   Manager.service-o3BItd
+ - systemd-private-e98fbedf6a414e988f21f09c149363ec-chron
+   y.service-Mxgq7A
+ - systemd-private-e98fbedf6a414e988f21f09c149363ec-fwupd
+   .service-IbCLZG
+ - systemd-private-e98fbedf6a414e988f21f09c149363ec-polki
+   t.service-E9W74J
+ - systemd-private-e98fbedf6a414e988f21f09c149363ec-syste
+   md-logind.service-7Y2lUu
+ - systemd-private-e98fbedf6a414e988f21f09c149363ec-upowe
+   r.service-jWx8Gc
+
+
+ UI test 2: run exactly this one bash command once,
+ nothing else: sample-command
+
+
+
+ $ sample-command
+
+
+──────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: core list 2: rm or
+ sudo)
+ sample-command
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+──────────────────────────────────────────────────────────
+ /work/fixture
+ /work/fixture

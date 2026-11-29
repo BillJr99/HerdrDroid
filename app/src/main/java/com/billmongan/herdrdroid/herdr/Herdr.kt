@@ -1052,6 +1052,24 @@ class Herdr internal constructor(
         return false
     }
 
+    /** Submit a native warning command only from the live warning and a guarded empty composer. */
+    internal suspend fun submitWarningCommand(pane: Pane, warning: String, connection: Any, allowed: () -> Boolean): Boolean {
+        if (core || !allowed()) return false
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return false
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
+        val command = checkedWarningCommand(after, viewport, warning) ?: return false
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val send = cmd("pane", "run", pane.id, command)
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+            throw DeliveryUncertain("The warning command may have gone through.")
+        return false
+    }
+
     /** Called only from a user tap while the caller holds the pane's dispatch lane. */
     internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean): PaneWarningResult {
         if (core) return PaneWarningResult.Unavailable("Open in terminal to read.")
@@ -3345,8 +3363,7 @@ internal fun screenWakeRegex(agent: String?): String? = when {
     isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required|^\s*┃\s+Questions\s*$"""
     // 2.2.7: Hermes's approval, confirm and clarify hints, drawn only while that prompt is open.
     agent == "hermes" -> """(?m)^\s*(?:(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)|type your answer and press Enter(?:[ \t]+\(\d+s\))?[ \t]*$)"""
-    agent == "pi" -> """(?m)^\s*↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel\s*$"""
-    else -> null
+    else -> extraScreenWakeRegex(agent)
 }
 
 /**
@@ -3365,14 +3382,11 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
-        // 2.2.12: herdr also calls an agy pane done or idle while its File access or shell approval is open.
-        (it.agent == "agy" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
-        // 2.2.12: herdr calls a Copilot pane working (or done) while its hook permission box is open.
-        (it.agent == "copilot" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
+        (!it.isProbe && (it.scrollOffset ?: 0) == 0 && it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING) &&
+            extraScreenAskable(it.agent)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
-        (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
-        (it.agent == "pi" && it.status == Status.WORKING && !it.isProbe)
+        (it.agent == "hermes" && it.status != Status.NEEDS_YOU)
 }
 
 /**
@@ -3399,22 +3413,16 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             tail == null -> null
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "codex" -> codexNeedsYouReason(tail)
-            p.agent == "copilot" -> copilotNeedsYouReason(tail)
+            p.agent == "copilot" -> copilotNeedsYouReason(tail) ?: extraScreenNeedsYouReason(tail, p.agent)
             p.agent == "vibe" -> detectVibeRelease(tail)?.let { "a release dialog is open" }
-            p.agent == "agy" -> when {
-                agySubagentApproval(tail) != null -> "a subagent approval is open"
-                agySubagentQuestion(tail) != null -> "a subagent question needs attention"
-                agyFileAccess(tail) != null -> "a file access approval is open"
-                agyClippedShellCommand(tail) != null -> "a shell approval is open"
-                else -> null
-            }
             isOpenCode(p.agent) -> openCodeNeedsYouReason(tail)
             p.agent == "pi" -> activePiQuestion(tail, null)?.let { "a tool approval is open" }
-            else -> null
+                ?: extraScreenNeedsYouReason(tail, p.agent)
+            else -> extraScreenNeedsYouReason(tail, p.agent)
         }
         when {
             why == null -> p
-            isOpenCode(p.agent) || p.agent in setOf("agy", "codex", "pi", "copilot") -> {
+            isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
                 p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
@@ -3463,7 +3471,7 @@ internal fun openCodeNeedsYouReason(tail: String): String? {
     if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
     // 2.1.2: OpenCode's own question dialog (the "question" tool) needs you as much as a permission.
     if (detectOpenCodeQuestion(plain, tail) != null || clippedOpenCodeForm(plain) != null ||
-        clippedOpenCodeQuestion(plain) != null) return "a question dialog is open"
+        clippedOpenCodeQuestion(plain) != null || hasOpenCodeClippedForm(plain)) return "a question dialog is open"
     return detectOpenCodePermission(tail, plain)?.let { "a permission dialog is open" }
 }
 
@@ -4041,7 +4049,7 @@ internal fun openCodeBackgroundDrawer(agent: String?, screen: String): Boolean {
         rows.dropLast(1).any(OPENCODE_DRAWER_TABS::containsMatchIn)
 }
 
-private val OPENCODE_COMMANDS = Regex("""\bctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
+internal val OPENCODE_COMMANDS = Regex("""\bctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
 
 /** OpenCode's getting-started panel occupies a fixed right column, even during a modal. */
 internal fun openCodeGettingStartedColumn(plain: String): String {

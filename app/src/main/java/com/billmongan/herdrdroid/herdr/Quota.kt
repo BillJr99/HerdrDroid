@@ -87,7 +87,7 @@ data class QuotaProfile(
  */
 fun vibeFooterUsage(screen: String): List<QuotaItem> {
     val line = screen.lines().lastOrNull { Regex("""\busage\s""").containsMatchIn(it) && it.contains("ctx") } ?: return emptyList()
-    val m = Regex("""\busage\s*[▏▎▍▌▋▊▉█\s]*?(\d{1,3}(?:\.\d+)?)\s*%""").find(line) ?: return emptyList()
+    val m = Regex("""\busage\s*[▏▎▍▌▋▊▉█▇\s]*?(\d{1,3}(?:\.\d+)?)\s*%""").find(line) ?: return emptyList()
     val pct = m.groupValues[1].toDoubleOrNull() ?: return emptyList()
     return listOf(QuotaItem("Vibe usage", pct.coerceIn(0.0, 100.0), null))
 }

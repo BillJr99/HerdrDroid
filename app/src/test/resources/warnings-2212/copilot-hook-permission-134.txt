@@ -1,0 +1,47 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤ ┃
+│ Discover Copilot Fusion                                                                                                          │ ┃
+│ Get 30% off Copilot Fusion usage through December 31, 2026.                                                                      │ ┃
+│ Click here or enter /model fusion to switch                                                                                      │ ┃
+│ ctrl+x → m switch for this session                                                                                               │ ┃
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ ┃
+                                                                                                                                     ┃
+ ● Model changed from GitHub Copilot • GPT-5.6 Luna (medium) to GitHub Copilot • MAI Code 2 Flash (medium) for this session          ┃
+                                                                                                                                     ┃
+ ● Permission policy: Manual Approval for this session. All permissions have been disabled. Tool, path, and URL requests will        ┃
+   require approval. Execution mode: Interactive. Defaults for future sessions: unchanged.                                           ┃
+                                                                                                                                     ┃
+ ❯ Run exactly this shell command in the current folder: touch probe-marker.txt                                                12:18 ┃
+                                                                                                                                     ┃
+ $ Shell Create the requested probe marker file No Content                                                                           ┃
+   touch probe-marker.txt                                                                                                            ┃
+                                                                                                                                     ┃
+ ● Created  probe-marker.txt .                                                                                                       ┃
+                                                                                                                                     ┃
+ ❯ Run exactly this shell command in the current folder: rm probe-marker.txt                                                   12:18 ┃
+                                                                                                                                     ┃
+ ○ Shell Remove the requested probe marker file                                                                                      ┃
+   rm probe-marker.txt                                                                                                               ┃
+                                                                                                                                     ┃
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Hook permission request                                                                                                            │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ user policy: core list 2: rm or sudo                                                                                               │
+│                                                                                                                                    │
+│                                                                                                                                    │
+│ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
+│ │ Tool: bash                                                                                                                     │ │
+│ │ Args: {                                                                                                                        │ │
+│ │   "command": "rm probe-marker.txt",                                                                                            │ │
+│ │   "description": "Remove the requested probe marker file"                                                                      │ │
+│ │ }                                                                                                                              │ │
+│ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│                                                                                                                                    │
+│ Do you want to allow this tool call?                                                                                               │
+│                                                                                                                                    │
+│ ❯ 1. Yes                                                                                                                           │
+│   2. No (Esc to stop)                                                                                                              │
+│                                                                                                                                    │
+│ ↑/↓ to navigate · enter to select · esc to cancel                                                                                  │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
