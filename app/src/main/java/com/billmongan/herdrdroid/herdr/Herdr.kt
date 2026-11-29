@@ -1780,6 +1780,8 @@ data class Prompt(
     internal val vibeRelease: Boolean = false,
     /** Codex's startup hook trust or hook browser review screen. */
     internal val codexHooksReview: Boolean = false,
+    /** 2.2.12: Oh My Pi's tool approval box, read whole by [ompToolApproval]: its options go only as keys. */
+    internal val ompApproval: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
@@ -4571,6 +4573,9 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     // for you whatever herdr reports (it runs the tool, so herdr may call it working, and the spinner
     // under the box read as the agent going on). Its card also takes a typed answer that denies and
     // steers, as the box's own hint offers.
+    // 2.2.12 (Bill: approving from the card "says question updated or already sent"): the box read
+    // whole, by its own rows only, so its card and guard never depend on the rows ticking around it.
+    if (agent?.lowercase() in setOf("omp", "pi")) ompToolApproval(plain)?.let { return it }
     if (agent?.lowercase() in setOf("omp", "pi") && OMP_APPROVAL_INNER.get() != true &&
         plain.lines().takeLast(14).any { OMP_APPROVAL_FOOTER.containsMatchIn(it) }) {
         OMP_APPROVAL_INNER.set(true)
@@ -6089,6 +6094,9 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     val d = p.dialogRows ?: return null
     if (d.rows.isEmpty()) return null
     val rows = cardRows(raw)
+    // 2.2.12: Oh My Pi's approval box by its rows only where the checks prove it the one box on the
+    // screen (their status-row rule needs that); with an older box still showing, the whole screen counts.
+    if (p.ompApproval && ompApprovalRegion(rows.map { cardShown(it) }) == null) return null
     val plain = rows.map { cardRegionRow(stripAnsi(it)) }
     // Options the dialog draws (the card's own rows, such as Oh My Pi's typed steer, have a ":" key).
     val options = p.choices.filter { ':' !in it.keys }
@@ -6097,6 +6105,11 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     val at = (0..plain.size - n).filter { i -> (0 until n).all { plain[i + it] == d.rows[it] } }
     val top = at.singleOrNull() ?: return null
     for ((o, c) in d.options.zip(options)) {
+        // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
+        if (p.ompApproval) {
+            if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null
+            continue
+        }
         val m = MENU_OPTION_ROW.find(plain[top + o])
         // Codex's update prompt draws "› 1. Update now" (CODEX_UPDATE_OPTION), the same numbers.
         val k = m?.let(::menuOptionKey) ?: CODEX_UPDATE_KEY.find(plain[top + o])?.groupValues?.get(1)
