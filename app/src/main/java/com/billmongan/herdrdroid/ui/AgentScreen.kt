@@ -1894,7 +1894,12 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty()
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (awaitingOpenCodeAnswers) Text(
+                    "Answer the remaining questions before submitting. Tap a question tab to go back to it.",
+                    color = Palette.Muted, fontSize = 12.5.sp,
+                )
                 // The fallback card (1.4.0): the screen looked like a question no parser understood, so
                 // the card shows that part of the screen and generic keys instead of choices.
                 // The screen couldn't be read: say so and offer the terminal, but no keys, which would go
@@ -1902,7 +1907,7 @@ internal fun PromptCard(
                 val unread = p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)
                 if (unread) Text("The app couldn't read this pane's screen yet. Tap Show terminal to see the last screen it read, or open it at the computer.",
                     color = Palette.Muted, fontSize = 12.5.sp)
-                p.region?.takeIf { p.choices.isEmpty() && !unread }?.let { region ->
+                p.region?.takeIf { p.choices.isEmpty() && !unread && !p.hermesTypedClarify && !p.openCodeForm }?.let { region ->
                     Text(if (region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)) "The app couldn't read this pane's screen yet; the keys below still go to it:"
                         else "The app couldn't read this question's options, so here is the screen and the keys to answer it:",
                         color = Palette.Muted, fontSize = 12.5.sp)
@@ -1921,7 +1926,7 @@ internal fun PromptCard(
                         KeyButton("Enter") { onKey("enter") }
                     }
                 }
-                if (p.hermesClarify) Text("Use Terminal to type a custom answer or cancel.",
+                if (p.hermesClarify && !p.hermesTypedClarify) Text("Choose Other to open the answer field.",
                     color = Palette.Muted, fontSize = 12.5.sp)
                 if (p.multi) Text("Several can be picked. Tapping a checkbox only turns that choice on or off.",
                     color = Palette.Muted, fontSize = 12.5.sp)
@@ -2059,12 +2064,15 @@ internal fun PromptCard(
                     KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
                 }
             }
-            if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            if (p.hermesTypedClarify) {
+                TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
+                if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
+            } else if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
             onScanTallAsk?.let {
                 RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
-            if (!p.hermesClarify) Text(
+            if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +
                     "combination, turn on Ctrl or Alt below and type the letter.",
                 color = Palette.Muted,

@@ -210,6 +210,9 @@ internal fun tallDialogFits(shown: Prompt, fresh: Prompt): Boolean {
 }
 
 private const val TALL_CLIPPED_MARK = "\u2060\u2060\u2060"
+private const val LIVE_APPROVAL_MARK = "\u2060\u2060\u2061"
+
+internal fun isLiveApprovalReconstruction(text: String): Boolean = text.startsWith(LIVE_APPROVAL_MARK)
 
 internal fun isClippedDialogViewport(screen: String, agent: String?): Boolean =
     clippedDialogFooter(screen, agent) && screenRows(screen).none { clippedDialogHeading(it, agent) }
@@ -237,7 +240,10 @@ internal suspend fun completeClippedDialog(
                     clippedDialogFooter(before.subList(maxOf(0, i - 24), i + 1).joinToString("\n"), agent)
                 }
                 if (!hasPriorFooter && !agentWentOn(before.drop(1))) {
-                    val candidate = (listOf(TALL_CLIPPED_MARK) + rows.drop(head)).joinToString("\n")
+                    val restored = rows.drop(head).joinToString("\n")
+                    val actionable = "$LIVE_APPROVAL_MARK${visible.size}\n$restored"
+                    if (rebuiltLiveApproval(actionable, blocked, agent, version) != null) return actionable
+                    val candidate = "$TALL_CLIPPED_MARK\n$restored"
                     if (rebuiltClippedDialog(candidate, blocked, agent, version) != null) return candidate
                 }
             }
@@ -245,6 +251,61 @@ internal suspend fun completeClippedDialog(
         if (rows.size < n - 1) return screen
     }
     return screen
+}
+
+private val LIVE_APPROVAL_OPTION = Regex("""^\s*([❯›>])?\s*(\d{1,2})[.)]\s+(.+)$""")
+
+/** Only native approvals with every action and the unique focus visible can borrow history. */
+internal fun rebuiltLiveApproval(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? {
+    val marker = text.substringBefore('\n')
+    if (!marker.startsWith(LIVE_APPROVAL_MARK)) return null
+    val count = marker.removePrefix(LIVE_APPROVAL_MARK).toIntOrNull() ?: return null
+    val body = text.substringAfter('\n')
+    val rows = screenRows(body)
+    if (count !in 2 until rows.size || rows.size > TALL_DIALOG_MAX_LINES) return null
+    val nativeTitle = rows.first().trim().removePrefix("╭─ ").substringBefore(" ─").trim()
+    val validTitle = when (ruleAgent(agent)) {
+        "codex" -> nativeTitle in setOf("Would you like to run the following command?", "Do you want to make these changes?")
+        "agy" -> nativeTitle in setOf("Requesting permission for:", "⚠ Approval Required")
+        else -> false
+    }
+    if (!validTitle || !clippedDialogFooter(body, agent)) return null
+    val live = rows.takeLast(count).map { rowBody(it).second }
+    val starts = live.mapIndexedNotNull { index, row ->
+        LIVE_APPROVAL_OPTION.matchEntire(row)?.let { index to it }
+    }
+    val focused = starts.singleOrNull { it.second.groupValues[1].isNotEmpty() }?.second?.groupValues?.get(2) ?: return null
+    val parsed = detectPrompt(body, blocked, agent, version) ?: return null
+    if (parsed.terminalReview || parsed.historyReviewOnly || parsed.selected != focused ||
+        parsed.choices.size < 2 || parsed.choices.size != starts.size) return null
+    if (parsed.choices.withIndex().any { (i, choice) ->
+            val (at, first) = starts[i]
+            val next = starts.getOrNull(i + 1)?.first ?: live.size
+            choice.keys != first.groupValues[2] ||
+                !liveApprovalLabelMatches(choice.label, first.groupValues[3], live.subList(at + 1, next))
+        }) return null
+    val command = parsed.shownParts().blocks.firstOrNull { it.kind == QKind.COMMAND } ?: return null
+    val beforeOptions = rows.take(rows.size - count + starts.first().first)
+    if (command.text.isBlank() || rows.dropLast(count).size < 2 ||
+        beforeOptions.any { LIVE_APPROVAL_ABBREVIATION.containsMatchIn(rowBody(it).second) } ||
+        command.text.lineSequence().any { LIVE_APPROVAL_ABBREVIATION.containsMatchIn(it.trimEnd()) }) return null
+    return parsed.copy(recoveredClippedApproval = true, approvalIdentity = rows.joinToString("\n"))
+}
+
+private val LIVE_APPROVAL_ABBREVIATION = Regex(
+    """\[(?:…|\.\.\.)\s*\d+\s+lines?]|(?:…|\.\.\.)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The already parsed label may wrap, but every continuation must be present in the live viewport. */
+private fun liveApprovalLabelMatches(expected: String, first: String, continuations: List<String>): Boolean {
+    var actual = first
+    for (part in continuations) {
+        if (expected == actual) return true
+        if (part.isBlank() || !expected.startsWith("$actual ")) return false
+        actual += " $part"
+    }
+    return expected == actual
 }
 
 /** Recovered text is display-only. A marker can never make an old question answerable. */

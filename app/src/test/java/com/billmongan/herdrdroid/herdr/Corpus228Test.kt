@@ -53,7 +53,7 @@ class Corpus228Test {
      */
     private val asDesigned = mapOf(
         "008-grok-plan-approval-bulleted-above-status.txt" to { p: Prompt -> p.choices.map { it.keys } == listOf("a", "s", "c", "q") },
-        "046-hermes-approval-hidden-heredoc.txt" to { p: Prompt -> p.terminalReview },
+        "046-hermes-approval-hidden-heredoc.txt" to { p: Prompt -> p.choices.none { it.label == "Allow once" } },
         // Codex's per-commit review of fe63209 (LOW): and its third row stays the typed answer.
         "050-opencode-question-dialog.txt" to { p: Prompt ->
             p.choices.map { it.label } == listOf("SQLite (Recommended)", "Postgres") && p.openCodeCustom == "3" && p.openCodeQuestionFrame != null
