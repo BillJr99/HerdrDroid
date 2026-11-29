@@ -1,0 +1,14 @@
+{
+  "blocked": false,
+  "question": "Permission required",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "opencode",
+  "options": [
+    "Allow once",
+    "Always allow",
+    "Reject"
+  ],
+  "source": "fixture screens/opencode/derived-2.2.12/permission-no-blank.txt",
+  "multi": false
+}

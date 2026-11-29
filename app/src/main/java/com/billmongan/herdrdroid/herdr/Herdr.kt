@@ -4367,7 +4367,7 @@ private fun detectOpenCodePermission(styled: String, text: String): Prompt? {
         val end = bodyCommandEnd
         val first = bodyRow(command)
         val gutter = first.substringBefore("$ ")
-        if (end >= buttonRow || !gutter.matches(Regex("""^\s*[┃│|] +$""")) ||
+        if (end > buttonRow || !gutter.matches(Regex("""^\s*[┃│|] +$""")) ||
             (end until buttonRow).any { cleanBody(it).isNotEmpty() }) return review()
         val continuation = (command + 1 until end).map(::bodyRow)
         if (continuation.any { !it.startsWith(gutter) || it.removePrefix(gutter).trimStart().startsWith("$ ") }) return review()
