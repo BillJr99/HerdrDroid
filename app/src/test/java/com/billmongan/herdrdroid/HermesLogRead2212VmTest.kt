@@ -568,7 +568,16 @@ class HermesLogRead2212VmTest {
             vm.hermesResumeClock = { now }
             val optimistic = CachedChat(listOf(TextItem("k-old", "OldDisk")), "cur", false, null, -1L, null, "hermes")
             store.save("example", "p1", optimistic)
+            store.saveQuestions("example", "p1", listOf(
+                com.billmongan.herdrdroid.transcript.QuestionItem(
+                    "q1",
+                    listOf(com.billmongan.herdrdroid.transcript.QPart(question = "Which branch?")),
+                    com.billmongan.herdrdroid.transcript.QState.ANSWERED,
+                    agent = "Hermes",
+                ),
+            ))
             assertNotNull(store.load("example", "p1"))
+            assertNotNull(store.loadQuestions("example", "p1"))
 
             setWait("session-b", "session-a")
             assertTrue(vm.readTranscript("p1"))
@@ -582,6 +591,7 @@ class HermesLogRead2212VmTest {
             assertTrue(vm.hermesUnconfirmed("p1"))
             while (pending.isNotEmpty()) pending.removeFirst().run()
             assertNull(store.load("example", "p1"))
+            assertEquals("Which branch?", store.loadQuestions("example", "p1")?.singleOrNull()?.parts?.singleOrNull()?.question)
             // Backgrounding during hold must not re-persist anything either.
             vm.onBackground()
             while (pending.isNotEmpty()) pending.removeFirst().run()
@@ -624,6 +634,100 @@ class HermesLogRead2212VmTest {
             vm.onBackground()
             while (pending.isNotEmpty()) pending.removeFirst().run()
             assertNull(store.load("example", "p1"))
+        } finally {
+            vm.saveLaneForTest = null
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun delayedPrefetchCompletingAfterSameSessionHoldResolvesDoesNotPublishOrPersist() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-prefetch").toFile()
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        val pending = ArrayDeque<Runnable>()
+        vm.chatStoreForTest = store
+        vm.saveLaneForTest = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending += block
+            }
+        }
+        try {
+            var now = 10_000L
+            vm.hermesResumeClock = { now }
+            val oldCached = CachedChat(listOf(TextItem("k-old", "OldCached")), "cur", false, null, -1L, null, "hermes",
+                times = mapOf("k-old" to 1L))
+            cacheMap()["example|p1"] = oldCached
+            vm.resetTranscript("p2")
+
+            lines = listOf("Delta")
+            val held = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            holdRead = held
+            releaseRead = release
+            try {
+                coroutineScope {
+                    vm.prefetchChats()
+                    held.await()
+                    // Arm wait, expire it to clear cache + bump epoch, then resolve hold on same session-a while p1 stays closed.
+                    setWait("session-b", "session-a")
+                    now = 10_000L + vm.hermesResumeWaitMs
+                    vm.noteHermesResumeReported("p1")
+                    state("hermesRebindHold", emptyMap<String, Any>())
+                    assertNull(cacheMap()["example|p1"])
+                    release.complete(Unit)
+                    joinPrefetch()
+                }
+            } finally {
+                if (!release.isCompleted) release.complete(Unit)
+                holdRead = null
+                releaseRead = null
+            }
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            assertNull(cacheMap()["example|p1"])
+            assertNull(store.load("example", "p1"))
+        } finally {
+            vm.saveLaneForTest = null
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun failedReplacementSaveRetainsEvictionFenceAgainstDiskRestore() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-savefail").toFile()
+        val seedStore = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        val appStore = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        val pending = ArrayDeque<Runnable>()
+        vm.chatStoreForTest = appStore
+        vm.saveLaneForTest = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending += block
+            }
+        }
+        try {
+            var now = 10_000L
+            vm.hermesResumeClock = { now }
+            // Write OldDisk via seedStore so appStore has never trusted that file; writes to it return false and preserve it.
+            assertTrue(seedStore.save("example", "p1", CachedChat(listOf(TextItem("k-old", "OldDisk")), "cur", false, null, -1L, null, "hermes")))
+            assertNotNull(seedStore.load("example", "p1"))
+
+            setWait("session-b", "session-a")
+            assertTrue(vm.readTranscript("p1"))
+            now = 10_000L + vm.hermesResumeWaitMs
+            vm.noteHermesResumeReported("p1")
+            // Resolve wait/hold before the queued eviction runs, read a replacement chat, and stash -> persistChat supersedes clearPersistedChat.
+            clearWait()
+            state("hermesRebindHold", emptyMap<String, Any>())
+            lines = listOf("Fresh")
+            assertTrue(vm.readTranscript("p1"))
+            vm.resetTranscript("p2")
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+
+            // Replacement save returned false because the pre-existing file was untrusted; file stays on disk, so fence must stay up.
+            assertNotNull(seedStore.load("example", "p1"))
+            cacheMap().remove("example|p1")
+            vm.resetTranscript("p1")
+            assertEquals(emptyList<String>(), texts())
+            assertNull(cacheMap()["example|p1"])
         } finally {
             vm.saveLaneForTest = null
             vm.chatStoreForTest = null
@@ -734,6 +838,10 @@ class HermesLogRead2212VmTest {
         @Suppress("UNCHECKED_CAST")
         fun cacheMap(): MutableMap<String, CachedChat> =
             field("transcriptCache").get(vm) as MutableMap<String, CachedChat>
+
+        suspend fun joinPrefetch() {
+            (field("prefetchJob").get(vm) as? kotlinx.coroutines.Job)?.join()
+        }
 
         fun texts() = vm.transcriptItems.filterIsInstance<TextItem>().map { it.text }
 
