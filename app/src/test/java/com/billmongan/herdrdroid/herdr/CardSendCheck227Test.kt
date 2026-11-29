@@ -403,6 +403,46 @@ class CardSendCheck227Test {
         openCodeGuardRuns("opencode", shown, ticked, changed)
     }
 
+    private fun replaceLastRow(screen: String, row: String) = (screen.trimEnd('\n').lines().dropLast(1) + row).joinToString("\n") + "\n"
+
+    /**
+     * 2.2.12 round 2 (Codex BLOCK): new output that overwrites a row under the dialog without changing the row
+     * count (the permission box and its hint still on screen) must refuse, in the app digest and both host
+     * checks, and send no keys. Only OpenCode's own chrome rows are normalized; every other row stays as read.
+     */
+    @Test fun openCodePermissionRefusesEqualHeightReplacementUnderTheHint() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
+        val ticked = shown.replace("\u2839", "\u283c").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands")
+        val changed = listOf(
+            // The status row replaced by a running-tool spinner row, and by a composer row.
+            replaceLastRow(ticked, "  \u2503  \u2819 pytest -q tests/"),
+            replaceLastRow(ticked, "  \u2503  Ask anything... \"Fix a TODO in the codebase\""),
+            replaceLastRow(ticked, "  \u2503  3 passed in 0.4s"),
+        )
+        for (agent in listOf("opencode", "opencode-work")) openCodeGuardRuns(agent, shown, ticked, changed)
+    }
+
+    @Test fun openCodePermissionRefusesOutputOverABlankRowUnderTheHint() {
+        val base = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
+        val shown = base.trimEnd('\n') + "\n  \u2503\n"
+        val ticked = shown.replace("\u2839", "\u283c").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands")
+        val changed = listOf(
+            replaceLastRow(ticked, "  \u2503  tool output: 3 passed"),
+            replaceLastRow(ticked, "  \u2503  \u2819 pytest -q tests/"),
+        )
+        openCodeGuardRuns("opencode", shown, ticked, changed)
+    }
+
+    @Test fun openCodeQuestionRefusesEqualHeightReplacementUnderTheHint() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-11-21/question-2.3.2.txt")).readText()
+        val ticked = replaceLastRow(shown.replace("1,234 tokens", "1,301 tokens"), "~/work  14.2K (7%)  ctrl+p commands")
+        val changed = listOf(
+            replaceLastRow(ticked, "  \u2503  \u2819 pytest -q tests/"),
+            replaceLastRow(ticked, "  \u2503  Ask anything... \"Fix a TODO in the codebase\""),
+        )
+        openCodeGuardRuns("opencode", shown, ticked, changed)
+    }
+
     private fun questionFile(name: String) = checkNotNull(javaClass.getResourceAsStream("/screens/hermes/derived-2.2.8-question/$name")) { name }
         .use { it.readBytes().toString(Charsets.UTF_8) }
 

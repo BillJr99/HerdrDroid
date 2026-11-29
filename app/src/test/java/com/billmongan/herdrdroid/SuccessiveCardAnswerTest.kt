@@ -1516,6 +1516,22 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /** 2.2.12 round 2 (Codex BLOCK): a row under the hint overwritten by new output, same height, sends nothing. */
+    @Test fun openCodePermissionSendsNothingWhenARowUnderTheHintIsOverwritten() {
+        val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val styled = capture.replace("Allow once", "\u001B[44mAllow once\u001B[0m")
+        val replacements = listOf("  ┃  ⠙ pytest -q tests/", "  ┃  Ask anything... \"Fix a TODO in the codebase\"", "  ┃  3 passed in 0.4s")
+        for (row in replacements) fixture("opencode", styled) {
+            readSelectedPane()
+            val card = displayed()
+            val shown = frame
+            beforeCheck = { frame = (shown.trimEnd('\n').lines().dropLast(1) + row).joinToString("\n") + "\n" }
+            answer(card, checkNotNull(vm.paneTextTarget), index = 0)
+            assertTrue("sent nothing for $row: $sent", sent.isEmpty())
+            assertTrue(cardChecksRefused > 0)
+        }
+    }
+
     @Test fun openCodePermissionWithoutBlankRowsStaysStrict() {
         val frame = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
         val changedFrames = listOf(

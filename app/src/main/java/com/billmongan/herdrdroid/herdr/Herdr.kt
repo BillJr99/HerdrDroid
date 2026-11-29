@@ -6647,7 +6647,7 @@ private fun ompAskStatusRow(shown: List<String>): Int? {
  * 2.2.12 (Bill: tapping a button on OpenCode's question said it changed and sent nothing): OpenCode keeps
  * redrawing under a live dialog (its status footer "~/dir  12K (6%)  ctrl+p commands", the right sidebar's
  * counters, a path). Under the dialog's own last hint row ("⇆ select  enter confirm" on a permission,
- * "enter submit  esc dismiss" on a question) every row counts as one fixed row. The dialog's rows, down to
+ * "enter submit  esc dismiss" on a question) only identified chrome rows are normalized ([openCodeChromeRow]). The dialog's rows, down to
  * and including that hint, keep their bytes. The first row to fix, or -1. Only on a pane whose agent
  * herdr names "opencode" or "opencode-…". [CARD_SEND_CHECK] and card-check.sh apply exactly this rule.
  */
@@ -6656,6 +6656,32 @@ internal fun isOpenCodeGuardAgent(agent: String?) = agent != null && (agent == "
 private fun openCodeUnderStart(shown: List<String>): Int {
     val hint = shown.indexOfLast { CARD_OPENCODE_HINT.containsMatchIn(it) }
     return if (hint < 0) -1 else hint + 1
+}
+
+/**
+ * 2.2.12 round 2 (Codex BLOCK: a blanket sentinel hid new output that replaced a row under the dialog): of the
+ * rows under the hint only POSITIVELY identified OpenCode chrome is normalized, each to its own sentinel; every
+ * other row stays verbatim, so any other change refuses. C is a row with its ANSI, ends, leading "┃" bar and
+ * spaces removed and ASCII lowercased. The patterns (defined once per language; [CARD_SEND_CHECK] and
+ * card-check.sh hold the same text):
+ *  - "" (blank, or the bar alone) and the status footer ("~/dir", "~/dir  14.2K (7%)  ctrl+p commands"): "<opencode-quiet>"
+ *  - "press ctrl+b to move running work to the background": "<opencode-bg>"
+ *  - sidebar counters ("1,234 tokens", "1% used", "$0.12 spent"): "<opencode-side>"
+ *  - the running-tool spinner row (a braille glyph, a space, text): its first glyph becomes "*", the rest stays
+ */
+private val CARD_OC_FOOTER = Regex("""^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)?(?: +ctrl\+p commands)?$""")
+private val CARD_OC_SIDE = Regex("""^(?:[0-9][0-9.,]*[km]? tokens|[0-9]+% used|\$[0-9][0-9.,]* spent)$""")
+private val CARD_OC_SPIN = Regex("""^[\u2800-\u28ff] .""")
+private val CARD_OC_SPIN_GLYPH = Regex("""[\u2800-\u28ff]""")
+private fun openCodeChromeRow(line: String, shown: String): String? {
+    val c = shown.removePrefix("\u2503").trimStart { it == ' ' || it == '\t' || it == '\r' || it == '\u000B' || it == '\u000C' }
+    return when {
+        c.isEmpty() || CARD_OC_FOOTER.matches(c) -> "<opencode-quiet>"
+        c == "press ctrl+b to move running work to the background" -> "<opencode-bg>"
+        CARD_OC_SIDE.matches(c) -> "<opencode-side>"
+        CARD_OC_SPIN.containsMatchIn(c) -> CARD_OC_SPIN_GLYPH.replaceFirst(line, "*")
+        else -> null
+    }
 }
 
 /** The screen's rows as the digest takes them: [cardTimerLine] on each, Oh My Pi's two running rows and Hermes's composer rows. */
@@ -6671,7 +6697,7 @@ internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<St
             i == hermes?.first -> "<hermes-rule>"
             i == hermes?.second -> "<hermes-footer>"
             i == ompAsk -> "<omp-ask-status>"
-            ocUnder != null && i >= ocUnder -> "<opencode-under>"
+            ocUnder != null && i >= ocUnder && openCodeChromeRow(line, shown[i]) != null -> openCodeChromeRow(line, shown[i])!!
             r == null -> cardTimerLine(line)
             i in r.top..r.bottom -> line
             i == r.elapsed -> CARD_ELAPSED.replaceFirst(line, "elapsed N")
@@ -7036,6 +7062,22 @@ internal val CARD_SEND_CHECK = """
         return corner - 1 if top >= 0 and top < bottom - 1 and OMP_ASK_TOP.match(t[top]) else -1
     # OpenCode's hint rows (openCodeUnderStart in Herdr.kt): every row under the last one is one fixed row.
     OC_HINT = re.compile(('(?:\u21c6|\u2190\u2192)[ \t]+select[ \t]+enter[ \t]+confirm$|enter[ \t]+(?:submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$').encode('utf-8'))
+    # OpenCode's positively identified chrome under the hint (openCodeChromeRow in Herdr.kt); every other row stays as it is.
+    OC_FOOTER = re.compile(rb'^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)?(?: +ctrl\+p commands)?$')
+    OC_SIDE = re.compile(rb'^(?:[0-9][0-9.,]*[km]? tokens|[0-9]+% used|\$[0-9][0-9.,]* spent)$')
+    OC_SPIN = re.compile(rb'^\xe2[\xa0-\xa3][\x80-\xbf] .', re.S)
+    def oc_chrome(line, x):
+        c = x[3:] if x.startswith('\u2503'.encode('utf-8')) else x
+        c = c.lstrip(b' \t\r\x0b\x0c')
+        if c == b'' or OC_FOOTER.match(c):
+            return b'<opencode-quiet>'
+        if c == b'press ctrl+b to move running work to the background':
+            return b'<opencode-bg>'
+        if OC_SIDE.match(c):
+            return b'<opencode-side>'
+        if OC_SPIN.match(c):
+            return re.sub(rb'\xe2[\xa0-\xa3][\x80-\xbf]', b'*', line, count=1)
+        return None
     def rows(lines, agent):
         t = [shown(line) for line in lines]
         oc_under = -1
@@ -7055,8 +7097,8 @@ internal val CARD_SEND_CHECK = """
                 out.append(b'<hermes-footer>')
             elif i == omp_ask:
                 out.append(b'<omp-ask-status>')
-            elif oc_under >= 0 and i >= oc_under:
-                out.append(b'<opencode-under>')
+            elif oc_under >= 0 and i >= oc_under and oc_chrome(line, t[i]) is not None:
+                out.append(oc_chrome(line, t[i]))
             elif r is None:
                 out.append(timer(line, t[i]))
             elif r[0] <= i <= r[1]:
