@@ -220,15 +220,19 @@ object CardFormat {
         return out
     }
 
+    /** A pipe table is parsed as verbatim text. Its outer pipes are content, not terminal gutters. */
+    private fun table(text: String): CardBlock.Code? {
+        val lines = text.lines()
+        val rows = lines.map(String::trim).filter(String::isNotEmpty)
+        if (rows.size < 2 || rows.any { !it.startsWith('|') || !it.endsWith('|') } ||
+            rows.none { row -> '-' in row && row.all { it in "|-: " } }) return null
+        return CardBlock.Code(lines, exact = true)
+    }
+
     /** A command block: its lines, or a plan ("# Title" over a list) shown as a title and a list. */
     private fun command(ls: List<String>, located: List<Line>?): List<CardBlock> {
         val lines = if (located != null && located.size >= 2) dedented(located) else ls
         val trimmed = lines.map { it.trim() }.filter { it.isNotEmpty() }
-        val tableRows = ls.map(String::trim).filter(String::isNotEmpty)
-        if (tableRows.size >= 2 && tableRows.all { it.startsWith('|') && it.endsWith('|') } &&
-            tableRows.any { row -> row.any { it == '-' } && row.all { it in "|-: " } }) {
-            return listOf(CardBlock.Code(ls, exact = true))
-        }
         if (trimmed.size >= 2 && HEADER.matches(trimmed.first()) && trimmed.drop(1).all { BULLET.matches(it) }) {
             return listOf(CardBlock.Subhead(HEADER.find(trimmed.first())!!.groupValues[1]),
                 CardBlock.Items(trimmed.drop(1).map { BULLET.find(it)!!.let { m -> CardItem(m.groupValues[1], m.groupValues[2]) } }))
@@ -265,7 +269,8 @@ object CardFormat {
             val blocks = when (b.kind) {
                 QKind.HEADING -> heading(b.text, located)
                 QKind.COMMAND -> command(if (b.text.contains('\n')) b.text.lines() else listOf(b.text), located)
-                QKind.TEXT -> if (located != null && located.size >= 2) body(located) else listOf(single(b.text))
+                QKind.TEXT -> table(b.text)?.let(::listOf)
+                    ?: if (located != null && located.size >= 2) body(located) else listOf(single(b.text))
             }
             Placed(range?.first, range?.last, b.kind == QKind.TEXT && b.text.trim().endsWith(":") && b.text.length <= SHORT, blocks)
         }.toMutableList()
