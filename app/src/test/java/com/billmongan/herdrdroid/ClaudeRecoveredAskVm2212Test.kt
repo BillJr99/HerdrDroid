@@ -124,6 +124,8 @@ class ClaudeRecoveredAskVm2212Test {
         val clippedEntry = vm.questionsFeed.entries.single()
         assertTrue(clippedEntry.prompt?.terminalReview == true)
         assertNull(clippedEntry.target)
+        assertTrue("scan on static clipped screen may only send arrow keys: $sent", sent.all { it == "up" || it == "down" })
+        sent.clear()
 
         frame = screen("captured-2.1.332-ask3-long/probe-submit-60x21.visible.ansi")
         recent = screen("captured-2.1.332-ask3-long/probe-submit-60x21.recent.ansi")

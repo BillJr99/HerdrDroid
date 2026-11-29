@@ -102,4 +102,124 @@ class ClaudeCorpusDetails2212Test {
         assertTrue(clipped.topOffScreen)
         assertNull(menuKeys(clipped, Choice("1", "1", false)))
     }
+
+    @Test fun plainTextLabelContinuationDoesNotSwallowLowercaseDescription() {
+        val plainDialog = """
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Color
+
+Which color should the status badge use?
+
+❯ 1. Blue (Recommended)
+     fast, zero-config option.
+  2. Green
+     uses existing theme tokens
+  3. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
+        """.trimIndent()
+        val p = detectPrompt(plainDialog, true, "claude")!!
+        assertFalse(p.terminalReview)
+        assertEquals(listOf("Blue (Recommended)", "Green", "Type something.", "Chat about this"), p.choices.map { it.label })
+        assertEquals(listOf("fast, zero-config option.", "uses existing theme tokens", null, null), p.choices.map { it.description })
+
+        val plainWrapped = File(root, "q1-4opt-longlabels/t1-60.visible.txt").readText()
+        val wrapped = detectPrompt(plainWrapped, true, "claude")!!
+        assertFalse(wrapped.terminalReview)
+        assertEquals(
+            listOf(
+                "Migrate every stored profile to the new schema in one pass at startup",
+                "Migrate lazily, one profile at a time, when each profile is first opened",
+                "Keep the old schema and add a compatibility shim around every read",
+                "Export everything to JSON, wipe the store and re-import it (Recommended)",
+                "Type something.",
+                "Chat about this",
+            ),
+            wrapped.choices.map { it.label },
+        )
+        assertEquals(listOf("One pass.", "Lazy.", "Shim.", "Clean slate.", null, null), wrapped.choices.map { it.description })
+    }
+
+    @Test fun clippedOrMalformedPreviewBoxAndExtraRowsAfterRuleReturnReview() {
+        val clippedPreview = """
+──────────────────────────────────────────────────────────
+ ☐ Log format
+
+Which log line format should we use?
+
+  1. Compact                    ┌──────────────────────┐
+❯ 2. Verbose                    │ 12:01 [job=nightly]  │
+  3. JSON                       │ OK build 2.2.12      │
+──────────────────────────────────────────────────────────
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel
+        """.trimIndent()
+        val clippedPrompt = detectPrompt(clippedPreview, true, "claude")!!.forCard()
+        assertTrue(clippedPrompt.terminalReview)
+        assertTrue(clippedPrompt.choices.isEmpty())
+
+        val extraRowAfterRule = """
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Log format
+
+Which log line format should we use?
+
+❯ 1. Compact                      ┌───────────────────────────────────────────┐
+  2. Verbose                      │ 12:01 OK build 2.2.12                     │
+  3. JSON                         └───────────────────────────────────────────┘
+
+                                  Notes: press n to add notes
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Unexpected row before Chat
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel
+        """.trimIndent()
+        val extraPrompt = detectPrompt(extraRowAfterRule, true, "claude")!!.forCard()
+        assertTrue(extraPrompt.terminalReview)
+        assertTrue(extraPrompt.choices.isEmpty())
+    }
+
+    @Test fun realFocusOnChatInPreviewLayoutParsesChatFocusAndNavigatesUp() {
+        val raw = readAnsi("q1-preview-short/focus-chat-134")
+        val c = detectPrompt(raw, true, "claude")!!.forCard()
+        assertFalse(c.terminalReview)
+        assertEquals(listOf("Compact", "Verbose", "JSON", "Chat about this"), c.choices.map { it.label })
+        assertEquals("4", c.selected)
+        assertEquals(listOf("up", "up", "up", "enter"), menuKeys(c, c.choices[0]))
+        assertEquals(listOf("enter"), menuKeys(c, c.choices.last()))
+        assertTrue(c.preview?.contains("""{"t":"12:01","ok":true}""") == true)
+        assertNotNull(cardRegion(raw, c))
+        val qr = questionRead(raw, c, "claude", null, true)
+        assertTrue(qr.topped && qr.complete)
+    }
+
+    @Test fun trustFolderParagraphStopsBeforeSeparateWarningWithoutBlankLine() {
+        val screen = """
+─────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /var/tmp/hd2212cc-trust-wd
+
+ Quick safety check: Is this a project you created or
+ one you trust? (Like your own code, a well-known open
+ source project, or work from your team). If not, take a
+ moment to review what's in this folder first.
+ Untrusted projects can run hooks or MCP servers here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel
+        """.trimIndent()
+        val p = detectPrompt(screen, true, "claude")!!
+        assertTrue(p.question.endsWith("review what's in this folder first."))
+        assertFalse("Untrusted projects" in p.question)
+    }
 }

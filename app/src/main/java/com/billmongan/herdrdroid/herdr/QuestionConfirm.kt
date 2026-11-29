@@ -76,10 +76,10 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     val plain = stripAnsi(text)
-    if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p || rebuiltClaudeAsk(plain) == p))
+    if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p || rebuiltClaudeAsk(plain, styled = text) == p))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
-    val styledRows = alignStyledWindow(text, rows)
+    val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
     return if (p.choices.isEmpty()) regionRead(rows, p) else dialogRead(rows, p, agent, version, blocked, styledRows)
 }
 
@@ -382,6 +382,10 @@ internal fun isClaudeGreyStyledRow(styledRow: String): Boolean {
     return visible.isNotEmpty() && visible.all { it.grey || it.faint }
 }
 
+/** Width of Claude's dialog rules in [rows] (falls back to max row width). */
+internal fun claudeAskWrapWidth(rows: List<String>): Int =
+    rows.filter { CLAUDE_DIALOG_TOP_RULE.matches(it) }.maxOfOrNull { it.trimEnd().length } ?: widthOf(rows)
+
 /** True when a 5+-space indented row continues the option's label rather than starting/continuing a description. */
 internal fun isClaudeLabelContinuation(
     plainRow: String,
@@ -389,13 +393,16 @@ internal fun isClaudeLabelContinuation(
     hasAnsi: Boolean,
     currentLabel: String,
     inDescription: Boolean,
+    prevRowLen: Int = 0,
+    wrapWidth: Int = 0,
 ): Boolean {
     if (inDescription) return false
     if (hasAnsi && styledRow != null) return !isClaudeGreyStyledRow(styledRow)
     val t = plainRow.trim()
     if (t.isEmpty()) return false
-    return currentLabel.count { it == '(' } > currentLabel.count { it == ')' } ||
-        t.first().isLowerCase() || (t.startsWith("(") && t.endsWith(")"))
+    if (currentLabel.count { it == '(' } > currentLabel.count { it == ')' }) return true
+    val firstWord = t.substringBefore(' ')
+    return wrapWidth >= 20 && prevRowLen > 0 && prevRowLen + 1 + firstWord.length >= wrapWidth - 2
 }
 
 private data class ParsedAskOption(
@@ -403,17 +410,22 @@ private data class ParsedAskOption(
     val key: String,
     val focused: Boolean,
     var label: String,
+    var lastLabelRowLen: Int = 0,
     val descParts: MutableList<String> = mutableListOf(),
     var inDescription: Boolean = false,
 )
+
+private fun hasClaudeGreyAnsi(styledWindow: List<String>?): Boolean =
+    styledWindow != null && styledWindow.any { '\u001B' in it && isClaudeGreyStyledRow(it) }
 
 private fun parseClaudeAskOptions(
     beforeRule: List<IndexedValue<String>>,
     styledWindow: List<String>?,
     windowOffset: Int,
+    wrapWidth: Int,
 ): List<ParsedAskOption>? {
     val out = mutableListOf<ParsedAskOption>()
-    val hasAnsi = styledWindow != null
+    val hasAnsi = hasClaudeGreyAnsi(styledWindow)
     for (row in beforeRule) {
         val m = CLAUDE_TABBED_CHOICE.matchEntire(row.value)
         if (m != null) {
@@ -422,14 +434,24 @@ private fun parseClaudeAskOptions(
                 key = m.groupValues[2],
                 focused = m.groupValues[1] != "  ",
                 label = m.groupValues[3].trimEnd(),
+                lastLabelRowLen = row.value.trimEnd().length,
             )
             continue
         }
         if (CLAUDE_SINGLE_DESCRIPTION.matches(row.value)) {
             val current = out.lastOrNull() ?: return null
             val styledRow = styledWindow?.getOrNull(windowOffset + row.index)
-            if (isClaudeLabelContinuation(row.value, styledRow, hasAnsi, current.label, current.inDescription)) {
+            if (isClaudeLabelContinuation(
+                    plainRow = row.value,
+                    styledRow = styledRow,
+                    hasAnsi = hasAnsi,
+                    currentLabel = current.label,
+                    inDescription = current.inDescription,
+                    prevRowLen = current.lastLabelRowLen,
+                    wrapWidth = wrapWidth,
+                )) {
                 current.label = current.label + " " + row.value.trim()
+                current.lastLabelRowLen = row.value.trimEnd().length
             } else {
                 current.inDescription = true
                 current.descParts += row.value.trim()
@@ -475,18 +497,22 @@ private fun buildClaudeAskPrompt(
     bodyOffset: Int,
     styledWindow: List<String>?,
     preview: String?,
+    previewMalformed: Boolean = false,
 ): Prompt {
     val region = window.subList(regionStart, window.size)
     fun review() = Prompt(
         title.ifBlank { "Claude question" }, emptyList(), region = region,
         terminalReview = true, parts = parts, claudeAsk = true,
     )
-    if (title.isBlank()) return review()
+    if (title.isBlank() || previewMalformed) return review()
+    if (rule < 0 || rule != options.lastIndex - 1) return review()
     val beforeRule = options.take(rule)
-    val parsedBefore = parseClaudeAskOptions(beforeRule, styledWindow, bodyOffset) ?: return review()
+    val parsedBefore = parseClaudeAskOptions(beforeRule, styledWindow, bodyOffset, claudeAskWrapWidth(window)) ?: return review()
     val afterRow = options.last()
     val footerText = (footer until window.size).joinToString(" ") { window[it].trim() }
     val previewMode = preview != null || "n to add notes" in footerText
+    if ("n to add notes" in footerText && preview == null) return review()
+    val focused: ParsedAskOption
     val combined = if (previewMode) {
         if (parsedBefore.size !in 2..5) return review()
         val nums = parsedBefore.mapNotNull { it.key.toIntOrNull() }
@@ -509,6 +535,14 @@ private fun buildClaudeAskPrompt(
             )
             else -> return review()
         }
+        // In preview mode when focus moves to Chat about this, Claude keeps ❯ on the last-previewed numbered option.
+        focused = if (chatOpt.focused && parsedBefore.count { it.focused } <= 1) {
+            chatOpt
+        } else if (!chatOpt.focused) {
+            parsedBefore.filter { it.focused }.singleOrNull() ?: return review()
+        } else {
+            return review()
+        }
         parsedBefore + chatOpt
     } else {
         val afterMatch = CLAUDE_TABBED_CHOICE.matchEntire(afterRow.value) ?: return review()
@@ -521,9 +555,9 @@ private fun buildClaudeAskPrompt(
         val nums = all.mapNotNull { it.key.toIntOrNull() }
         if (all.size !in 4..6 || nums != (1..all.size).toList() ||
             all.takeLast(2).map { it.label } != listOf("Type something.", "Chat about this")) return review()
+        focused = all.filter { it.focused }.singleOrNull() ?: return review()
         all
     }
-    val focused = combined.filter { it.focused }.singleOrNull() ?: return review()
     val choices = combined.map { opt ->
         val desc = if (isTypedAnswerChoice(opt.label)) null
         else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
@@ -542,7 +576,12 @@ private fun buildClaudeAskPrompt(
 }
 
 /** The native tabbed Ask layout with a guttered question and the separate Chat action. */
-internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false, styled: String? = null): Prompt? {
+internal fun claudeGutteredTabAsk(
+    text: String,
+    recovered: Boolean = false,
+    styled: String? = null,
+    allowUnclippedFooter: Boolean = false,
+): Prompt? {
     val input = withoutClaudeChromeUnderDialog(text).lines()
     val window = (if (recovered) input.takeLast(TALL_DIALOG_MAX_LINES) else claudeDialogWindow(input, "claude"))
         .dropLastWhile(String::isBlank)
@@ -557,11 +596,13 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false, styl
     if (parsedTabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || parsedTabs.count { it.submit } != 1 || !parsedTabs.last().submit ||
         !window[bar].trim().startsWith("←") || !window[bar].trim().endsWith("→"))) return null
     if (!recovered && parsedTabs.isEmpty() && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
-    if (recovered && (bar != 0 || !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim()) ||
+    val hasScrollIndicator = footer > 0 && CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
+    if (recovered && (bar != 0 || (!allowUnclippedFooter && !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim())) ||
             parsedTabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
     val extracted = extractClaudeAskPreview(window)
     val rows = extracted.rows
-    val body = rows.subList(bar + 1, footer - if (recovered) 1 else 0).withIndex().filter { it.value.isNotBlank() }
+    val bodyEnd = footer - if (recovered && (if (allowUnclippedFooter) hasScrollIndicator else true)) 1 else 0
+    val body = rows.subList(bar + 1, bodyEnd).withIndex().filter { it.value.isNotBlank() }
     if (!recovered && parsedTabs.isEmpty() && body.firstOrNull()?.value?.startsWith("│ ") == true) {
         val gutterRows = body.takeWhile { it.value.startsWith("│") }
         if (gutterRows.any {
@@ -583,7 +624,7 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false, styl
     val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
     // Other native forms, especially the checkbox dialog and its unnumbered Next button,
     // still use the existing parser.
-    if (rule < 0 || rule != options.lastIndex - 1 ||
+    if (rule < 0 ||
         options.take(rule).any { CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) ||
             CLAUDE_CLIPPED_ACTION.matches(it.value) }) return null
 
@@ -611,13 +652,14 @@ internal fun claudeGutteredTabAsk(text: String, recovered: Boolean = false, styl
         bodyOffset = bar + 1,
         styledWindow = styledWindow,
         preview = extracted.preview,
+        previewMalformed = extracted.malformed,
     )
 }
 
 private val CLAUDE_PREVIEW_TOP = Regex("""┌─+┐\s*""")
 private val CLAUDE_PREVIEW_BOTTOM = Regex("""└─+┘\s*""")
 
-internal data class ClaudeAskPreview(val rows: List<String>, val preview: String?)
+internal data class ClaudeAskPreview(val rows: List<String>, val preview: String?, val malformed: Boolean = false)
 
 /** Remove a complete right-hand preview in a live Claude AskUserQuestion frame and keep its text. */
 internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
@@ -639,9 +681,9 @@ internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
     var end = -1
     for (i in start + 1 until footer) {
         val sub = rows[i].drop(col)
-        val ch = sub.firstOrNull() ?: return ClaudeAskPreview(rows, null)
+        val ch = sub.firstOrNull() ?: return ClaudeAskPreview(rows, null, malformed = true)
         when (ch) {
-            '└' -> if (CLAUDE_PREVIEW_BOTTOM.matches(sub)) { end = i; break } else return ClaudeAskPreview(rows, null)
+            '└' -> if (CLAUDE_PREVIEW_BOTTOM.matches(sub)) { end = i; break } else return ClaudeAskPreview(rows, null, malformed = true)
             '│' -> {
                 val trimmed = sub.trimEnd()
                 val inner = if (trimmed.length >= 2 && trimmed.last() == '│') trimmed.substring(1, trimmed.lastIndex) else trimmed.drop(1)
@@ -651,11 +693,11 @@ internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
                 val note = sub.trim('├', '┤', '─', ' ').trim()
                 if (note.isNotEmpty()) previewLines += note
             }
-            '┤' -> if (sub.trim() != "┤") return ClaudeAskPreview(rows, null)
-            else -> return ClaudeAskPreview(rows, null)
+            '┤' -> if (sub.trim() != "┤") return ClaudeAskPreview(rows, null, malformed = true)
+            else -> return ClaudeAskPreview(rows, null, malformed = true)
         }
     }
-    if (end < 0 || previewLines.isEmpty()) return ClaudeAskPreview(rows, null)
+    if (end < 0 || previewLines.isEmpty()) return ClaudeAskPreview(rows, null, malformed = true)
     val noteIndices = mutableSetOf<Int>()
     var inNotes = false
     for (i in end + 1 until footer) {
@@ -691,12 +733,13 @@ private val CLAUDE_CLIPPED_OPTION = Regex("""^\s*([❯›]?)\s*(\d{1,2})[.)]\s+\
 
 private val CLAUDE_CLIPPED_CHECKBOX = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. \[[ xX✓✔]\] \S.*$""")
 private val CLAUDE_CLIPPED_CHAT = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Chat about this$""")
-private val CLAUDE_CLIPPED_ACTION = Regex("""^\s*([❯›]?)\s*(?:Next|Submit)$""")
+internal val CLAUDE_CLIPPED_ACTION = Regex("""^\s*([❯›]?)\s*(Next|Submit)$""")
 private val CLAUDE_SUBMIT_CHOICE = Regex("""^\s*([❯›]?)\s*1\. Submit answers$""")
 private val CLAUDE_CANCEL_CHOICE = Regex("""^\s*([❯›]?)\s*2\. Cancel$""")
 private val CLAUDE_SUBMIT_SUMMARY_LINE = Regex("""^(?:Review your answers|Ready to submit your answers\?|⚠\s+\S.*|\s*│.*|\s*●\s+\S.*|\s*→\s+\S.*)$""")
 
 internal val CLAUDE_SINGLE_CLIP_COUNT = Regex("""^↑ [1-9][0-9]* more lines?$""")
+internal val CLAUDE_SCROLL_INDICATOR = Regex("""^(?:↑ [1-9][0-9]* more lines?(?:\s*·\s*↓ [1-9][0-9]* more lines?)?|↓ [1-9][0-9]* more lines?)$""")
 private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
 private val CLAUDE_CLIPPED_TYPE = Regex("""^  (\d{1,2})\. Type something\.$""")
 private val CLAUDE_CLIPPED_CHAT_PLAIN = Regex("""^  (\d{1,2})\. Chat about this$""")
@@ -719,7 +762,7 @@ internal fun claudeGutteredVisibleAsk(text: String, styled: String? = null): Pro
     if (question.isEmpty()) return null
     val options = body.drop(question.size)
     val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
-    if (rule < 0 || rule != options.lastIndex - 1 ||
+    if (rule < 0 ||
         options.take(rule).any { CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) ||
             CLAUDE_CLIPPED_ACTION.matches(it.value) }) return null
     val lines = claudeAskQuestionLines(question)
@@ -740,6 +783,7 @@ internal fun claudeGutteredVisibleAsk(text: String, styled: String? = null): Pro
         bodyOffset = 0,
         styledWindow = styledWindow,
         preview = extracted.preview,
+        previewMalformed = extracted.malformed,
     )
     return prompt.takeUnless { it.terminalReview }
 }
@@ -799,22 +843,36 @@ internal fun claudeClippedCheckboxRows(frame: List<String>): List<String>? {
     val footer = claudeAskFooterStart(rows)
     if (footer < 5) return null
     if (rows.take(footer).indices.any { claudeAskTab(rows[it]) || claudeAskFooterAt(rows, it) }) return null
-    val chat = CLAUDE_CLIPPED_CHAT.matchEntire(rows[footer - 1]) ?: return null
-    if (!CLAUDE_DIALOG_TOP_RULE.matches(rows[footer - 2])) return null
-    val action = CLAUDE_CLIPPED_ACTION.matchEntire(rows[footer - 3]) ?: return null
-    val body = rows.take(footer - 3)
+    val contentEnd = if (CLAUDE_SINGLE_CLIP_COUNT.matches(rows[footer - 1].trim())) footer - 1 else footer
+    if (contentEnd < 5) return null
+    val chat = CLAUDE_CLIPPED_CHAT.matchEntire(rows[contentEnd - 1]) ?: return null
+    if (!CLAUDE_DIALOG_TOP_RULE.matches(rows[contentEnd - 2])) return null
+    val action = CLAUDE_CLIPPED_ACTION.matchEntire(rows[contentEnd - 3]) ?: return null
+    val body = rows.take(contentEnd - 3)
     val first = body.indexOfFirst { CLAUDE_CLIPPED_CHECKBOX.matches(it) }
-    if (first < 0 || body.take(first).any { it.isNotBlank() && !it.startsWith("│ ") }) return null
-    val options = body.drop(first).mapNotNull(CLAUDE_CLIPPED_CHECKBOX::matchEntire)
+    if (first < 0 || body.take(first).any {
+            it.isNotBlank() && !it.startsWith("│ ") && !CLAUDE_SINGLE_DESCRIPTION.matches(it)
+        }) return null
+    val tail = body.drop(first)
+    val lastIsTyped = CLAUDE_CLIPPED_TYPE.matches(tail.last())
+    val optionRows = if (lastIsTyped) tail.dropLast(1) else tail
+    val options = mutableListOf<MatchResult>()
+    for (r in optionRows) {
+        val m = CLAUDE_CLIPPED_CHECKBOX.matchEntire(r)
+        if (m != null) options += m
+        else if (!CLAUDE_SINGLE_DESCRIPTION.matches(r)) return null
+    }
     val focused = (options + action + chat).count { it.groupValues[1].isNotEmpty() }
-    if (options.size < 2 || focused != 1) return null
+    if (options.size < 2) return null
     val firstNumber = options.first().groupValues[2].toInt()
+    if (firstNumber == 1 && focused != 1) return null
+    if (firstNumber >= 2 && focused !in 0..1) return null
     val nextNumber = firstNumber + options.size
-    val typed = CLAUDE_CLIPPED_TYPE.matchEntire(body.last())
+    val typed = CLAUDE_CLIPPED_TYPE.matchEntire(tail.last())
     if (typed != null && typed.groupValues[1].toInt() != nextNumber) return null
     if (firstNumber < 1 || options.map { it.groupValues[2].toInt() } != (firstNumber until nextNumber).toList() ||
         chat.groupValues[2].toInt() != nextNumber + if (typed == null) 0 else 1) return null
-    return body.drop(first)
+    return tail
 }
 
 /** Prove a focused native Next or Submit in a complete Ask whose generic parse has no selection. */
@@ -880,6 +938,130 @@ internal fun claudeRecoveredSubmitReview(text: String): Prompt? {
         approvalIdentity = text,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), listOf(submitRow.index + 1, cancelRow.index + 1))
+    }
+}
+
+/** Recover a tall Claude multi-select checkbox Ask dialog complete from its top tab bar through its footer. */
+internal fun claudeRecoveredCheckboxAsk(
+    text: String,
+    styled: String? = null,
+    allowUnclippedFooter: Boolean = false,
+): Prompt? {
+    val input = withoutClaudeChromeUnderDialog(text).lines()
+    val window = input.takeLast(TALL_DIALOG_MAX_LINES).dropLastWhile(String::isBlank)
+    val footer = claudeAskFooterStart(window)
+    if (footer < 5) return null
+    val hasScrollIndicator = CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
+    if (!allowUnclippedFooter && !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim())) return null
+    val parsedBar = parseTabBar(window[0])
+    val singleTitle = if (parsedBar == null) {
+        CLAUDE_SINGLE_TAB.matchEntire(window[0].trim())?.groupValues?.get(1)?.trim() ?: return null
+    } else null
+    val (parsedTabs, inlineQuestion) = parsedBar ?: (emptyList<QTab>() to "")
+    if (parsedTabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || parsedTabs.count { it.submit } != 1 || !parsedTabs.last().submit ||
+            !window[0].trim().startsWith("←") || !window[0].trim().endsWith("→") ||
+            window[0].count { it == TAB_CURRENT_MARK } != 1)) return null
+    val tabs = if (parsedTabs.isNotEmpty()) parsedTabs else listOf(QTab(singleTitle!!, done = false, current = true))
+    if (tabs.none { it.current && !it.submit }) return null
+    val bodyEnd = footer - if (allowUnclippedFooter && !hasScrollIndicator) 0 else 1
+    if ((1 until bodyEnd).any { claudeAskTab(window[it]) || claudeAskFooterAt(window, it) }) return null
+    val body = window.subList(1, bodyEnd).withIndex().filter { it.value.isNotBlank() }
+    val question = if (body.firstOrNull()?.value?.startsWith("│ ") == true) {
+        body.takeWhile { it.value.startsWith("│ ") }
+    } else {
+        body.takeWhile {
+            !CLAUDE_CLIPPED_CHECKBOX.matches(it.value) && !CLAUDE_DIALOG_TOP_RULE.matches(it.value) &&
+                !CLAUDE_TABBED_CHOICE.matches(it.value) && !CLAUDE_CLIPPED_ACTION.matches(it.value) &&
+                !CLAUDE_SINGLE_DESCRIPTION.matches(it.value)
+        }
+    }
+    if (question.isEmpty()) return null
+    val options = body.drop(question.size)
+    val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
+    if (rule < 3 || rule != options.lastIndex - 1) return null
+    val actionRow = options[rule - 1]
+    val actionMatch = CLAUDE_CLIPPED_ACTION.matchEntire(actionRow.value) ?: return null
+    val chatRow = options.last()
+    val chatMatch = CLAUDE_TABBED_CHOICE.matchEntire(chatRow.value) ?: return null
+    if (chatMatch.groupValues[3].trimEnd() != "Chat about this") return null
+    val styledWindow = alignStyledWindow(styled, window)
+    val wrapWidth = claudeAskWrapWidth(window)
+    val hasAnsi = hasClaudeGreyAnsi(styledWindow)
+    val parsed = mutableListOf<ParsedAskOption>()
+    for (row in options.take(rule - 1)) {
+        val m = CLAUDE_CLIPPED_CHECKBOX.matchEntire(row.value)
+        if (m != null) {
+            val number = m.groupValues[2]
+            val focused = m.groupValues[1].isNotEmpty()
+            val afterNum = row.value.substringAfter("$number. ").trimEnd()
+            parsed += ParsedAskOption(
+                rowIndex = row.index,
+                key = number,
+                focused = focused,
+                label = afterNum,
+                lastLabelRowLen = row.value.trimEnd().length,
+            )
+            continue
+        }
+        val indent = row.value.indexOfFirst { !it.isWhitespace() }
+        if (indent >= 5) {
+            val current = parsed.lastOrNull() ?: return null
+            val styledRow = styledWindow?.getOrNull(1 + row.index)
+            if (isClaudeLabelContinuation(
+                    plainRow = row.value,
+                    styledRow = styledRow,
+                    hasAnsi = hasAnsi,
+                    currentLabel = current.label,
+                    inDescription = current.inDescription,
+                    prevRowLen = current.lastLabelRowLen,
+                    wrapWidth = wrapWidth,
+                )) {
+                current.label = current.label + " " + row.value.trim()
+                current.lastLabelRowLen = row.value.trimEnd().length
+            } else {
+                current.inDescription = true
+                current.descParts += row.value.trim()
+            }
+            continue
+        }
+        return null
+    }
+    if (parsed.size < 3 || parsed.count { isCheckbox(it.label) } < 2) return null
+    val numbers = parsed.mapNotNull { it.key.toIntOrNull() }
+    val chatNum = chatMatch.groupValues[2].toIntOrNull() ?: return null
+    if (numbers != (1..parsed.size).toList() || chatNum != parsed.size + 1) return null
+    val actionFocused = actionMatch.groupValues[1].isNotEmpty()
+    val chatFocused = chatMatch.groupValues[1] != "  "
+    val focusedCount = parsed.count { it.focused } + (if (actionFocused) 1 else 0) + (if (chatFocused) 1 else 0)
+    if (focusedCount != 1) return null
+    val selectedKey = when {
+        actionFocused -> CLAUDE_CHECKBOX_ACTION
+        chatFocused -> chatNum.toString()
+        else -> parsed.single { it.focused }.key
+    }
+    val lines = claudeAskQuestionLines(question)
+    val title = lines.joinToString(" ") { it.text }.trim()
+    if (title.isBlank()) return null
+    val parts = questionParts(lines).copy(tabs = tabs)
+    val region = window.take(window.size)
+    val checkboxChoices = parsed.map { opt ->
+        val desc = if (isTypedAnswerChoice(opt.label)) null
+        else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
+        Choice(opt.label, opt.key, false, description = desc)
+    }
+    val chatChoice = Choice("Chat about this", chatNum.toString(), false)
+    return Prompt(
+        title,
+        checkboxChoices + chatChoice,
+        selected = selectedKey,
+        parts = parts,
+        multi = true,
+        claudeCheckboxAction = Choice(actionMatch.groupValues[2], CLAUDE_CHECKBOX_ACTION, false),
+        claudeAsk = true,
+        recoveredClaudeAsk = true,
+        approvalIdentity = stripAnsi(text),
+    ).also {
+        it.dialogRows = DialogRows(region.map(::cardRegionRow), parsed.map { opt -> opt.rowIndex + 1 } + (chatRow.index + 1))
     }
 }
 
