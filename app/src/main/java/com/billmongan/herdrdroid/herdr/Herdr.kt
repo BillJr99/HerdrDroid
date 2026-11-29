@@ -667,6 +667,18 @@ class Herdr internal constructor(
             null
         }
 
+    /** Chat-only history with Herdr's soft-wrap information applied. Never used for input or cards. */
+    internal suspend fun readUnwrappedChat(paneId: String, lines: Int, connection: Any): String? {
+        if (core) return null
+        return try {
+            val command = cmd("pane", "read", paneId, "--source", "recent-unwrapped", "--lines", lines.toString(), "--format", "ansi")
+            stripAnsi(runNow(command, timeoutSeconds = 5, expectedConnection = connection)).takeIf { it.isNotBlank() }
+        } catch (e: HerdrError) {
+            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            null // An older Herdr may not support this source.
+        }
+    }
+
     suspend fun read(paneId: String, lines: Int = 200, preserveGlyphs: Boolean = false, expectedConnection: Any? = null): String =
         if (core) screenText(runNow(hcCmd("read", paneId, "--lines", lines.toString()), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         else try {
@@ -944,7 +956,7 @@ class Herdr internal constructor(
         else runWrite(cmd("pane", "send-keys", paneId, *keys), expectedConnection = expectedConnection)
 
     /** Bracket the screen read so an unrelated occupant at a reused public ID is never painted. */
-    internal suspend fun readTerminalFrame(pane: Pane, connection: Any, read: suspend (Pane) -> String): Pair<Pane, String> {
+    internal suspend fun <T> readTerminalFrame(pane: Pane, connection: Any, read: suspend (Pane) -> T): Pair<Pane, T> {
         if (core) return pane to read(pane)
         suspend fun lookup(id: String): Pane? = try {
             relayPane(id, connection)
