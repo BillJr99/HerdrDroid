@@ -91,5 +91,27 @@ class OpenCodeLongQuestion2212Test {
             markScreenNeedsYou(listOf(pane(Status.IDLE)), mapOf("pane" to screen("60x21.txt"))).single().status)
     }
 
+    /**
+     * Codex's review: a tabbed form whose tab and focus the styles do not prove showed only the
+     * question's last paragraph, even with the whole question on screen. Every paragraph between the
+     * tab bar and the options reaches the card; it is still answered in Terminal.
+     */
+    @Test fun anUnprovenTabbedFormShowsEveryParagraphOfItsQuestion() {
+        val question = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-11-21/question-2.3.2.txt")).readText()
+        val tabbed = question.replace("  ┃  ↑↓ select  enter submit  esc dismiss", "  ┃  ⇆ tab  ↑↓ select  enter confirm  esc dismiss")
+            .replace("  ┃  Questions\n  ┃\n", "  ┃  Questions\n  ┃\n  ┃  Database  Cache  Submit\n  ┃\n")
+            .replace("  ┃  Which database should the demo use?\n",
+                "  ┃  The demo stores its fixtures in one database for every\n  ┃  run.\n  ┃\n  ┃  Which database should the demo use?\n")
+        val p = checkNotNull(detectPrompt(tabbed, true, "opencode"))
+        assertTrue(p.terminalReview)
+        assertTrue(p.choices.isEmpty())
+        assertEquals("Which database should the demo use?", p.question)
+        val t = text(p)
+        for (want in listOf("The demo stores its fixtures in one database for every run.", "Which database should the demo use?"))
+            assertTrue("card text lacks \"$want\":\n$t", t.contains(want))
+        for (chrome in listOf("Database  Cache  Submit", "Questions", "┃", "SQLite"))
+            assertFalse("card text has \"$chrome\":\n$t", t.contains(chrome))
+    }
+
     private fun pane(status: Status) = Pane("pane", "tab", "window", "opencode", status, "", "/work", terminalId = "terminal")
 }

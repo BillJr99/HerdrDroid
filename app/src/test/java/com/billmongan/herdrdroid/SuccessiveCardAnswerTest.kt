@@ -1560,6 +1560,36 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /**
+     * 2.2.12 (Codex's review of the long question): the 60-column lab capture, whose options run past
+     * the bottom of the screen, is answerable only from its styles. Chat reads it with them, as the
+     * Questions view does, so Chat shows the same answerable card; without styles it stays terminal review.
+     */
+    @Test fun openCodeLongQuestionBelowTheScreenIsAnswerableInChat() {
+        val dir = "/screens/opencode/lab-2.3.2-long-question"
+        val plain = res("$dir/60x47.txt")
+        val styled = res("$dir/60x47.ansi")
+        for (status in listOf(Status.NEEDS_YOU, Status.IDLE)) fixture("opencode", plain) {
+            ansiOverride = styled
+            status(status)
+            repeat(3) { readSelectedPane() }
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode"))
+            assertFalse("$status: ${card.question}", card.terminalReview)
+            assertEquals("$status", listOf("Single column", "Two columns"), card.choices.map(Choice::label))
+            assertTrue("$status", card.shownParts().blocks.any { it.text.contains("Start of the long lab question") })
+            assertTrue(sent.isEmpty())
+            answer(card, checkNotNull(vm.paneTextTarget), index = 1)
+            assertEquals("$status: ${vm.notice}", listOf("2"), sent)
+        }
+        // The same screen read without its styles: a card answered in Terminal, nothing sent.
+        fixture("opencode", plain) {
+            repeat(3) { readSelectedPane() }
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode"))
+            assertTrue(card.terminalReview)
+            assertTrue(card.choices.isEmpty())
+        }
+    }
+
     @Test fun nativeOpenCodeQuestionRefusesChangedClippedEditingOrReplacedViewport() = fixture("opencode", nativeQuestion(1)) {
         readSelectedPane()
         val card = displayed()
