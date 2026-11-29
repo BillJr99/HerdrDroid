@@ -1401,7 +1401,7 @@ class Herdr internal constructor(
     internal suspend fun installBoardPlugin(connection: Any, script: String, bundle: ByteArray): JSONObject {
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}"
-        val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 45, connection)
+        val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
         if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }

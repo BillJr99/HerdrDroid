@@ -76,6 +76,7 @@ internal class BoardSetup(
                 "uploading" to "Copied and verified bundled plugin files",
                 "linking" to "Linked and enabled the plugin",
                 "initializing" to "Requested board initialization",
+                "verifying" to "Verified readiness on the server",
             )
             val stopped = reply.optString("step")
             if (reply.opt("ok") != true) {
@@ -85,11 +86,13 @@ internal class BoardSetup(
                     "uploading" -> "Upload stopped"
                     "linking" -> "Link stopped"
                     "initializing" -> "Initialization stopped"
+                    "verifying" -> "Readiness check stopped"
                     else -> "Requirements check stopped"
                 }
                 val reason = reply.string("reason")?.takeIf { it.length in 1..160 && it.none(Char::isISOControl) }
                     ?: "Setup stopped on the server."
-                return BoardSetupStatus(summary("$failure: $reason"))
+                val rollback = reply.string("rollback")?.takeIf { it.length in 1..350 && it.none(Char::isISOControl) }
+                return BoardSetupStatus(summary(listOfNotNull("$failure: $reason", rollback).joinToString("\n")))
             }
             completed = steps.values.toList()
             val installedRoot = reply.getString("root")

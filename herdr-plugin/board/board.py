@@ -660,7 +660,7 @@ def store_path(explicit):
         raise Failure("unavailable", "The Board store path is invalid.")
     directory = config_dir()
     marker = directory / "board-state.json"
-    if marker.is_file():
+    if marker.is_file() and not marker.is_symlink():
         path = Path(json.loads(marker.read_bytes())["store"])
         if path.is_absolute():
             return path
