@@ -2394,7 +2394,9 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
     ),
     "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
     "kiro" to setOf("ask a question or describe a task ↵"),
-    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette"),
+    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
+        // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
+        "type 1/2/3, or use ↑/↓ then Enter"),
 )
 
 /**
@@ -4216,7 +4218,13 @@ private fun detectOpenCodeWebSearch(text: String): Prompt? {
 
 private val HERMES_APPROVAL_FOOTER =
     Regex("""^↑/↓ to select, Enter to confirm(?:\s*\(\d+s\))?$""", RegexOption.IGNORE_CASE)
-private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›]$""")
+/**
+ * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (Bill, 2026-11-28: the
+ * "Switch anyway" confirm after a /model switch showed in neither view): under a slash-command confirm
+ * Hermes fills the row with its own hint, locales/en.yaml cli.tui.placeholder_choice ("type 1/2/3, or
+ * use ↑/↓ then Enter"), which a plain read can't tell from typing; that exact hint is the empty row too.
+ */
+private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
 private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
 private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?5\. Show full command$""", RegexOption.IGNORE_CASE)
 private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
