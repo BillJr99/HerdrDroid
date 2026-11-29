@@ -360,6 +360,73 @@ class HermesLogRead2212VmTest {
         assertEquals(emptyList<String>(), texts())
     }
 
+    @Test fun aStaleGuessReadCompletingAfterHoldArmsDoesNotReleaseTheHold() = fixture {
+        var now = 10_000L
+        vm.hermesResumeClock = { now }
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+
+        lines = listOf("StaleGuess")
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        holdRead = held
+        releaseRead = release
+        try {
+            coroutineScope {
+                val staleRead = async { vm.readTranscript("p1") }
+                held.await()
+                now = 10_000L + vm.hermesResumeWaitMs
+                vm.noteHermesResumeReported("p1")
+                assertEquals(emptyList<String>(), texts())
+                assertTrue(vm.hermesUnconfirmed("p1"))
+                release.complete(Unit)
+                assertFalse(staleRead.await())
+            }
+        } finally {
+            if (!release.isCompleted) release.complete(Unit)
+            holdRead = null
+            releaseRead = null
+        }
+        assertEquals(emptyList<String>(), texts())
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.none { it.contains("send-keys") })
+
+        lines = listOf("Fallback")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Fallback"), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
+    @Test fun anUnreadableFallbackLogFallsBackToScreenViewAndReleasesTheHold() = fixture {
+        var now = 10_000L
+        vm.hermesResumeClock = { now }
+        setWait("session-b", "session-a")
+        assertTrue(vm.readTranscript("p1"))
+        assertEquals(listOf("Kept"), texts())
+
+        now = 10_000L + vm.hermesResumeWaitMs
+        assertTrue(vm.hermesUnconfirmed("p1"))
+        assertEquals(emptyList<String>(), texts())
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.none { it.contains("send-keys") })
+
+        readOk = false
+        assertFalse(vm.readTranscript("p1"))
+        assertEquals(TranscriptMode.OFF, vm.transcriptState)
+        assertEquals(emptyList<String>(), texts())
+        assertFalse(vm.hermesUnconfirmed("p1"))
+        vm.sendKeys("p1", "enter")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
+    }
+
     private fun fixture(test: suspend Fixture.() -> Unit) {
         val f = Fixture()
         try {
@@ -375,6 +442,7 @@ class HermesLogRead2212VmTest {
         override var connection: Any = Any()
         val commands = mutableListOf<String>()
         var lines = listOf("Kept")
+        var readOk = true
         var during: () -> Unit = {}
         var blockFollow = false
         var holdRead: CompletableDeferred<Unit>? = null
@@ -426,7 +494,7 @@ class HermesLogRead2212VmTest {
                 hold.complete(Unit)
                 release.await()
             }
-            return ExecResult(0, readJson(lines.single()), "")
+            return ExecResult(0, if (readOk) readJson(lines.single()) else """{"ok":false,"why":"no log"}""", "")
         }
 
         override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int {

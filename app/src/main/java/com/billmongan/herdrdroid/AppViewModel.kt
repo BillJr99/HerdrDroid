@@ -3607,10 +3607,17 @@ class AppViewModel internal constructor(
         return c
     }
 
+    private fun clearPersistedChat(serverId: String, paneId: String) {
+        persistedAt.remove("$serverId|$paneId")
+        val key = "chat|$serverId|$paneId"
+        val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
+        viewModelScope.launch(saveLane) { if (saveGen[key] == gen) chatStore?.remove(serverId, paneId) }
+    }
+
     private fun forgetChat(serverId: String, paneId: String) {
         transcriptCache.remove("$serverId|$paneId")
         questionLogs.remove("$serverId|$paneId")
-        viewModelScope.launch(Dispatchers.IO) { chatStore?.remove(serverId, paneId) }
+        clearPersistedChat(serverId, paneId)
     }
 
     /** The open chat as it is now. */
@@ -3809,8 +3816,14 @@ class AppViewModel internal constructor(
         if ((screen as? Screen.Agent)?.paneId == paneId) transcriptAnsweredVisit = paneVisit
         if (!r.ok) {
             // Why the chat view stays off is worth a line in the diagnostics (1.4.1).
-            if (transcriptItems.isEmpty()) com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: no chat view (${pane(paneId)?.agent}): ${r.why}")
-            if (transcriptItems.isEmpty()) transcriptState = TranscriptMode.OFF
+            if (transcriptItems.isEmpty()) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: no chat view (${pane(paneId)?.agent}): ${r.why}")
+                transcriptState = TranscriptMode.OFF
+                if (hermesRebindHold.containsKey(ck(paneId))) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: Hermes log unavailable during rebind (${r.why}); showing screen view")
+                    releaseHermesRebind(paneId, bound)
+                }
+            }
             // A kept cursor the reader can't use any more: read the whole log next time, keeping
             // what is shown until it arrives (1.2.9).
             else if (transcriptCursor.isNotEmpty()) {
@@ -9639,6 +9652,16 @@ class AppViewModel internal constructor(
 
     private fun HermesResumeWait.expired(): Boolean = hermesResumeClock() - at >= hermesResumeWaitMs
 
+    private fun rearmHermesRebindHold(key: String, paneId: String, p: Pane?) {
+        hideExpiredHermesTranscript(paneId)
+        val conn = herdr?.connectionIdentity
+        hermesRebindHold = if (p != null && p.agent == "hermes" && conn != null) {
+            hermesRebindHold + (key to HermesRebindHold(p.sessionId, logSeat(p), conn))
+        } else {
+            hermesRebindHold - key
+        }
+    }
+
     /**
      * Apply a resume whose clock ran out or whose identity ceased to match: confirm cleanly when
      * herdr now reports the requested session on the same seat and connection, otherwise hide the
@@ -9650,21 +9673,12 @@ class AppViewModel internal constructor(
         hermesRebindHold[key]?.let { hold ->
             val same = p != null && p.agent == "hermes" && herdr?.connectionIdentity === hold.connection &&
                 logSeat(p) == hold.seat && p.sessionId == hold.reportedSession
-            if (!same) {
-                hideExpiredHermesTranscript(paneId)
-                val conn = herdr?.connectionIdentity
-                hermesRebindHold = if (p != null && p.agent == "hermes" && conn != null) {
-                    hermesRebindHold + (key to HermesRebindHold(p.sessionId, logSeat(p), conn))
-                } else {
-                    hermesRebindHold - key
-                }
-            }
+            if (!same) rearmHermesRebindHold(key, paneId, p)
         }
         val wait = hermesResumeWait[key] ?: return
         if (p == null) {
             hermesResumeWait = hermesResumeWait - key
-            hideExpiredHermesTranscript(paneId)
-            hermesRebindHold = hermesRebindHold - key
+            rearmHermesRebindHold(key, paneId, null)
             return
         }
         if (wait.matches(p) && !wait.expired()) return
@@ -9675,19 +9689,14 @@ class AppViewModel internal constructor(
         if (confirmed) {
             hermesRebindHold = hermesRebindHold - key
         } else {
-            hideExpiredHermesTranscript(paneId)
-            val conn = herdr?.connectionIdentity
-            hermesRebindHold = if (p.agent == "hermes" && conn != null) {
-                hermesRebindHold + (key to HermesRebindHold(p.sessionId, logSeat(p), conn))
-            } else {
-                hermesRebindHold - key
-            }
+            rearmHermesRebindHold(key, paneId, p)
         }
     }
 
     /** The expired guess's chat is not herdr's session. Hide it, including the copy kept for this pane. */
     private fun hideExpiredHermesTranscript(paneId: String) {
         transcriptCache.remove(ck(paneId))
+        current?.id?.let { clearPersistedChat(it, paneId) }
         liveSessions = liveSessions - ck(paneId)
         if (transcriptPane != paneId) return
         blankTranscript(paneId)
@@ -9717,6 +9726,7 @@ class AppViewModel internal constructor(
                 hermesResumeWait = hermesResumeWait - key
                 hermesRebindHold = hermesRebindHold - key
                 transcriptCache.remove(key)
+                if ('|' in key) clearPersistedChat(key.substringBefore('|'), key.substringAfter('|'))
                 liveSessions = liveSessions - key
                 continue
             }
