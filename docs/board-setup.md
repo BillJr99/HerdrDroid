@@ -16,8 +16,12 @@ unless it can verify that the same setup already began initializing that store.
 The app verifies the store with the plugin's `locate` and `info` commands.
 
 If setup stops, it reports the failed step and the cleanup result. Setup moves its
-own files to a scratch folder and checks ownership before unlinking a registration.
-If unlink fails and ownership still matches, setup tries to disable that registration.
+own files into a dedicated archive inside the directory from `herdr plugin config-dir`
+and checks ownership before unlinking a registration. Herdr reports the state
+directory only when the plugin runs, which can be too late for cleanup. If the
+filesystem cannot move the files safely into the archive, setup reports that failure.
+If unlink fails and ownership still matches, setup tries to disable the registration.
+On the same connection, a confirmed retry can re-enable it after rechecking ownership.
 Herdr settings and board data are preserved. A newly confirmed retry can resume
 initialization if the saved setup files match the app's bundle and the Board can verify
 ownership of any data it finds. If setup could not finish cleanup or verify the data,

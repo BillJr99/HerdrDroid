@@ -641,6 +641,13 @@ def setup_runtime_root(nonce):
             or config.is_symlink() or state.is_symlink()):
         raise Failure("setup_refused", "Herdr did not provide the expected Board storage locations.")
     entries = {path.name for path in config.iterdir()}
+    archive = config / "herdrdroid-setup-archive"
+    if archive.name in entries:
+        layout = archive / "layout"
+        if (archive.is_symlink() or not archive.is_dir() or layout.is_symlink()
+                or not layout.is_file() or layout.read_bytes() != b"1\n"):
+            raise Failure("setup_refused", "The Board setup archive could not be verified.")
+        entries.remove(archive.name)
     if entries:
         marker = config / "board-state.json"
         if (entries != {marker.name} or not owns_setup(state, nonce)

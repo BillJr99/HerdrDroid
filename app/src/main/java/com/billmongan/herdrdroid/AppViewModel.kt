@@ -5188,7 +5188,7 @@ class AppViewModel internal constructor(
     private data class BoardConnection(
         val client: Herdr, val identity: Any, val root: String?, val endpoint: BoardEndpoint?,
         val present: Boolean = root != null,
-        val confirmedMissing: Boolean = false,
+        val setupOffered: Boolean = false,
     )
     private val boardConnections = mutableStateMapOf<String, BoardConnection>()
     private val boardProbeJobs = mutableMapOf<String, Job>()
@@ -5197,11 +5197,12 @@ class AppViewModel internal constructor(
     internal val boardErrors = mutableStateMapOf<String, String>()
     internal val boardRefreshing = mutableStateMapOf<String, Boolean>()
     internal val boardSetupStatus = mutableStateMapOf<String, BoardSetupStatus>()
+    private val boardDisabledRetry = mutableMapOf<String, Any>()
     internal data class BoardSetupTarget(val server: Server, val client: Herdr, val identity: Any)
 
     internal fun boardSetupTarget(server: Server): BoardSetupTarget? {
         if (boardSetupStatus[server.id]?.running == true || server !in servers) return null
-        val source = boardConnections[server.id]?.takeIf { it.confirmedMissing } ?: return null
+        val source = boardConnections[server.id]?.takeIf { it.setupOffered } ?: return null
         return BoardSetupTarget(server, source.client, source.identity).takeIf(::boardSetupConnectionCurrent)
     }
 
@@ -5223,6 +5224,7 @@ class AppViewModel internal constructor(
             val identity = target.identity
             val status = BoardSetup(
                 current = { boardSetupConnectionCurrent(target) },
+                allowDisabledRetry = boardDisabledRetry[server] === identity,
                 inventory = { client.boardInventory(identity) },
                 install = {
                     val (script, bundle) = withContext(Dispatchers.IO) {
@@ -5247,9 +5249,11 @@ class AppViewModel internal constructor(
                 },
             ).run { boardSetupStatus[server] = it }
             boardSetupStatus[server] = status
+            if (status.retryDisabled && boardSetupConnectionCurrent(target)) boardDisabledRetry[server] = identity
+            else boardDisabledRetry.remove(server)
             // A partially completed install can now be registered. Refresh the menu's proof.
-            if (boardSetupConnectionCurrent(target) && boardConnections[server]?.confirmedMissing == true) {
-                boardConnections[server] = boardConnections.getValue(server).copy(confirmedMissing = false)
+            if (boardSetupConnectionCurrent(target) && boardConnections[server]?.setupOffered == true) {
+                boardConnections[server] = boardConnections.getValue(server).copy(setupOffered = false)
                 boardProbeRetry[server]?.invalidate(identity)
                 discoverBoard(server)
             }
@@ -5313,7 +5317,8 @@ class AppViewModel internal constructor(
                 if (root == null) {
                     boardStore.markUnavailable(server)
                     boardConnections[server] = BoardConnection(
-                        client, identity, null, null, confirmedMissing = !inventory.installed,
+                        client, identity, null, null,
+                        setupOffered = !inventory.installed || boardDisabledRetry[server] === identity,
                     )
                     retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
                     boardErrors.remove(server)

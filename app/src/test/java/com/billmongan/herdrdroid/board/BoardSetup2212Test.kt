@@ -92,6 +92,23 @@ class BoardSetup2212Test {
         assertTrue(moved.message.contains("connection changed"))
     }
 
+    @Test fun onlyAnAuthorizedRetryReachesTheInstallerWithADisabledRegistration() = runBlocking {
+        var writes = 0
+        val disabled = BoardInventory(true, null)
+        val refused = JSONObject().put("ok", false).put("step", "initializing")
+            .put("reason", "Initialization did not finish.").put("retry_disabled", true)
+        val setup = BoardSetup(
+            current = { true },
+            inventory = { disabled },
+            install = { writes++; refused },
+            verify = { error("Must not verify") },
+            allowDisabledRetry = true,
+        )
+        val report = setup.run {}
+        assertEquals(1, writes)
+        assertTrue(report.retryDisabled)
+    }
+
     @Test fun failureReportsTheStoppedStepAndDoesNotTouchAnotherRoot() = runBlocking {
         val refused = BoardSetup({ true }, { missing },
             { JSONObject().put("ok", false).put("step", "linking").put("reason", "The board already exists.") },

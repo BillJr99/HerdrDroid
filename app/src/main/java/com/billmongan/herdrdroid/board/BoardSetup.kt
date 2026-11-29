@@ -44,7 +44,11 @@ internal fun boardSetupBundle(asset: (String) -> ByteArray): ByteArray = JSONObj
     }
 }.toString().toByteArray(Charsets.UTF_8)
 
-internal data class BoardSetupStatus(val message: String, val running: Boolean = false)
+internal data class BoardSetupStatus(
+    val message: String,
+    val running: Boolean = false,
+    val retryDisabled: Boolean = false,
+)
 
 internal class BoardSetup(
     private val current: () -> Boolean,
@@ -52,6 +56,7 @@ internal class BoardSetup(
     private val install: suspend () -> JSONObject,
     private val verify: suspend (String) -> Unit,
     private val pause: suspend () -> Unit = { delay(500) },
+    private val allowDisabledRetry: Boolean = false,
 ) {
     suspend fun run(progress: (BoardSetupStatus) -> Unit): BoardSetupStatus {
         var step = "Checking Herdr and its plugin inventory"
@@ -66,7 +71,9 @@ internal class BoardSetup(
             checkConnection()
             val before = inventory()
             checkConnection()
-            if (before.installed) return BoardSetupStatus("The Board plugin is already registered on this server.")
+            if (before.installed && (!allowDisabledRetry || before.root != null)) {
+                return BoardSetupStatus("The Board plugin is already registered on this server.")
+            }
             step = "Checking storage and installing the bundled plugin"
             report()
             val reply = install()
@@ -92,7 +99,10 @@ internal class BoardSetup(
                 val reason = reply.string("reason")?.takeIf { it.length in 1..160 && it.none(Char::isISOControl) }
                     ?: "Setup stopped on the server."
                 val rollback = reply.string("rollback")?.takeIf { it.length in 1..350 && it.none(Char::isISOControl) }
-                return BoardSetupStatus(summary(listOfNotNull("$failure: $reason", rollback).joinToString("\n")))
+                return BoardSetupStatus(
+                    summary(listOfNotNull("$failure: $reason", rollback).joinToString("\n")),
+                    retryDisabled = reply.opt("retry_disabled") == true,
+                )
             }
             completed = steps.values.toList()
             val installedRoot = reply.getString("root")
