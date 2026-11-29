@@ -363,6 +363,44 @@ class SuccessiveCardAnswerTest {
         assertEquals("the move and the typed answer each went through the check", 2, shellChecks + pythonChecks)
     }
 
+    private fun ompForm(name: String) = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-28-ask/$name")) { name }.readText()
+
+    /**
+     * 2.2.12 (Codex's review of the omp Ask fix): a typed answer not bound to the Other row would go in
+     * wherever the highlight is, and Enter on an option row submits that row. Nothing is sent.
+     */
+    @Test fun ompAskTypedAnswerWithoutTheOtherRowSendsNothing() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        assertNotNull(card.ompAsk)
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "keep it for now") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12 (Codex's review): Other already holds text: typing would add to it, so nothing is sent. */
+    @Test fun ompAskOtherThatAlreadyHoldsTextIsNotTypedInto() = fixture("omp", ompForm("probe-other-typed.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "something else") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.12: the bound Other row: moved to (checked: focused, field empty), then the text and Enter. */
+    @Test fun ompAskOtherMovesThenTypesIntoTheEmptyField() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        var delivered = false
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:keep it for now", "enter"), sent)
+        assertTrue(delivered)
+    }
+
     /** 2.2.7: Submit moves the highlight down, one checked step at a time, and presses Enter only on Submit. */
     @Test fun ompSubmitStepsDownToSubmitThenEnter() = fixture("omp", ompScreen("ask-open-other.ansi")) {
         readSelectedPane()
