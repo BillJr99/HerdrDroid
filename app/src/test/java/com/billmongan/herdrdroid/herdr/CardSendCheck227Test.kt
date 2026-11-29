@@ -340,6 +340,69 @@ class CardSendCheck227Test {
         }
     }
 
+    /**
+     * 2.2.12 (Bill: tapping a button on an OpenCode card said the question changed and sent nothing): the
+     * spinner row, the background hint, the status footer and the sidebar counters redraw while the dialog
+     * waits. The guard reads the dialog's rows, and the rows under its last hint count as fixed ones.
+     */
+    private fun openCodeGuardRuns(agent: String, shown: String, ticked: String, changed: List<String>) {
+        val hostJson = getJson.replace("hermes", agent)
+        val prompt = checkNotNull(detectPrompt(shown, false, agent))
+        assertFalse(prompt.terminalReview)
+        val region = cardGuardScreen(shown, prompt, agent)
+        assertTrue("the dialog's rows are guarded: $region", region.startsWith("r:"))
+        val whole = cardScreenDigest(shown, agent)
+        val occupant = guard(hostJson).occupant
+        assertNotEquals(shown, ticked)
+        assertTrue("parity with the app", cardGuardScreenMatches(ticked, region, agent))
+        assertTrue(changed.all { it != ticked && !cardGuardScreenMatches(it, region, agent) })
+        bothChecks { mode ->
+            val g = CardGuard(occupant, region)
+            val run = runReal(g, hostJson, ticked, input = CardInput.Keys(listOf("enter")), mode = mode)
+            assertEquals("$mode", 0, run.exit)
+            assertEquals("send-keys p1 enter\n", run.sent)
+            for (screen in changed) {
+                val refused = runReal(g, hostJson, screen, mode = mode)
+                assertEquals("$mode", 3, refused.exit)
+                assertTrue(refused.sent.isEmpty())
+            }
+            assertEquals(3, runReal(g, hostJson.replace("term-1", "term-2"), ticked, mode = mode).exit)
+            // Another pane's agent keeps the old whole-screen rule: the same redraw is a change there.
+            val other = CardGuard(guard(getJson.replace("hermes", "claude")).occupant, cardScreenDigest(shown, "claude"))
+            assertEquals(3, runReal(other, getJson.replace("hermes", "claude"), ticked, mode = mode).exit)
+        }
+    }
+
+    @Test fun openCodePermissionTapSurvivesSpinnerFooterAndSidebarRedraws() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/derived-2.2.12/permission-no-blank.txt")).readText()
+        val ticked = shown.replace("⠹", "⠼").replace("~/agents/opencode-x", "~/agents/opencode-x  14.2K (7%)  ctrl+p commands")
+        val changed = listOf(
+            ticked.replace("inline_changes.py", "inline_changes2.py"),
+            ticked.replace("Always allow", "Never allow"),
+            ticked.replace("   Reject", ""),
+            ticked.replace("△ Permission required", "△ Reject permission"),
+            "$ticked\n  ┃  △ Permission required",
+            shown.lines().dropLast(3).joinToString("\n") + "\n",
+        )
+        for (agent in listOf("opencode", "opencode-work")) openCodeGuardRuns(agent, shown, ticked, changed)
+    }
+
+    @Test fun openCodeQuestionTapSurvivesStatusFooterAndSidebarRedraws() {
+        val shown = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-11-21/question-2.3.2.txt")).readText()
+        // The status footer under the dialog moves and the sidebar's counter above it changes.
+        // (The pane keeps its height: the footer is drawn over the row under the dialog.)
+        val ticked = (shown.replace("1,234 tokens", "1,301 tokens").trimEnd('\n').lines().dropLast(1) +
+            "~/work  14.2K (7%)  ctrl+p commands").joinToString("\n") + "\n"
+        val changed = listOf(
+            ticked.replace("2. Postgres", "2. Postgres Cloud"),
+            ticked.replace("Which database should the demo use?", "Which cache should the demo use?"),
+            ticked.replace("  esc dismiss", "  esc close"),
+            ticked.replace("  ┃  3. Type your own answer\n", ""),
+            "$ticked  ┃  Questions\n",
+        )
+        openCodeGuardRuns("opencode", shown, ticked, changed)
+    }
+
     private fun questionFile(name: String) = checkNotNull(javaClass.getResourceAsStream("/screens/hermes/derived-2.2.8-question/$name")) { name }
         .use { it.readBytes().toString(Charsets.UTF_8) }
 
