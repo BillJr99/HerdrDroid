@@ -1,0 +1,76 @@
+
+██╗  ██╗███████╗██████╗ ███╗   ███╗███████╗███████╗       █████╗  ██████╗ ███████╗███╗   ██╗████████╗
+██║  ██║██╔════╝██╔══██╗████╗ ████║██╔════╝██╔════╝      ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝
+███████║█████╗  ██████╔╝██╔████╔██║█████╗  ███████╗█████╗███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║
+██╔══██║██╔══╝  ██╔══██╗██║╚██╔╝██║██╔══╝  ╚════██║╚════╝██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║
+██║  ██║███████╗██║  ██║██║ ╚═╝ ██║███████╗███████║      ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║
+╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝      ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝
+
+╭──────────────────────────────────────────────── Hermes Agent vunknown (2026.9.24) ────────────────────────────────────────────────╮
+│                                  Available Tools                                                                                  │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  browser-use: browser_exec                                                                        │
+│  ⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀  clarify: clarify                                                                                 │
+│  ⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀  code_execution: execute_code                                                                     │
+│  ⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀  computer_use: computer_use                                                                       │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  delegation: delegate_task                                                                        │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  file: patch, read_file, search_files, write_file                                                 │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  image_gen: image_generate                                                                        │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  memory: memory                                                                                   │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  (and 5 more toolsets...)                                                                         │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                                                                   │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  Available Skills                                                                                 │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  autonomous-ai-agents: claude-code, codex, computer-use, hermes-agent                             │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  creative: architecture-diagram, ascii-video, +7 more                                             │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  devops: sdlc-review                                                                              │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀  email: email-inbox-triage, himalaya                                                              │
+│                                  media: youtube-content                                                                           │
+│  lab-model · Nous Research       note-taking: obsidian                                                                            │
+│  /home/lab/labwork/hrA134x47     productivity: document-to-action-items, google-workspace, +7 more                                │
+│  Session: 63cda192               research: arxiv, competitor-news-monitor, grounded-citations                                     │
+│                                  social-media: xurl                                                                               │
+│                                  software-development: codebase-inspection, dogfood, github, +5 more                              │
+│                                  web: blocked-page-recovery                                                                       │
+│                                                                                                                                   │
+│                                  19 tools · 40 skills · /help for commands                                                        │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Welcome to Hermes Agent! Type your message or /help for commands.
+✦ Tip: /debug upload uploads a summary (versions, config keys, error counts; no log text) and returns a shareable link — works in
+chat too.
+
+
+
+────────────────────────────────────────
+❯ LABCASE render 1: say the long reply
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+LAB render reply. This first paragraph is long on purpose so that the terminal has to wrap it at the pane's width more than once, inc
+luding in the middle of averyveryverylongwordthatkeepsgoing and again near the end of the line.
+
+Here is a list:
+
+- first item with a short line
+- second item that is also long enough to wrap across the edge of a narrow pane when it is shown at sixty columns
+- third
+
+A code block:
+
+
+for i in range(3):
+    print(i)
+
+
+| col one | col two |
+|---------|---------|
+| a       | b       |
+
+LAB REPLY END
+────────────────────────────────────────
+
+─ 6.7s · 3:43 AM
+────────────────────────────────────────────────────────────────────────────────────────────── LABCASE render 1: say the long reply ─
+❯ Draft a reply to the last email in my inbox
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ lab-model · 70/128K pinned · [░░░░░░░░░░] 0% · ◷ 1.6s · ↑ 12 t/s · 44s · ⏲ 5s · ✓ 0s               / commands · @ files · ! shell
