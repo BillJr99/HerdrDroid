@@ -241,8 +241,9 @@ class HermesExactReply2212Test {
             chat.start()
             chat.open(session("telegram-example"))
             assertNotNull(chat.replyTarget)
-            val request = JSONObject().put("method", "approval").put("id", "example-request")
-            gateway.frames.emit(request)
+            for (method in listOf("approval", "clarify", "secret")) {
+                gateway.frames.emit(JSONObject().put("method", method).put("id", "request-$method"))
+            }
             yield()
             assertTrue(gateway.declines.isEmpty())
             assertTrue(chat.asks.isEmpty())
@@ -473,6 +474,10 @@ class HermesExactReply2212Test {
 
     @Test fun replayGapReattachesExactSessionAndRejectsEarlierCardActions() = runBlocking {
         val gateway = FakeGateway().apply { prompts.put(approval("pending", "printf 'ok'")) }
+        var resumes = 0
+        gateway.resumeResponse = { id ->
+            snapshot(id, gateway.prompts).put("subscription_id", "sub-${++resumes}")
+        }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
@@ -487,6 +492,7 @@ class HermesExactReply2212Test {
                 while (chat.externalPrompts.isEmpty()) delay(10)
                 chat.externalPrompts.single().target
             }
+            assertEquals("sub-1", gateway.only("session.detach").getString("subscription_id"))
             assertNotEquals(old, fresh)
             assertFalse(chat.send(priorReply, "Obsolete reply action"))
             assertEquals(listOf("telegram-example", "telegram-example"), gateway.requests
@@ -792,6 +798,8 @@ class HermesExactReply2212Test {
             sessionFeed = { feed ->
                 if (feed == "live") JSONArray().put(sessionRow("live-key", "newest-shared", "Old title", 20, running = true))
                 else JSONArray()
+                    .put("malformed")
+                    .put(JSONObject().put("session_id", " "))
                     .put(sessionRow("root-key", "newest-shared", "New title", 30))
                     .put(sessionRow("cold-key", "cold-messaging", "Same title", 10, source = "telegram"))
                     .put(sessionRow("other-key", "other-messaging", "Same title", 9, source = "telegram"))
@@ -997,6 +1005,30 @@ class HermesExactReply2212Test {
             val cleanup = gateway.only("plugin.herdr-bridge.unmark")
             assertEquals(mark.getString("token"), cleanup.getString("token"))
             assertEquals(setOf("session_id", "token"), cleanup.keys().asSequence().toSet())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aFullSnapshotBufferRecoversAndAcceptsLaterPromptEvents() = runBlocking {
+        val gateway = FakeGateway()
+        val first = CompletableDeferred<JSONObject>()
+        gateway.resumeResponse = { first.await() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope)
+            chat.start()
+            chat.open(session("telegram-example"))
+            repeat(129) { gateway.event("message.delta", JSONObject(), it + 11) }
+            gateway.resumeResponse = { id ->
+                snapshot(id, JSONArray().put(approval("fresh", "printf fresh"))).put("last_sequence", 139)
+            }
+            first.complete(snapshot("telegram-example", JSONArray()))
+            withTimeout(3_000) { while (chat.externalPrompts.isEmpty()) delay(10) }
+            gateway.event("approval.request", approval("later", "printf later"), 140)
+            assertEquals(listOf("fresh", "later"), chat.externalPrompts.map { it.target.promptId })
+            assertEquals(2, gateway.requests.count { it.first == "session.resume" })
+            assertTrue(gateway.requests.none { it.first == "session.detach" })
         } finally {
             scope.cancel()
         }

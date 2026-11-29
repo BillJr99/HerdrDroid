@@ -91,7 +91,7 @@ internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
 
 private fun parseHermesSessionFeed(result: JSONObject): List<HermesSession>? {
     val rows = result.optJSONArray("sessions") ?: return null
-    return (0 until rows.length()).map { rows.optJSONObject(it)?.let(::hermesSessionFromRow) ?: return null }
+    return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::hermesSessionFromRow) }
 }
 
 private fun mergeHermesSessionFeeds(live: List<HermesSession>, stored: List<HermesSession>): List<HermesSession> {
@@ -637,8 +637,15 @@ class HermesChat internal constructor(
                     }
                     showNativePrompts(freshPrompts, notifyEvenIfUnchanged = true)
                     buffered.filter { it.second == BufferedPromptFrame.LATER }.forEach { onNativePromptFrame(it.first) }
+                } else if (frames.size >= MAX_PENDING_NATIVE_FRAMES && epoch != null &&
+                    nativePromptSequence >= 0 && nativePromptGeneration >= 0
+                ) {
+                    recoverNativePrompts(attached)
                 } else {
                     invalidateNativePrompts()
+                }
+                if (replacing != null && replacing.subscriptionId != attached.subscriptionId) {
+                    detachExternal(replacing)
                 }
             }
         }
