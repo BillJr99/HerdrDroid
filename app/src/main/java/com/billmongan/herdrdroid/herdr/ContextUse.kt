@@ -6,7 +6,7 @@ import org.json.JSONTokener
 
 /**
  * How much of an agent session's context window is in use, read from the server (2.2.12). [window] is the real
- * size in tokens that the report looked up for that session, or null when the report did not give one.
+ * size in tokens the snapshot gives for that session; a reading is only built when it is known.
  */
 data class ContextReading(val percent: Double, val at: Long, val window: Long? = null)
 
@@ -17,34 +17,42 @@ internal const val CONTEXT_WARN_PERCENT = 70.0
 internal const val CONTEXT_HIGH_PERCENT = 85.0
 internal const val CONTEXT_OUTPUT_LIMIT = 64 * 1024
 internal const val CONTEXT_STALE_MILLIS = 2 * 60 * 60_000L
+internal const val CONTEXT_SKEW_MILLIS = 5 * 60_000L
 
 /**
- * The server-side report, read-only: the script's --dry-run keeps no state and sends nothing, and a
- * missing script just leaves no output (the indicator then stays hidden).
+ * The context snapshot, an optional file any server can provide (see the README): one read-only `cat`. A
+ * missing file prints nothing and the indicator stays hidden.
  */
 internal const val CONTEXT_COMMAND =
-    "f=\"\$HOME/.hermes/scripts/bill-context-check.py\"; [ -f \"\$f\" ] && timeout 30 python3 -I \"\$f\" --dry-run --json"
+    "f=\"\$HOME/.local/state/herdrdroid/context-use.json\"; [ -f \"\$f\" ] && timeout 10 cat \"\$f\""
 
 /**
- * Parses the report: a JSON list of rows with a pane label and a percent. A row whose percent is
- * missing, not a number, negative or above 100 (a window size that was only assumed) is left out, so
- * the pane reads as unknown. Anything that is not a clean JSON list gives an empty map.
+ * Parses the snapshot: {"generated_at": unix seconds, "panes": [{"pane", "pct", "window", "used"}]}. A snapshot
+ * that is not clean JSON, has no usable generated_at, is older than the stale limit or is dated more than
+ * five minutes ahead gives an empty map (unknown). A row is kept only when both its percent (0 to 100) and its
+ * window (tokens) are known, because the label says "of <window>". The reading's time is the snapshot's own.
  */
 internal fun parseContextUse(text: String, now: Long): Map<String, ContextReading> {
     if (text.length > CONTEXT_OUTPUT_LIMIT) return emptyMap()
-    val rows = try {
+    val doc = try {
         val tokens = JSONTokener(text)
-        (tokens.nextValue() as? JSONArray)?.takeIf { tokens.nextClean() == '\u0000' }
+        (tokens.nextValue() as? JSONObject)?.takeIf { tokens.nextClean() == '\u0000' }
     } catch (_: org.json.JSONException) {
         null
     } ?: return emptyMap()
+    val gen = (doc.opt("generated_at") as? Number)?.toDouble() ?: return emptyMap()
+    if (!gen.isFinite() || gen < 0.0 || gen > 1e11) return emptyMap()
+    val at = Math.round(gen * 1000.0)
+    if (now - at > CONTEXT_STALE_MILLIS || at - now > CONTEXT_SKEW_MILLIS) return emptyMap()
+    val rows = doc.optJSONArray("panes") ?: return emptyMap()
     return buildMap {
         for (i in 0 until rows.length()) {
             val row = rows.optJSONObject(i) ?: continue
             val label = (row.opt("pane") as? String)?.takeIf { it.isNotBlank() } ?: continue
             val pct = (row.opt("pct") as? Number)?.toDouble() ?: continue
             if (!pct.isFinite() || pct < 0.0 || pct > 100.0) continue
-            put(label, ContextReading(pct, now, parseContextWindow(row.opt("window"))))
+            val window = parseContextWindow(row.opt("window")) ?: continue
+            put(label, ContextReading(pct, at, window))
         }
     }
 }
