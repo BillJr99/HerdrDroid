@@ -336,9 +336,12 @@ class ChatStore(
         loadPane(serverId, paneId, "q", ".q", qfile(serverId, paneId)) { QuestionLog.decode(it) }
 
     /** Removes the pane's chat. Its question history goes too, unless [questions] is false (the agent's log was only re-read). */
-    @Synchronized fun remove(serverId: String, paneId: String, questions: Boolean = true) {
-        file(serverId, paneId).delete(); oldFile(serverId, paneId, ".chat").delete()
+    @Synchronized fun remove(serverId: String, paneId: String, questions: Boolean = true): Boolean {
+        val chat = file(serverId, paneId)
+        val oldChat = oldFile(serverId, paneId, ".chat")
+        val chatGone = (!chat.exists() || chat.delete()) && (!oldChat.exists() || oldChat.delete())
         if (questions) { qfile(serverId, paneId).delete(); oldFile(serverId, paneId, ".q").delete() }
+        return chatGone
     }
 
     @Synchronized fun removeServer(serverId: String) {

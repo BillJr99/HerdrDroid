@@ -500,7 +500,7 @@ class HermesLogRead2212VmTest {
         vm.hermesResumeClock = { now }
         setWait("session-b", "session-a")
         assertTrue(vm.readTranscript("p1"))
-        readOk = false
+        failRead = true
         val held = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         holdRead = held
@@ -509,9 +509,16 @@ class HermesLogRead2212VmTest {
             coroutineScope {
                 val staleFail = async { vm.readTranscript("p1") }
                 held.await()
+                holdRead = null
+                releaseRead = null
                 now = 10_000L + vm.hermesResumeWaitMs
                 vm.noteHermesResumeReported("p1")
                 assertTrue(vm.hermesUnconfirmed("p1"))
+                repeat(com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES - 1) {
+                    assertFalse(vm.readTranscript("p1"))
+                    assertTrue(vm.hermesUnconfirmed("p1"))
+                }
+                assertFalse(vm.transcriptGaveUp)
                 release.complete(Unit)
                 assertFalse(staleFail.await())
             }
@@ -520,6 +527,7 @@ class HermesLogRead2212VmTest {
             holdRead = null
             releaseRead = null
         }
+        assertFalse(vm.transcriptGaveUp)
         assertTrue(vm.hermesUnconfirmed("p1"))
         vm.sendKeys("p1", "enter")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
@@ -548,7 +556,13 @@ class HermesLogRead2212VmTest {
     @Test fun hidingAnExpiredResumeClearsPersistedDiskChat() = fixture {
         val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-test").toFile()
         val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        val pending = ArrayDeque<Runnable>()
         vm.chatStoreForTest = store
+        vm.saveLaneForTest = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending += block
+            }
+        }
         try {
             var now = 10_000L
             vm.hermesResumeClock = { now }
@@ -558,18 +572,60 @@ class HermesLogRead2212VmTest {
 
             setWait("session-b", "session-a")
             assertTrue(vm.readTranscript("p1"))
+            // Backgrounding during wait must not overwrite disk with the unconfirmed guess chat.
+            vm.onBackground()
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            assertEquals(listOf("OldDisk"), store.load("example", "p1")?.items?.filterIsInstance<TextItem>()?.map { it.text })
+
             now = 10_000L + vm.hermesResumeWaitMs
             vm.noteHermesResumeReported("p1")
-
-            val deadline = System.currentTimeMillis() + 3_000L
-            while (store.load("example", "p1") != null && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10)
-            }
+            assertTrue(vm.hermesUnconfirmed("p1"))
+            while (pending.isNotEmpty()) pending.removeFirst().run()
             assertNull(store.load("example", "p1"))
+            // Backgrounding during hold must not re-persist anything either.
+            vm.onBackground()
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            assertNull(store.load("example", "p1"))
+
             vm.resetTranscript("p2")
             vm.resetTranscript("p1")
             assertEquals(emptyList<String>(), texts())
         } finally {
+            vm.saveLaneForTest = null
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun backgroundingDuringHermesResumeWaitOrHoldDoesNotPersistUnconfirmedChat() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-bg").toFile()
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { it }, { it })
+        val pending = ArrayDeque<Runnable>()
+        vm.chatStoreForTest = store
+        vm.saveLaneForTest = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending += block
+            }
+        }
+        try {
+            var now = 10_000L
+            vm.hermesResumeClock = { now }
+            setWait("session-b", "session-a")
+            assertTrue(vm.readTranscript("p1"))
+            assertEquals(listOf("Kept"), texts())
+
+            vm.onBackground()
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            assertNull(store.load("example", "p1"))
+
+            now = 10_000L + vm.hermesResumeWaitMs
+            vm.noteHermesResumeReported("p1")
+            assertTrue(vm.hermesUnconfirmed("p1"))
+            vm.onBackground()
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            assertNull(store.load("example", "p1"))
+        } finally {
+            vm.saveLaneForTest = null
             vm.chatStoreForTest = null
             dir.deleteRecursively()
         }
