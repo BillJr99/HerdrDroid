@@ -664,26 +664,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--store")
     parser.add_argument("command", choices=("startup", "locate", "info", "list", "get", "changes", "wait",
-                                            "create", "update", "note", "move", "remove", "history", "import-kanban",
-                                            "freeze", "thaw"))
-    parser.add_argument("--from", dest="source")
-    parser.add_argument("--git-dir")
-    parser.add_argument("--source-timezone")
+                                            "create", "update", "note", "move", "remove", "history", "freeze", "thaw"))
     args = parser.parse_args(argv)
     try:
         root = store_path(args.store)
-        if args.command == "import-kanban":
-            require(bool(args.source and args.git_dir), "A source checkout and Git directory are required.")
-            helper = Path(__file__).resolve().with_name("board_import.py")
-            command = [sys.executable, "-I", "-B", str(helper), "--store", str(root), "--from", args.source,
-                       "--git-dir", args.git_dir]
-            if args.source_timezone:
-                command.extend(["--source-timezone", args.source_timezone])
-            result = subprocess.run(
-                command,
-                check=False,
-            )
-            return result.returncode
         data = {} if args.command == "startup" else read_request()
         board = Board(root)
         wait_seconds = data.get("timeout_s", 25) if args.command == "wait" else 0
