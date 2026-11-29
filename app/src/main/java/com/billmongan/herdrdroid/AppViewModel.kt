@@ -7029,6 +7029,11 @@ class AppViewModel internal constructor(
             val why = if (choice == null) "Not sent. Choose Other to type an answer." else "Not sent. Other already holds text: clear it in the terminal first."
             flash(why); feedback?.invoke(why); return
         }
+        // 2.2.12 (Codex's review of omp-ask2): the Other row takes one non-blank line, pasted without Enter.
+        if (prompt.ompAsk != null && (text.isBlank() || text.any(Char::isISOControl))) {
+            val why = "Not sent. Type one line of text."
+            flash(why); feedback?.invoke(why); return
+        }
         // 2.2.7: the moves and the typed answer each go under the check of the read just before them.
         var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
         answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
@@ -7052,6 +7057,19 @@ class AppViewModel internal constructor(
                     val focused = live.selected?.toIntOrNull()?.let { live.choices.getOrNull(it - 1) }
                     if (focused == null || focused != choice || !com.billmongan.herdrdroid.herdr.OmpAsk.isEmptyOther(focused.label)) return@answerCardInput false
                 }
+            }
+            if (live.ompAsk != null) {
+                // Enter on an Other row submits whichever radio is set, so it goes only once a fresh read shows
+                // that row focused, chosen, and holding exactly the text.
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false), guard, t.connection, remembered = false)
+                delay(300)
+                val asked = prompt.ompAsk
+                val typed = t.freshAnswerGuarded(h, prompt) { _, b -> b.ompAsk?.questions == asked?.questions && !b.terminalReview } ?: return@answerCardInput false
+                val row = typed.first.selected?.toIntOrNull()?.let { typed.first.choices.getOrNull(it - 1) } ?: return@answerCardInput false
+                val norm = { x: String -> x.trim().replace(Regex("""\s+"""), " ") }
+                if (!com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(row.label) || norm(row.label) != "Other: " + norm(text)) return@answerCardInput false
+                sendCheckedCardInput(h, t.server, id, typed.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), typed.second, t.connection, remembered = false)
+                return@answerCardInput true
             }
             sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
             true
