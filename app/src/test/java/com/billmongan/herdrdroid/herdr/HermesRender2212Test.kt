@@ -114,6 +114,19 @@ class HermesRender2212Test {
         assertTrue(segs.last() is Seg.Footer)
     }
 
+    /** Built from the captured 60-column screen (long-reply-60.txt) by removing the placeholder text from its composer row. */
+    @Test fun anEmptyIdleSixtyColumnComposerIsOnlyTheFooter() {
+        val screen = res("long-reply-60.txt").lines().map { if (it == "❯ Find and fix a failing test") "❯" else it }
+        assertEquals(1, screen.count { it == "❯" })
+        val text = screen.joinToString("\n")
+        val segs = Reflow.parse(text, agent = "hermes")
+        assertTrue(you(segs).isEmpty())
+        assertTrue(paras(segs).none { it.text.contains("❯") || it.text.contains("Find and fix") })
+        val footer = segs.last() as Seg.Footer
+        assertTrue(footer.lines.toString(), footer.lines.any { it.startsWith("☤ lab-model") })
+        assertNull(detectPrompt(text, blocked = false, agent = "hermes"))
+    }
+
     @Test fun aFortyColumnWorkingComposerRemainsOutsideMessages() {
         val rule = "─".repeat(40)
         val screen = listOf(rule, "☤ Hermes", "The whole answer.", rule, "", rule,

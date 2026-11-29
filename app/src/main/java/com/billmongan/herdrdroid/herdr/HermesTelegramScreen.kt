@@ -92,11 +92,12 @@ internal object HermesTelegramScreen {
             // A capture may have lost the attachment header. Don't infer a session from prose.
             val known = title.orEmpty()
             // title == null: the header scrolled off, so a "> " row may be a Markdown quote in a clipped
-            // message. Only a bare ">" (or a slash command) outside an open message is the detached prompt.
+            // message, also as its last row. Only a bare ">" (or a slash command) with no open message, or after
+            // "--- detached ---", is the detached prompt.
             // title == "": detached, where the pane rejects plain text, so "> text" is just text.
             val typed = r.takeIf {
                 when {
-                    title.isNullOrEmpty() -> (it == ">" && (title == "" || msg == null || i == lastAt)) ||
+                    title.isNullOrEmpty() -> (it == ">" && (title == "" || msg == null)) ||
                         (msg == null && it.startsWith("> /"))
                     else -> it == "$known>" || it.startsWith("$known> ")
                 }

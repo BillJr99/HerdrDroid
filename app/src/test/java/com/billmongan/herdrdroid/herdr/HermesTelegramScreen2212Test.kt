@@ -137,6 +137,21 @@ class HermesTelegramScreen2212Test {
         }
     }
 
+    @Test fun aFinalBareQuoteStaysInsideAClippedMessageInBothDirections() {
+        for (name in listOf("hermes> ", "user> ")) {
+            val segs = Reflow.parse("${name}first line\n>", hermesTelegramPane = true)
+            assertTrue(name + segs, segs.none { it is Seg.Footer })
+            if (name == "user> ") assertEquals(listOf("first line\n>"), you(segs))
+            else assertTrue(name + segs, paras(segs).map { it.text }.containsAll(listOf("first line", ">")))
+        }
+        // Detached-state evidence still makes a bare quote the prompt, with or without an earlier message.
+        for (text in listOf("--- detached ---\n>", "hermes> reply\n--- detached ---\n>", "Hermes Telegram. /help for commands.\n>")) {
+            val segs = Reflow.parse(text, hermesTelegramPane = true)
+            assertEquals(text, Seg.Footer(listOf(">")), segs.last())
+            assertTrue(text, you(segs).isEmpty())
+        }
+    }
+
     @Test fun aDetachedPlainTextRowIsNotAReplyButASlashCommandIsQuiet() {
         val segs = Reflow.parse("--- detached ---\n> hello\n> /list", hermesTelegramPane = true)
         assertTrue(you(segs).isEmpty())
