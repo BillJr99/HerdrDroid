@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Permission required
+options: Allow once | Always allow | Reject
+source: Sanitized OpenCode live permission capture (2026-11-29), command wrapped over two rows with no blank rows around it.

@@ -1469,6 +1469,39 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    @Test fun openCodePermissionWithoutBlankRowsAroundWrappedCommandShowsCard() {
+        val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val styled = listOf("Allow once", "Always allow", "Reject").fold(capture) { text, label ->
+            text.replace(label, "\u001B[${if (label == "Allow once") 44 else 49}m$label\u001B[0m")
+        }
+        fixture("opencode", styled) {
+            readSelectedPane()
+            val card = displayed()
+            assertFalse(card.terminalReview)
+            assertEquals("Permission required", card.question)
+            assertTrue(card.shownParts().command.orEmpty().contains("-f /home/user/work/\nchanges.json"))
+            assertEquals(listOf("Allow once", "Always allow", "Reject"), card.choices.map { it.label })
+            answer(card, checkNotNull(vm.paneTextTarget), index = 1)
+            vm.confirmApproveAll()
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("right enter"), sent)
+        }
+    }
+
+    @Test fun openCodePermissionWithoutBlankRowsStaysStrict() {
+        val frame = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")
+        val changedFrames = listOf(
+            frame.replace("  ┃  △ Permission required\n", ""),
+            frame.replace("Always allow", "Sometimes   "),
+            frame.replace("⇆ select  enter confirm", ""),
+            frame.trimEnd('\n') + "\n  ┃  ⠹ cd /home/user/work && ls\n",
+        )
+        for (changed in changedFrames) {
+            val card = detectPrompt(changed, blocked = false, agent = "opencode")?.forCard()
+            assertFalse(card != null && !card.terminalReview && card.choices.isNotEmpty())
+        }
+    }
+
     @Test fun wrappedOpenCodeStandingPermissionWithUnprovenFocusSendsNothing() =
         fixture("opencode", res("/screens/opencode/derived-2.2.10/permission-wrapped.txt")) {
             readSelectedPane()
