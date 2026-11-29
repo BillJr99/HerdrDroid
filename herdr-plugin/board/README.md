@@ -67,11 +67,3 @@ HEAD. Idempotency receipts remain in Git for the life of the store so an
 offline retry stays safe even after a long delay. Pass the `store_id` from `info` as `expected_store_id` on
 subsequent reads and writes to avoid using a replacement store. Read or edit
 the store through the CLI so every caller sees the same revisions.
-
-## Import
-
-Run `board.py --store <new-directory> import-kanban --from <source-copy>
---git-dir <source-git-directory>` against a copy of the source Git repository.
-The importer replays history into an empty destination and verifies the
-resulting cards against the source HEAD. Set `--source-timezone` to interpret
-timestamps that lack an offset, if the source used a specific timezone.
