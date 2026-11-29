@@ -64,10 +64,54 @@ offline retry stays safe even after a long delay. Pass the `store_id` from `info
 subsequent reads and writes to avoid using a replacement store. Read or edit
 the store through the CLI so every caller sees the same revisions.
 
-## Import
+## Store format
 
-Run `board.py --store <new-directory> import-kanban --from <source-copy>
---git-dir <source-git-directory>` against a copy of the source Git repository.
-The importer replays history into an empty destination and verifies the
-resulting cards against the source HEAD. Set `--source-timezone` to interpret
-timestamps that lack an offset, if the source used a specific timezone.
+Read and edit the store through `board.py`. This section describes the files so
+that backup, inspection and tools that create a new store agree with the
+plugin.
+
+- **Layout.** The store directory holds a real `.git` directory (not a gitfile
+  or a symlink) for a non-bare repository whose HEAD is a branch under
+  `refs/heads/`. The working tree mirrors HEAD. The only tracked files are
+  `cards/<id>.json`, one per live card, and `.receipts/`, which the plugin
+  reserves for idempotency receipts. The untracked files `.board-id`,
+  `.board.lock` (the write lock, taken with `flock`), `.board-mirror` (the
+  checkout refresh marker: absent or `synced` means the checkout is up to date,
+  `pending` means the next command refreshes it from HEAD) and `.board-freeze`
+  (present while the store is frozen) belong to the plugin. Refs other than HEAD's branch
+  are ignored.
+- **Store identity.** `.board-id` holds 32 lowercase hexadecimal characters and
+  a newline. `info` reports it as `store_id`. A new store gets a new identity;
+  clients pass the value as `expected_store_id` to detect a replaced store.
+- **Card file bytes.** Each card file is UTF-8 JSON with sorted keys, an indent
+  of two spaces, non-ASCII characters written as is, and a trailing newline. A
+  client that hashes a card's stored content, for example to bind a receipt to
+  an exact version, depends on these bytes. Replies add `rev`, the last commit
+  that changed the card, which is not stored in the file.
+- **Card fields.** `id`, `title`, `status`, `owner`, `requested`, `created`,
+  `updated`, `depends_on`, `waiting_on`, `links`, `next`, `goal`, `state`,
+  `resume_notes`, `notes` and `extra`. Text fields default to `""`, list
+  fields to `[]`, and `extra` to `{}`; `extra` keeps any other keys
+  losslessly. A card created by the plugin also has `incarnation`, a random
+  identifier; a card without one counts as incarnation `legacy`. A card created
+  again under the ID of a removed card has `reincarnated: true`. Card IDs match
+  `[a-z0-9][a-z0-9.-]{0,79}`. The statuses are `backlog`, `todo`, `doing`,
+  `review`, `waiting`, `waiting-on-bill`, `blocked` and `done`.
+- **Timestamps.** `created`, `updated` and each note's `at` are ISO 8601 with a
+  UTC offset, with either seconds or microseconds. A note is exactly
+  `{"at": ..., "by": ..., "text": ...}`.
+- **Validation.** `get`, `list`, `changes` and `history` return stored cards
+  that the write-time checks would refuse, such as an empty title or a list
+  entry that is not a card ID. The status must still be one of the statuses
+  above: `info` counts by status and fails on any other value, and `list`
+  filters by these statuses by default. A write validates each field it sets,
+  then checks the whole resulting card: the title must not be empty, and a
+  `waiting` card must have `waiting_on` entries. A write that leaves a card in
+  any other status clears its `waiting_on`. So a write to a stored card with an
+  empty title is refused until the title is set.
+- **Commits.** Every change is one commit. Subjects start with the actor,
+  `<by>: ...`, which `history` reports as `by`. A removal is a commit that
+  deletes the card file, and its subject ends with `[receipt:<hex>]`. Removed
+  cards remain in the Git history.
+- **History.** The history is linear. `history` follows Git's default log
+  order, which matches commit order only for a linear history.
