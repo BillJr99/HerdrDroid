@@ -98,4 +98,54 @@ class PiGate2212Test {
         val bare = live.dropLast(4).joinToString("\n") // ends at the hint row, as older captures did
         assertNotNull(activePiQuestion(bare, null))
     }
+
+    // ---- review round 2 (pi 1.6.0 footer.js: cost, "(sub)", "xp", truncation) ----
+
+    @Test fun aSubscriptionPaidOrTruncatedStatsRowIsStillPisFooter() {
+        for (n in listOf("footer-sub-134", "footer-paid-134", "footer-unknown-ctx-134", "footer-truncated-60")) {
+            val p = activePiQuestion(screen(n), "1.6.0")
+            assertNotNull("$n: a live gate whatever pi's stats row holds", p)
+            assertEquals(n, listOf("Yes", "No"), p!!.choices.map { it.label })
+        }
+    }
+
+    @Test fun aFewExtraRowsUnderTheStatsRowKeepTheGateLive() {
+        assertNotNull(activePiQuestion(screen("footer-extra-rows-134"), null))
+        // A second rule under the footer rows is something else: not live.
+        val withRule = screen("footer-extra-rows-134").trimEnd() + "\n" + "─".repeat(60) + "\n"
+        assertNull(activePiQuestion(withRule, null))
+        // Too many rows under the stats row is not a footer.
+        val tooMany = screen("approval-134").trimEnd() + "\n a\n b\n c\n d\n e\n"
+        assertNull(activePiQuestion(tooMany, null))
+    }
+
+    @Test fun theDescriptionIsSplitFromTheTitleByPisBlankRow() {
+        val p = checkNotNull(activePiQuestion(screen("title-description-blank-134"), null))
+        val blocks = p.parts!!.blocks
+        assertEquals("Allow bash", blocks.first { it.kind == QKind.HEADING }.text)
+        assertTrue(blocks.first { it.kind == QKind.COMMAND }.text.contains("it asks you first? (see the command below)"))
+    }
+
+    @Test fun anOptionLabelWithTwoSpacesStillFindsTheTitle() {
+        val p = checkNotNull(activePiQuestion(screen("options-two-spaces-134"), null))
+        assertTrue(shown(p), "Run this shell command?" in shown(p))
+        assertTrue(shown(p), "demo-send.py" in shown(p))
+        assertEquals("Run this shell command? (needs User: gh/env classifier unavailable, so this asks)",
+            p.parts!!.blocks.first { it.kind == QKind.HEADING }.text)
+    }
+
+    @Test fun aTopRuleOffTheScreenStillReadsTheOptions() {
+        val rows = screen("approval-134").lines()
+        val top = rows.indexOfLast { it.startsWith("─") && rows.indexOf(it) < rows.indexOfFirst { r -> r.contains("→ Yes") } }
+        val cut = rows.drop(rows.indexOfFirst { it.contains("→ Yes") } - 1).joinToString("\n")
+        assertTrue(top >= 0)
+        val p = checkNotNull(activePiQuestion(cut, null))
+        assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+    }
+
+    @Test fun aTrailingCountdownIsNotPartOfTheQuestion() {
+        val p = checkNotNull(activePiQuestion(screen("title-countdown-134"), null))
+        assertFalse(shown(p), "(28s)" in shown(p))
+        assertEquals(shown(checkNotNull(activePiQuestion(screen("approval-134"), null))), shown(p))
+    }
 }
