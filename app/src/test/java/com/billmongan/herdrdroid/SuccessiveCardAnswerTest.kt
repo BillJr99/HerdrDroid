@@ -457,7 +457,7 @@ class SuccessiveCardAnswerTest {
         readSelectedPane()
         val card = displayed()
         afterSend = ompUnfocused()
-        status(Status.UNKNOWN)
+        agentStatusRaw = "unknown"
         vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("esc"), sent)
@@ -2847,7 +2847,9 @@ class SuccessiveCardAnswerTest {
             if (it.startsWith("$ ")) "$it\u001B[44m  \u001B[0m" else it
         }
 
-        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${when (statusNow) {
+        /** A raw agent_status for the live pane (e.g. one herdr does not report), over [statusNow]. */
+        var agentStatusRaw: String? = null
+        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${agentStatusRaw ?: when (statusNow) {
             Status.IDLE -> "idle"; Status.DONE -> "done"; Status.WORKING -> "working"; else -> "blocked"
         }}","cwd":"/fixture","terminal_id":"$terminal"${sessionNow?.let { ""","agent_session":{"agent":"$agent","kind":"id","value":"$it"}""" } ?: ""},"scroll":{"offset_from_bottom":$liveScrollOffset}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
