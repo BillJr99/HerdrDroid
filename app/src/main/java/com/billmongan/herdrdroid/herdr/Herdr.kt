@@ -6106,7 +6106,10 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     val plain = rows.map { cardRegionRow(stripAnsi(it)) }
     // Options the dialog draws (the card's own rows, such as Oh My Pi's typed steer, have a ":" key).
     val options = p.choices.filter { ':' !in it.keys }
-    if (options.isEmpty() || options.size != d.options.size) return null
+    // 2.2.12: Oh My Pi's Ask and form guard by the box's rows alone: their buttons are the card's own keys.
+    val boxOnly = p.ompAsk != null || p.ompForm != null
+    if (!boxOnly && (options.isEmpty() || options.size != d.options.size)) return null
+    if (boxOnly && d.options.isNotEmpty()) return null
     val n = d.rows.size
     val at = (0..plain.size - n).filter { i -> (0 until n).all { plain[i + it] == d.rows[it] } }
     val top = at.singleOrNull() ?: return null

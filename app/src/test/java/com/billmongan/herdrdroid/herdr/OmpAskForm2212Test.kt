@@ -74,4 +74,35 @@ class OmpAskForm2212Test {
         assertTrue(texts.toString(), texts.any { it.startsWith("Which size first?") })
         assertEquals(3, p.shownParts().tabs.size)
     }
+
+    // ---- 2.2.12 (review of omp-ask2): the card's guard reads the box's own rows, not the header's countdown.
+
+    private fun withCountdown(raw: String, secs: Int) = raw.replace("╭─ Ask ─", "╭─ Ask (${secs}s) ─")
+
+    @Test fun anAskCardGuardsByItsBoxRowsSoTheHeaderCountdownIsNotAChange() {
+        val raw = screen("probe-start.txt")
+        val a = checkNotNull(detectPrompt(withCountdown(raw, 30), false, "omp"))
+        val b = checkNotNull(detectPrompt(withCountdown(raw, 29), false, "omp"))
+        assertNotNull("the Ask card has its box rows", a.dialogRows)
+        assertNotNull(cardRegion(withCountdown(raw, 30), a))
+        assertEquals(cardGuardScreen(withCountdown(raw, 30), a, "omp"), cardGuardScreen(withCountdown(raw, 29), b, "omp"))
+        assertTrue(cardGuardScreen(withCountdown(raw, 30), a, "omp").startsWith("r:"))
+    }
+
+    @Test fun anAskCardGuardStillSeesAChangedRow() {
+        val raw = screen("probe-start.txt")
+        val a = checkNotNull(detectPrompt(raw, false, "omp"))
+        val moved = raw.replace("❯ ◉ Yes, delete the file", "  ◉ Yes, delete the file").replace("  ○ No, keep the file", "❯ ○ No, keep the file")
+        assertNotEquals(cardGuardScreen(raw, a, "omp"), cardGuardScreen(moved, a, "omp"))
+    }
+
+    @Test fun aFormCardGuardsByItsBoxRowsToo() {
+        val raw = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-29-form/form-text-field.visible.txt")).readText()
+        val p = checkNotNull(detectPrompt(raw, false, "omp"))
+        assertNotNull(p.ompForm)
+        assertNotNull(cardRegion(raw, p))
+        val t = raw.replace("╭─ Ask ─", "╭─ Ask (30s) ─")
+        assertEquals(cardGuardScreen(t, checkNotNull(detectPrompt(t, false, "omp")), "omp"),
+            cardGuardScreen(t.replace("(30s)", "(29s)"), checkNotNull(detectPrompt(t.replace("(30s)", "(29s)"), false, "omp")), "omp"))
+    }
 }
