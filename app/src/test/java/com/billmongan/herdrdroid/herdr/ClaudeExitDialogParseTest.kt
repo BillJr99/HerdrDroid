@@ -72,4 +72,28 @@ class ClaudeExitDialogParseTest {
         assertTrue(p!!.terminalReview)
         assertNull(claudeExitDialog("  ❯ 1. Yes\n    2. No\n  Enter to confirm · Esc to cancel"))
     }
+
+    @Test fun aRuleAndTitleAloneIsNotADialog() {
+        assertNull(claudeExitDialog("$rule\n  Background work is running"))
+    }
+
+    @Test fun duplicateOptionTailsAreNotADialog() {
+        assertNull(claudeExitDialog("    1. Exit and stop tasks\n    1. Exit and stop tasks"))
+        assertNull(claudeExitDialog("  ❯ 1. Exit and stop tasks\n    1. Exit and stop tasks"))
+        assertNull(claudeExitDialog("    2. Move to background and exit\n    1. Exit and stop tasks"))
+    }
+
+    @Test fun unmarkedOptionTailsWithoutFocusOrFooterAreNotADialog() {
+        assertNull(claudeExitDialog("    1. Exit and stop tasks\n    2. Move to background and exit\n    3. Stay"))
+    }
+
+    @Test fun proseQuotingTwoOptionsIsNotADialog() {
+        assertNull(claudeExitDialog("The menu offers:\n    1. Exit and stop tasks\n    3. Stay"))
+        assertNull(claudeExitDialog("The menu offers:\n    1. Exit and stop tasks\n    2. Move to background and exit"))
+    }
+
+    @Test fun aFooterOrFocusMarkedOrderedTailStillReviews() {
+        assertNotNull(claudeExitDialog("    2. Move to background and exit\n    3. Stay\n\n  Enter to confirm · Esc to cancel"))
+        assertNotNull(claudeExitDialog("    1. Exit and stop tasks\n  ❯ 2. Move to background and exit\n    3. Stay"))
+    }
 }
