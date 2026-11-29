@@ -9,7 +9,7 @@ plugins {
 val boardAssets = layout.buildDirectory.dir("generated/boardAssets")
 val bundleBoardPlugin by tasks.registering(Sync::class) {
     from(rootProject.file("herdr-plugin/board")) {
-        include("board.py", "board_import.py", "herdr-plugin.toml", "README.md")
+        include("board.py", "herdr-plugin.toml", "README.md")
     }
     into(boardAssets.map { it.dir("board-plugin") })
 }
