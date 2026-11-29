@@ -16,7 +16,9 @@ object OmpAsk {
         /** Each question's chosen answer as the dialog shows it (a typed Other with its text); Submit is bound to these. */
         val answers: List<String?> = emptyList(),
         /** Where each chosen answer sits among its question's options (0-based), when the dialog shows it. */
-        val answerAt: List<Int?> = emptyList()) {
+        val answerAt: List<Int?> = emptyList(),
+        /** Which question holds the highlight (0-based), when one does. */
+        val openAt: Int? = null) {
         val hasAllQuestions: Boolean get() = total > 0 && questions.size == total && answered in 0..total
         val allAnswered: Boolean get() = hasAllQuestions && answered == total
         /**
@@ -383,7 +385,7 @@ object OmpAsk {
         // The open question, when the highlight is on one of its options (only then can its keys be worked out).
         val current = d.questions.firstOrNull { it.expanded && it.cursor != null }
         val state = State(d.questions.map { "${it.number}. ${it.text}" }, d.answered, d.total, d.onSubmit,
-            d.questions.map { it.chosen }, d.questions.map { it.chosenAt })
+            d.questions.map { it.chosen }, d.questions.map { it.chosenAt }, d.questions.indexOf(current).takeIf { it >= 0 })
         val tabs = d.questions.map { QTab(it.text, it.answered, current == it && !d.onSubmit) } +
             QTab("Submit", false, d.onSubmit, submit = true)
         fun title(q: Question) = if (d.numbered) "${q.number}. ${q.text}" else q.text

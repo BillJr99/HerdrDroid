@@ -439,6 +439,31 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("down down", "text:something else"), sent)
     }
 
+    /** 2.2.12 (Codex's re-review): the typed text shows on the focused row but the old radio is still on: no Enter. */
+    @Test fun ompAskOtherWithTheOldRadioStillOnSendsNoEnter() = fixture("omp", ompForm("probe-start.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+        afterSend = ompForm("probe-on-other.txt")
+        afterText = ompForm("probe-other-typed.txt").replace("  ○ Yes, delete the file", "  ◉ Yes, delete the file").replace("❯ ◉ Other:", "❯ ○ Other:")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "keep it for now") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:keep it for now"), sent)
+    }
+
+    /** 2.2.12 (Codex's re-review): Cancel's second Esc needs a read that shows the pane is not working; an unknown status sends none. */
+    @Test fun ompAskCancelWithAnUnknownStatusSendsOnlyTheFirstEsc() = fixture("omp", ompScreen("ask-open-first.ansi")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val card = displayed()
+        afterSend = ompUnfocused()
+        status(Status.UNKNOWN)
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
+    }
+
     private fun ompFormScreen() = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-29-form/form-text-field.visible.txt")).readText()
     private val ompFormValue = "REVIEW READY omp corpus-final2 SHIP|BLOCK"
 

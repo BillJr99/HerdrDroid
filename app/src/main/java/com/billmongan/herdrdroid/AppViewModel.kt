@@ -7068,6 +7068,11 @@ class AppViewModel internal constructor(
                 val row = typed.first.selected?.toIntOrNull()?.let { typed.first.choices.getOrNull(it - 1) } ?: return@answerCardInput false
                 val norm = { x: String -> x.trim().replace(Regex("""\s+"""), " ") }
                 if (!com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(row.label) || norm(row.label) != "Other: " + norm(text)) return@answerCardInput false
+                // The dialog's own radio (◉) must sit on that same row too: Enter submits the radio's choice.
+                val st = typed.first.ompAsk ?: return@answerCardInput false
+                val at = st.openAt ?: return@answerCardInput false
+                if (st.answerAt.getOrNull(at) != (typed.first.selected?.toIntOrNull() ?: return@answerCardInput false) - 1 ||
+                    st.answers.getOrNull(at)?.let(norm) != "Other: " + norm(text)) return@answerCardInput false
                 sendCheckedCardInput(h, t.server, id, typed.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), typed.second, t.connection, remembered = false)
                 return@answerCardInput true
             }
@@ -7095,7 +7100,10 @@ class AppViewModel internal constructor(
             // The Ask is gone (or the screen is no longer it): the first Esc cancelled it.
             val next = t.freshAnswerGuarded(h, prompt, ::same) ?: return@answerCardInput true
             val live = next.first
-            val working = h.cardPaneGuarded(id, t.connection)?.first?.status == Status.WORKING
+            // A second Esc only on a successful read of the same occupant that shows the pane not working.
+            val quiet = h.cardPaneGuarded(id, t.connection)?.first?.let { p2 ->
+                t.pane.sameCardOccupant(p2) && p2.status in setOf(Status.IDLE, Status.NEEDS_YOU, Status.DONE) } == true
+            val working = !quiet
             val composerHolds = focused && live.selected == null && live.ompAsk?.onSubmit != true
             if (!composerHolds || working) {
                 val why = "Ask still open; tap Cancel again when omp is idle"
