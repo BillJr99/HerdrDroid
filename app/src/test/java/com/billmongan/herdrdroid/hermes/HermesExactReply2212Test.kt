@@ -537,8 +537,10 @@ class HermesExactReply2212Test {
             prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
                 .put("execution_generation", 7).put("question", "Choose an option")
                 .put("choices", JSONArray(listOf("Text", "«redacted:sample…»", "Hidden \\u200b", "⟨+65 whitespace chars⟩", "prefix...tail",
-                    "Uncertain » label", "Uncertain ⟩ label", "Escaped \\N label",
-                    "Escaped \\x1B", "Escaped \\u200B", "Escaped \\U0001F600", "Control \u0007")))
+                    "Uncertain » label", "Uncertain ⟩ label", "Escaped \\r label",
+                    "Escaped \\x1B", "Escaped \\u200B", "Escaped \\U0001F600", "Control \u0007",
+                    "Gateway \\x1b[31m", "Gateway \\U000e0100", "Gateway \\ud800", "Raw \uD800 lone",
+                    "Raw \uDC00 low")))
                 .put("multi_select", true))
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -562,7 +564,9 @@ class HermesExactReply2212Test {
     }
 
     @Test fun pathLikeLabelsWithIncompleteEscapePrefixesRemainSelectableAndUnchanged() = runBlocking {
-        val labels = listOf("""C:\Users\Sample""", """\xml""", """\u12-only""", """\U0012-short""")
+        val labels = listOf("""C:\Users\Sample""", """\xml""", """\u12-only""", """\U0012-short""",
+            """C:\Users\alice\notes""", """D:\bin""", """D:\tmp\bin""", """C:\temp""", """\Notes""",
+            """\new""", """\var\fonts""", """\a\b\f\v""", "Party \uD83C\uDF89 time", "\uD83D\uDE00")
         val gateway = FakeGateway().apply {
             prompts.put(JSONObject().put("kind", "clarify").put("prompt_id", "question")
                 .put("execution_generation", 7).put("question", "Choose paths")

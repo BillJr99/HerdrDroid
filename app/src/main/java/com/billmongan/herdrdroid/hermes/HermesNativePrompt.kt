@@ -75,8 +75,11 @@ internal fun JSONObject.nativeNonnegativeLong(name: String): Long? =
     }?.takeIf { it >= 0 }
 
 // The gateway's labels are display text. These shapes can be substitutions rather than real labels.
+// Hermes writes hidden code points with Python's unicode_escape: \xhh, \uhhhh and \Uhhhhhhhh, and of
+// the single-letter escapes only \r (tab and newline pass through; BEL, BS, VT and FF become \x07,
+// \x08, \x0b and \x0c; \N is never written). Other single letters are ordinary path text (C:\Users).
 private val HERMES_PROJECTED_LABEL_MARKER = Regex(
-    """«|»|\.\.\.|…|(?i:\[REDACTED)|\*{3}|⟨|⟩|\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[Nabfnrtv])|[\p{C}\p{Zl}\p{Zp}]""",
+    """«|»|\.\.\.|…|(?i:\[REDACTED)|\*{3}|⟨|⟩|\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|r)|[\p{C}\p{Zl}\p{Zp}]""",
 )
 
 private fun hermesClarifyLabelIsUnchanged(text: String): Boolean =
