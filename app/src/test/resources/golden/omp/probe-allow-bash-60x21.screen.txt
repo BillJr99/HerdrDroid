@@ -1,0 +1,19 @@
+
+ The user wants me to run sudo -n true exactly once. Let
+ me do that.
+
+╭─── Running sudo -n true per test request ─────────────╮
+│   ⇪ sudo -n true                                      │
+╰─── elapsed 25.0s ─────────────────────────────────────╯
+
+  ⎋ Running sudo -n true per test request
+╭─ Allow tool: bash ────────────────────────────────────╮
+│ Command: sudo -n true                                 │
+│ ❯ Approve                                             │
+│   Approve bash for this session                       │
+│   Deny                                                │
+├───────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · Ctrl+⏎/Ctrl+Q approve · ⎋ de… │
+╰───────────────────────────────────────────────────────╯
+ ⠴ 33s > 📁 …rove ▶──────────30%────────────╎──┃────128K─
+╰─
