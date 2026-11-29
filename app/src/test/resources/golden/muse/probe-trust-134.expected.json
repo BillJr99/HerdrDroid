@@ -5,8 +5,8 @@
   "kind": "OPTIONS",
   "harness": "muse",
   "options": [
-    "1 · Trust and continue",
-    "2 · Quit"
+    "Trust and continue",
+    "Quit"
   ],
   "source": "live probe capture (muse/trust-134.visible.txt)",
   "multi": false
