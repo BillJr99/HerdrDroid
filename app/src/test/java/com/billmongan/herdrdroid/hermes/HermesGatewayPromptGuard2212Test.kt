@@ -93,7 +93,8 @@ class HermesGatewayPromptGuard2212Test {
                     is OutgoingFrame.Request ->
                         frame.method.startsWith("approval.") ||
                             frame.method.startsWith("clarify.") ||
-                            frame.method.startsWith("plugin.herdr-bridge.")
+                            (frame.method.startsWith("plugin.herdr-bridge.") &&
+                                frame.method != "plugin.herdr-bridge.status")
                 }
             }
         }
