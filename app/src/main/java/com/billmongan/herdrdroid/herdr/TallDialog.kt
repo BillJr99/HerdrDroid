@@ -22,6 +22,7 @@ internal const val TALL_DIALOG_MAX_LINES = 2000
  */
 internal const val TALL_DIALOG_MARK = "\u2060"
 private val VERIFIED_TALL_ASK_MARK = "\u2060\u2060\u2060\u2060${java.util.UUID.randomUUID()}"
+internal val VERIFIED_SCANNED_ASK_MARK = "\u2060\u2060\u2060\u2060\u2060${java.util.UUID.randomUUID()}"
 private const val TALL_ASK_MARK = "\u2060\u2060"
 
 internal fun sanitizeLivePaneText(text: String): String =
@@ -30,20 +31,28 @@ internal fun sanitizeLivePaneText(text: String): String =
         t.isNotEmpty() && t.all { it == '\u2060' }
     }.joinToString("\n")
 
-internal fun rebuiltClaudeAsk(text: String): Prompt? =
-    when (text.substringBefore('\n')) {
+internal fun rebuiltClaudeAsk(text: String, styled: String? = null): Prompt? {
+    val head = text.substringBefore('\n')
+    val body = text.substringAfter('\n')
+    return when (head) {
         TALL_ASK_MARK ->
-            claudeReviewPreview(text.substringAfter('\n'), null, TALL_DIALOG_MAX_LINES)?.copy(rebuiltTallDialog = true)
-        VERIFIED_TALL_ASK_MARK -> {
-            val body = text.substringAfter('\n')
-            claudeGutteredTabAsk(body, recovered = true)?.takeUnless { it.terminalReview }
-                ?.copy(recoveredClaudeAsk = true, approvalIdentity = body)
+            claudeReviewPreview(body, null, TALL_DIALOG_MAX_LINES)?.copy(rebuiltTallDialog = true)
+        VERIFIED_TALL_ASK_MARK, VERIFIED_SCANNED_ASK_MARK -> {
+            val fromScan = head == VERIFIED_SCANNED_ASK_MARK
+            val styledBody = styled?.takeIf { isVerifiedTallAsk(it) }?.substringAfter('\n')
+            claudeGutteredTabAsk(body, recovered = true, styled = styledBody, allowUnclippedFooter = fromScan)
+                ?.takeUnless { it.terminalReview }
+                ?.copy(recoveredClaudeAsk = true, approvalIdentity = stripAnsi(body))
+                ?: claudeRecoveredCheckboxAsk(body, styled = styledBody, allowUnclippedFooter = fromScan)
                 ?: claudeRecoveredSubmitReview(body)
         }
         else -> null
     }
+}
 
-internal fun isVerifiedTallAsk(text: String): Boolean = text.substringBefore('\n') == VERIFIED_TALL_ASK_MARK
+internal fun isVerifiedTallAsk(text: String): Boolean = text.substringBefore('\n').let {
+    it == VERIFIED_TALL_ASK_MARK || it == VERIFIED_SCANNED_ASK_MARK
+}
 
 /** A rebuilt dialog: the mark, then the dialog's top rule, then its title row. */
 internal fun isRebuiltDialog(rows: List<String>): Boolean =
@@ -66,6 +75,10 @@ private fun screenRows(s: String) = sanitizeLivePaneText(stripUntrustedAnsi(s)).
 
 private fun recoveredAskFocusSafe(card: Prompt, visible: List<String>, body: List<String>, visibleStart: Int): Boolean {
     val selected = card.selected ?: return false
+    if (selected == CLAUDE_CHECKBOX_ACTION) {
+        val actionLabel = card.claudeCheckboxAction?.label ?: return false
+        return visible.any { it.trimStart().let { r -> r == "❯ $actionLabel" || r == "› $actionLabel" } }
+    }
     if (visible.any { it.startsWith("❯ $selected. ") || it.startsWith("› $selected. ") }) return true
     if (card.shownParts().tabs.any { it.current && it.submit } || selected != "1") return false
     if (visible.any { it.startsWith("❯ ") || it.startsWith("› ") }) return false
@@ -93,10 +106,10 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
         val bodyFooter = claudeAskFooterStart(body)
         val footerLimit = if (bodyFooter >= 0) bodyFooter else body.size
         if (body.size > TALL_DIALOG_MAX_LINES || (0 until footerLimit).any { claudeAskFooterAt(body, it) }) return null
-        val verified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
-        val card = rebuiltClaudeAsk(verified)
+        val plainVerified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
+        val card = rebuiltClaudeAsk(plainVerified)
         if (card != null && recoveredAskFocusSafe(card, b, body, start - startTab))
-            return verified
+            return plainVerified
         // The earlier rows must contain the first option of this dialog, not a stray tab label.
         if (bodyFooter < 0) return null
         val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.take(bodyFooter)

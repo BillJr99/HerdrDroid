@@ -1,0 +1,282 @@
+package com.billmongan.herdrdroid.herdr
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ClaudeTallAskScan2212Test {
+    private val root: File = File(javaClass.classLoader!!.getResource("claudecorpus")!!.toURI())
+
+    private fun readAnsi(capture: String): String {
+        val base = File(root, capture).path
+        val ansi = File("$base.visible.ansi")
+        return if (ansi.isFile) ansi.readText() else File("$base.visible.txt").readText()
+    }
+
+    private fun setLineFocus(row: String, on: Boolean): String {
+        val clear = Regex("""^((?:\u001B\[[0-9;]*m)*)[❯›](?=(?:\u001B\[[0-9;]*m)*\s)""").replaceFirst(row, "$1 ")
+        if (!on) return clear
+        val ansiPrefix = Regex("""^((?:\u001B\[[0-9;]*m)*)""").find(clear)?.value.orEmpty()
+        val tail = clear.substring(ansiPrefix.length)
+        return if (tail.startsWith(" ")) "$ansiPrefix❯${tail.substring(1)}" else "$ansiPrefix❯ $tail"
+    }
+
+    /** Build a realistic 19-row 60x21 sliding simulator backed by the real 60-col dialog capture. */
+    private class Tall60x21Simulator(
+        fullAnsi: String,
+        initialClippedAnsi: String,
+        initialFocus: Int,
+        private val wrapUpFromFirst: Boolean = false,
+    ) {
+        private val footer: List<String>
+        private val dialogBody: List<String>
+        private val optionIndices: List<Pair<String, Int>>
+        private val viewportBodyCap: Int
+        var focusPos: Int = -1
+        private var viewTop: Int = 0
+        val currentRaw: String get() = render()
+
+        init {
+            val fullLines = fullAnsi.lines().dropLastWhile { stripAnsi(it).isBlank() }
+            val fullPlain = fullLines.map { stripAnsi(it).trimEnd() }
+            val fStart = claudeAskFooterStart(fullPlain)
+            require(fStart > 0)
+            footer = fullLines.subList(fStart, fullLines.size)
+            val tabIdx = (fStart - 1 downTo 0).first { claudeAskTab(fullPlain[it]) }
+            dialogBody = fullLines.subList(tabIdx, fStart).dropLastWhile { stripAnsi(it).isBlank() }
+            val clipLines = initialClippedAnsi.lines().dropLastWhile { stripAnsi(it).isBlank() }
+            val clipPlain = clipLines.map { stripAnsi(it).trimEnd() }
+            val clipFooter = claudeAskFooterStart(clipPlain)
+            viewportBodyCap = clipFooter - 1
+
+            optionIndices = dialogBody.indices.mapNotNull { idx ->
+                val p = stripAnsi(dialogBody[idx]).trimEnd()
+                Regex("""^\s*[❯›]?\s*(\d{1,2})\.\s+\S.*$""").matchEntire(p)?.let { it.groupValues[1] to idx }
+                    ?: CLAUDE_CLIPPED_ACTION.matchEntire(p)?.let { CLAUDE_CHECKBOX_ACTION to idx }
+            }
+            focusPos = optionIndices.indexOfFirst { it.first == initialFocus.toString() }.coerceAtLeast(0)
+            val clipFirstNonBlank = clipPlain.first { it.isNotBlank() }
+            viewTop = dialogBody.indexOfFirst { stripAnsi(it).trimEnd() == clipFirstNonBlank }.coerceAtLeast(0)
+            // Adjust initial viewTop when exact match hits a wrapped line earlier; prefer matching end of body.
+            if (viewTop + viewportBodyCap < dialogBody.size && initialFocus == 1) {
+                viewTop = (dialogBody.size - viewportBodyCap).coerceAtLeast(0)
+            }
+        }
+
+        private fun ensureFocusVisible() {
+            val rowIdx = optionIndices[focusPos].second
+            if (rowIdx < viewTop) {
+                viewTop = if (rowIdx <= 2) 0 else rowIdx
+            } else if (rowIdx >= viewTop + viewportBodyCap) {
+                viewTop = (rowIdx - viewportBodyCap + 1).coerceAtLeast(0)
+            }
+            if (focusPos == 0) viewTop = 0
+        }
+
+        fun send(arrow: ScanArrow): Boolean {
+            when (arrow) {
+                ScanArrow.UP -> {
+                    if (focusPos > 0) {
+                        focusPos--
+                        ensureFocusVisible()
+                    } else if (wrapUpFromFirst) {
+                        focusPos = optionIndices.lastIndex
+                        viewTop = (dialogBody.size - viewportBodyCap).coerceAtLeast(0)
+                    }
+                }
+                ScanArrow.DOWN -> {
+                    if (focusPos < optionIndices.lastIndex) {
+                        focusPos++
+                        ensureFocusVisible()
+                    } else if (wrapUpFromFirst) {
+                        focusPos = 0
+                        viewTop = 0
+                    }
+                }
+            }
+            return true
+        }
+
+        fun render(): String {
+            val sliceEnd = minOf(dialogBody.size, viewTop + viewportBodyCap)
+            val focusedRow = optionIndices[focusPos].second
+            val visible = (viewTop until sliceEnd).map { i ->
+                val raw = dialogBody[i]
+                val isOption = optionIndices.any { it.second == i }
+                if (isOption) {
+                    Regex("""^((?:\u001B\[[0-9;]*m)*)[❯›](?=(?:\u001B\[[0-9;]*m)*\s)""").replaceFirst(raw, "$1 ").let { cleared ->
+                        if (i == focusedRow) {
+                            val prefix = Regex("""^((?:\u001B\[[0-9;]*m)*)""").find(cleared)?.value.orEmpty()
+                            val rest = cleared.substring(prefix.length)
+                            if (rest.startsWith(" ")) "$prefix❯${rest.substring(1)}" else "$prefix❯ $rest"
+                        } else cleared
+                    }
+                } else raw
+            }
+            val hiddenAbove = viewTop
+            val hiddenBelow = dialogBody.size - sliceEnd
+            val scrollLine = when {
+                hiddenAbove > 0 && hiddenBelow > 0 -> listOf(" ↑ $hiddenAbove more lines · ↓ $hiddenBelow more lines")
+                hiddenAbove > 0 -> listOf(" ↑ $hiddenAbove more lines")
+                hiddenBelow > 0 -> listOf(" ↓ $hiddenBelow more lines")
+                else -> emptyList()
+            }
+            return (visible + scrollLine + footer).joinToString("\n")
+        }
+    }
+
+    @Test fun singleClipped60x21CapturesRemainReviewUntilRecoveredByHistoryOrArrowScan() = runBlocking {
+        val cases = listOf(
+            Triple("q1-4opt-longlabels/t1", false, 6),
+            Triple("q1-longq/t1", false, 5),
+            Triple("q1-multi-longq-longlabels/t1", true, 5),
+            Triple("q3-longdesc/t1", false, 5),
+            Triple("q3-longdesc/t2", false, 4),
+            Triple("q3-longdesc/t3", true, 5),
+        )
+        for ((prefix, expectedMulti, expectedCount) in cases) {
+            val clipped = readAnsi("$prefix-60x21")
+            val singleRead = detectPrompt(clipped, true, "claude")!!.forCard()
+            assertTrue("$prefix-60x21 isolated read must stay review-only", singleRead.terminalReview)
+            assertTrue("$prefix-60x21 isolated read must have no choices", singleRead.choices.isEmpty())
+
+            // 1) History recovery (when scrollback above 60x21 holds the full top)
+            val full60 = readAnsi("$prefix-60")
+            val fullLines = full60.lines().dropLastWhile { stripAnsi(it).isBlank() }
+            val fullPlain = fullLines.map { stripAnsi(it).trimEnd() }
+            val tabIdx = fullPlain.indexOfLast { claudeAskTab(it) }
+            val clipLines = clipped.lines().dropLastWhile { stripAnsi(it).isBlank() }
+            val firstClipPlain = stripAnsi(clipLines.first()).trimEnd()
+            val secondClipPlain = clipLines.getOrNull(1)?.let { stripAnsi(it).trimEnd() }
+            val matchInFull = (tabIdx + 1 until fullPlain.size).lastOrNull { i ->
+                fullPlain[i] == firstClipPlain &&
+                    (secondClipPlain == null || fullPlain.getOrNull(i + 1) == secondClipPlain)
+            } ?: -1
+            assertTrue("$prefix: locate clip start in full 60", matchInFull > tabIdx)
+            val history = (fullLines.subList(tabIdx, matchInFull) + clipLines).joinToString("\n")
+            val rebuilt = completeTallDialog(clipped, true, "2.1.332") { history }
+            if (prefix == "q1-multi-longq-longlabels/t1") {
+                // Focus in q1-multi-longq-longlabels/t1-60x21 is on off-top option 2; history alone must not authorize it.
+                assertFalse("$prefix: off-top focus 2 must require arrow scan, not history alone", isVerifiedTallAsk(rebuilt))
+            } else {
+                assertTrue("$prefix: history recovery should verify tall ask", isVerifiedTallAsk(rebuilt))
+                val histCard = detectPrompt(rebuilt, true, "claude")!!.forCard()
+                assertFalse("$prefix history card should be answerable", histCard.terminalReview)
+                assertTrue(histCard.recoveredClaudeAsk)
+                assertEquals(expectedMulti, histCard.multi)
+                assertEquals(expectedCount, histCard.choices.size)
+                assertNotNull(histCard.choices.first().description)
+            }
+
+            // 2) Arrow-key frame scan when focus is off-top or moved inside frame (no history available)
+            val initialFocus = if (prefix in setOf("q3-longdesc/t1", "q3-longdesc/t3")) 1 else if (prefix == "q1-multi-longq-longlabels/t1") 2 else 2
+            val sim = Tall60x21Simulator(full60, clipped, initialFocus = initialFocus)
+            val res = scanTallClaudeAsk(
+                initialRaw = sim.currentRaw,
+                blocked = true,
+                version = "2.1.332",
+                readFrame = { TallAskScanFrame(sim.currentRaw, occupantOk = true, scrollOffset = 0) },
+                sendArrow = { arrow, _ -> sim.send(arrow) },
+                pause = {},
+            )
+            assertTrue("$prefix scan outcome=${res.record.outcome} reason=${res.record.reason}", res.record.restoredVerified)
+            assertEquals("$prefix scan should recover", "recovered", res.record.outcome)
+            assertTrue("scan may only send up/down arrows", res.record.steps.all { it == "up" || it == "down" })
+            assertEquals(initialFocus - 1, sim.focusPos)
+            val scanCard = detectPrompt(res.verifiedText!!, true, "claude")!!.forCard()
+            assertFalse(scanCard.terminalReview)
+            assertTrue(scanCard.recoveredClaudeAsk)
+            assertEquals(expectedMulti, scanCard.multi)
+            assertEquals(expectedCount, scanCard.choices.size)
+            assertEquals(initialFocus.toString(), scanCard.selected)
+            assertTrue(scanCard.choices.first().description!!.isNotBlank())
+            val pickTwo = menuKeys(scanCard, scanCard.choices[1])
+            assertNotNull(pickTwo)
+        }
+    }
+
+    @Test fun scanFailsClosedOnOccupantMismatchScrollOffsetGuardFailureWrapNonOverlapOrForgedMark() = runBlocking {
+        val full60 = readAnsi("q3-longdesc/t1-60")
+        val clipped = readAnsi("q3-longdesc/t1-60x21")
+
+        // Occupant change mid-scan aborts and falls back to review-only
+        val simOcc = Tall60x21Simulator(full60, clipped, initialFocus = 1)
+        val occRes = scanTallClaudeAsk(
+            initialRaw = simOcc.currentRaw,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(simOcc.currentRaw, occupantOk = false, scrollOffset = 0) },
+            sendArrow = { arrow, _ -> simOcc.send(arrow) },
+            pause = {},
+        )
+        assertNull(occRes.verifiedText)
+        assertFalse(occRes.record.restoredVerified)
+
+        // Non-zero scrollOffset aborts
+        val simScroll = Tall60x21Simulator(full60, clipped, initialFocus = 1)
+        val scrollRes = scanTallClaudeAsk(
+            initialRaw = simScroll.currentRaw,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(simScroll.currentRaw, occupantOk = true, scrollOffset = 3) },
+            sendArrow = { arrow, _ -> simScroll.send(arrow) },
+            pause = {},
+        )
+        assertNull(scrollRes.verifiedText)
+        assertFalse(scrollRes.record.restoredVerified)
+
+        // Send guard failure aborts immediately with 0 keys
+        val guardRes = scanTallClaudeAsk(
+            initialRaw = clipped,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(clipped, occupantOk = true, scrollOffset = 0) },
+            sendArrow = { _, _ -> false },
+            pause = {},
+        )
+        assertNull(guardRes.verifiedText)
+        assertTrue(guardRes.record.steps.isEmpty())
+
+        // Upward wrap from option 1 restores focus cleanly and stays review-only
+        val simWrap = Tall60x21Simulator(readAnsi("q1-longq/t1-60"), readAnsi("q1-longq/t1-60x21"), initialFocus = 1, wrapUpFromFirst = true)
+        val wrapStart = simWrap.currentRaw
+        val wrapRes = scanTallClaudeAsk(
+            initialRaw = wrapStart,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(simWrap.currentRaw, occupantOk = true, scrollOffset = 0) },
+            sendArrow = { arrow, _ -> simWrap.send(arrow) },
+            pause = {},
+        )
+        assertNull(wrapRes.verifiedText)
+        assertTrue(wrapRes.record.restoredVerified)
+        assertEquals("wrapped", wrapRes.record.outcome)
+        assertEquals(0, simWrap.focusPos)
+        assertEquals("1", visibleClaudeFocusKey(stripAnsi(simWrap.currentRaw).lines()))
+
+        // Static non-scrolling frame stops after 1 step
+        val staticRes = scanTallClaudeAsk(
+            initialRaw = clipped,
+            blocked = true,
+            version = "2.1.332",
+            readFrame = { TallAskScanFrame(clipped, occupantOk = true, scrollOffset = 0) },
+            sendArrow = { _, _ -> true },
+            pause = {},
+        )
+        assertNull(staticRes.verifiedText)
+        assertEquals("no-scroll", staticRes.record.outcome)
+        assertEquals(1, staticRes.record.steps.size)
+
+        // Non-overlapping frames cannot stitch
+        assertNull(stitchClaudeAskFrames(listOf(readAnsi("q1-longq/t1-60x21"), clipped), "1", clipped))
+
+        // Forged TAB_CURRENT_MARK without ANSI highlight stays review-only
+        val plainMulti = full60.replace(Regex("\u001B\\[[0-9;]*m"), "").replaceFirst("☐ Layout", "$TAB_CURRENT_MARK☐ Layout")
+        assertNull(stitchClaudeAskFrames(listOf(plainMulti, clipped.replace(Regex("\u001B\\[[0-9;]*m"), "")), "1", clipped))
+    }
+}

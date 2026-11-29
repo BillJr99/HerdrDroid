@@ -2981,7 +2981,7 @@ fun shownChoiceLabel(rows: List<Choice>, c: Choice): String {
 private val CHECKBOX = Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+""")
 fun isCheckbox(label: String): Boolean = CHECKBOX.containsMatchIn(label.trim())
 
-private const val CLAUDE_CHECKBOX_ACTION = "claude:checkbox-action"
+internal const val CLAUDE_CHECKBOX_ACTION = "claude:checkbox-action"
 private val CLAUDE_CHECKBOX_BUTTON = Regex("""^([❯›])?\s+(Next|Submit)\s*$""")
 
 /** An option whose own label says Esc answers it: "No, and tell Codex what to do differently (esc)". */
@@ -3150,6 +3150,8 @@ fun showsQuestionDialog(text: String): Boolean {
 /** One hint of a dialog's footer: a key, then what it does ("Esc to cancel", "Tab:next option", "1/3:select"). */
 private val HINT_SEGMENT = Regex("""^(?:esc|enter|tab|space|return|↵|(?:shift|ctrl|alt|cmd)[+-]\S+|[↑↓←→/]+(?:/?jk)?|\d+/\d+)(?:\s+|:)\S""", RegexOption.IGNORE_CASE)
 
+private val CLAUDE_PLAN_EDIT_FOOTER = Regex("""^ctrl\+g to edit in [a-z0-9_][a-z0-9_.+-]*(?:\s*·(?:\s*\S+)?)?$""", RegexOption.IGNORE_CASE)
+
 /**
  * 2.2.2: a question dialog's own footer or hint row, read from its structure rather than one
  * harness's words: Claude's and Kiro's hint rows, Codex's "Press enter to confirm or esc to cancel",
@@ -3161,7 +3163,8 @@ internal fun isDialogFooterRow(row: String): Boolean {
     if (t.isEmpty()) return false
     val c = t.trim('│', '┃', '|', '║', ' ').trim()
     if (QUESTION_FOOTER.containsMatchIn(t) || CODEX_FOOTER.containsMatchIn(t) || VIBE_CARD_FOOTER.containsMatchIn(t) ||
-        MUSE_CARD_FOOTER.matches(c) || STANDALONE_CARD_HINT.matches(c) || Regex("""(⇆|←→)\s*select""").containsMatchIn(t)) return true
+        MUSE_CARD_FOOTER.matches(c) || STANDALONE_CARD_HINT.matches(c) || CLAUDE_PLAN_EDIT_FOOTER.matches(c) ||
+        Regex("""(⇆|←→)\s*select""").containsMatchIn(t)) return true
     if (t.first() in "╰└┗╚" && t.last() in "╯┘┛╝") return true
     // Claude's tab bar ("←  ☐ Backup  ✔ Submit  →") is the dialog's top, not its footer.
     if (parseTabBar(c) != null) return false
@@ -3511,6 +3514,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" }
     val safety = nearby.firstOrNull { (_, row) -> row.startsWith("Quick safety check") }
     var question = if (safety != null) {
+        val safetyIndent = raw[safety.first].indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
         val para = mutableListOf<String>()
         for (idx in safety.first until top) {
             val line = raw[idx].trim().trim { c -> c in border || c.isWhitespace() }
@@ -3518,6 +3522,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
                 if (para.isNotEmpty()) break else continue
             }
             if (para.isNotEmpty() && line.startsWith("Claude Code")) break
+            val indent = raw[idx].indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+            if (para.isNotEmpty() && para.any { '?' in it } && para.last().endsWith('.') &&
+                (indent > safetyIndent || !line.startsWith("If "))) break
             para += line
         }
         para.joinToString(" ").trimEnd(':').ifBlank { null } ?: "Choose"
@@ -4409,7 +4416,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     }
     if (agent.equals("claude", true)) {
         claudeModelCard(plain)?.let { return it }
-        rebuiltClaudeAsk(plain)?.let { return it }
+        rebuiltClaudeAsk(plain, styled = text)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
         claudeClippedAskReview(plain)?.let { return it }
@@ -5089,6 +5096,7 @@ private fun detectPlainPrompt(
     val rawAt = raw.indices.filter { raw[it].isNotBlank() }.takeLast(40)
     val claudeAskScreen = agent.equals("claude", true) && claudeAskFooterStart(raw) >= 0
     val styledRaw = if (claudeAskScreen) alignStyledWindow(styled, raw) else null
+    val hasClaudeGreyAnsi = styledRaw != null && styledRaw.any { '\u001B' in it && isClaudeGreyStyledRow(it) }
     val activeText = raw.joinToString("\n")
     val dialogAt = raw.indexOfLast { parseTabBar(clean(it)) != null }
     // "❯ 1. Yes", "  2. Yes, and don't ask again for …" (labels can be long; up to 200 characters).
@@ -5119,9 +5127,11 @@ private fun detectPlainPrompt(
     // "(Manual" over "Approval for this session; …)"): the next line, when it is not an option row, while a
     // "(" is still open or it starts in lower case. A description under it (capitalised, its own sentence) is not.
     // The last option's last row (its label wrapped), in lines: the bottom of the dialog the guard checks.
+    val claudeWrapWidth = if (claudeAskScreen) claudeAskWrapWidth(raw) else 0
     var lastOptionEnd = -1
     val numbered = run.map { (i, k, label) ->
         var full = label
+        var prevLabelRowLen = lines[i].trimEnd().length
         var j = i + 1
         // Where the label starts on its row, as the terminal draws it: a wrapped row of it starts in the same column.
         val labelCol = option.find(lines[i])?.let { m -> (m.groups[2] ?: m.groups[6])?.range?.first?.let { displayColumn(lines[i], it) } } ?: -1
@@ -5143,19 +5153,31 @@ private fun detectPlainPrompt(
             // ("2. Yes, and don't ask again for commands that start with" over "`python3 -` in … (p)"):
             // a row in the label's column that ends with the key hint the label still lacks is its rest.
             val keyTail = labelCol >= 0 && nextCol == labelCol && OPTION_KEY_TAIL.containsMatchIn(next) && !OPTION_KEY_TAIL.containsMatchIn(full)
-            val styledLabelContinuation = claudeAskScreen && styledRaw != null &&
-                labelCol >= 0 && nextCol >= labelCol &&
-                !CLAUDE_DIALOG_TOP_RULE.matches(lines[j]) &&
-                !CLAUDE_CHECKBOX_BUTTON.matches(lines[j]) &&
-                !CLAUDE_SINGLE_CLIP_COUNT.matches(lines[j].trim()) &&
-                !claudeAskFooterAt(lines, j) &&
-                !KEY_HINT_LINE.containsMatchIn(next) &&
-                !next.startsWith("Notes:") &&
-                !isClaudeGreyStyledRow(styledRaw[rawAt[j]])
-            if (!styledLabelContinuation && (KEY_HINT_LINE.containsMatchIn(next) || (parenRow && (labelCol < 0 || nextCol != labelCol)) ||
-                !(full.count { it == '(' } > full.count { it == ')' } || next.first().isLowerCase() ||
-                    (parenRow && next.endsWith(")")) || keyTail))) break
-            full = "$full $next"; j++
+            if (claudeAskScreen) {
+                val structuralStop = labelCol < 0 || nextCol < labelCol ||
+                    CLAUDE_DIALOG_TOP_RULE.matches(lines[j]) ||
+                    CLAUDE_CHECKBOX_BUTTON.matches(lines[j]) ||
+                    CLAUDE_SINGLE_CLIP_COUNT.matches(lines[j].trim()) ||
+                    claudeAskFooterAt(lines, j) ||
+                    KEY_HINT_LINE.containsMatchIn(next) ||
+                    next.startsWith("Notes:")
+                if (structuralStop || !isClaudeLabelContinuation(
+                        plainRow = lines[j],
+                        styledRow = styledRaw?.getOrNull(rawAt[j]),
+                        hasAnsi = hasClaudeGreyAnsi,
+                        currentLabel = full,
+                        inDescription = false,
+                        prevRowLen = prevLabelRowLen,
+                        wrapWidth = claudeWrapWidth,
+                    )) break
+            } else {
+                if (KEY_HINT_LINE.containsMatchIn(next) || (parenRow && (labelCol < 0 || nextCol != labelCol)) ||
+                    !(full.count { it == '(' } > full.count { it == ')' } || next.first().isLowerCase() ||
+                        (parenRow && next.endsWith(")")) || keyTail)) break
+            }
+            full = "$full $next"
+            prevLabelRowLen = lines[j].trimEnd().length
+            j++
         }
         var d = j
         val descParts = mutableListOf<String>()
