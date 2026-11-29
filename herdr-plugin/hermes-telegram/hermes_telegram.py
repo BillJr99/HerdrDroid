@@ -368,8 +368,7 @@ class App:
         self.next_number = 1
         self.epoch_first_number = 1
         self.needs_resync = False
-        self.resync_running = False
-        self.resync_again = False
+        self.resync = None  # the running replay-gap worker's state: {conn, sid, again}
         self.recovery_gen = 0
         self.draining = False
         # While a snapshot is being fetched, live events of that session wait here (same socket),
@@ -512,11 +511,7 @@ class App:
         sub = snap.get("subscription_id") if isinstance(snap, dict) else None
         if got == sid and isinstance(sub, str) and sub:
             return snap
-        if isinstance(got, str) and got and isinstance(sub, str) and sub:
-            try:
-                conn.request("session.detach", detach_params(got, sub))
-            except GatewayError:
-                pass
+        self._discard_snapshot(conn, snap)
         return None
 
     def open(self, index: int):
@@ -627,10 +622,10 @@ class App:
         try:
             snap = conn.request("session.resume", {"session_id": sid, "omit_messages": True}, timeout=60)
         except GatewayError as exc:
-            if not self._pinned(conn, sid, gen):
-                return False
-            self._abort_recovery(gen)
-            with self.lock:
+            with self.lock:  # one transition, only for this exact recovery
+                if not self._pinned(conn, sid, gen):
+                    return False
+                self.recovering, self.pending_sid, self.buffer = False, None, []
                 self.needs_resync = True
             self.out(f"! could not reattach ({clean(exc.reason)}); prompt actions are paused, /pending retries")
             return False
@@ -638,11 +633,14 @@ class App:
             self._discard_snapshot(conn, snap)
             self.out(superseded)
             return False
-        snap = self._checked_snapshot(conn, sid, snap)
+        snap = self._checked_snapshot(conn, sid, snap)  # detach I/O outside the lock
         if snap is None:
-            self._abort_recovery(gen)
-            self._drop_unsent(sid, "the session could not be reattached")
-            self._clear_attachment()
+            with self.lock:
+                # Clear only the attachment this recovery was for; a newer Back/Open keeps its own.
+                if not self._pinned(conn, sid, gen) or self.session_id != sid:
+                    return False
+                self._drop_unsent(sid, "the session could not be reattached")
+                self._clear_attachment()
             self.out("! Hermes reattached a different conversation; it was detached. /list and /open again.")
             return False
         since = None
@@ -783,26 +781,32 @@ class App:
         conn, sid = self.conn, self.session_id
         if conn is None or not conn.alive:
             return
-        if self.resync_running:
-            self.resync_again = True  # a newer gap while a refresh is in flight: refresh once more after it
+        state = self.resync
+        if state is not None and state["conn"] is conn and state["sid"] == sid:
+            state["again"] = True  # a worker for this attachment is running: it refreshes once more
             return
-        self.resync_running = True
+        # No worker for this attachment (none at all, or an older session's worker still retiring):
+        # this attachment gets its own; the older one notices it is no longer current and exits.
+        state = {"conn": conn, "sid": sid, "again": False}
+        self.resync = state
 
         def resync():
-            try:
-                while True:
-                    with self.lock:
-                        self.resync_again = False
-                        current = self.conn is conn and self.session_id == sid
-                    if not current:
-                        return
-                    self._reattach(conn)
-                    with self.lock:
-                        if not self.resync_again:
-                            return
-            finally:
+            while True:
                 with self.lock:
-                    self.resync_running = False
+                    if self.resync is not state:
+                        return
+                    state["again"] = False
+                    if not (self.conn is conn and self.session_id == sid):
+                        self.resync = None
+                        return
+                self._reattach(conn)
+                with self.lock:
+                    if self.resync is not state:
+                        return
+                    if not state["again"]:
+                        # Checked and cleared in one acquisition: a gap after this starts a new worker.
+                        self.resync = None
+                        return
         threading.Thread(target=resync, name="replay-gap-resync", daemon=True).start()
 
     def _display_only(self, params):
@@ -826,6 +830,10 @@ class App:
         elif kind == "tool.start":
             self._end_stream()
             self.out(f"  [tool] {clean(payload.get('name'))[:60]}")
+
+    @property
+    def resync_running(self) -> bool:
+        return self.resync is not None
 
     def _fence(self):
         return (self.conn, self.session_id, self.subscription_id, self.attach_epoch)

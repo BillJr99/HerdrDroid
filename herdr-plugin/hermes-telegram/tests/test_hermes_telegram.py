@@ -883,7 +883,7 @@ class ReplayGapTests(Harness):
     def test_gap_without_seq_is_not_dropped_by_the_sequence_gate(self):
         app = self.attached()
         with app.lock:
-            app.resync_running = True  # hold the resync so the paused state can be observed
+            app.resync = {"conn": app.conn, "sid": SID, "again": False}  # a worker "running": hold the refresh
             app._apply_event(self.native_gap(3))
         self.assertTrue(app.needs_resync)
         self.assertEqual(app.deny(None), "none")
@@ -985,6 +985,120 @@ class RecoveryPinTests(Harness):
             app.handle(f"/answer {typed}")
             wire = [p["answer"] for m, p in conn.calls if m == "clarify.respond"][-1]
             self.assertEqual(hermes_clean_answer(wire, True), [typed], typed)
+
+
+class RecoveryCleanupTests(Harness):
+    def b_snapshot(self, conn):
+        return dict(conn.responses["session.resume"], session_id="tg-old", subscription_id="sub-B",
+                    prompts=[approval("pB")], last_sequence=3)
+
+    def test_mismatch_cleanup_during_back_and_open_leaves_new_session(self):
+        app = self.attached()  # A
+        conn = self.conn
+        b_snap = self.b_snapshot(conn)
+
+        def resume(params):
+            if params.get("omit_messages"):
+                return dict(b_snap, session_id="someone-else", subscription_id="sub-X")  # A's refresh: mismatch
+            return b_snap
+
+        def detach(params):
+            if params.get("subscription_id") == "sub-X":
+                # the mismatch detach is slow; meanwhile the user leaves A and opens B
+                app.back()
+                app.open(2)
+            return {"detached": True}
+        conn.responses["session.resume"] = resume
+        conn.responses["session.detach"] = detach
+        self.assertFalse(app._reattach(conn))
+        self.assertEqual(app.session_id, "tg-old")
+        self.assertEqual(app.subscription_id, "sub-B")
+        self.assertEqual(set(app.prompts), {"pB"})
+        self.assertNotIn("reattached a different conversation", self.text())
+        detached = [p for m, p in conn.calls if m == "session.detach"]
+        self.assertNotIn({"session_id": "tg-old", "subscription_id": "sub-B"}, detached)
+
+    def test_error_after_back_and_open_does_not_pause_new_session(self):
+        app = self.attached()
+        conn = self.conn
+        b_snap = self.b_snapshot(conn)
+
+        def resume(params):
+            if params.get("omit_messages"):
+                conn.responses["session.resume"] = lambda p: b_snap
+                app.back()
+                app.open(2)
+                raise GatewayError("timeout", "slow")
+            return b_snap
+        conn.responses["session.resume"] = resume
+        self.assertFalse(app._reattach(conn))
+        self.assertEqual(app.session_id, "tg-old")
+        self.assertFalse(app.needs_resync)
+        conn.responses["approval.respond"] = lambda p: {"status": "resolved", "prompt_id": p["prompt_id"]}
+        self.assertEqual(app.deny(None), "resolved")  # B is not paused
+        self.assertEqual([p["prompt_id"] for m, p in conn.calls if m == "approval.respond"], ["pB"])
+
+    def gap(self, sid=SID, latest=50):
+        return {"type": "session.replay_gap", "session_id": sid, "payload": {"replay_epoch": "e1", "latest_seq": latest}}
+
+    def wait_for(self, pred, n=400):
+        for _ in range(n):
+            if pred():
+                return True
+            threading.Event().wait(0.01)
+        return False
+
+    def test_gap_racing_worker_exit_still_refreshes(self):
+        app = self.attached()
+        calls = {"n": 0}
+        original = app._reattach
+
+        def reattach(conn=None):
+            calls["n"] += 1
+            r = original(conn)
+            if calls["n"] == 1:
+                app.on_event(self.gap(latest=60))  # lands while the worker is finishing its refresh
+            return r
+        app._reattach = reattach
+        app.on_event(self.gap())
+        self.assertTrue(self.wait_for(lambda: calls["n"] >= 2 and app.resync is None))
+        self.assertEqual(calls["n"], 2)
+        self.assertFalse(app.needs_resync)
+
+    def test_gap_after_worker_cleared_starts_a_new_worker(self):
+        app = self.attached()
+        app.on_event(self.gap())
+        self.assertTrue(self.wait_for(lambda: app.resync is None))
+        n = self.conn.methods().count("session.resume")
+        app.on_event(self.gap(latest=70))
+        self.assertTrue(self.wait_for(lambda: self.conn.methods().count("session.resume") > n and app.resync is None))
+
+    def test_gap_on_new_session_while_old_worker_is_retiring(self):
+        app = self.attached()  # A
+        conn = self.conn
+        b_snap = self.b_snapshot(conn)
+        release = threading.Event()
+        seen = []
+
+        def resume(params):
+            seen.append(params["session_id"])
+            if params.get("omit_messages") and params["session_id"] == SID:
+                release.wait(5)  # A's refresh hangs
+                return dict(conn.responses_base, last_sequence=80)
+            return b_snap
+        conn.responses_base = dict(conn.responses["session.resume"])
+        conn.responses["session.resume"] = resume
+        app.on_event(self.gap())  # A's worker starts and hangs in resume
+        self.assertTrue(self.wait_for(lambda: SID in seen))
+        app.back()
+        app.open(2)  # B
+        app.on_event(self.gap(sid="tg-old", latest=90))  # B's own gap while A's worker still runs
+        self.assertTrue(self.wait_for(lambda: seen.count("tg-old") >= 2))  # B open + B refresh
+        release.set()
+        self.assertTrue(self.wait_for(lambda: app.resync is None))
+        self.assertEqual(app.session_id, "tg-old")
+        self.assertEqual(app.subscription_id, "sub-B")
+        self.assertFalse(app.needs_resync)
 
 
 class WsUrlTests(unittest.TestCase):
