@@ -2467,7 +2467,8 @@ private val ANSI_SEQ = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u00
 private fun inputRow(screen: String): Pair<String, String>? {
     val lead = INPUT_LEAD
     // Not an input line (from a review): a menu row ("❯ 1. Yes"), a ">>" or ">>>" prompt or nested quote.
-    val notInput = Regex("""^[\s\u00A0│┃|]*(?:[>❯›»]\s*\d{1,2}[.)]\s|>>)""")
+    // 2.2.12: a bracketed menu row ("❯ [1] Switch anyway", Hermes's confirm panel) is no input row either.
+    val notInput = Regex("""^[\s\u00A0│┃|]*(?:[>❯›»]\s*(?:\d{1,2}[.)]|\[\d{1,2}])\s|>>)""")
     // 1.4.1 (from a code review): colour codes taken out first, and only the composer's own row
     // counts: one between two rule lines (the box agents draw around it), else one inside a
     // "│ ... │" frame, else one with at most a three-line footer under it. A quoted or diff "> " row in the output above is not typing.
@@ -2639,7 +2640,8 @@ private val DRAFT_FRAMED = Regex("""^[\s ]*([│┃|]).*\1[\s ]*$""")
 private val DRAFT_FRAME_EDGE = Regex("""^[\s ]*[│┃|]""")
 private val DRAFT_BOTTOM_EDGE = Regex("""^[\s ]*[╰└]""")
 private val DRAFT_TOP_EDGE = Regex("""^[\s ]*[╭┌]""")
-private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*\d{1,2}[.)]\s|>>)""")
+/** A menu row ("❯ 1. Yes"; 2.2.12: "❯ [1] Switch anyway") or a ">>" prompt is never the composer. */
+private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*(?:\d{1,2}[.)]|\[\d{1,2}])\s|>>)""")
 /** The prompt glyph at column 0, as Codex and other unboxed agents draw it. */
 private val DRAFT_LEAD_AT_ZERO = Regex("""^[>❯›»][\s ]*""")
 /** A row of a command or suggestion list ("/clear  Clear the conversation", "@src/main.kt"). */
