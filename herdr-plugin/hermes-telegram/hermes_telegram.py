@@ -369,6 +369,8 @@ class App:
         self.epoch_first_number = 1
         self.needs_resync = False
         self.resync_running = False
+        self.resync_again = False
+        self.recovery_gen = 0
         self.draining = False
         # While a snapshot is being fetched, live events of that session wait here (same socket),
         # then those past the snapshot's watermark are applied in order.
@@ -470,13 +472,38 @@ class App:
         return rows
 
     def _begin_recovery(self, sid):
+        """Start fetching a snapshot for ``sid``; returns the recovery generation that pins it. Any
+        later recovery, detach or open bumps the generation, which voids this one."""
         with self.lock:
+            self.recovery_gen += 1
             self.recovering, self.pending_sid, self.buffer = True, sid, []
             self._new_epoch()
+            return self.recovery_gen
 
-    def _abort_recovery(self):
+    def _abort_recovery(self, gen=None):
         with self.lock:
-            self.recovering, self.pending_sid, self.buffer = False, None, []
+            if gen is None or gen == self.recovery_gen:
+                self.recovering, self.pending_sid, self.buffer = False, None, []
+
+    def _pinned(self, conn, sid, gen) -> bool:
+        """Lock held or not: is the recovery ``gen`` for ``sid`` on ``conn`` still the current one?"""
+        with self.lock:
+            return (self.recovery_gen == gen and self.conn is conn and conn is not None and conn.alive
+                    and self.pending_sid == sid and self.recovering)
+
+    def _discard_snapshot(self, conn, snap):
+        """A snapshot whose recovery was voided: hand back its subscription with a plain detach, unless
+        it is the subscription the pane holds now (resume reuses a viewer's own subscription)."""
+        if not isinstance(snap, dict):
+            return
+        got, sub = snap.get("session_id"), snap.get("subscription_id")
+        with self.lock:
+            held = got == self.session_id and sub == self.subscription_id
+        if isinstance(got, str) and got and isinstance(sub, str) and sub and not held and conn is not None:
+            try:
+                conn.request("session.detach", detach_params(got, sub))
+            except GatewayError:
+                pass
 
     def _checked_snapshot(self, conn, sid, snap):
         """The snapshot only when it is for exactly ``sid`` with a subscription; otherwise hand back
@@ -503,19 +530,26 @@ class App:
             self.back()
         sid = row.get("session_id") or row.get("id")
         conn = self.ensure()
-        self._begin_recovery(sid)
+        gen = self._begin_recovery(sid)
         try:
             snap = conn.request("session.resume", {"session_id": sid, "display_projection": True}, timeout=60)
         except GatewayError:
-            self._abort_recovery()
+            self._abort_recovery(gen)
             raise
+        if not self._pinned(conn, sid, gen):
+            self._discard_snapshot(conn, snap)
+            self.out("(the attach was superseded while it was in flight; nothing was opened)")
+            return
         snap = self._checked_snapshot(conn, sid, snap)
         if snap is None:
-            self._abort_recovery()
+            self._abort_recovery(gen)
             self.out("! Hermes attached a different conversation than the one chosen; it was detached "
                      "and nothing was opened. /list again.")
             return
         with self.lock:
+            if not self._pinned(conn, sid, gen):
+                self._discard_snapshot(conn, snap)
+                return
             self.session_id = sid
             self.title = clean(row.get("title") or row.get("preview") or "Untitled")[:50]
             self._adopt(snap)
@@ -572,6 +606,8 @@ class App:
 
     def _clear_attachment(self):
         with self.lock:
+            self.recovery_gen += 1  # voids any recovery still in flight
+            self.recovering, self.pending_sid, self.buffer = False, None, []
             self.session_id, self.subscription_id, self.prompts = None, None, {}
             self.needs_resync = False
             self._new_epoch()
@@ -581,20 +617,30 @@ class App:
         checked for the exact session; missed transcript events are shown from
         ``session.events.since``; prompt state comes only from the snapshot."""
         conn = conn or self.conn
-        sid = self.session_id
-        old_epoch, old_seq = self.replay_epoch, self.last_seq
-        self._begin_recovery(sid)
+        with self.lock:
+            sid = self.session_id
+            old_epoch, old_seq = self.replay_epoch, self.last_seq
+        if not sid:
+            return False
+        gen = self._begin_recovery(sid)
+        superseded = "(a refresh was superseded while it was in flight; its result was discarded)"
         try:
             snap = conn.request("session.resume", {"session_id": sid, "omit_messages": True}, timeout=60)
         except GatewayError as exc:
-            self._abort_recovery()
+            if not self._pinned(conn, sid, gen):
+                return False
+            self._abort_recovery(gen)
             with self.lock:
                 self.needs_resync = True
             self.out(f"! could not reattach ({clean(exc.reason)}); prompt actions are paused, /pending retries")
             return False
+        if not self._pinned(conn, sid, gen):
+            self._discard_snapshot(conn, snap)
+            self.out(superseded)
+            return False
         snap = self._checked_snapshot(conn, sid, snap)
         if snap is None:
-            self._abort_recovery()
+            self._abort_recovery(gen)
             self._drop_unsent(sid, "the session could not be reattached")
             self._clear_attachment()
             self.out("! Hermes reattached a different conversation; it was detached. /list and /open again.")
@@ -608,25 +654,38 @@ class App:
         except GatewayError:
             since = None
         with self.lock:
-            self._adopt(snap)
-            watermark = self.last_seq
-            # Replay the old cursor only inside one epoch: the old cursor's, the snapshot's and the
-            # replay answer's must agree, else those sequence numbers mean nothing here.
-            same_epoch = (isinstance(since, dict) and old_epoch is not None and old_epoch == self.replay_epoch
-                          and since.get("replay_epoch", self.replay_epoch) == self.replay_epoch)
-            if isinstance(since, dict) and not since.get("snapshot_required") and same_epoch:
-                for ev in since.get("events") or []:
-                    seq = ev.get("seq") if isinstance(ev, dict) else None
-                    if isinstance(seq, int) and old_seq < seq <= watermark and ev.get("session_id") in (None, sid):
-                        self._display_only(ev)
+            if not self._pinned(conn, sid, gen) or self.session_id != sid:
+                # Back, another Open, a reconnect or a newer refresh happened while this was in flight.
+                stale = True
             else:
-                self.out("(history moved on while disconnected; /back and /open again for the full transcript)")
-            self.out(f"--- reattached: {self.title} ---")
-            self._finish_recovery()
+                stale = False
+                self._adopt(snap)
+                watermark = self.last_seq
+                self._replay_and_finish(since, old_epoch, old_seq, watermark, sid)
+        if stale:
+            self._discard_snapshot(conn, snap)
+            self.out(superseded)
+            return False
         if self.prompts:
             self.show_pending()
         self._retry_unsent()
         return True
+
+    def _replay_and_finish(self, since, old_epoch, old_seq, watermark, sid):
+        """Lock held: show what the old cursor missed, then drain the buffered live events."""
+        # Replay the old cursor only inside one epoch: the old cursor's, the snapshot's and the
+        # replay answer's must agree, else those sequence numbers mean nothing here.
+        same_epoch = (isinstance(since, dict) and old_epoch is not None and old_epoch == self.replay_epoch
+                      and since.get("replay_epoch", self.replay_epoch) == self.replay_epoch)
+        if isinstance(since, dict) and not since.get("snapshot_required") and same_epoch:
+            for ev in since.get("events") or []:
+                seq = ev.get("seq") if isinstance(ev, dict) else None
+                if isinstance(seq, int) and old_seq < seq <= watermark and ev.get("session_id") in (None, sid):
+                    self._display_only(ev)
+        else:
+            self.out("(history moved on while disconnected; /back and /open again for the full transcript)")
+        self.out(f"--- reattached: {self.title} ---")
+        self._finish_recovery()
 
     def back(self):
         if not self.session_id:
@@ -721,17 +780,26 @@ class App:
                 and latest <= self.last_seq):
             return  # a gap of the old subscription, already covered by the snapshot just adopted
         self._invalidate("missed events (the event subscription overflowed); refreshing")
-        conn, sid, epoch_now = self.conn, self.session_id, self.attach_epoch
-        if self.resync_running or conn is None or not conn.alive:
+        conn, sid = self.conn, self.session_id
+        if conn is None or not conn.alive:
+            return
+        if self.resync_running:
+            self.resync_again = True  # a newer gap while a refresh is in flight: refresh once more after it
             return
         self.resync_running = True
 
         def resync():
             try:
-                with self.lock:
-                    current = self.conn is conn and self.session_id == sid and self.attach_epoch == epoch_now
-                if current:
+                while True:
+                    with self.lock:
+                        self.resync_again = False
+                        current = self.conn is conn and self.session_id == sid
+                    if not current:
+                        return
                     self._reattach(conn)
+                    with self.lock:
+                        if not self.resync_again:
+                            return
             finally:
                 with self.lock:
                     self.resync_running = False
@@ -1084,6 +1152,12 @@ class App:
             # is ONE typed answer (tools/clarify_tool.py ``_clean_answer``). A single-select answer is
             # the label itself.
             text = json.dumps(labels, ensure_ascii=False) if t.multi else labels[0]
+        elif t.multi:
+            # Typed text on a multi-select question: Hermes's decoder (tools/clarify_tool.py:36-47,
+            # ``_clean_answer``) json-parses the answer and treats any list as selections, so typed
+            # text that looks like an array would turn into several selections. Wrapping it as a
+            # one-item JSON array makes it decode to exactly [text], whatever it contains.
+            text = json.dumps([text], ensure_ascii=False) if text else ""
         if not text:
             self.out("Empty answer; use /skip to skip.")
             return "none"
