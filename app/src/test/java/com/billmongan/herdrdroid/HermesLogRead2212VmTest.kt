@@ -780,6 +780,81 @@ class HermesLogRead2212VmTest {
         }
     }
 
+    @Test fun prefetchDropsDiskCopyAndRereadsFromNewerInMemoryCacheInstalledDuringDiskLoad() = fixture {
+        val dir = java.nio.file.Files.createTempDirectory("hd-chatstore-prefetch-interleave").toFile()
+        val pauseDiskLoad = java.util.concurrent.atomic.AtomicBoolean(false)
+        val diskLoadStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseDiskLoad = java.util.concurrent.CountDownLatch(1)
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(
+            dir,
+            { it },
+            { bytes ->
+                if (pauseDiskLoad.compareAndSet(true, false)) {
+                    diskLoadStarted.countDown()
+                    releaseDiskLoad.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                bytes
+            },
+        )
+        val pending = ArrayDeque<Runnable>()
+        vm.chatStoreForTest = store
+        vm.saveLaneForTest = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending += block
+            }
+        }
+        try {
+            val oldDisk = CachedChat(
+                items = listOf(TextItem("k-old", "OldDisk")),
+                cursor = "{\"off\":1}",
+                more = false,
+                title = null,
+                start = -1L,
+                file = null,
+                agent = "hermes",
+                times = mapOf("k-old" to 1_000L),
+            )
+            assertTrue(store.save("example", "p1", oldDisk))
+
+            vm.resetTranscript("p2")
+            cacheMap().remove("example|p1")
+            commands.clear()
+            lines = listOf("Delta")
+
+            pauseDiskLoad.set(true)
+            vm.prefetchChats()
+            assertTrue("expected prefetch to enter disk load", diskLoadStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            val newerInMem = CachedChat(
+                items = listOf(TextItem("k-new", "NewerMem")),
+                cursor = "{\"off\":9}",
+                more = false,
+                title = null,
+                start = -1L,
+                file = null,
+                agent = "hermes",
+                times = mapOf("k-new" to 2_000L),
+            )
+            cacheMap()["example|p1"] = newerInMem
+            releaseDiskLoad.countDown()
+            joinPrefetch()
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+
+            assertEquals(1, commands.size)
+            assertTrue("expected prefetch to reread from newer in-memory cursor: ${commands.single()}", "\"off\":9" in commands.single())
+            assertFalse("prefetch must not use older disk cursor: ${commands.single()}", "\"off\":1" in commands.single())
+            assertEquals(
+                listOf("NewerMem", "Delta"),
+                cacheMap()["example|p1"]?.items?.filterIsInstance<TextItem>()?.map { it.text },
+            )
+        } finally {
+            releaseDiskLoad.countDown()
+            vm.saveLaneForTest = null
+            vm.chatStoreForTest = null
+            dir.deleteRecursively()
+        }
+    }
+
     private fun fixture(test: suspend Fixture.() -> Unit) {
         val f = Fixture()
         try {
@@ -840,7 +915,13 @@ class HermesLogRead2212VmTest {
             field("transcriptCache").get(vm) as MutableMap<String, CachedChat>
 
         suspend fun joinPrefetch() {
-            (field("prefetchJob").get(vm) as? kotlinx.coroutines.Job)?.join()
+            val job = field("prefetchJob").get(vm) as? kotlinx.coroutines.Job ?: return
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (!job.isCompleted && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(5)
+            }
+            job.join()
         }
 
         fun texts() = vm.transcriptItems.filterIsInstance<TextItem>().map { it.text }
