@@ -4,6 +4,9 @@ import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
 import com.billmongan.herdrdroid.board.BoardProbeRetry
 import com.billmongan.herdrdroid.board.BoardStore
+import com.billmongan.herdrdroid.board.BoardSetup
+import com.billmongan.herdrdroid.board.BoardSetupStatus
+import com.billmongan.herdrdroid.board.boardSetupBundle
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.board.BoardDetail
 
@@ -5185,6 +5188,7 @@ class AppViewModel internal constructor(
     private data class BoardConnection(
         val client: Herdr, val identity: Any, val root: String?, val endpoint: BoardEndpoint?,
         val present: Boolean = root != null,
+        val confirmedMissing: Boolean = false,
     )
     private val boardConnections = mutableStateMapOf<String, BoardConnection>()
     private val boardProbeJobs = mutableMapOf<String, Job>()
@@ -5192,6 +5196,67 @@ class AppViewModel internal constructor(
     private val boardLocks = mutableMapOf<String, Mutex>()
     internal val boardErrors = mutableStateMapOf<String, String>()
     internal val boardRefreshing = mutableStateMapOf<String, Boolean>()
+    internal val boardSetupStatus = mutableStateMapOf<String, BoardSetupStatus>()
+    internal data class BoardSetupTarget(val server: Server, val client: Herdr, val identity: Any)
+
+    internal fun boardSetupTarget(server: Server): BoardSetupTarget? {
+        if (boardSetupStatus[server.id]?.running == true || server !in servers) return null
+        val source = boardConnections[server.id]?.takeIf { it.confirmedMissing } ?: return null
+        return BoardSetupTarget(server, source.client, source.identity).takeIf(::boardSetupConnectionCurrent)
+    }
+
+    private fun boardSetupConnectionCurrent(target: BoardSetupTarget): Boolean =
+        target.server in servers && boardClient(target.server.id) === target.client &&
+            target.client.connectionIdentity === target.identity
+
+    internal fun setUpBoard(target: BoardSetupTarget) {
+        val server = target.server.id
+        if (boardSetupTarget(target.server) != target) {
+            if (boardSetupStatus[server]?.running != true) {
+                boardSetupStatus[server] = BoardSetupStatus("The server connection or plugin inventory changed. Reopen its menu.")
+            }
+            return
+        }
+        boardSetupStatus[server] = BoardSetupStatus("Checking Herdr and its plugin inventory", running = true)
+        viewModelScope.launch {
+            val client = target.client
+            val identity = target.identity
+            val status = BoardSetup(
+                current = { boardSetupConnectionCurrent(target) },
+                inventory = { client.boardInventory(identity) },
+                install = {
+                    val (script, bundle) = withContext(Dispatchers.IO) {
+                        val assets = getApplication<Application>().assets
+                        assets.open("board_setup.py").bufferedReader().use { it.readText() } to
+                            boardSetupBundle { name -> assets.open("board-plugin/$name").use { it.readBytes() } }
+                    }
+                    check(boardSetupConnectionCurrent(target))
+                    client.installBoardPlugin(identity, script, bundle)
+                },
+                verify = { root ->
+                    val endpoint = client.boardEndpoint(root, identity)
+                    val storeId = endpoint.info()
+                    check(boardSetupConnectionCurrent(target))
+                    val matchingStore = boardStore.connected(server, storeId)
+                    boardConnections[server] = BoardConnection(client, identity, root, endpoint.takeIf { matchingStore })
+                    boardProbeRetry[server]?.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
+                    if (matchingStore) boardErrors.remove(server)
+                    else boardErrors[server] = "The server's board has changed. Pending edits were kept on this device."
+                },
+            ).run { boardSetupStatus[server] = it }
+            boardSetupStatus[server] = status
+            // A partially completed install can now be registered. Refresh the menu's proof.
+            if (boardSetupConnectionCurrent(target) && boardConnections[server]?.confirmedMissing == true) {
+                boardConnections[server] = boardConnections.getValue(server).copy(confirmedMissing = false)
+                boardProbeRetry[server]?.invalidate(identity)
+                discoverBoard(server)
+            }
+        }
+    }
+
+    internal fun dismissBoardSetupStatus(server: String) {
+        if (boardSetupStatus[server]?.running != true) boardSetupStatus.remove(server)
+    }
 
     internal val hasBoard: Boolean get() = servers.any { boardAvailable(it.id) }
 
@@ -5231,6 +5296,7 @@ class AppViewModel internal constructor(
 
     /** Revalidate when pulled or reconnected. Only a successful inventory can confirm absence. */
     private fun discoverBoard(server: String, manual: Boolean = false): Job? {
+        if (boardSetupStatus[server]?.running == true) return null
         val client = boardClient(server) ?: return null
         val identity = client.connectionIdentity ?: return null
         boardProbeJobs[server]?.takeIf { it.isActive }?.let { return it }
@@ -5239,11 +5305,14 @@ class AppViewModel internal constructor(
         fun currentConnection() = boardClient(server) === client && client.connectionIdentity === identity
         return viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                val root = client.boardPlugin(identity)
+                val inventory = client.boardInventory(identity)
+                val root = inventory.root
                 if (!currentConnection()) return@launch
                 if (root == null) {
                     boardStore.markUnavailable(server)
-                    boardConnections[server] = BoardConnection(client, identity, null, null)
+                    boardConnections[server] = BoardConnection(
+                        client, identity, null, null, confirmedMissing = !inventory.installed,
+                    )
                     retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
                     boardErrors.remove(server)
                     return@launch
