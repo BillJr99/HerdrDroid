@@ -21,6 +21,7 @@ class TerminalTarget228Test {
         var panes = listOf(selected)
         var beforeWrite: (String) -> ExecResult = { ExecResult(0, OCCUPANT_PASSED_MARK, "") }
         var afterLookup: () -> Unit = {}
+        var unwrappedRead: (() -> ExecResult)? = null
         val sends = mutableListOf<String>()
         var lists = 0
         var reads = 0
@@ -44,6 +45,9 @@ class TerminalTarget228Test {
             if (command.contains("'pane' 'read'")) {
                 reads++
                 val id = command.substringAfter("'pane' 'read' '").substringBefore("'")
+                if ("'--source' 'recent-unwrapped' '--lines' '200' '--format' 'ansi'" in command) {
+                    return checkNotNull(unwrappedRead)()
+                }
                 return if (panes.any { it.id == id }) ExecResult(0, "Current question", "") else missing(id)
             }
             assertTrue(command, " && echo $OCCUPANT_PASSED_MARK && " in command)
@@ -77,6 +81,40 @@ class TerminalTarget228Test {
             }
         }.exceptionOrNull()
         assertTrue(failure is HerdrError)
+        assertTrue(remote.sends.isEmpty())
+    }
+
+    @Test fun unwrappedChatIsReadOnlyAndNeverChangesTheRawFrame() = runBlocking {
+        val remote = Remote().apply {
+            unwrappedRead = { ExecResult(0, "\u001b[32mReply continued\u001b[0m\nintended new line", "") }
+        }
+        val (_, reads) = remote.client.readTerminalFrame(selected, remote.connection) { pane ->
+            val raw = remote.client.read(pane.id, preserveGlyphs = true, expectedConnection = remote.connection)
+            raw to remote.client.readUnwrappedChat(pane.id, 200, remote.connection)
+        }
+        assertEquals("Current question", reads.first)
+        assertEquals("Reply continued\nintended new line", reads.second)
+        assertEquals(2, remote.reads)
+        assertTrue(remote.sends.isEmpty())
+
+        remote.unwrappedRead = { ExecResult(2, "", "recent-unwrapped unsupported") }
+        assertNull(remote.client.readUnwrappedChat(selected.id, 200, remote.connection))
+        assertTrue(remote.sends.isEmpty())
+    }
+
+    @Test fun anOccupantChangedDuringTheLogicalReadCannotSupplyAFrame() = runBlocking {
+        val remote = Remote().apply {
+            unwrappedRead = {
+                panes = listOf(replacement)
+                ExecResult(0, "output from a replacement terminal", "")
+            }
+        }
+        val failed = runCatching {
+            remote.client.readTerminalFrame(selected, remote.connection) { pane ->
+                remote.client.readUnwrappedChat(pane.id, 200, remote.connection)
+            }
+        }.exceptionOrNull()
+        assertTrue(failed is HerdrError)
         assertTrue(remote.sends.isEmpty())
     }
 

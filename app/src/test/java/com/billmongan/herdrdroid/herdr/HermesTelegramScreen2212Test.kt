@@ -30,10 +30,12 @@ class HermesTelegramScreen2212Test {
             assertTrue(name + texts, texts.any {
                 it.startsWith("hermes> The deployment finished.") || it.startsWith("The deployment finished.")
             })
-            val long = texts.single { "averyveryverylongwordthatkeepsgoing" in it }
-            assertTrue(name + long, "more than once, including in the middle of averyveryverylongwordthatkeepsgoing, and it carries" in long)
+            val answer = res(name).lineSequence().dropWhile { !it.startsWith("hermes> The deployment finished.") }
+                .takeWhile { it.isNotBlank() }.map { it.removePrefix("hermes> ").trim() }.toList()
+            assertTrue(name + texts, texts.containsAll(answer))
             assertTrue(name + texts, "A second paragraph after a blank line." in texts)
-            assertTrue(name + texts, "Streaming a reply in three chunks." in texts)
+            assertTrue(name + texts, texts.any { it.startsWith("Streaming a reply in three ch") })
+            if (name == "stream-60.txt") assertTrue(name + texts, "unks." in texts)
             assertTrue(name + texts, "Done after the tool." in texts)
             assertTrue(name, paras(segs).single { it.text == "--- detached ---" }.detail)
         }
@@ -47,7 +49,8 @@ class HermesTelegramScreen2212Test {
             assertTrue(name + codes, listOf("rm -rf build/ && make") in codes)
             val texts = paras(segs).map { it.text }
             assertTrue(name + texts, "Approval #1" in texts && "Approval #3" in texts && "Question #2" in texts)
-            assertTrue(name + texts, "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)" in texts)
+            assertTrue(name + texts, texts.any { it.startsWith("choices: once, session, always, deny   (/approve 1 CHOICE,") })
+            if (name == "stream-60.txt") assertTrue(name + texts, "/deny 1)" in texts)
             assertTrue(name + texts, "reason: pushes to a remote" in texts)
             val choices = paras(segs).filter { it.mark?.startsWith("#") == true }.map { it.mark + " " + it.text }
             assertTrue(name + choices, choices.containsAll(listOf("#1 main", "#2 dev")))
@@ -64,6 +67,58 @@ class HermesTelegramScreen2212Test {
         assertEquals(Seg.Footer(listOf(">")), segs.last())
         // While attached the prompt is the session title cut to 20 characters.
         assertEquals(Seg.Footer(listOf("Lab phone chat about>")), chat("pending-134.txt").last())
+    }
+
+    @Test fun theRealNarrowUnwrappedCaptureHasWholeRepliesAndKeepsIntentionalNewlines() {
+        val segs = chat("stream-60-unwrapped.txt")
+        val long = paras(segs).single { "averyveryverylongwordthatkeepsgoing" in it.text }
+        assertTrue(long.text, "more than once, including in the middle of averyveryverylongwordthatkeepsgoing, and it carries" in long.text)
+        assertTrue(paras(segs).any { it.text == "A second paragraph after a blank line." })
+        assertEquals(listOf("a multi-line\nmessage from the phone\nwith three lines"), you(segs))
+    }
+
+    @Test fun aClippedAttachedPaneKeepsTheUnboundInputOutsideChat() {
+        val tail = res("pending-134.txt").lines().takeLast(12).joinToString("\n")
+        val captured = Reflow.parse(tail)
+        assertTrue(paras(captured).any { it.text == "Which branch?" })
+        assertTrue(paras(captured).none { it.text == "Lab phone chat about>" })
+        assertEquals(Seg.Footer(listOf("Lab phone chat about>", "Scroll up to see which session.")), captured.last())
+
+        val clipped = Reflow.parse("hermes> reply\nExample conversation> draft", hermesTelegramPane = true)
+        assertEquals(listOf("reply"), paras(clipped).map { it.text })
+        assertTrue(you(clipped).isEmpty())
+        assertEquals(Seg.Footer(listOf("Example conversation> draft", "Scroll up to see which session.")), clipped.last())
+    }
+
+    @Test fun aClippedPromptPrefixDoesNotHideAMessageOnTheSameRow() {
+        val tail = "Example conversation> hermes> reply\nExample conversation>"
+        val segs = Reflow.parse(tail, hermesTelegramPane = true)
+        assertEquals(listOf("reply"), paras(segs).map { it.text })
+        assertTrue(you(segs).isEmpty())
+        assertEquals(Seg.Footer(listOf("Example conversation>", "Scroll up to see which session.")), segs.last())
+    }
+
+    @Test fun equalWidthHardLinesAndExactWidthRowsStaySeparate() {
+        val a = "a".repeat(24)
+        val b = "b".repeat(30)
+        val wide = "w".repeat(60)
+        val text = "hermes> $a\n$b\n$wide\nconnected\n>"
+        val segs = Reflow.parse(text, hermesTelegramPane = true)
+        assertEquals(listOf(a, b, wide, "connected"), paras(segs).map { it.text })
+        assertTrue(paras(segs).last().detail)
+        assertEquals(Seg.Footer(listOf(">")), segs.last())
+
+        val equal = Reflow.parse("hermes> ${"a".repeat(22)}\n$b\n>", hermesTelegramPane = true)
+        assertEquals(listOf("a".repeat(22), b), paras(equal).map { it.text })
+        assertEquals(Seg.Footer(listOf(">")), equal.last())
+    }
+
+    @Test fun aDetachedPaneDoesNotReuseAnOlderPromptTitle() {
+        val text = "--- attached: [telegram] An older session ---\n--- detached ---\nhermes> reply\nAn older session> visible text\n>"
+        val segs = Reflow.parse(text, hermesTelegramPane = true)
+        assertTrue(paras(segs).any { it.text == "An older session> visible text" })
+        assertTrue(you(segs).isEmpty())
+        assertEquals(Seg.Footer(listOf(">")), segs.last())
     }
 
     @Test fun anotherPaneWithNoAgentIsReadAsBefore() {

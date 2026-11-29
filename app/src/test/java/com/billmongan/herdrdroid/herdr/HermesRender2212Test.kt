@@ -19,27 +19,26 @@ class HermesRender2212Test {
     private fun paras(segs: List<Seg>) = segs.filterIsInstance<Seg.Para>()
     private fun you(segs: List<Seg>) = segs.filterIsInstance<Seg.You>().map { it.text }
 
-    @Test fun aLongAnswerKeepsTheWordsTheTerminalBrokeAtTheEdge() {
+    @Test fun aWrappedCaptureWithoutMetadataKeepsEveryPhysicalAnswerRow() {
         for (name in listOf("long-reply-134.txt", "long-reply-60.txt")) {
             val segs = chat(name)
-            val first = paras(segs).single { it.text.startsWith("LAB render reply.") }
-            assertEquals(name, "LAB render reply. This first paragraph is long on purpose so that the terminal has to wrap it at the pane's width " +
-                "more than once, including in the middle of averyveryverylongwordthatkeepsgoing and again near the end of the line.", first.text)
-            assertFalse(first.detail)
-            // Each line Hermes printed stays its own: the list items, and the line after them.
+            val body = paras(segs).filterNot { it.detail }.map { it.text }
+            val expected = res(name).lineSequence().dropWhile { !it.startsWith("LAB render reply.") }
+                .takeWhile { it.isNotBlank() }.map { it.trim() }.toList()
+            assertEquals(name, expected, body.dropWhile { !it.startsWith("LAB render reply.") }.take(expected.size))
             val items = paras(segs).filter { it.mark == "-" }.map { it.text }
-            assertEquals(name, listOf("first item with a short line",
-                "second item that is also long enough to wrap across the edge of a narrow pane when it is shown at sixty columns", "third"), items)
-            assertTrue(name, paras(segs).any { it.text == "A code block:" })
-            assertTrue(name, paras(segs).any { it.text == "LAB REPLY END" && !it.detail })
+            assertEquals(name, 3, items.size)
+            assertTrue(name, items.first() == "first item with a short line" && items.last() == "third")
+            assertTrue(name, "A code block:" in body && "LAB REPLY END" in body)
         }
     }
 
-    @Test fun aMessageThatWrapsIsOneBubbleAndNothingOfItIsTheReply() {
+    @Test fun wrappedUserRowsStayInOneBubbleWithoutSplicingTheRows() {
         for (name in listOf("user-wrap-134.txt", "user-wrap-60.txt")) {
             val segs = chat(name)
-            assertTrue(name, "LABCASE render: line one of a long message that the user typed, long enough to wrap at the edge of the pane at " +
-                "least once at sixty columns" in you(segs))
+            val expected = res(name).lineSequence().dropWhile { !it.startsWith("❯ LABCASE render: line one") }
+                .takeWhile { it != "─".repeat(40) }.joinToString("\n").removePrefix("❯ ")
+            assertTrue(name, expected in you(segs))
             assertTrue(name, paras(segs).none { it.text == "columns" || it.text.startsWith("columns") || it.text.startsWith("least once") || it.text.startsWith("typed, long") })
         }
     }
@@ -62,7 +61,8 @@ class HermesRender2212Test {
         assertTrue(paras(model).single { it.text.startsWith("📚 Skill hermes-agent") }.detail)
         val answer = paras(model).single { it.text.startsWith("To explicitly reselect") }
         assertFalse(answer.detail)
-        assertTrue(answer.text, answer.text.endsWith("from a reply, and I haven’t changed your global default."))
+        assertTrue(answer.text, answer.text.endsWith("from a reply,"))
+        assertTrue(paras(model).any { !it.detail && it.text == "and I haven’t changed your global default." })
         assertEquals(listOf("Switch anyway", "Switch anyway", "Switch anyway"), you(model))
     }
 
@@ -83,18 +83,39 @@ class HermesRender2212Test {
         assertNull(detectPrompt(res("idle-134.txt"), blocked = false, agent = "hermes"))
     }
 
-    @Test fun aRowBrokenAtASpaceJoinsWithThatSpace() {
-        // Derived: a 60-column pane, one row ending on the edge with the next word on the row under it
-        // (the space went to the next row), one ending a column short (the edge fell on the space).
-        val a = "This answer has a row that ends right at the pane edge here."
-        val b = "The next one stops one column short of the edges at a space"
-        check(a.length == 60 && b.length == 59)
-        val screen = listOf(
-            "", "─".repeat(40), "☤ Hermes", a, " And it goes on.", b, "and goes on too.", "─".repeat(40), "", "─ 2.0s · 3:44 AM",
-            "─".repeat(55) + " ok ─", "❯ What changed in this repo recently?", "─".repeat(60), " ☤ lab-model · 1m",
-        ).joinToString("\n")
-        val texts = paras(Reflow.parse(screen, agent = "hermes")).map { it.text }
-        assertTrue(texts.toString(), "$a And it goes on." in texts)
-        assertTrue(texts.toString(), "$b and goes on too." in texts)
+    @Test fun theRealNarrowUnwrappedCaptureContainsWholeParagraphsAndListItems() {
+        val segs = chat("long-reply-60-unwrapped.txt")
+        val paragraphs = paras(segs)
+        val first = paragraphs.single { it.text.startsWith("LAB render reply.") }
+        assertEquals("LAB render reply. This first paragraph is long on purpose so that the terminal has to wrap it at the pane's width " +
+            "more than once, including in the middle of averyveryverylongwordthatkeepsgoing and again near the end of the line.", first.text)
+        val items = paragraphs.filter { it.mark == "-" }.map { it.text }
+        assertEquals(listOf("first item with a short line",
+            "second item that is also long enough to wrap across the edge of a narrow pane when it is shown at sixty columns", "third"), items)
+        assertTrue(paragraphs.any { it.text == "LAB REPLY END" && !it.detail })
+    }
+
+    @Test fun herdrLogicalRowsArePreservedAfterAnExactWidthHardBreak() {
+        val line = "a".repeat(60)
+        val pane = listOf(
+            "─".repeat(40), "☤ Hermes", "One long logical line with no artificial row break: " + "z".repeat(100),
+            line, "immediately after a hard break", "─".repeat(40), "",
+            "─".repeat(60), "❯ What changed in this repo recently?", "─".repeat(60), " ☤ lab-model · 1m",
+        )
+        val texts = paras(Reflow.parse(pane.joinToString("\n"), agent = "hermes")).map { it.text }
+        assertTrue(texts.toString(), "One long logical line with no artificial row break: " + "z".repeat(100) in texts)
+        assertEquals(listOf(line, "immediately after a hard break"), texts.takeLast(2))
+    }
+
+    @Test fun aFortyColumnWorkingComposerRemainsOutsideMessages() {
+        val rule = "─".repeat(40)
+        val screen = listOf(rule, "☤ Hermes", "The whole answer.", rule, "", rule,
+            "☤ ❯ type to redirect this turn", rule, " ☤ lab-model · 1m").joinToString("\n")
+        val segs = Reflow.parse(screen, agent = "hermes")
+        assertTrue(paras(segs).any { it.text == "The whole answer." && !it.detail })
+        assertTrue(paras(segs).none { "redirect" in it.text })
+        assertTrue(you(segs).none { "redirect" in it })
+        assertTrue((segs.last() as Seg.Footer).lines.any { "redirect" in it })
+        assertNull(detectPrompt(screen, blocked = false, agent = "hermes"))
     }
 }

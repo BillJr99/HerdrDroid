@@ -40,65 +40,22 @@ internal object HermesTelegramScreen {
     } && rows.count { MESSAGE.matches(it) || BLOCK.matches(it) || ATTACHED.matches(it) || it == "--- detached ---" ||
         LIST_ROW.matches(it) } >= 2
 
-    /**
-     * The rows the terminal broke at the pane's edge joined back: a row exactly [cols] wide goes on
-     * with the next one as it is; one a column short (the edge fell on a space, which the read trims)
-     * goes on after a space. A blank next row, or one that starts a line of its own, is never joined.
-     */
-    fun unwrap(rows: List<String>, cols: Int, keep: (String) -> Boolean = { true }, next: (String) -> Boolean = keep): List<String> {
-        if (cols < 20) return rows
-        val out = mutableListOf<String>()
-        var i = 0
-        while (i < rows.size) {
-            val sb = StringBuilder(rows[i])
-            var last = rows[i]
-            while (i + 1 < rows.size && keep(last) && next(rows[i + 1]) && rows[i + 1].isNotBlank()) {
-                val row = rows[i + 1]
-                when {
-                    last.length >= cols -> sb.append(row)
-                    last.length == cols - 1 && !row.first().isWhitespace() && !last.last().isWhitespace() -> sb.append(' ').append(row)
-                    else -> break
-                }
-                last = row
-                i++
-            }
-            out += sb.toString()
-            i++
-        }
-        return out
-    }
-
     private fun isStatus(t: String) = STATUS.any { it.matches(t) }
 
-    /**
-     * The pane's width read off its rows: the widest row's length, trusted when two rows reach it, or
-     * when the row under the one that does goes on mid-word, in lower case (one row
-     * at the edge may otherwise just be the longest line); 0 when it can't be told, so nothing is joined.
-     */
-    fun edge(rows: List<String>): Int {
-        val cols = rows.maxOfOrNull { it.length } ?: 0
-        if (cols < 20) return 0
-        val at = rows.indices.filter { rows[it].length == cols }
-        if (at.size >= 2) return cols
-        val next = rows.getOrNull(at.single() + 1)?.firstOrNull() ?: return 0
-        return if (next.isLowerCase()) cols else 0
-    }
+    private const val TITLE = "Hermes Telegram"
+    private val CLIPPED_PROMPT = Regex("""^([^>]{1,20})> ?(.*)$""")
+
+    /** The plug-in launches under this title; this only picks the renderer. */
+    fun identified(pane: Pane) = pane.agent.isNullOrBlank() && (pane.title == TITLE || pane.tabLabel == TITLE)
+
+    fun screenRows(text: String): List<String> = text.lines().map { it.replace("\r", "").trimEnd() }
 
     fun parse(rawRows: List<String>): List<Seg> {
-        val trimmed = rawRows.map { it.trimEnd() }
-        // A row that starts one of the pane's own lines is never the rest of the row above.
-        val rows = unwrap(trimmed, edge(trimmed), next = { r -> !(COMMAND.matches(r) || CHOICE.matches(r) || BLOCK.matches(r) || LIST_ROW.matches(r)) && !r.startsWith("user> ") && !r.startsWith("hermes> ") })
-        // The prompt's prefix: "" (no session) or the attached session's title cut to 20 characters.
-        val titles = mutableSetOf("")
-        rows.forEach { r -> ATTACHED.matchEntire(r)?.let { titles += it.groupValues[1].take(20) } }
-        fun promptOf(r: String): String? {
-            for (t in titles.sortedByDescending { it.length }) {
-                if (r == "$t>" || r.startsWith("$t> ")) return r.removePrefix("$t>").removePrefix(" ")
-            }
-            return null
-        }
-        // The last row with text: the input line, unless the pane printed something after it.
+        // Herdr supplies logical rows when available. Keep physical rows as-is on older servers:
+        // a line ending on the right edge cannot prove the next row was a soft wrap.
+        val rows = rawRows.map { it.trimEnd() }
         val lastAt = rows.indexOfLast { it.isNotBlank() }
+        var title: String? = null
         val out = mutableListOf<Seg>()
         var msg: Pair<String, StringBuilder>? = null
         var block: String? = null
@@ -128,15 +85,24 @@ internal object HermesTelegramScreen {
         fun detail(t: String) = Seg.Para(0, null, t, detail = true)
         for ((i, row) in rows.withIndex()) {
             var r = row
+            val attached = ATTACHED.matchEntire(r)
+            if (attached != null) title = attached.groupValues[1].take(20)
+            if (r == "--- detached ---") title = ""
             // "Title> " then the pane's own output on the same row: the prompt was empty.
-            val typed = promptOf(r)
-            if (typed != null) {
-                if (MESSAGE.matches(typed) || BLOCK.matches(typed) || isStatus(typed) || TOOL.matches(typed)) r = typed
-                else {
+            // A capture may have lost the attachment header. Don't infer a session from prose.
+            val known = title.orEmpty()
+            val typed = r.takeIf { it == "$known>" || it.startsWith("$known> ") }
+                ?.removePrefix("$known>")?.removePrefix(" ")
+            val clipped = if (title == null && typed == null && !MESSAGE.matches(r)) CLIPPED_PROMPT.matchEntire(r) else null
+            val suffix = typed ?: clipped?.groupValues?.get(2)
+            if (suffix != null) {
+                if (MESSAGE.matches(suffix) || BLOCK.matches(suffix) || isStatus(suffix) || TOOL.matches(suffix)) r = suffix
+                else if (typed != null || i == lastAt) {
                     flushMsg(); flushCommand(); block = null
                     when {
+                        i == lastAt && clipped != null -> out += Seg.Footer(listOf(r.trim(), "Scroll up to see which session."))
                         i == lastAt -> out += Seg.Footer(listOf(r.trim()))
-                        typed.isBlank() -> {}
+                        typed.isNullOrBlank() -> {}
                         typed.startsWith("/") -> out += detail("> $typed")
                         else -> out += Seg.You(typed)
                     }
