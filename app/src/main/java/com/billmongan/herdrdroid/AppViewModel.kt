@@ -4026,7 +4026,7 @@ class AppViewModel internal constructor(
                     rebindSoon(paneId)
                 }
             }
-            if (plan.pollHerdr) pollStaleHerdr(paneId) else staleJobs.remove(liveKey)?.cancel()
+            if (plan.pollHerdr) pollStaleHerdr(paneId) else staleJobs.remove(liveKey)?.second?.cancel()
         }
         transcriptState = TranscriptMode.ON
         releaseHermesRebind(paneId, bound)
@@ -10511,26 +10511,36 @@ class AppViewModel internal constructor(
     }
 
     /** Running "herdr out of date" re-read loops, by "server|pane" (2.2.12). */
-    private val staleJobs = HashMap<String, kotlinx.coroutines.Job>()
+    private val staleJobs = HashMap<String, Pair<String, kotlinx.coroutines.Job>>()
+
+    private fun staleToken(paneId: String): String? =
+        if ((screen as? Screen.Agent)?.paneId == paneId) com.billmongan.herdrdroid.herdr.SessionRefresh.token(current?.id, paneId, paneVisit) else null
 
     /**
      * 2.2.12: while herdr's session for the open pane is behind the terminal's, re-reads the pane list (herdr's
      * answer) and the log on a backoff (10 s, 20 s, 40 s ... capped at three minutes) until herdr catches up.
-     * One loop per pane; none for a pane that is not stale. The app never reports a session to herdr.
+     * One loop per open pane and visit, started on a changed reading and on opening the pane; a pane id reused
+     * on another server or in a later visit never continues an old loop. The app never reports a session to herdr.
      */
     private fun pollStaleHerdr(paneId: String) {
         val key = ck(paneId)
-        if (staleJobs[key]?.isActive == true) return
-        staleJobs[key] = viewModelScope.launch {
+        val token = staleToken(paneId) ?: return
+        val old = staleJobs[key]
+        val activeToken = old?.takeIf { it.second.isActive }?.first
+        if (!com.billmongan.herdrdroid.herdr.SessionRefresh.needsStart(liveSession(paneId), activeToken, token)) return
+        old?.second?.cancel()
+        lateinit var job: kotlinx.coroutines.Job
+        job = viewModelScope.launch {
             var attempt = 0
-            while (liveSession(paneId)?.herdrStale == true && (screen as? Screen.Agent)?.paneId == paneId) {
+            while (com.billmongan.herdrdroid.herdr.SessionRefresh.keepPolling(liveSession(paneId), token, staleToken(paneId))) {
                 kotlinx.coroutines.delay(com.billmongan.herdrdroid.herdr.SessionRefresh.delayMs(attempt++))
-                if ((screen as? Screen.Agent)?.paneId != paneId) break
+                if (staleToken(paneId) != token) break
                 refreshPanes(allowBackground = true)
                 readTranscript(paneId, allowBackground = true)
             }
-            staleJobs.remove(key)
+            if (staleJobs[key]?.second === job) staleJobs.remove(key)
         }
+        staleJobs[key] = token to job
     }
 
     /**

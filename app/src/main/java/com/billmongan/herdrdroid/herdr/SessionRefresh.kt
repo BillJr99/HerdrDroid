@@ -40,4 +40,15 @@ object SessionRefresh {
             resetBackoff = !stale,
         )
     }
+
+    /** One poll belongs to one server, one pane and one visit of it: a reused pane id never continues an old loop. */
+    fun token(server: String?, pane: String, visit: Long): String = "$server|$pane|$visit"
+
+    /** An open pane whose reading is stale needs exactly one poll: start one unless that same visit already has it. */
+    fun needsStart(live: LiveSession?, activeToken: String?, wanted: String): Boolean =
+        live?.herdrStale == true && activeToken != wanted
+
+    /** A running poll goes on only while its pane is still open on the same server and visit and herdr is still behind. */
+    fun keepPolling(live: LiveSession?, token: String, currentToken: String?): Boolean =
+        live?.herdrStale == true && currentToken == token
 }

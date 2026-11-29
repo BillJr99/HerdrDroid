@@ -51,4 +51,31 @@ class SessionRefresh2212Test {
         assertFalse(SessionRefresh.sessionChanged(live(null, false), live("a", false)))
         assertFalse(SessionRefresh.plan(live("a", false), null).pollHerdr)
     }
+
+    @Test fun reopeningAStalePaneStartsPollingAgain() {
+        val stale = live("new", true)
+        val t = SessionRefresh.token("s1", "p1", 7)
+        assertTrue(SessionRefresh.needsStart(stale, null, t))
+        assertFalse(SessionRefresh.needsStart(stale, t, t))
+        assertFalse(SessionRefresh.needsStart(live("new", false), null, t))
+    }
+
+    @Test fun leavingThePaneStopsPolling() {
+        val stale = live("new", true)
+        val t = SessionRefresh.token("s1", "p1", 7)
+        assertTrue(SessionRefresh.keepPolling(stale, t, t))
+        assertFalse(SessionRefresh.keepPolling(stale, t, null))
+        assertFalse(SessionRefresh.keepPolling(live("new", false), t, t))
+    }
+
+    @Test fun reusedPaneIdOnAnotherServerOrVisitDoesNotContinueTheOldLoop() {
+        val stale = live("new", true)
+        val old = SessionRefresh.token("s1", "p1", 7)
+        val otherServer = SessionRefresh.token("s2", "p1", 7)
+        val nextVisit = SessionRefresh.token("s1", "p1", 8)
+        assertFalse(SessionRefresh.keepPolling(stale, old, otherServer))
+        assertFalse(SessionRefresh.keepPolling(stale, old, nextVisit))
+        assertTrue(SessionRefresh.needsStart(stale, old, otherServer))
+        assertTrue(SessionRefresh.needsStart(stale, old, nextVisit))
+    }
 }
