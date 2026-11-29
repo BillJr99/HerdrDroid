@@ -773,7 +773,8 @@ class SuccessiveCardAnswerTest {
         readSelectedPane()
         val card = displayed()
         afterSend = "  ⎋ done\n"
-        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("esc"), sent)
     }
 
@@ -783,7 +784,8 @@ class SuccessiveCardAnswerTest {
         readSelectedPane()
         val card = displayed()
         afterSend = ompUnfocused()
-        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("esc", "esc"), sent)
     }
 
@@ -793,7 +795,8 @@ class SuccessiveCardAnswerTest {
         val card = displayed()
         afterSend = ompUnfocused()
         status(Status.WORKING)
-        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("esc"), sent)
         assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
     }
@@ -803,7 +806,8 @@ class SuccessiveCardAnswerTest {
         status(Status.IDLE)
         readSelectedPane()
         val card = displayed()
-        answer(card, index = card.choices.indexOfFirst { it.label == ompCancel() })
+        vm.answerChoice("p1", card, card.choices[card.choices.indexOfFirst { it.label == ompCancel() }], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("esc"), sent)
         assertEquals("Ask still open; tap Cancel again when omp is idle", vm.notice)
     }
