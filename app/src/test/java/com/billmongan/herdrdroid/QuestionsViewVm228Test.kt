@@ -86,6 +86,116 @@ class QuestionsViewVm228Test {
         assertEquals(1, cardChecksRefused)
     }
 
+    @Test fun claudeExitDialogIsListedInQuestionsWhileWorking() = fixture("claude", claudeExit()) {
+        status(Status.WORKING)
+        runBlocking { vm.refreshPanes() }
+        assertEquals(Status.NEEDS_YOU, vm.pane("p1")?.status)
+        val e = readEntry()
+        assertEquals(listOf("Stay", "Exit and stop tasks", "Move to background and exit"),
+            e.prompt!!.choices.map { it.label })
+        assertTrue(e.prompt!!.shownParts().details.contains("shell · Run the sample test service"))
+        answer(e)
+        assertEquals(listOf("down down enter"), sent)
+        assertEquals(1, cardChecks)
+    }
+
+    @Test fun claudeExitDialogUsesTheCurrentFocusForExit() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        frame = frame.replace("❯ 1.", "  1.").replace("  3.", "❯ 3.")
+        answer(e, choiceIndex = 1)
+        assertEquals(listOf("up up enter"), sent)
+        assertEquals(1, cardChecks)
+    }
+
+    @Test fun claudeExitDialogMoveToBackgroundFromFocusOneGoesDownThenEnter() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        answer(e, choiceIndex = 2)
+        assertEquals(listOf("down enter"), sent)
+    }
+
+    @Test fun claudeExitDialogMoveToBackgroundFromFocusTwoIsJustEnter() = fixture("claude", claudeExit()) {
+        frame = frame.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.")
+        val e = readEntry()
+        answer(e, choiceIndex = 2)
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun claudeExitDialogMoveToBackgroundFromFocusThreeGoesUpThenEnter() = fixture("claude", claudeExit()) {
+        frame = frame.replace("❯ 1.", "  1.").replace("  3.", "❯ 3.")
+        val e = readEntry()
+        answer(e, choiceIndex = 2)
+        assertEquals(listOf("up enter"), sent)
+    }
+
+    @Test fun claudeExitDialogChangedTaskBeforeCheckSendsNothing() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        beforeCheck = { frame = frame.replace("sample test service", "another task") }
+        answer(e, choiceIndex = 2)
+        assertTrue(sent.isEmpty())
+        assertEquals(1, cardChecksRefused)
+    }
+
+    @Test fun claudeExitDialogChangedTaskBeforeFreshReadSendsNothing() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        frame = frame.replace("sample test service", "another task")
+        answer(e, choiceIndex = 2)
+        assertTrue(sent.isEmpty())
+        assertEquals(0, cardChecks)
+    }
+
+    @Test fun claudeExitDialogAmbiguousFocusOffersNoChoices() = fixture("claude", claudeExit()) {
+        frame = frame.replace("  2.", "❯ 2.")
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val prompt = vm.questionsFeed.entries.single().prompt!!
+        assertTrue(prompt.terminalReview)
+        assertTrue(prompt.choices.isEmpty())
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun claudeExitDialogChatShowsLiveFrameMissingFromRecentOutput() = fixture("claude", claudeExit()) {
+        status(Status.WORKING)
+        recent = "The sample build is complete."
+        vm.screen = Screen.Agent("p1")
+        runBlocking { repeat(2) { vm.readPane("p1") } }
+
+        val displayed = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude")
+        assertEquals(listOf("Stay", "Exit and stop tasks", "Move to background and exit"),
+            displayed?.choices?.map { it.label })
+        assertTrue(visibleReads >= 2)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun claudeExitDialogHasNoTypedAnswerOrRawKeyRoute() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        val prompt = e.prompt!!
+        val target = e.target as AppViewModel.CardTarget
+        frame = "The pane has returned to the composer."
+        vm.answerTyped(target, prompt, null, "do not send") { fail("Typed answer delivered") }
+        vm.answerCardKey(target, prompt, "enter", "Enter")
+        settle()
+        assertTrue(sent.isEmpty())
+        assertEquals(0, cardChecks)
+    }
+
+    @Test fun claudeExitDialogRefusesTheChoiceWhenFreshFocusIsAmbiguous() = fixture("claude", claudeExit()) {
+        val e = readEntry()
+        frame = frame.replace("  2.", "❯ 2.")
+        answer(e, choiceIndex = 1)
+        assertTrue(sent.isEmpty())
+        assertEquals(0, cardChecks)
+    }
+
+    @Test fun claudeExitDialogOrdinaryClaudePaneIsNotListedWhileIdle() = fixture("claude", "The sample build is complete.") {
+        status(Status.IDLE)
+        runBlocking { vm.refreshPanes(); vm.questionsFeed.refreshNow() }
+        assertEquals(Status.IDLE, vm.pane("p1")?.status)
+        assertTrue(vm.questionsFeed.entries.isEmpty())
+    }
+
+    private fun claudeExit(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-exit-dialog/screen.txt"
+    )).readText()
+
     private fun claudePicker(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
     )).readText()
@@ -479,10 +589,12 @@ class QuestionsViewVm228Test {
             fail("Answer handler did not finish")
         }
 
-        override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[$pane]}}
-            |@@herdrdroid-tabs@@
-            |{"result":{"tabs":[]}}
-        """.trimMargin())
+        override suspend fun bulk(command: String): ExecResult =
+            if ("@@herdrdroid@@p1" in command) ok("@@herdrdroid@@p1\n" + (recent ?: frame))
+            else ok("""{"result":{"panes":[$pane]}}
+                |@@herdrdroid-tabs@@
+                |{"result":{"tabs":[]}}
+            """.trimMargin())
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
