@@ -3528,8 +3528,8 @@ class AppViewModel internal constructor(
         val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
         viewModelScope.launch(chatSaveDispatcher) {
             if (saveGen[key] == gen) {
-                chatStore?.save(serverId, paneId, chat)
-                chatDiskEvicting.compute(ckKey) { _, cur -> if (cur != null && cur < gen) null else cur }
+                val saved = chatStore?.save(serverId, paneId, chat) ?: true
+                if (saved) chatDiskEvicting.compute(ckKey) { _, cur -> if (cur != null && cur < gen) null else cur }
             }
         }
     }
@@ -3630,7 +3630,7 @@ class AppViewModel internal constructor(
         return c
     }
 
-    private fun clearPersistedChat(serverId: String, paneId: String) {
+    private fun clearPersistedChat(serverId: String, paneId: String, questions: Boolean = true) {
         val ckKey = "$serverId|$paneId"
         persistedAt.remove(ckKey)
         val key = "chat|$serverId|$paneId"
@@ -3639,7 +3639,7 @@ class AppViewModel internal constructor(
         chatDiskEvicting[ckKey] = gen
         viewModelScope.launch(chatSaveDispatcher) {
             val removed = try {
-                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId) ?: true else true
+                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId, questions = questions) ?: true else false
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -3741,7 +3741,7 @@ class AppViewModel internal constructor(
      * Reads every agent's chat in the background right after connecting, newest-status first, so
      * opening an agent shows its conversation at once. Memory only; cleared on a server switch.
      */
-    private fun prefetchChats() {
+    internal fun prefetchChats() {
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
             // Read for this server only: a read finishing after a switch must not land under the new one.
@@ -3766,8 +3766,10 @@ class AppViewModel internal constructor(
                 if (current?.id != sid) return@launch
                 settleHermesResume(p.id)
                 if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
+                if (chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore) continue
                 val curPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: continue
-                if (kept != null && transcriptCache[ck(p.id)] == null) transcriptCache[ck(p.id)] = kept
+                if (kept != null && transcriptCache[ckKey] == null) transcriptCache[ckKey] = kept
+                val expectedCache = transcriptCache[ckKey]
                 val reading = paneForLogRead(curPane)
                 val bound = logBound(curPane, reading)
                 // A kept chat with no item times (from before 1.4.3) is read again from the start (1.4.3).
@@ -3775,11 +3777,13 @@ class AppViewModel internal constructor(
                 if (current?.id != sid) return@launch
                 settleHermesResume(p.id)
                 if (!r.ok || transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) ||
-                    hermesRebindHold.containsKey(ck(p.id)) || !logBoundCurrent(p.id, bound)
+                    hermesRebindHold.containsKey(ck(p.id)) ||
+                    chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore ||
+                    transcriptCache[ckKey] !== expectedCache || !logBoundCurrent(p.id, bound)
                 ) continue
                 val base = kept ?: CachedChat(emptyList(), "", false, null, -1L, null, p.agent?.lowercase())
                 val next = mergeRead(if (kept == null) base else kept, if (kept == null) r.copy(reset = true) else r)
-                transcriptCache[ck(p.id)] = next
+                transcriptCache[ckKey] = next
                 if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, next)
             }
         }
@@ -9772,7 +9776,7 @@ class AppViewModel internal constructor(
     /** The expired guess's chat is not herdr's session. Hide it, including the copy kept for this pane. */
     private fun hideExpiredHermesTranscript(paneId: String) {
         transcriptCache.remove(ck(paneId))
-        current?.id?.let { clearPersistedChat(it, paneId) }
+        current?.id?.let { clearPersistedChat(it, paneId, questions = false) }
         liveSessions = liveSessions - ck(paneId)
         if (transcriptPane != paneId) return
         blankTranscript(paneId)
@@ -9806,7 +9810,7 @@ class AppViewModel internal constructor(
                 hermesResumeWait = hermesResumeWait - key
                 hermesRebindHold = hermesRebindHold - key
                 transcriptCache.remove(key)
-                if ('|' in key) clearPersistedChat(key.substringBefore('|'), key.substringAfter('|'))
+                if ('|' in key) clearPersistedChat(key.substringBefore('|'), key.substringAfter('|'), questions = false)
                 liveSessions = liveSessions - key
                 continue
             }
