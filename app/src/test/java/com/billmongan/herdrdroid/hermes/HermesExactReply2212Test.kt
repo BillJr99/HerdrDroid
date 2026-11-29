@@ -25,6 +25,52 @@ import kotlin.coroutines.suspendCoroutine
 
 @RunWith(RobolectricTestRunner::class)
 class HermesExactReply2212Test {
+    @Test fun showingAnOfflineQuestionKeepsItsSummaryAndExplainsTheReconnect() = runBlocking {
+        val gateway = FakeGateway().apply { failConnect = true }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            chat.start()
+            assertEquals(HermesPhase.OFFLINE, chat.phase)
+            val selected = session("telegram-example")
+            val note = chat.showExternalQuestion(selected)
+            assertTrue(checkNotNull(note).contains("offline"))
+            assertEquals(selected, chat.externalSession)
+            assertNull(chat.externalPromptSnapshotSession)
+            assertTrue(gateway.requests.none { it.first == "session.resume" })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun coldAttachKeepsSummaryUntilAnAuthoritativeEmptySnapshotArrives() = runBlocking {
+        val resumed = CompletableDeferred<JSONObject>()
+        val gateway = FakeGateway().apply { resumeResponse = { resumed.await() } }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
+            val selected = session("telegram-example")
+            val pending = com.billmongan.herdrdroid.questions.GatewayPrompt(
+                com.billmongan.herdrdroid.questions.GatewayPromptKey(selected.id, "p", 2), selected, true,
+            )
+            val notices = mutableListOf<HermesSession?>()
+            chat.onNativePromptActivity = { notices += chat.externalPromptSnapshotSession }
+            fun summaries() = com.billmongan.herdrdroid.questions.mergeHermesPromptCards(
+                "server", listOf(pending), chat.externalPromptSnapshotSession, chat.externalPrompts, emptyList(), 1,
+            )
+            chat.start()
+            chat.showExternalQuestion(selected)
+            assertNull(chat.externalPromptSnapshotSession)
+            assertEquals(pending.key, summaries().single().key)
+            resumed.complete(gateway.snapshot(selected.id, JSONArray()))
+            withTimeout(2_000) { while (chat.externalPromptSnapshotSession == null) yield() }
+            assertTrue(summaries().isEmpty())
+            assertTrue(selected in notices)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun gatewayReplyAttachesAndUsesTheExactSessionAndDurableReceipt() = runBlocking {
         val gateway = FakeGateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -1070,10 +1116,15 @@ class HermesExactReply2212Test {
 
         var nextSubmitError: JSONObject? = null
         var failNextSubmit = false
+        var failConnect = false
         var reportUnknown = false
         var terminalOutcome: String? = null
 
-        override suspend fun connect() { open = true; connectionIdentity = Any() }
+        override suspend fun connect() {
+            if (failConnect) error("Fixture gateway went offline")
+            open = true
+            connectionIdentity = Any()
+        }
         override fun close() { open = false; connectionIdentity = null }
         override fun respond(id: Any, result: JSONObject) = error("Reply must not resolve an approval")
         override fun decline(id: Any, method: String) { declines += id to method }

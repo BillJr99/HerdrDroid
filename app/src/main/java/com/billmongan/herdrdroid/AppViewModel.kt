@@ -1533,16 +1533,14 @@ class AppViewModel internal constructor(
         stashOpenChat()
         hermesPoll?.cancel()
         hermesLiveStates = emptyList()
-        hermesQuestionWatch?.close()
-        hermesQuestionWatch = null
+        stopHermesPromptWatch()
         hermesFeedPrompts = emptyList()
         hermesFeedRetryAt = 0L
         hermesFeedFailures = 0
         hermesPromptCards = emptyList()
         hermesPromptActivity = emptyList()
         pendingHermesOpen = null
-        hermesPromptAlerted.values.forEach { Notify.clearHermesPrompt(getApplication<Application>(), it) }
-        hermesPromptAlerted.clear()
+        clearHermesPromptNotifications()
         rawWorkPanes = emptyList()
         workCounts = emptyMap()
         busyCounts = emptyMap()
@@ -1669,7 +1667,6 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
-        alertHermesPrompts()
         tuneFleet()
         clearPanePrefetch()
         backgroundAt = System.currentTimeMillis()
@@ -1681,11 +1678,15 @@ class AppViewModel internal constructor(
         fleet?.watch(watchable())
         // Close a WebSocket connection right away: holding it open would keep that server awake.
         if (current?.overWebSocket == true) {
+            stopHermesPromptWatch()
             hermes?.close()
             hermes = null
+            hermesFeedPrompts = emptyList()
+            hermesPromptCards = emptyList()
+            clearHermesPromptNotifications()
             ssh?.reset()
             linkLost(null, "background")
-        }
+        } else alertHermesPrompts()
     }
 
     private fun linkLost(e: Exception?, reason: String? = null) {
@@ -4330,6 +4331,7 @@ class AppViewModel internal constructor(
     private var openingHermesPrompt: Job? = null
     private var hermesFeedRetryAt = 0L
     private var hermesFeedFailures = 0
+    private var hermesPromptLoadingNotice: String? = null
 
     /**
      * Reads the summaries of every waiting messaging prompt except the attached conversation's, on a
@@ -4338,16 +4340,14 @@ class AppViewModel internal constructor(
      */
     private suspend fun readHermesPrompts(hasHermes: Boolean) {
         val s = ssh
-        if (!hasHermes || s == null || herdr == null || !(foreground || watching)) {
-            hermesQuestionWatch?.close()
-            hermesQuestionWatch = null
-            hermesFeedPrompts = emptyList()
-            refreshHermesPromptCards()
+        if (!hasHermes || s == null || herdr == null || locked ||
+            (!foreground && (!watching || current?.overWebSocket == true))) {
+            stopHermesPromptWatch()
             return
         }
         if (System.currentTimeMillis() < hermesFeedRetryAt) return
         val watch = hermesPromptWatch(s)
-        val read = watch.read(setOfNotNull(hermes?.externalSession?.id))
+        val read = watch.read(setOfNotNull(hermes?.externalPromptSnapshotSession?.id))
         if (hermesQuestionWatch !== watch || ssh !== s) return
         if (read == null) {
             hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
@@ -4363,6 +4363,16 @@ class AppViewModel internal constructor(
     private fun hermesPromptWatch(link: HerdrSsh): HermesQuestionWatch =
         hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway.observer(link)).also { hermesQuestionWatch = it }
 
+    private fun stopHermesPromptWatch() {
+        hermesQuestionWatch?.close()
+        hermesQuestionWatch = null
+    }
+
+    private fun clearHermesPromptNotifications() {
+        hermesPromptAlerted.values.forEach { Notify.clearHermesPrompt(getApplication<Application>(), it) }
+        hermesPromptAlerted.clear()
+    }
+
     private fun refreshHermesPromptCards() {
         val serverId = current?.id
         if (serverId == null) {
@@ -4371,7 +4381,13 @@ class AppViewModel internal constructor(
             return
         }
         val chat = hermes
-        hermesPromptCards = mergeHermesPromptCards(serverId, hermesFeedPrompts, chat?.externalSession,
+        val snapshot = chat?.externalPromptSnapshotSession
+        if (snapshot != null) {
+            hermesFeedPrompts = hermesFeedPrompts.filterNot { it.key.sessionId == snapshot.id }
+            if (notice == hermesPromptLoadingNotice) notice = null
+            hermesPromptLoadingNotice = null
+        }
+        hermesPromptCards = mergeHermesPromptCards(serverId, hermesFeedPrompts, snapshot,
             chat?.externalPrompts.orEmpty(), hermesPromptCards, System.currentTimeMillis())
         alertHermesPrompts()
     }
@@ -4417,8 +4433,13 @@ class AppViewModel internal constructor(
      */
     internal fun loadHermesPrompt(card: HermesPromptCard) {
         if (card.serverId != current?.id || !card.session.readOnly()) return
-        val chat = hermesChat() ?: return
-        if (chat.externalSession?.id != card.session.id) chat.open(card.session)
+        val chat = hermesChat()
+        val loading = if (chat == null) "Hermes is offline. Reconnect to load this question."
+            else chat.showExternalQuestion(card.session)
+        if (loading != null) {
+            hermesPromptLoadingNotice = loading
+            notice = loading
+        }
     }
 
     /** Shows [session] in the Hermes pane's live chat, or in the Questions view when no Hermes pane is open here. */
@@ -10001,6 +10022,8 @@ class AppViewModel internal constructor(
         connectingSsh?.close()
         fleet?.stop()
         fleet = null
+        stopHermesPromptWatch()
+        clearHermesPromptNotifications()
         hermes?.close()
         updates.release()
         if (com.billmongan.herdrdroid.diag.NetworkWatch.listener === networkListener) com.billmongan.herdrdroid.diag.NetworkWatch.listener = null

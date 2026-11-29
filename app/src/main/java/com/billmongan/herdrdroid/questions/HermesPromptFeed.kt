@@ -6,7 +6,6 @@ import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import org.json.JSONObject
-import java.util.UUID
 
 internal data class GatewayPromptKey(val sessionId: String, val promptId: String, val generation: Long)
 
@@ -14,32 +13,6 @@ internal data class GatewayPrompt(val key: GatewayPromptKey, val session: Hermes
     val sourceLabel get() = hermesSessionSourceLabel(session.source)
 }
 
-internal data class GatewayQuestion(
-    val token: String,
-    val serverId: String,
-    val serverLabel: String,
-    val prompt: GatewayPrompt,
-)
-
-internal class HermesPromptFeed(private val token: () -> String = { UUID.randomUUID().toString() }) {
-    private data class Location(val server: String, val key: GatewayPromptKey)
-    private var answers = emptyMap<Location, GatewayQuestion>()
-
-    fun find(token: String): GatewayQuestion? = answers.values.singleOrNull { it.token == token }
-
-    fun replace(server: String, label: String, prompts: List<GatewayPrompt>): List<GatewayQuestion> {
-        val before = answers
-        answers = answers.filterKeys { it.server != server } + prompts.associate { prompt ->
-            val key = Location(server, prompt.key)
-            key to GatewayQuestion(before[key]?.token ?: token(), server, label, prompt)
-        }
-        return answers.values.toList()
-    }
-
-    fun remove(server: String): List<GatewayQuestion> = replace(server, "", emptyList())
-}
-
-/** [skip]: conversations not to read (the one the app's own chat is attached to shows its prompts itself). */
 internal suspend fun listGatewayQuestions(gateway: HermesGatewayPort, skip: Set<String> = emptySet()): List<GatewayPrompt> {
     val connection = gateway.connectionIdentity ?: return emptyList()
     val rows = gateway.request("session.active_list", timeoutMs = 5_000).optJSONArray("sessions")

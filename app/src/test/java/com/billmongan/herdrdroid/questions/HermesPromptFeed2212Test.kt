@@ -7,8 +7,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,21 +39,6 @@ class HermesPromptFeed2212Test {
         assertTrue(listGatewayQuestions(gateway).isEmpty())
         assertFalse(gateway.open)
         assertEquals(listOf("session.active_list", "session.resume"), gateway.calls.map { it.first })
-    }
-
-    @Test fun rotatingPromptRetiresOldDeepLinkAndServersStaySeparate() = runBlocking {
-        val question = listGatewayQuestions(Gateway()).single()
-        var serial = 1
-        val feed = HermesPromptFeed { "view-${serial++}" }
-        val first = feed.replace("a", "First", listOf(question)).single()
-        assertEquals(first.token, feed.replace("a", "First", listOf(question)).single().token)
-        val nextServer = feed.replace("b", "Second", listOf(question)).single { it.serverId == "b" }
-        assertNotEquals(first.token, nextServer.token)
-        val nextGeneration = question.copy(key = question.key.copy(generation = 9))
-        val next = feed.replace("a", "First", listOf(nextGeneration)).single { it.serverId == "a" }
-        assertNotEquals(first.token, next.token)
-        assertNull(feed.find(first.token))
-        assertEquals(nextServer, feed.remove("a").single())
     }
 
     private class Gateway : HermesGatewayPort {
