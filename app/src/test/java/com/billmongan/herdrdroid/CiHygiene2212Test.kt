@@ -16,6 +16,8 @@ class CiHygiene2212Test {
     internal data class AllowEntry(
         val rule: String,
         val path: String,
+        val line: Int,
+        val count: Int,
         val reason: String,
     )
 
@@ -57,6 +59,8 @@ class CiHygiene2212Test {
         )
 
         private val RULE_IDS: Set<String> = RULES.map { it.id }.toSet()
+        private val ALLOWLISTABLE_RULES: Set<String> = setOf("em-dash")
+        private const val ALLOWED_FIXTURE_PREFIX = "app/src/test/"
 
         private val SCAN_TARGETS = listOf("app", "README.md", "docs", "herdr-plugin")
 
@@ -107,42 +111,53 @@ class CiHygiene2212Test {
             return false
         }
 
-        private fun collectTargetFiles(root: File): List<File> {
+        private fun collectTargetFiles(root: File): Pair<List<File>, List<String>> {
             val out = mutableListOf<File>()
+            val errors = mutableListOf<String>()
             for (targetName in SCAN_TARGETS) {
                 val target = File(root, targetName)
-                require(target.exists()) { "Missing required CI hygiene scan target: $targetName" }
-                if (target.isFile) {
-                    if (!isBinaryFile(target)) out += target
+                if (!target.exists()) {
+                    errors += "Missing required CI hygiene scan target: $targetName"
                     continue
                 }
-                target.walkTopDown()
-                    .onEnter { dir ->
-                        val rel = dir.relativeTo(root).invariantSeparatorsPath
-                        rel !in SKIP_RELATIVE_DIRS && dir.name !in SKIP_DIR_NAMES
-                    }
-                    .filter { it.isFile && !isBinaryFile(it) }
-                    .forEach { out += it }
+                val found = if (target.isFile) {
+                    if (!isBinaryFile(target)) listOf(target) else emptyList()
+                } else {
+                    target.walkTopDown()
+                        .onEnter { dir ->
+                            val rel = dir.relativeTo(root).invariantSeparatorsPath
+                            rel !in SKIP_RELATIVE_DIRS && dir.name !in SKIP_DIR_NAMES
+                        }
+                        .filter { it.isFile && !isBinaryFile(it) }
+                        .toList()
+                }
+                if (found.isEmpty()) {
+                    errors += "Scan root '$targetName' contains zero eligible text files"
+                } else {
+                    out += found
+                }
             }
-            return out.sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+            return out.sortedBy { it.relativeTo(root).invariantSeparatorsPath } to errors
         }
 
         internal fun parseAllowList(lines: List<String>): Pair<List<AllowEntry>, List<String>> {
             val entries = mutableListOf<AllowEntry>()
             val errors = mutableListOf<String>()
-            val seen = mutableSetOf<Pair<String, String>>()
+            val seen = mutableSetOf<Triple<String, String, Int>>()
             lines.forEachIndexed { idx, raw ->
                 val lineNo = idx + 1
                 val line = raw.trim()
                 if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
                 val parts = line.split("|").map { it.trim() }
-                if (parts.size != 3) {
-                    errors += "Allow-list line $lineNo must have 3 '|' fields (<rule> | <path> | <reason>): $raw"
+                if (parts.size != 5) {
+                    errors += "Allow-list line $lineNo must have 5 '|' fields (<rule> | <path> | <line> | <count> | <reason>): $raw"
                     return@forEachIndexed
                 }
-                val (rule, path, reason) = parts
+                val (rule, path, lineStr, countStr, reason) = parts
                 if (rule !in RULE_IDS) {
                     errors += "Allow-list line $lineNo has unknown rule '$rule'"
+                } else if (rule !in ALLOWLISTABLE_RULES) {
+                    errors += "Allow-list line $lineNo forbids allow-listing privacy rule '$rule'"
                 }
                 if (path.isEmpty() || path.startsWith("/") || "\\" in path || ".." in path.split('/')) {
                     errors += "Allow-list line $lineNo has invalid repo-relative path '$path'"
@@ -150,14 +165,27 @@ class CiHygiene2212Test {
                 if (path.any { it in "*?[]" }) {
                     errors += "Allow-list line $lineNo uses forbidden wildcard/glob in path '$path'"
                 }
+                if (rule in ALLOWLISTABLE_RULES && !path.startsWith(ALLOWED_FIXTURE_PREFIX)) {
+                    errors += "Allow-list line $lineNo may only allow-list approved fixture paths under $ALLOWED_FIXTURE_PREFIX: '$path'"
+                }
+                val targetLine = lineStr.toIntOrNull()
+                if (targetLine == null || targetLine < 1) {
+                    errors += "Allow-list line $lineNo has invalid line number '$lineStr'"
+                }
+                val expectedCount = countStr.toIntOrNull()
+                if (expectedCount == null || expectedCount < 1) {
+                    errors += "Allow-list line $lineNo has invalid occurrence count '$countStr'"
+                }
                 if (reason.length < MIN_REASON_LEN) {
                     errors += "Allow-list line $lineNo must state a specific reason (>= $MIN_REASON_LEN chars) for '$path'"
                 }
-                if (!seen.add(rule to path)) {
-                    errors += "Allow-list line $lineNo duplicates ($rule, $path)"
+                if (targetLine != null && !seen.add(Triple(rule, path, targetLine))) {
+                    errors += "Allow-list line $lineNo duplicates ($rule, $path, $targetLine)"
                 }
-                if (rule in RULE_IDS && path.isNotEmpty()) {
-                    entries += AllowEntry(rule, path, reason)
+                if (rule in ALLOWLISTABLE_RULES && path.startsWith(ALLOWED_FIXTURE_PREFIX) &&
+                    targetLine != null && targetLine >= 1 && expectedCount != null && expectedCount >= 1
+                ) {
+                    entries += AllowEntry(rule, path, targetLine, expectedCount, reason)
                 }
             }
             return entries to errors
@@ -172,37 +200,49 @@ class CiHygiene2212Test {
             val (entries, parseErrors) = parseAllowList(allowListFile.readLines())
             problems += parseErrors
 
-            val allowedCounts = mutableMapOf<Pair<String, String>, Int>()
+            val (files, rootErrors) = collectTargetFiles(root)
+            problems += rootErrors
+
+            val expectedCounts = mutableMapOf<Triple<String, String, Int>, Int>()
+            val observedCounts = mutableMapOf<Triple<String, String, Int>, Int>()
             for (entry in entries) {
                 val target = File(root, entry.path)
                 if (!target.isFile) {
                     problems += "Allow-list entry points to missing file (${entry.rule}): ${entry.path}"
                 } else {
-                    allowedCounts[entry.rule to entry.path] = 0
+                    val key = Triple(entry.rule, entry.path, entry.line)
+                    expectedCounts[key] = entry.count
+                    observedCounts[key] = 0
                 }
             }
 
             val hits = mutableListOf<Hit>()
-            for (file in collectTargetFiles(root)) {
+            for (file in files) {
                 val rel = file.relativeTo(root).invariantSeparatorsPath
                 val lines = file.readLines()
                 lines.forEachIndexed { idx, lineText ->
+                    val lineNo = idx + 1
                     for (rule in RULES) {
-                        if (rule.pattern.containsMatchIn(lineText)) {
-                            val key = rule.id to rel
-                            if (key in allowedCounts) {
-                                allowedCounts[key] = (allowedCounts[key] ?: 0) + 1
+                        val matchCount = rule.pattern.findAll(lineText).count()
+                        if (matchCount > 0) {
+                            val key = Triple(rule.id, rel, lineNo)
+                            val expected = expectedCounts[key]
+                            if (expected == null) {
+                                hits += Hit(rule.id, rel, lineNo, lineText.trim().take(120))
                             } else {
-                                hits += Hit(rule.id, rel, idx + 1, lineText.trim().take(120))
+                                observedCounts[key] = matchCount
+                                if (matchCount != expected) {
+                                    problems += "[${rule.id}] $rel:$lineNo: found $matchCount match(es), allow-list approves exactly $expected: ${lineText.trim().take(120)}"
+                                }
                             }
                         }
                     }
                 }
             }
 
-            for ((key, count) in allowedCounts.entries.sortedBy { "${it.key.first}:${it.key.second}" }) {
+            for ((key, count) in observedCounts.entries.sortedBy { "${it.key.first}:${it.key.second}:${it.key.third}" }) {
                 if (count == 0) {
-                    problems += "Stale allow-list entry (0 hits found) for (${key.first}, ${key.second})"
+                    problems += "Stale allow-list entry (0 hits found) for (${key.first}, ${key.second}:${key.third})"
                 }
             }
             for (hit in hits) {
@@ -221,15 +261,15 @@ class CiHygiene2212Test {
         )
     }
 
-    @Test fun everyHygieneRuleDetectsSyntheticViolations() {
+    @Test fun everyHygieneRuleDetectsSyntheticViolationsAcrossEveryScanRoot() {
         val tempRoot = Files.createTempDirectory("ci-hygiene-rules").toFile()
         try {
             SCAN_TARGETS.forEach { name ->
                 val f = File(tempRoot, name)
-                if (name.endsWith(".md")) f.writeText("clean readme\n") else f.mkdirs()
+                if (name.endsWith(".md")) f.writeText("readme addr 10." + "0.0.19\n") else f.mkdirs()
             }
-            File(tempRoot, "docs/sample.md").writeText("clean docs\n")
-            File(tempRoot, "herdr-plugin/note.txt").writeText("clean plugin\n")
+            File(tempRoot, "docs/sample.md").writeText("docs user@gm" + "ail.com\n")
+            File(tempRoot, "herdr-plugin/note.txt").writeText("plugin b" + "ill-kanban and punctuation\u2014dash\n")
             File(tempRoot, "app/src/bad.txt").apply { parentFile.mkdirs() }.writeText(
                 listOf(
                     "edge-" + "A" + "WS-account",
@@ -248,52 +288,89 @@ class CiHygiene2212Test {
                 writeText("# empty allowlist\n")
             }
             val problems = scanDirectory(tempRoot, allow)
-            assertEquals(problems.joinToString("\n"), 10, problems.size)
-            assertTrue(problems.count { it.startsWith("[host-names]") } == 6)
-            assertTrue(problems.count { it.startsWith("[personal-email]") } == 2)
-            assertTrue(problems.count { it.startsWith("[personal-prefix]") } == 1)
-            assertTrue(problems.count { it.startsWith("[em-dash]") } == 1)
+            assertEquals(problems.joinToString("\n"), 14, problems.size)
+            assertTrue(problems.count { it.startsWith("[host-names]") } == 7)
+            assertTrue(problems.count { it.startsWith("[personal-email]") } == 3)
+            assertTrue(problems.count { it.startsWith("[personal-prefix]") } == 2)
+            assertTrue(problems.count { it.startsWith("[em-dash]") } == 2)
+            assertTrue(problems.any { "] README.md:" in it })
+            assertTrue(problems.any { "] docs/sample.md:" in it })
+            assertTrue(problems.any { "] herdr-plugin/note.txt:" in it })
+            assertTrue(problems.any { "] app/src/bad.txt:" in it })
         } finally {
             tempRoot.deleteRecursively()
         }
     }
 
-    @Test fun allowListRejectsSilentWildcardReasonlessMissingAndStaleEntries() {
+    @Test fun emptyOrExcludedScanRootIsRejected() {
+        val tempRoot = Files.createTempDirectory("ci-hygiene-empty-root").toFile()
+        try {
+            File(tempRoot, "README.md").writeText("clean readme\n")
+            File(tempRoot, "app/src/clean.txt").apply { parentFile.mkdirs() }.writeText("clean app\n")
+            File(tempRoot, "docs").mkdirs() // empty dir
+            File(tempRoot, "herdr-plugin/__pycache__/ignored.txt").apply { parentFile.mkdirs() }.writeText("ignored\n")
+            File(tempRoot, "herdr-plugin/binary.png").writeBytes(byteArrayOf(0, 1, 2, 3))
+            val allow = File(tempRoot, ALLOWLIST_FILE).apply {
+                parentFile.mkdirs()
+                writeText("# empty allowlist\n")
+            }
+            val problems = scanDirectory(tempRoot, allow)
+            assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'docs' contains zero eligible text files" in it })
+            assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'herdr-plugin' contains zero eligible text files" in it })
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test fun allowListRejectsPrivacyRulesNonFixturesWildcardsAndExtraOccurrences() {
         val tempRoot = Files.createTempDirectory("ci-hygiene-allow").toFile()
         try {
-            SCAN_TARGETS.forEach { name ->
-                val f = File(tempRoot, name)
-                if (name.endsWith(".md")) f.writeText("clean readme\n") else f.mkdirs()
+            File(tempRoot, "README.md").writeText("clean readme\n")
+            File(tempRoot, "docs/sample.md").apply { parentFile.mkdirs() }.writeText("clean docs\n")
+            File(tempRoot, "herdr-plugin/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
+            val fixture = File(tempRoot, "app/src/test/fixture.txt").apply {
+                parentFile.mkdirs()
+                writeText("upstream text\u2014dash and mini" + "pc\n")
             }
-            File(tempRoot, "app/src/fixture.txt").apply { parentFile.mkdirs() }.writeText("upstream text\u2014dash and mini" + "pc\n")
             val allow = File(tempRoot, ALLOWLIST_FILE).apply { parentFile.mkdirs() }
 
             allow.writeText(
                 listOf(
-                    "em-dash | app/src/*.txt | wildcard not allowed here",
-                    "em-dash | app/src/fixture.txt | short",
-                    "unknown-rule | app/src/fixture.txt | invalid rule id should fail",
-                    "em-dash | app/src/does-not-exist.txt | missing target file fails",
-                    "host-names | README.md | stale entry with zero matching lines",
-                    "em-dash | app/src/fixture.txt | captured fixture preserving upstream punctuation",
-                    "em-dash | app/src/fixture.txt | duplicate entry must fail validation",
+                    "em-dash | app/src/test/*.txt | 1 | 1 | wildcard not allowed here",
+                    "em-dash | app/src/test/fixture.txt | 1 | 1 | short",
+                    "unknown-rule | app/src/test/fixture.txt | 1 | 1 | invalid rule id should fail",
+                    "host-names | app/src/test/fixture.txt | 1 | 1 | privacy rules can never be allow-listed",
+                    "em-dash | README.md | 1 | 1 | non-fixture paths cannot be allow-listed",
+                    "em-dash | app/src/test/does-not-exist.txt | 1 | 1 | missing target file fails",
+                    "em-dash | app/src/test/clean.txt | 9 | 1 | stale entry with zero matching lines",
+                    "em-dash | app/src/test/fixture.txt | 1 | 1 | captured fixture preserving upstream punctuation",
+                    "em-dash | app/src/test/fixture.txt | 1 | 1 | duplicate entry must fail validation",
                 ).joinToString("\n") + "\n",
             )
+            File(tempRoot, "app/src/test/clean.txt").writeText("clean fixture\n")
             val badProblems = scanDirectory(tempRoot, allow)
             assertTrue(badProblems.any { "wildcard/glob" in it })
             assertTrue(badProblems.any { "specific reason" in it })
             assertTrue(badProblems.any { "unknown rule" in it })
+            assertTrue(badProblems.any { "forbids allow-listing privacy rule 'host-names'" in it })
+            assertTrue(badProblems.any { "approved fixture paths" in it })
             assertTrue(badProblems.any { "missing file" in it })
             assertTrue(badProblems.any { "Stale allow-list entry" in it })
             assertTrue(badProblems.any { "duplicates" in it })
             // Allowing em-dash must not suppress host-names on the same file.
-            assertTrue(badProblems.any { it.startsWith("[host-names] app/src/fixture.txt:") })
+            assertTrue(badProblems.any { it.startsWith("[host-names] app/src/test/fixture.txt:") })
 
-            // Exact single-rule allow-list succeeds once the unallowed host-names violation is fixed.
-            File(tempRoot, "app/src/fixture.txt").writeText("upstream text\u2014dash only\n")
-            allow.writeText("em-dash | app/src/fixture.txt | captured fixture preserving upstream punctuation\n")
+            // Exact single-occurrence allow-list succeeds once unallowed host-names text is removed.
+            fixture.writeText("upstream text\u2014dash only\n")
+            allow.writeText("em-dash | app/src/test/fixture.txt | 1 | 1 | captured fixture preserving upstream punctuation\n")
             val okProblems = scanDirectory(tempRoot, allow)
             assertTrue(okProblems.joinToString("\n"), okProblems.isEmpty())
+
+            // Adding a second em-dash on the same line OR on a new line in the same file still fails.
+            fixture.writeText("upstream text\u2014dash\u2014extra\nsecond\u2014line\n")
+            val extraProblems = scanDirectory(tempRoot, allow)
+            assertTrue(extraProblems.joinToString("\n"), extraProblems.any { "app/src/test/fixture.txt:1: found 2 match(es), allow-list approves exactly 1" in it })
+            assertTrue(extraProblems.joinToString("\n"), extraProblems.any { it.startsWith("[em-dash] app/src/test/fixture.txt:2:") })
         } finally {
             tempRoot.deleteRecursively()
         }

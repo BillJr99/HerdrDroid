@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -13,6 +14,7 @@ import java.nio.file.Files
 class ScreenCorpusRegression2212Test {
 
     internal data class CorpusSummary(
+        val discovered: Int,
         val checked: Int,
         val matchedFiles: List<String>,
         val broken: List<String>,
@@ -63,21 +65,19 @@ class ScreenCorpusRegression2212Test {
             val allFiles = root.walkTopDown().filter { it.isFile }.sortedBy { it.path }.toList()
             val broken = mutableListOf<String>()
             val matched = mutableListOf<String>()
+            val expectFiles = allFiles.filter { it.name.endsWith(".expect") }
 
-            // Every .expect file must have a matching .txt or .ansi capture file.
-            for (expectFile in allFiles.filter { it.name.endsWith(".expect") }) {
+            // Every .expect file must resolve to a sibling .txt or .ansi capture file and be verified.
+            for (expectFile in expectFiles) {
+                val expectRel = expectFile.relativeTo(root).invariantSeparatorsPath
                 val base = expectFile.path.removeSuffix(".expect")
-                val hasCapture = File("$base.txt").isFile || File("$base.ansi").isFile
-                if (!hasCapture) {
-                    broken += "ORPHAN ${expectFile.relativeTo(root).invariantSeparatorsPath}: missing sibling capture file"
+                val captureFile = listOf(File("$base.txt"), File("$base.ansi")).firstOrNull { it.isFile }
+                if (captureFile == null) {
+                    broken += "ORPHAN $expectRel: missing sibling capture file"
+                    continue
                 }
-            }
 
-            for (txtFile in allFiles.filter { it.name.endsWith(".txt") }) {
-                val rel = txtFile.relativeTo(root).invariantSeparatorsPath
-                val expectFile = File(txtFile.path.removeSuffix(".txt") + ".expect")
-                if (!expectFile.isFile) continue
-
+                val rel = captureFile.relativeTo(root).invariantSeparatorsPath
                 val (expect, schemaError) = parseExpect(expectFile)
                 if (schemaError != null || expect == null) {
                     broken += "SCHEMA $rel: $schemaError"
@@ -85,7 +85,7 @@ class ScreenCorpusRegression2212Test {
                 }
 
                 val agent = rel.substringBefore('/')
-                val text = txtFile.readText()
+                val text = captureFile.readText()
                 val blocked = expect["blocked"] == "true"
                 val prompt = detectPrompt(text, blocked, agent)
 
@@ -119,13 +119,23 @@ class ScreenCorpusRegression2212Test {
 
                 matched += rel
             }
-            return CorpusSummary(checked = matched.size, matchedFiles = matched, broken = broken)
+            return CorpusSummary(
+                discovered = expectFiles.size,
+                checked = matched.size,
+                matchedFiles = matched,
+                broken = broken,
+            )
         }
     }
 
     @Test fun everyExpectedScreenParsesToExpectedCardAnd2212CapturesAreCovered() {
         val summary = verifyCorpus(screensRoot())
         assertTrue("corpus failures:\n${summary.broken.joinToString("\n")}", summary.broken.isEmpty())
+        assertEquals(
+            "every discovered .expect file must be verified without silent skips",
+            summary.discovered,
+            summary.checked,
+        )
         assertTrue("expected >= 350 regression fixtures with .expect files, got ${summary.checked}", summary.checked >= 350)
 
         val required2212 = listOf(
@@ -171,12 +181,27 @@ class ScreenCorpusRegression2212Test {
             File(agentDir, "wrong-none.expect").writeText(
                 "card: none\nblocked: true\n",
             )
+            File(agentDir, "ansi-ok.ansi").writeText(
+                "\u001B[1mDo you want to proceed?\u001B[0m\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n",
+            )
+            File(agentDir, "ansi-ok.expect").writeText(
+                "card: options\nblocked: true\noptions: Yes | No\n",
+            )
+            File(agentDir, "ansi-bad.ansi").writeText(
+                "\u001B[1mDo you want to proceed?\u001B[0m\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n",
+            )
+            File(agentDir, "ansi-bad.expect").writeText(
+                "card: options\nblocked: true\noptions: Other | Choice\n",
+            )
 
             val summary = verifyCorpus(tempRoot)
+            assertEquals(6, summary.discovered)
+            assertTrue(summary.matchedFiles.contains("claude/test-v1/ansi-ok.ansi"))
             assertTrue(summary.broken.any { it.startsWith("ORPHAN ") })
             assertTrue(summary.broken.any { it.startsWith("SCHEMA ") })
             assertTrue(summary.broken.any { "mismatch.txt" in it && "options " in it })
             assertTrue(summary.broken.any { "wrong-none.txt" in it && "expected no card" in it })
+            assertTrue(summary.broken.any { "ansi-bad.ansi" in it && "options " in it })
         } finally {
             tempRoot.deleteRecursively()
         }
