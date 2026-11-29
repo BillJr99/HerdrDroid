@@ -3349,7 +3349,8 @@ class AppViewModel internal constructor(
     private var transcriptAnsweredVisit by mutableStateOf(-1L)
 
     /** The chat log reader failed to run [com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES] times this visit (2.2.2). */
-    private var transcriptGaveUp by mutableStateOf(false)
+    internal var transcriptGaveUp by mutableStateOf(false)
+        private set
     private var transcriptWaitReads = 0
     /** A chat log read is running (2.2.2), and the settled screen reads taken while it ran this visit. */
     private var transcriptReadInFlight = false
@@ -3491,13 +3492,15 @@ class AppViewModel internal constructor(
     private fun ck(paneId: String) = "${current?.id}|$paneId"
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
-    private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? by lazy {
+    private val realChatStore: com.billmongan.herdrdroid.transcript.ChatStore? by lazy {
         runCatching {
             com.billmongan.herdrdroid.transcript.ChatStore(java.io.File(getApplication<Application>().noBackupFilesDir, "chats"),
                 { b, ad -> com.billmongan.herdrdroid.store.ChatVault.seal(b, ad) }, { b, ad -> com.billmongan.herdrdroid.store.ChatVault.open(b, ad) },
                 { com.billmongan.herdrdroid.store.ChatVault.isBound(it) })
         }.getOrNull()
     }
+    internal var chatStoreForTest: com.billmongan.herdrdroid.transcript.ChatStore? = null
+    private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? get() = chatStoreForTest ?: realChatStore
     private val persistedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** The panes each server had at the last clean-up of its kept chats. */
     private val keptIds = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
@@ -3506,15 +3509,25 @@ class AppViewModel internal constructor(
     /** Saves of kept chats and questions, one at a time in the order they were asked (1.3.2). */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val saveLane = Dispatchers.IO.limitedParallelism(1)
+    internal var saveLaneForTest: CoroutineDispatcher? = null
+    private val chatSaveDispatcher: CoroutineDispatcher get() = saveLaneForTest ?: saveLane
     /** The newest save asked for, per file: an older one still waiting is dropped (1.3.2, from a code review). */
     private val saveGen = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val saveCounter = java.util.concurrent.atomic.AtomicLong()
+    /** In-memory disk-restore fence kept while a persisted-chat eviction is still queued on [chatSaveDispatcher]. */
+    private val chatDiskEvicting = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun persistChat(serverId: String, paneId: String, chat: CachedChat) {
-        persistedAt["$serverId|$paneId"] = System.currentTimeMillis()
+        val ckKey = "$serverId|$paneId"
+        persistedAt[ckKey] = System.currentTimeMillis()
         val key = "chat|$serverId|$paneId"
         val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
-        viewModelScope.launch(saveLane) { if (saveGen[key] == gen) chatStore?.save(serverId, paneId, chat) }
+        viewModelScope.launch(chatSaveDispatcher) {
+            if (saveGen[key] == gen) {
+                chatStore?.save(serverId, paneId, chat)
+                chatDiskEvicting.compute(ckKey) { _, cur -> if (cur != null && cur < gen) null else cur }
+            }
+        }
     }
 
     // ---- Question history (1.3.0) -----------------------------------------------------------------
@@ -3598,8 +3611,12 @@ class AppViewModel internal constructor(
      */
     private fun cachedChat(paneId: String): CachedChat? {
         val sid = current?.id ?: return null
+        val ckKey = ck(paneId)
         val agent = pane(paneId)?.agent?.lowercase()
-        val c = transcriptCache[ck(paneId)] ?: chatStore?.load(sid, paneId)?.also { transcriptCache[ck(paneId)] = it }
+        val c = transcriptCache[ckKey]
+            ?: if (chatDiskEvicting.containsKey(ckKey)) null
+            else chatStore?.load(sid, paneId)?.takeUnless { chatDiskEvicting.containsKey(ckKey) }
+                ?.also { transcriptCache[ckKey] = it }
         if (c != null && c.agent != null && agent != null && c.agent != agent) {
             forgetChat(sid, paneId)
             return null
@@ -3608,10 +3625,18 @@ class AppViewModel internal constructor(
     }
 
     private fun clearPersistedChat(serverId: String, paneId: String) {
-        persistedAt.remove("$serverId|$paneId")
+        val ckKey = "$serverId|$paneId"
+        persistedAt.remove(ckKey)
         val key = "chat|$serverId|$paneId"
         val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
-        viewModelScope.launch(saveLane) { if (saveGen[key] == gen) chatStore?.remove(serverId, paneId) }
+        chatDiskEvicting[ckKey] = gen
+        viewModelScope.launch(chatSaveDispatcher) {
+            try {
+                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId)
+            } finally {
+                chatDiskEvicting.remove(ckKey, gen)
+            }
+        }
     }
 
     private fun forgetChat(serverId: String, paneId: String) {
@@ -3628,11 +3653,11 @@ class AppViewModel internal constructor(
     private fun stashOpenChat() {
         val old = transcriptPane ?: return
         val sid = current?.id ?: return
-        if (hermesRebindHold.containsKey(ck(old))) return
+        if (hermesRebindHold.containsKey(ck(old)) || hermesResumeWait.containsKey(ck(old))) return
         if (transcriptState != TranscriptMode.ON || transcriptCursor.isEmpty()) return
         val c = openChatNow(old)
         transcriptCache[ck(old)] = c
-        if (!hermesResumeWait.containsKey(ck(old))) persistChat(sid, old, c)
+        persistChat(sid, old, c)
     }
 
     /**
@@ -3660,17 +3685,31 @@ class AppViewModel internal constructor(
         for (p in fresh) {
             val was = before[p.id] ?: continue
             if (was.status == p.status || p.id == transcriptPane || !hasTranscriptReader(p.id)) continue
+            val key = "$sid|${p.id}"
+            if (hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)) continue
             val c = transcriptCache[ck(p.id)] ?: continue
             viewModelScope.launch { catchUp(sid, p, c) }
         }
     }
 
     /** Reads what was added to a kept chat's log since its cursor and folds it in. */
-    private suspend fun catchUp(sid: String, p: Pane, c: CachedChat) {
-        val r = quietly { it.transcript(p, c.cursor, transcriptScript) } ?: return
-        if (!r.ok || current?.id != sid || transcriptPane == p.id) return
+    internal suspend fun catchUp(sid: String, p: Pane, c: CachedChat) {
+        val key = "$sid|${p.id}"
+        settleHermesResume(p.id)
+        if (current?.id != sid || transcriptPane == p.id ||
+            hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)
+        ) return
+        val currentPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: return
+        val reading = paneForLogRead(currentPane)
+        val bound = logBound(currentPane, reading)
+        val r = quietly { it.transcript(reading, c.cursor, transcriptScript) } ?: return
+        settleHermesResume(p.id)
+        if (!r.ok || current?.id != sid || transcriptPane == p.id ||
+            hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key) ||
+            !logBoundCurrent(p.id, bound)
+        ) return
         val next = mergeRead(c, r)
-        transcriptCache["$sid|${p.id}"] = next
+        transcriptCache[key] = next
         persistChat(sid, p.id, next)
     }
 
@@ -3698,16 +3737,30 @@ class AppViewModel internal constructor(
             val sid = current?.id
             val order = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
             for (p in panes.filter { hasTranscriptReader(it.id) }.sortedBy { order.indexOf(it.status) }) {
+                settleHermesResume(p.id)
                 if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
                 // A chat kept from before (this run, or on the phone) is only caught up from its cursor.
-                val kept = transcriptCache[ck(p.id)] ?: withContext(Dispatchers.IO) { chatStore?.load(sid ?: return@withContext null, p.id) }
-                    ?.takeIf { it.agent == null || p.agent == null || it.agent == p.agent.lowercase() }
+                val ckKey = ck(p.id)
+                val kept = transcriptCache[ckKey]
+                    ?: if (chatDiskEvicting.containsKey(ckKey)) null
+                    else withContext(Dispatchers.IO) {
+                        if (chatDiskEvicting.containsKey(ckKey)) null
+                        else chatStore?.load(sid ?: return@withContext null, p.id)
+                    }?.takeIf { !chatDiskEvicting.containsKey(ckKey) && (it.agent == null || p.agent == null || it.agent == p.agent.lowercase()) }
                 if (current?.id != sid) return@launch
+                settleHermesResume(p.id)
+                if (transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
+                val curPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: continue
                 if (kept != null && transcriptCache[ck(p.id)] == null) transcriptCache[ck(p.id)] = kept
+                val reading = paneForLogRead(curPane)
+                val bound = logBound(curPane, reading)
                 // A kept chat with no item times (from before 1.4.3) is read again from the start (1.4.3).
-                val r = quietly { it.transcript(p, kept?.takeIf { k -> k.times.isNotEmpty() || k.items.isEmpty() }?.cursor ?: "", transcriptScript) } ?: continue
+                val r = quietly { it.transcript(reading, kept?.takeIf { k -> k.times.isNotEmpty() || k.items.isEmpty() }?.cursor ?: "", transcriptScript) } ?: continue
                 if (current?.id != sid) return@launch
-                if (!r.ok || transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) || hermesRebindHold.containsKey(ck(p.id))) continue
+                settleHermesResume(p.id)
+                if (!r.ok || transcriptPane == p.id || hermesResumeWait.containsKey(ck(p.id)) ||
+                    hermesRebindHold.containsKey(ck(p.id)) || !logBoundCurrent(p.id, bound)
+                ) continue
                 val base = kept ?: CachedChat(emptyList(), "", false, null, -1L, null, p.agent?.lowercase())
                 val next = mergeRead(if (kept == null) base else kept, if (kept == null) r.copy(reset = true) else r)
                 transcriptCache[ck(p.id)] = next
@@ -3736,12 +3789,18 @@ class AppViewModel internal constructor(
         val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) } } finally { transcriptReadInFlight = false }
         if (r == null) {
             com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: the log reader didn't run (${p.agent}, link $link)")
+            settleHermesResume(paneId)
             // 2.2.2: a reader that keeps failing to run this visit shows the screen view instead (counted
             // in the reader's own answers, not in screen reads, which came in faster than a slow log).
-            if (paneVisit == visit && (screen as? Screen.Agent)?.paneId == paneId && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
+            if (paneVisit == visit && herdr === client && (screen as? Screen.Agent)?.paneId == paneId &&
+                logBoundCurrent(paneId, bound) && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
                 ++transcriptWaitReads >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
                 transcriptGaveUp = true
                 com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: the log reader failed $transcriptWaitReads times; showing the screen view")
+                if (transcriptItems.isEmpty() && hermesRebindHold.containsKey(ck(paneId))) {
+                    transcriptState = TranscriptMode.OFF
+                    releaseHermesRebind(paneId, bound)
+                }
             }
             return false
         }
@@ -3874,11 +3933,12 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.diag.DiagLog.log("chat", "$paneId: first log refresh in ${android.os.SystemClock.elapsedRealtime() - paneOpenedAt} ms")
         }
         // Keep the open chat current in memory, and on the phone every few seconds while it changes.
-        if (r.reset || r.items.isNotEmpty()) current?.id?.let { sid ->
+        if ((r.reset || r.items.isNotEmpty()) &&
+            !hermesResumeWait.containsKey(ck(paneId)) && !hermesRebindHold.containsKey(ck(paneId))
+        ) current?.id?.let { sid ->
             val c = openChatNow(paneId)
             transcriptCache[ck(paneId)] = c
-            if (!hermesResumeWait.containsKey(ck(paneId)) && !hermesRebindHold.containsKey(ck(paneId)) &&
-                System.currentTimeMillis() - (persistedAt["$sid|$paneId"] ?: 0L) > 4_000L) {
+            if (System.currentTimeMillis() - (persistedAt["$sid|$paneId"] ?: 0L) > 4_000L) {
                 persistChat(sid, paneId, c)
             }
         }
@@ -9713,6 +9773,10 @@ class AppViewModel internal constructor(
         transcriptTitle = null
         transcriptStart = -1L
         transcriptFile = null
+        transcriptAnsweredVisit = -1L
+        transcriptWaitReads = 0
+        transcriptSlowReads = 0
+        transcriptGaveUp = false
         transcriptState = if (hasTranscriptReader(paneId)) TranscriptMode.UNKNOWN else TranscriptMode.OFF
     }
 
