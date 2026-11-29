@@ -58,6 +58,8 @@ class HermesPromptObserverHandshake2212Test {
                             val request = Request.Builder().url(server.url("/").toString().replaceFirst("http", "ws")).build()
                             gateway.connectSocket(request, Forward(server.port) {})
                             if (readPrompts) {
+                                gateway.respond("fixture-answer", JSONObject().put("decision", "once"))
+                                gateway.decline("fixture-decline", "approval")
                                 val summary = checkNotNull(HermesGatewayPromptObserver(gateway).read())
                                 assertEquals("fixture-prompt", summary.prompts.single().promptId)
                             } else gateway.request("session.active_list")
@@ -82,7 +84,9 @@ class HermesPromptObserverHandshake2212Test {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val request = JSONObject(text)
             val method = request.optString("method")
+            // A reply/error from the viewer has an ID but no method. Count it too.
             methods.add(method)
+            if (method.isEmpty()) return
             val result = when (method) {
                 "client.capabilities" -> {
                     assertTrue(request.getJSONObject("params").getBoolean("server_requests"))
