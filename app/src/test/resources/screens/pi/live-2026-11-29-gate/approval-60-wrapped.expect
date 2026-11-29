@@ -1,0 +1,4 @@
+card: options
+blocked: false
+options: Yes | No
+source: derived from pi 1.6.0 ExtensionSelectorComponent and the gate extension's own strings; demo content
