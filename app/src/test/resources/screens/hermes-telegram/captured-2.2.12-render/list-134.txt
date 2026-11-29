@@ -1,0 +1,5 @@
+Hermes Telegram. /help for commands.
+connected
+ 1. [telegram] 11-14 22:15  Lab phone chat about deploys  - pushing now
+ 2. [telegram] 11-14 22:13  Second lab chat  - ok
+>

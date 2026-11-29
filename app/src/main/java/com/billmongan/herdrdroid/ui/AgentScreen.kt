@@ -308,9 +308,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     } == true
     val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
         commandScreen != null || menu && backgroundAvailable || paneId in vm.backgroundingPanes
-    LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable) {
+    val terminalChat = screenView && !fullTerminal
+    LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
         if (terminalControls) while (screenReadable && canReadScreen()) {
-            vm.readTerminalPane(paneId)
+            vm.readTerminalPane(paneId, chatView = terminalChat)
             kotlinx.coroutines.delay(if (vm.pane(paneId)?.status == Status.NEEDS_YOU) 750 else 1_500)
         }
     }
@@ -431,7 +432,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
     }
-    val scrollingScreenText = if (screenView) terminalFrame?.text.orEmpty() else screenText
+    val scrollingScreenText = if (screenView) {
+        (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text).orEmpty()
+    } else screenText
     LaunchedEffect(scrollingScreenText, structured, termFollow) {
         if (!structured && termFollow && !scroll.isScrollInProgress) scroll.scrollTo(scroll.maxValue)
     }
@@ -1002,6 +1005,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val chatAgent = canonicalAgent(pane?.agent.orEmpty())
                     val antigravity = chatAgent == "agy"
                     val grok = chatAgent == "grok"
+                    val telegram = terminalFrame?.live?.let(com.billmongan.herdrdroid.herdr.HermesTelegramScreen::identified) == true
                     // The pane's history (1.4.3, Bill): each earlier screen, then the question asked under
                     // it, oldest first, so anything newer is below a question; the live screen comes last.
                     com.billmongan.herdrdroid.transcript.QuestionLog.screenHistory(
@@ -1012,7 +1016,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 Text("Earlier screen", color = Palette.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 ChatTimestamp(entry.at)
                                 ChatView(entry.text, null, liveSize, vm.readingFont, antigravity = antigravity, grok = grok, agent = chatAgent,
-                                    times = vm.screenTimesFor(paneId), hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
+                                    hermesTelegramPane = telegram, times = vm.screenTimesFor(paneId), hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                             }
                             is com.billmongan.herdrdroid.transcript.QuestionItem -> QuestionView(entry, liveSize)
                         }
@@ -1022,9 +1026,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }?.second
                     // Under a saved history, only the part of the screen not already shown above (1.4.3, from review).
                     // The same questions the history shows (from review): an open one's screen stays live.
-                    ChatView(com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text,
-                        vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN }), pending, liveSize, vm.readingFont,
-                        pendingAt = vm.lastSentAt, antigravity = antigravity, grok = grok, agent = chatAgent,
+                    val history = vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN }
+                    val visibleTail = com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text, history)
+                    // Saved card snapshots are physical rows. If they overlap the raw frame but
+                    // cannot be matched against logical rows, keep the correctly cut raw tail.
+                    val displayTail = terminalFrame?.unwrappedChatText?.let { logical ->
+                        com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(logical, history)
+                            .takeIf { it != logical || visibleTail == text }
+                    } ?: visibleTail
+                    ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
+                        antigravity = antigravity, grok = grok, agent = chatAgent, hermesTelegramPane = telegram,
                         times = vm.screenTimesFor(paneId), onSeen = { vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
@@ -2140,8 +2151,11 @@ internal fun ChatView(
     onSeen: ((List<com.billmongan.herdrdroid.herdr.ScreenTimes.Msg>) -> Unit)? = null,
     hostOffsetMs: Long = 0L,
     hostTz: Int? = null,
+    hermesTelegramPane: Boolean = false,
 ) {
-    val segs = remember(text, antigravity, grok, agent) { Reflow.parse(text, antigravity, grok, agent) }
+    val segs = remember(text, antigravity, grok, agent, hermesTelegramPane) {
+        Reflow.parse(text, antigravity, grok, agent, hermesTelegramPane)
+    }
     // Each message's time (2.1.4): Grok's own from its screen, else when the app first saw it.
     val msgs = remember(segs, text, grok) {
         com.billmongan.herdrdroid.herdr.ScreenTimes.messages(segs, if (grok) com.billmongan.herdrdroid.herdr.GrokClock.stamps(text) else emptyList())
