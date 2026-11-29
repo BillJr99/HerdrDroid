@@ -70,7 +70,10 @@ internal interface HermesGatewayPort {
  * so the connection arrives from 127.0.0.1 exactly as a local client's would; nothing on the
  * computer is changed or exposed. The ticket is kept only in memory for the one connection.
  */
-class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
+class HermesGateway(
+    private val ssh: HerdrSsh,
+    private val receiveServerRequests: Boolean = true,
+) : HermesGatewayPort {
     private val http = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -160,7 +163,7 @@ class HermesGateway(private val ssh: HerdrSsh) : HermesGatewayPort {
             close()
             throw HermesError("Hermes's gateway didn't answer: ${e.message}")
         }
-        request("client.capabilities", JSONObject().put("server_requests", true))
+        if (receiveServerRequests) request("client.capabilities", JSONObject().put("server_requests", true))
     }
 
     private fun shut(socket: WebSocket, why: String) {

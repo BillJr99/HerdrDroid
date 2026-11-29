@@ -6,9 +6,9 @@ import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
 /*
  * 2.2.12: Hermes messaging prompts (Telegram approvals and clarify questions) outside the Hermes chat.
@@ -79,49 +79,76 @@ internal fun mergeHermesPromptCards(
 /** The prompts that need an alert now ([added]) and those whose alert should go ([gone]). */
 internal data class HermesPromptAlerts(val added: List<HermesPromptCard>, val gone: List<String>)
 
-internal fun hermesPromptAlerts(alerted: Set<String>, cards: List<HermesPromptCard>): HermesPromptAlerts {
+internal fun hermesPromptAlerts(
+    alerted: Set<String>, cards: List<HermesPromptCard>, eligible: (HermesPromptCard) -> Boolean = { true },
+): HermesPromptAlerts {
     val ids = cards.mapTo(hashSetOf()) { it.id }
-    return HermesPromptAlerts(cards.filter { it.id !in alerted }, alerted.filter { it !in ids })
+    return HermesPromptAlerts(cards.filter { it.id !in alerted && eligible(it) }, alerted.filter { it !in ids })
+}
+
+/** Only the opaque key crosses Android's notification intent boundary. */
+internal class HermesPromptOpenTokens(
+    private val mint: () -> String = { UUID.randomUUID().toString() },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    internal data class Target(val serverId: String, val key: GatewayPromptKey, val session: HermesSession)
+    private data class Issued(val target: Target, val at: Long)
+    private val issued = linkedMapOf<String, Issued>()
+
+    fun issue(card: HermesPromptCard): String {
+        val now = clock()
+        issued.values.removeAll { now - it.at >= MAX_AGE_MS }
+        if (issued.size >= MAX_OPEN_TOKENS) issued.remove(issued.keys.first())
+        return mint().also { issued[it] = Issued(Target(card.serverId, card.key, card.session), now) }
+    }
+
+    fun forget(key: String) { issued.remove(key) }
+
+    fun recognized(key: String): Boolean = issued[key]?.let(::current) == true
+
+    fun take(key: String): Target? = issued.remove(key)?.takeIf(::current)?.target
+
+    private fun current(open: Issued): Boolean = (clock() - open.at) in 0L until MAX_AGE_MS
+
+    private companion object {
+        const val MAX_AGE_MS = 24 * 60 * 60 * 1_000L
+        const val MAX_OPEN_TOKENS = 256
+    }
 }
 
 /**
- * The read-only summary feed on a gateway socket of its own, so a failed read that closes its
- * observer never closes the chat's connection. Any request the gateway sends this socket is declined.
+ * The snapshot observer owns a socket with viewer requests disabled. It deliberately has no
+ * frame consumer: it cannot mistake an incoming approval, clarification or secret request for
+ * an operator's decision.
  */
-internal class HermesQuestionWatch(private val gateway: HermesGatewayPort, private val scope: CoroutineScope) {
-    private var listening: Job? = null
-    private var listenedTo: Any? = null
-
-    /** Every waiting messaging prompt except those in [skip]; null when the gateway can't be read now. */
-    suspend fun read(skip: Set<String>): List<GatewayPrompt>? = try {
-        if (!gateway.open) gateway.connect()
-        listen()
+internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
+    private val lane = Mutex()
+    private var closed = false
+    suspend fun read(skip: Set<String>): List<GatewayPrompt>? = observe {
         listGatewayQuestions(gateway, skip)
-    } catch (c: CancellationException) {
-        throw c
-    } catch (_: Exception) {
-        gateway.close()
-        null
     }
 
-    private fun listen() {
-        val connection = gateway.connectionIdentity ?: return
-        if (listenedTo === connection && listening?.isActive == true) return
-        listening?.cancel()
-        listenedTo = connection
-        listening = scope.launch {
-            gateway.frames.collect { f ->
-                if (!gateway.acceptsFrame(f)) return@collect
-                val method = f.optString("method")
-                if (method.isNotBlank() && method != "event" && method != "_closed" && f.has("id")) gateway.decline(f.get("id"), method)
-            }
+    suspend fun contains(session: HermesSession, key: GatewayPromptKey): Boolean =
+        observe { readGatewayQuestions(gateway, session).any { it.key == key } } == true
+
+    private suspend fun <T> observe(read: suspend () -> T): T? = lane.withLock {
+        if (closed) return@withLock null
+        try {
+            if (!gateway.open) gateway.connect()
+            if (!closed) read() else null
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            gateway.close()
+            null
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            gateway.close()
+            null
         }
     }
 
     fun close() {
-        listening?.cancel()
-        listening = null
-        listenedTo = null
+        closed = true
         gateway.close()
     }
 }
