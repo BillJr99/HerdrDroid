@@ -233,7 +233,7 @@ class HermesExactReply2212Test {
         }
     }
 
-    @Test fun attachedGatewayViewerReturnsMethodErrorsWithoutResolvingRequests() = runBlocking {
+    @Test fun attachedGatewayViewerIgnoresInboundServerRequests() = runBlocking {
         val gateway = FakeGateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
@@ -243,8 +243,8 @@ class HermesExactReply2212Test {
             assertNotNull(chat.replyTarget)
             val request = JSONObject().put("method", "approval").put("id", "example-request")
             gateway.frames.emit(request)
-            withTimeout(2_000) { while (gateway.declines.isEmpty()) yield() }
-            assertEquals(listOf("example-request" to "approval"), gateway.declines)
+            yield()
+            assertTrue(gateway.declines.isEmpty())
             assertTrue(chat.asks.isEmpty())
             assertTrue(gateway.requests.none { it.first in setOf("approval.respond", "clarify.respond") })
         } finally {

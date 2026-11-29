@@ -13,9 +13,13 @@ internal data class GatewayPrompt(val key: GatewayPromptKey, val session: Hermes
     val sourceLabel get() = hermesSessionSourceLabel(session.source)
 }
 
-internal suspend fun listGatewayQuestions(gateway: HermesGatewayPort, skip: Set<String> = emptySet()): List<GatewayPrompt> {
+internal suspend fun listGatewayQuestions(
+    gateway: HermesGatewayPort,
+    skip: Set<String> = emptySet(),
+    active: JSONObject? = null,
+): List<GatewayPrompt> {
     val connection = gateway.connectionIdentity ?: return emptyList()
-    val rows = gateway.request("session.active_list", timeoutMs = 5_000).optJSONArray("sessions")
+    val rows = (active ?: gateway.request("session.active_list", timeoutMs = 5_000)).optJSONArray("sessions")
         ?: return emptyList()
     val prompts = mutableListOf<GatewayPrompt>()
     for (i in 0 until rows.length()) {

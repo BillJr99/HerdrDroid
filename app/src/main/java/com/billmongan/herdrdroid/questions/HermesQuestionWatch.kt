@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import com.billmongan.herdrdroid.hermes.HermesGatewayPort
+import com.billmongan.herdrdroid.hermes.HermesLiveState
 import com.billmongan.herdrdroid.hermes.HermesNativePrompt
 import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
@@ -123,9 +124,15 @@ internal class HermesPromptOpenTokens(
  */
 internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
     private val lane = Mutex()
-    private var closed = false
-    suspend fun read(skip: Set<String>): List<GatewayPrompt>? = observe {
-        listGatewayQuestions(gateway, skip)
+    @Volatile private var closed = false
+
+    data class Snapshot(val states: List<HermesLiveState>, val prompts: List<GatewayPrompt>)
+
+    suspend fun read(skip: Set<String>): List<GatewayPrompt>? = readState(skip)?.prompts
+
+    suspend fun readState(skip: Set<String>): Snapshot? = observe {
+        val active = gateway.request("session.active_list", timeoutMs = 5_000)
+        Snapshot(HermesLiveState.fromResult(active), listGatewayQuestions(gateway, skip, active))
     }
 
     suspend fun contains(session: HermesSession, key: GatewayPromptKey): Boolean =

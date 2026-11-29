@@ -233,7 +233,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (isHermes && hermesOpen != null) {
             vm.pendingHermesOpen = null
             hermesLive = true
-            vm.hermesChat()?.let { if (it.externalSession?.id != hermesOpen.id) it.open(hermesOpen) }
+            vm.hermesChat(externalFirst = true)?.let { if (it.externalSession?.id != hermesOpen.id) it.open(hermesOpen) }
         }
     }
     LaunchedEffect(hermesMenu, hermesChat) {

@@ -204,11 +204,33 @@ enum class HermesPhase { CONNECTING, PICKER, CHAT, OFFLINE }
  * clarifying questions as buttons, Stop and Steer. State is Compose state, read by the screen.
  */
 class HermesChat internal constructor(
-    private val gw: HermesGatewayPort,
+    private var gw: HermesGatewayPort,
     private val scope: CoroutineScope,
     private val pollDelayMs: Long = 5_000L,
+    private val gatewayFactory: ((Boolean) -> HermesGatewayPort)? = null,
+    private var passive: Boolean = false,
 ) {
-    constructor(ssh: HerdrSsh, scope: CoroutineScope) : this(HermesGateway(ssh), scope)
+    constructor(ssh: HerdrSsh, scope: CoroutineScope, externalFirst: Boolean = false) : this(
+        if (externalFirst) HermesGateway.observer(ssh) else HermesGateway(ssh), scope,
+        gatewayFactory = { external -> if (external) HermesGateway.observer(ssh) else HermesGateway(ssh) },
+        passive = externalFirst,
+    )
+
+    private var connectJob: Job? = null
+    private var pendingCreate = false
+
+    private fun selectGateway(external: Boolean): Boolean {
+        if (passive == external) return false
+        passive = external
+        val replacement = gatewayFactory?.invoke(external) ?: return false
+        connectJob?.cancel()
+        listen?.cancel()
+        stopSessionListRefresh()
+        clearNativePromptCapability()
+        gw.close()
+        gw = replacement
+        return true
+    }
 
     var phase by mutableStateOf(HermesPhase.CONNECTING)
         private set
@@ -335,15 +357,14 @@ class HermesChat internal constructor(
     internal val currentSubmission: HermesSubmission? get() =
         (external?.id ?: sessionId)?.let(submissions::get)
 
-    fun start() {
-        scope.launch { connectAndList() }
-    }
+    fun start() = reconnect()
 
-    private suspend fun connectAndList() {
+    private suspend fun connectAndList(client: HermesGatewayPort) {
         phase = HermesPhase.CONNECTING
         problem = null
         try {
-            gw.connect()
+            client.connect()
+            if (client !== gw) return
             ownExternalAdmissions.clear()
             if (sessionListConnection !== gw.connectionIdentity) {
                 stopSessionListRefresh()
@@ -351,7 +372,8 @@ class HermesChat internal constructor(
             }
             listenToFrames()
             probeNativePromptCapability()
-            loadCommands()
+            if (!passive) loadCommands(client)
+            if (client !== gw) return
             val stillExternal = external
             when {
                 pendingPicker -> {
@@ -364,7 +386,8 @@ class HermesChat internal constructor(
                     refreshSessions()
                 }
                 stillExternal != null -> openExternal(stillExternal)
-                storedId != null -> resume(storedId!!, title)
+                pendingCreate && !passive -> newChat()
+                storedId != null && !passive -> resume(storedId!!, title)
                 else -> {
                     phase = HermesPhase.PICKER
                     refreshSessions()
@@ -373,6 +396,7 @@ class HermesChat internal constructor(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
+            if (client !== gw) return
             phase = HermesPhase.OFFLINE
             problem = e.message ?: e.javaClass.simpleName
             sessions = emptyList()
@@ -380,7 +404,9 @@ class HermesChat internal constructor(
     }
 
     fun reconnect() {
-        scope.launch { connectAndList() }
+        if (connectJob?.isActive == true) return
+        val client = gw
+        connectJob = scope.launch { connectAndList(client) }
     }
 
     private fun probeNativePromptCapability() {
@@ -415,16 +441,18 @@ class HermesChat internal constructor(
 
     private fun listenToFrames() {
         listen?.cancel()
+        val client = gw
         listen = scope.launch {
-            gw.frames.collect { frame ->
-                if (gw.acceptsFrame(frame)) runCatching { onFrame(frame) }
+            client.frames.collect { frame ->
+                if (client === gw && client.acceptsFrame(frame)) runCatching { onFrame(frame) }
             }
         }
     }
 
-    private suspend fun loadCommands() {
+    private suspend fun loadCommands(client: HermesGatewayPort) {
         runCatching {
-            val r = gw.request("commands.catalog")
+            val r = client.request("commands.catalog")
+            if (client !== gw) return
             val pairs = r.optJSONArray("pairs") ?: JSONArray()
             commands = (0 until pairs.length()).mapNotNull { i ->
                 pairs.optJSONArray(i)?.let { p -> SlashCommand(p.optString(0), p.optString(1)) }
@@ -487,13 +515,8 @@ class HermesChat internal constructor(
      * Every live Hermes conversation's state ("working", "waiting", "idle", ...), from the gateway's
      * session.active_list. Null when the gateway can't be asked.
      */
-    internal suspend fun liveStates(): List<HermesLiveState>? = runCatching {
-        if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) return null
-        val r = gw.request("session.active_list", JSONObject(), timeoutMs = 15_000)
-        HermesLiveState.fromResult(r)
-    }.getOrNull()
-
     fun showPicker() {
+        pendingCreate = false
         leaveExternal()
         if (phase == HermesPhase.CONNECTING || phase == HermesPhase.OFFLINE) {
             pendingPicker = true
@@ -506,15 +529,21 @@ class HermesChat internal constructor(
 
     fun open(s: HermesSession) {
         pendingPicker = false
+        pendingCreate = false
         if (s.readOnly()) openExternal(s)
         else {
             leaveExternal()
-            scope.launch { resume(s.id, s.title) }
+            if (selectGateway(false) || !gw.open) {
+                storedId = s.id
+                title = s.title
+                reconnect()
+            } else scope.launch { resume(s.id, s.title) }
         }
     }
 
     private fun openExternal(session: HermesSession) {
         leaveExternal()
+        val switched = selectGateway(true)
         external = session
         sessionId = null
         cliConnection = null
@@ -525,9 +554,6 @@ class HermesChat internal constructor(
         running = false
         liveText = null
         liveThink = null
-        asks.forEach { a ->
-            gw.decline(a.id, if (a is Ask.Approval) "approval" else "clarify")
-        }
         asks = emptyList()
         problem = null
         externalStale = false
@@ -535,6 +561,7 @@ class HermesChat internal constructor(
         if (!gw.open) {
             phase = HermesPhase.OFFLINE
             problem = "Reconnect to read this conversation."
+            if (switched) reconnect()
             return
         }
         phase = HermesPhase.CHAT
@@ -966,6 +993,13 @@ class HermesChat internal constructor(
     fun newChat() {
         pendingPicker = false
         leaveExternal()
+        pendingCreate = false
+        if (selectGateway(false) || !gw.open) {
+            pendingCreate = true
+            storedId = null
+            reconnect()
+            return
+        }
         val selected = selection
         val connection = gw.connectionIdentity ?: return
         scope.launch {
@@ -1134,6 +1168,8 @@ class HermesChat internal constructor(
     }
 
     fun close() {
+        connectJob?.cancel()
+        pendingCreate = false
         stopSessionListRefresh()
         clearNativePromptCapability()
         pendingPicker = false
@@ -1163,11 +1199,9 @@ class HermesChat internal constructor(
         }
         if (external != null) {
             if (method == "event") f.optJSONObject("params")?.let(::onNativePromptFrame)
-            // The socket advertised server requests. A viewer that cannot handle one must
-            // return a method error; routing it to local ask controls could answer the wrong turn.
-            if (method.isNotBlank() && method != "event" && f.has("id")) gw.decline(f.get("id"), method)
             return
         }
+        if (passive) return
         if (method != "event" && f.has("id")) {
             onQuestion(f.get("id"), method, f.optJSONObject("params") ?: JSONObject())
             return
@@ -1275,10 +1309,7 @@ class HermesChat internal constructor(
     }
 
     private fun onQuestion(id: Any, method: String, params: JSONObject) {
-        if (external != null) {
-            gw.decline(id, method)
-            return
-        }
+        if (external != null || passive) return
         when (method) {
             "approval" -> {
                 val ch = params.optJSONArray("choices")
