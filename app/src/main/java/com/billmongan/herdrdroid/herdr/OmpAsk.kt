@@ -80,6 +80,12 @@ object OmpAsk {
     private fun clean(s: String) = s.replace(Regex("""\s{2,}"""), " ").trim()
 
     /**
+     * 2.2.12: the Other row with its field empty: its placeholder shows ("Other: type your own", drawn
+     * "Other:  type your own" with the field's cursor while focused). Text typed there goes in whole.
+     */
+    fun isEmptyOther(label: String): Boolean = clean(label).equals("Other: type your own", ignoreCase = true)
+
+    /**
      * The rows Oh My Pi and pi draw under a live dialog, by their exact shapes (Grok's review):
      * the dialog's own "⎋ <what it asks>" row; Oh My Pi's status row (a glyph, then " > " segments
      * with the "📁 <folder>" one, then the "▶───" gauge to the row's end); its "╰─" editor corner;
@@ -393,5 +399,69 @@ object OmpAsk {
         return Prompt(heading, choices, selected = (current.cursor!! + 1).toString(),
             parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, heading)) + d.lead.map { QBlock(QKind.TEXT, it) } +
                 others.map { QBlock(QKind.TEXT, it) } + d.notes.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
+    }
+
+    // ---- 2.2.12 (Bill: omp's form Ask showed as an odd card labelled "Ask"): a form with one text field.
+
+    /**
+     * Oh My Pi 19.1.1's html-form Ask with one single-line text field, as dialog.ts draws it: a title,
+     * the field's name ("❯ message" while it has the focus), its value on the row under it ("  │ …"),
+     * then Submit. Keys, from dialog.ts and its input: the field takes typed characters at its cursor,
+     * which starts at the beginning of the value (so typing goes in front of it); Ctrl+E then Ctrl+U
+     * empty it; Enter in the field submits (one field); Up and Down move between the field and Submit;
+     * Esc hands the keys to the composer (it does not cancel), where a typed message and Enter skip the form.
+     */
+    data class FormState(val title: String, val field: String, val value: String,
+        /** The value row is full to the box's edge: the value may go on past it. */
+        val clipped: Boolean)
+
+    const val FORM_SUBMIT = "omp-form:submit"
+    const val FORM_EDIT = "omp-form:edit"
+    const val FORM_SKIP = "omp-form:skip"
+    const val FORM_SUBMIT_LABEL = "Submit as shown"
+    const val FORM_SKIP_LABEL = "Skip (send a reply instead)"
+    fun formEditLabel(field: String) = "Type a new $field"
+
+    private val FORM_FIELD = Regex("""^(❯ |  )([^\s◉○✓].*)$""")
+    private val FORM_VALUE = Regex("""^  │(?: (.*))?$""")
+
+    /** The form on [plain], or null when the screen holds no such form whole and live. */
+    fun form(plain: String): Prompt? {
+        val lines = plain.lines()
+        val top = lines.indexOfLast { HEADER.matches(it) }
+        if (top < 0) return null
+        if (HEADER.matchEntire(lines[top])!!.groupValues[1].isNotEmpty()) return null
+        val bottom = (top + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("╰") } ?: return null
+        if (!onlyStatusRows(lines.drop(bottom + 1))) return null
+        val raw = lines.subList(top + 1, bottom).map { it.trim() }
+        if (raw.any { it.length < 2 || !it.startsWith("│") || !it.endsWith("│") }) return null
+        val rows = raw.map { it.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd() }
+        val inner = raw.map { it.removePrefix("│").removeSuffix("│") }
+        val fieldAt = rows.indexOfFirst { FORM_FIELD.matches(it) && !OPTION.matches(it.trim()) && !SUBMIT_ROW.matches(it.trim()) }
+        if (fieldAt < 0 || fieldAt + 1 >= rows.size) return null
+        val title = rows.take(fieldAt)
+        if (title.any { it.startsWith(" ") || it.isBlank() }) return null
+        val v = FORM_VALUE.matchEntire(rows[fieldAt + 1]) ?: return null
+        val rest = rows.drop(fieldAt + 2)
+        val submitAt = rest.indexOfFirst { SUBMIT_ROW.matches(it.trim()) && (it.startsWith("  ") || it.startsWith("❯ ")) }
+        if (submitAt < 0 || rest.withIndex().any { (i, r) -> i != submitAt && r.isNotBlank() }) return null
+        val f = FORM_FIELD.matchEntire(rows[fieldAt])!!
+        val onField = f.groupValues[1] == "❯ "
+        val onSubmit = rest[submitAt].startsWith("❯ ")
+        if (onField && onSubmit) return null
+        val field = f.groupValues[2].trim()
+        val value = v.groupValues[1].trimEnd()
+        // The value row's own width: fewer than two blank columns before the edge, and it may go on.
+        val clipped = inner[fieldAt + 1].length - inner[fieldAt + 1].trimEnd().length < 2
+        val state = FormState(clean(title.joinToString(" ")), field, value, clipped)
+        val heading = state.title.ifEmpty { "Ask" }
+        val choices = buildList {
+            if (!clipped && (onField || onSubmit)) add(Choice(FORM_SUBMIT_LABEL, FORM_SUBMIT, false))
+            if (onField || onSubmit) add(Choice(formEditLabel(field), FORM_EDIT, false))
+            add(Choice(FORM_SKIP_LABEL, FORM_SKIP, false))
+        }
+        val shownValue = if (value.isEmpty()) "$field: (empty)" else "$field: $value" + if (clipped) " (may go on past the edge; open Terminal to see it all)" else ""
+        return Prompt(heading, choices, selected = if (onField) FORM_EDIT else if (onSubmit) FORM_SUBMIT else null,
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.TEXT, shownValue))), ompForm = state)
     }
 }

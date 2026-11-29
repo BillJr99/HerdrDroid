@@ -376,6 +376,8 @@ class SuccessiveCardAnswerTest {
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "keep it for now") { error("Typed reply sent") }
         drainWithTime { !vm.answerInFlight("p1") }
         assertTrue(sent.toString(), sent.isEmpty())
+        // The card offers no unbound typed answer for it.
+        assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
     }
 
     /** 2.2.12 (Codex's review): Other already holds text: typing would add to it, so nothing is sent. */

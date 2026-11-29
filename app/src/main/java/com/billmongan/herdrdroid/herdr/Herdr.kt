@@ -1782,6 +1782,8 @@ data class Prompt(
     internal val codexHooksReview: Boolean = false,
     /** 2.2.12: Oh My Pi's tool approval box, read whole by [ompToolApproval]: its options go only as keys. */
     internal val ompApproval: Boolean = false,
+    /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
+    internal val ompForm: OmpAsk.FormState? = null,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
@@ -2954,7 +2956,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type something\.?|other\b.*|something else.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|other\b.*|something else.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3098,6 +3100,9 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
+    if (prompt.ompForm != null) return if (choice.keys == OmpAsk.FORM_SUBMIT && choice in prompt.choices &&
+        prompt.selected in setOf(OmpAsk.FORM_EDIT, OmpAsk.FORM_SUBMIT)) listOf("enter") else null
     // 2.2.12: in Oh My Pi's one-question Ask, Enter on an empty "Other" row submits the "◉" choice
     // instead (omp's html-form dialog): that row is only ever answered by typing into it.
     if (prompt.ompAsk?.total == 1 && isTypedAnswerChoice(choice.label)) return null
@@ -4568,6 +4573,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
+    if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.form(plain)?.let { return it }
     // 2.2.8 (Bill: "OMP popped up another question it won't let me answer"): Oh My Pi's tool approval
     // box ("Allow tool: bash", "↑/↓ choose · ⏎ select · … · ⎋ deny · … · type to deny and steer") waits
     // for you whatever herdr reports (it runs the tool, so herdr may call it working, and the spinner
