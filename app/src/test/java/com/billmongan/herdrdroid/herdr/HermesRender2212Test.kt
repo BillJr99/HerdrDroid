@@ -40,7 +40,7 @@ class HermesRender2212Test {
             val segs = chat(name)
             assertTrue(name, "LABCASE render: line one of a long message that the user typed, long enough to wrap at the edge of the pane at " +
                 "least once at sixty columns" in you(segs))
-            assertTrue(name, paras(segs).none { it.text == "columns" || it.text.endsWith(" columns") })
+            assertTrue(name, paras(segs).none { it.text == "columns" || it.text.startsWith("columns") || it.text.startsWith("least once") || it.text.startsWith("typed, long") })
         }
     }
 
@@ -58,11 +58,11 @@ class HermesRender2212Test {
         // From the live 2026-11-28 model-switch turn (neutral text, same rows): reasoning and its title.
         val model = chat("model-switch-134.txt")
         assertTrue(paras(model).single { it.text == "Confirming model switch" }.detail)
-        assertTrue(paras(model).single { it.text == "∴ Thought for 0s" }.detail)
+        assertEquals(listOf(true, true), paras(model).filter { it.text == "∴ Thought for 0s" }.map { it.detail })
         assertTrue(paras(model).single { it.text.startsWith("📚 Skill hermes-agent") }.detail)
         val answer = paras(model).single { it.text.startsWith("To explicitly reselect") }
         assertFalse(answer.detail)
-        assertTrue(answer.text, answer.text.endsWith("from a reply, and I haven't changed your global default."))
+        assertTrue(answer.text, answer.text.endsWith("from a reply, and I haven’t changed your global default."))
         assertEquals(listOf("Switch anyway", "Switch anyway", "Switch anyway"), you(model))
     }
 
