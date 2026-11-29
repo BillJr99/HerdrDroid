@@ -1,0 +1,6 @@
+hermes> The deployment finished. This answer is long on purpose so that the pane has to wrap it at its width more than once, including in the middle of averyveryverylongwordthatkeepsgoing, and it carries **markdown** and a [link](https://example.com/x).
+
+A second paragraph after a blank line.
+user> a multi-line
+message from the phone
+with three lines

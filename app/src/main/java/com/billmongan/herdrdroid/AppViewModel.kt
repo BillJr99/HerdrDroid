@@ -4861,7 +4861,8 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal data class TerminalFrame(val source: CardTarget, val live: Pane, val text: String)
+    internal data class TerminalFrame(val source: CardTarget, val live: Pane, val text: String,
+                                      val unwrappedChatText: String? = null)
     private var paintedTerminal by mutableStateOf<TerminalFrame?>(null)
     internal var terminalReadProblem by mutableStateOf<String?>(null)
         private set
@@ -4877,7 +4878,7 @@ class AppViewModel internal constructor(
         terminalReadProblem = null
     }
 
-    internal suspend fun readTerminalPane(paneId: String) {
+    internal suspend fun readTerminalPane(paneId: String, chatView: Boolean = false) {
         val target = cardTarget(paneId) ?: return
         val attempt = ++terminalReadSequence
         fun isCurrent() = attempt > lastTerminalRead && target.isCurrent(target.client)
@@ -4885,9 +4886,15 @@ class AppViewModel internal constructor(
         val result = quietly { h ->
             if (h !== target.client || !isCurrent()) return@quietly null
             try {
-                h.readTerminalFrame(target.pane, target.connection) { live ->
-                    readPaneScreen(h, live.id, 200, live.scrollOffset, target.connection)
+                val (live, text) = h.readTerminalFrame(target.pane, target.connection) { live ->
+                    val raw = readPaneScreen(h, live.id, 200, live.scrollOffset, target.connection)
+                    val hermesChat = live.agent.equals("hermes", true) ||
+                        com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(live)
+                    val unwrapped = if (chatView && hermesChat && isCurrent())
+                        h.readUnwrappedChat(live.id, 200, target.connection) else null
+                    raw to unwrapped
                 }
+                TerminalFrame(target, live, text.first, text.second)
             } catch (e: HerdrError) {
                 problem = e.message?.take(120)
                 null
@@ -4895,7 +4902,7 @@ class AppViewModel internal constructor(
         }
         if (!isCurrent()) return
         lastTerminalRead = attempt
-        paintedTerminal = result?.let { (live, text) -> TerminalFrame(target, live, text) }
+        paintedTerminal = result
         terminalReadProblem = if (result == null) problem ?: "the terminal could not be verified" else null
         if (terminalAnswerWatch(paneId) != null) readPane(paneId)
     }
