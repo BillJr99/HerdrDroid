@@ -3360,7 +3360,8 @@ internal fun openCodeNeedsYouReason(tail: String): String? {
     val plain = openCodeGettingStartedColumn(stripAnsi(tail))
     if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
     // 2.1.2: OpenCode's own question dialog (the "question" tool) needs you as much as a permission.
-    if (detectOpenCodeQuestion(plain, tail) != null || clippedOpenCodeForm(plain) != null) return "a question dialog is open"
+    if (detectOpenCodeQuestion(plain, tail) != null || clippedOpenCodeForm(plain) != null ||
+        clippedOpenCodeQuestion(plain) != null) return "a question dialog is open"
     return detectOpenCodePermission(tail, plain)?.let { "a permission dialog is open" }
 }
 
@@ -4266,7 +4267,8 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
         ?.destructured ?: return null
     // Keep legacy, glyph-focused confirm fixtures on their existing arrow/Enter path.
     if (tabs.isEmpty() && selection.isNotEmpty() && enter == "confirm") return null
-    fun review(question: String = "OpenCode has a question") = Prompt(question, emptyList(), terminalReview = true, openCodeForm = true)
+    var whole: QuestionParts? = null
+    fun review(question: String = "OpenCode has a question") = Prompt(question, emptyList(), terminalReview = true, openCodeForm = true, parts = whole)
     if (tabs.isNotEmpty()) return openCodeTabbedQuestion(frame, styled, enter) ?: review()
 
     // The renderer has a spacer above the question, between it and the options, and before the
@@ -4278,10 +4280,14 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     val top = (divider - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return review()
     val heading = panel.subList(top + 1, divider)
     if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return review()
-    val question = heading.joinToString(" ") { it.removePrefix("┃  ").trimStart() }
     // 2.3.2 titles its form "Questions" above the question; the question tool always adds the
-    // "Type your own answer" row there, last.
-    val titled = panel.subList(0, top).lastOrNull { it != "┃" }?.removePrefix("┃  ")?.trim() == "Questions"
+    // "Type your own answer" row there, last. 2.2.12 (Bill: "long question cards must show the whole
+    // question"): the title marks where the question starts, so a question of several paragraphs, a
+    // code block or a table is read whole, not only its last paragraph.
+    val title = openCodeQuestionsTitle(panel, top)
+    val titled = title >= 0
+    if (titled) whole = openCodeQuestionParts(panel.subList(title + 2, divider))
+    val question = whole?.heading ?: heading.joinToString(" ") { it.removePrefix("┃  ").trimStart() }
     val terminalOnly = selection.isEmpty() || enter != "submit"
     val choices = mutableListOf<Choice>()
     var custom: String? = null
@@ -4304,8 +4310,157 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     if (terminalOnly) return review(question)
     // The 2.3.2 form always ends in the custom row; one that ends elsewhere has typed text in it.
     if (titled && custom == null) return review(question)
-    return Prompt(question, choices, numberKeys = true, openCodeCustom = custom,
-        openCodeQuestionFrame = (panel.subList(top, panel.size) + rows[footer]).joinToString("\n"))
+    // The send guard is the whole frame from its title: any change to the question is another card.
+    return Prompt(question, choices, numberKeys = true, openCodeCustom = custom, parts = whole,
+        openCodeQuestionFrame = (panel.subList(if (titled) title else top, panel.size) + rows[footer]).joinToString("\n"))
+}
+
+/**
+ * The row of 2.3.2's "Questions" title in [panel] (a spacer under it) above row [before], or -1.
+ * The first such row: the question under it may hold a line that reads "Questions" too.
+ */
+private fun openCodeQuestionsTitle(panel: List<String>, before: Int): Int =
+    (0 until before).firstOrNull { panel[it] == "┃  Questions" && panel.getOrNull(it + 1) == "┃" } ?: -1
+
+/** A markdown table row as OpenCode draws a question's text ("| 60x21 | short |"). */
+private val OPENCODE_TABLE_ROW = Regex("""^\|.*\|$""")
+
+/**
+ * 2.2.12: the question rows of an OpenCode question form (between its title and its options) as the
+ * card shows them: paragraphs joined, a fenced code block and a markdown table row by row.
+ */
+private fun openCodeQuestionParts(rows: List<String>): QuestionParts? {
+    val lines = dialogQuestionLines(rows) { rowBody(it).second }.map {
+        if (!it.fence && OPENCODE_TABLE_ROW.matches(it.text.trim())) it.copy(text = it.text.trim(), fence = true) else it
+    }
+    if (lines.isEmpty()) return null
+    return questionParts(lines).takeIf { it.blocks.isNotEmpty() }
+}
+
+/** 2.2.12: what a card says when OpenCode's dialog runs past the bottom of the terminal. */
+internal const val OPENCODE_BELOW_SCREEN_NOTE =
+    "The rest of this dialog is below the bottom of the terminal. Open Terminal to see all of it."
+
+/** The foreground colour each character of a styled row is drawn in (its SGR parameters), or null for the default. */
+private fun foregrounds(row: String): List<Pair<Char, String?>> {
+    val out = ArrayList<Pair<Char, String?>>(row.length)
+    var fg: String? = null
+    var i = 0
+    while (i < row.length) {
+        val m = if (row[i] == '\u001B') ANSI_SEQ.find(row, i)?.takeIf { it.range.first == i } else null
+        if (m != null) {
+            val seq = m.value
+            if (seq.startsWith("\u001B[") && seq.endsWith("m")) {
+                val ps = seq.substring(2, seq.length - 1).split(';')
+                var k = 0
+                while (k < ps.size) {
+                    when (ps[k].toIntOrNull() ?: 0) {
+                        0, 39 -> fg = null
+                        in 30..37, in 90..97 -> fg = ps[k]
+                        38 -> when (ps.getOrNull(k + 1)) {
+                            "2" -> { fg = ps.subList(k, minOf(ps.size, k + 5)).joinToString(";"); k += 4 }
+                            "5" -> { fg = ps.subList(k, minOf(ps.size, k + 3)).joinToString(";"); k += 2 }
+                        }
+                        48 -> when (ps.getOrNull(k + 1)) { "2" -> k += 4; "5" -> k += 2 }
+                    }
+                    k++
+                }
+            }
+            i = m.range.last + 1
+            continue
+        }
+        out += row[i] to fg
+        i++
+    }
+    return out
+}
+
+/**
+ * 2.2.12 (Bill: "do what you need to do to scroll and read the whole question"): OpenCode 2.3.2's
+ * single-question form when it is taller than the terminal. OpenCode draws it from its top down and
+ * cuts it at the bottom of the screen: no footer, often no options, and nothing of it in scrollback,
+ * and no key scrolls it (the agent lab tried arrows, Page Down, End and the mouse wheel). The card
+ * shows the whole question as far as it is drawn. The options drawn whole are answerable with their
+ * digit (the form takes a digit as the answer whatever has focus, as the lab confirmed with the
+ * footer off-screen), only on a styled read that proves they are the form's options and not a list
+ * in the question: an option's number is grey under the label's colour, or the focused one's number
+ * and label share a colour the question text does not have. Anything else is a terminal review card.
+ * Null unless the bottom of [plain] is such a form ([styled]: the same screen with its styles).
+ */
+private fun clippedOpenCodeQuestion(plain: String, styled: String = plain): Prompt? {
+    val frame = openCodeFrame(plain) ?: return null
+    val rows = frame.rows
+    val footer = frame.footer
+    // The frame runs to the bottom row of the screen: nothing under it, no footer, no status row.
+    if (frame.offset + footer != plain.lines().map(String::trimEnd).dropLastWhile(String::isBlank).lastIndex) return null
+    val bottom = rows[footer].removePrefix("┃  ")
+    if (OPENCODE_QUESTION_FOOTER.containsMatchIn(bottom) || OPENCODE_QUESTION_EDIT_FOOTER.containsMatchIn(bottom)) return null
+    val panel = rows.take(footer + 1).takeLastWhile { it.startsWith("┃") }
+    val title = openCodeQuestionsTitle(panel, panel.size)
+    if (title < 0) return null
+    val body = panel.subList(title + 2, panel.size)
+    if (body.isEmpty() || body.first() == "┃" || openCodeFormTabs(body.first()) != null) return null
+    if (body.any { it != "┃" && !it.startsWith("┃  ") }) return null
+    val panelAt = frame.offset + footer - (panel.size - 1)
+    val divider = body.indexOfLast { it == "┃" }
+    val listed = if (divider >= 0) body.subList(divider + 1, body.size) else emptyList()
+    val optionsShown = listed.firstOrNull()?.removePrefix("┃  ")?.let { OPENCODE_QUESTION_OPTION.matchEntire(it)?.groupValues?.get(1) } == "1"
+    val questionRows = if (optionsShown) body.subList(0, divider) else body
+    val asked = openCodeQuestionParts(questionRows) ?: return null
+    val note = QBlock(QKind.TEXT, OPENCODE_BELOW_SCREEN_NOTE)
+    val frameText = panel.subList(title, panel.size).joinToString("\n")
+    fun review(): Prompt {
+        // A question cut off before its end has no heading of its own yet: its text as far as it goes.
+        val heading = if (optionsShown) asked.heading else null
+        val blocks = if (heading != null) asked.blocks else
+            listOf(QBlock(QKind.HEADING, "OpenCode has a question")) + asked.blocks.map { it.copy(kind = QKind.TEXT) }
+        return Prompt(heading ?: "OpenCode has a question", emptyList(), terminalReview = true, openCodeForm = true,
+            parts = QuestionParts(emptyList(), blocks + note))
+    }
+    if (!optionsShown) return review()
+    // Each option's rows: its label row, then its description rows (indented past the number).
+    val choices = mutableListOf<Choice>()
+    val labelRows = mutableListOf<Int>()
+    for ((i, row) in listed.withIndex()) {
+        if (row.startsWith("┃     ") && choices.isNotEmpty()) continue
+        val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  ")) ?: return review()
+        val (digit, label) = option.destructured
+        if (digit.toInt() != choices.size + 1 || OPENCODE_QUESTION_CHECKBOX.containsMatchIn(label)) return review()
+        // The custom answer row is last; anything drawn under it is its editor.
+        if (label == OPENCODE_CUSTOM) { if (i != listed.lastIndex) return review(); break }
+        if (label.endsWith(" ✓")) return review()
+        choices += Choice(label, digit, false)
+        labelRows += i
+    }
+    // A label on the screen's last row may go on below it.
+    if (labelRows.lastOrNull() == listed.lastIndex) { choices.removeAt(choices.lastIndex); labelRows.removeAt(labelRows.lastIndex) }
+    if (choices.isEmpty()) return review()
+    // The styles prove the rows are the form's options (a plain read cannot).
+    val source = styled.lines()
+    fun colours(row: Int): List<Pair<Char, String?>>? {
+        val chars = foregrounds(source.getOrNull(row) ?: return null)
+        val gutter = chars.indexOfFirst { it.first == '┃' }
+        return if (gutter < 0) null else chars.drop(gutter + 1).dropWhile { it.first == ' ' }
+    }
+    val text = colours(panelAt + title + 2)?.firstOrNull()?.second ?: return review()
+    var focused: String? = null
+    for ((k, at) in labelRows.withIndex()) {
+        val chars = colours(panelAt + title + 2 + divider + 1 + at) ?: return review()
+        val number = chars.take(2).map { it.second }.distinct().singleOrNull() ?: return review()
+        val label = chars.drop(2).filter { !it.first.isWhitespace() }.map { it.second }.distinct().singleOrNull() ?: return review()
+        val grey = styledChars(source[panelAt + title + 2 + divider + 1 + at]).let { s ->
+            val g = s.indexOfFirst { it.ch == '┃' }
+            s.drop(g + 1).dropWhile { it.ch == ' ' }.take(2).all { it.grey && it.colored }
+        }
+        when {
+            grey && label == text -> Unit
+            !grey && number == label && label != text && focused == null -> focused = choices[k].keys
+            else -> return review()
+        }
+    }
+    val parts = QuestionParts(emptyList(), asked.blocks + note)
+    return Prompt(asked.heading ?: "OpenCode has a question", choices, selected = focused, numberKeys = true,
+        parts = parts, openCodeQuestionFrame = frameText)
 }
 
 /**
@@ -4581,6 +4736,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         if (openCodeBackgroundDrawer(agent, plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
         detectOpenCodeQuestion(plain, text)?.let { return it }
         clippedOpenCodeForm(plain)?.let { return it }
+        clippedOpenCodeQuestion(plain, text)?.let { return it }
         detectOpenCodePermission(text, plain)?.let { permission ->
             if (permission.terminalReview && isClippedDialogViewport(plain, agent))
                 return clippedDialogReview(plain, agent) ?: permission
