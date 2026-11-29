@@ -87,4 +87,29 @@ class PaneControlDialogs220Test {
         rule.onNodeWithText("That session is no longer available.").assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, dismissCount) }
     }
+
+    @Test fun checkingASessionDoesNotSayTheAgentIsBusy() {
+        rule.setContent {
+            SessionsDialog(
+                "Hermes", listOf(PastSession("session-a", "/demo/state.db", 1, "First stored session", 0)),
+                null, isCurrent = { false }, canSwitch = true, switchNote = null, herdrOutOfDate = false,
+                idle = false, checking = true, onNew = {}, onPick = {}, onPicker = null,
+                dismissOnPick = false, onDismiss = {},
+            )
+        }
+        rule.onNodeWithText("Checking session…").assertIsDisplayed()
+        rule.onNodeWithText("Hermes is busy. Sessions can be changed once it's idle.").assertDoesNotExist()
+    }
+
+    @Test fun aBusyAgentStillSaysToWait() {
+        rule.setContent {
+            SessionsDialog(
+                "Hermes", listOf(PastSession("session-a", "/demo/state.db", 1, "First stored session", 0)),
+                null, isCurrent = { false }, canSwitch = true, switchNote = null, herdrOutOfDate = false,
+                idle = false, onNew = {}, onPick = {}, onPicker = null, dismissOnPick = false, onDismiss = {},
+            )
+        }
+        rule.onNodeWithText("Hermes is busy. Sessions can be changed once it's idle.").assertIsDisplayed()
+        rule.onNodeWithText("Checking session…").assertDoesNotExist()
+    }
 }

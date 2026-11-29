@@ -177,7 +177,8 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
  * named in the alert's text for the question card that tapping the alert opens.
  */
 internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
-    if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped || prompt.guardedShortcutApproval) return AlertPlan(emptyList(), emptyList())
+    if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
+        prompt.guardedShortcutApproval || prompt.openCodeForm) return AlertPlan(emptyList(), emptyList())
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices)?.first
@@ -199,7 +200,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
             reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null)
         },
     )
-    val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && escChoice == null }
+    val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && !prompt.hermesExpandCommand && escChoice == null }
     // Today's order for a question with no options: Esc, then Reply.
     if (prompt.choices.isEmpty()) return AlertPlan(listOfNotNull(esc) + answers, emptyList())
     if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), emptyList())
@@ -248,7 +249,7 @@ fun notificationAnswerStillFits(now: com.billmongan.herdrdroid.herdr.Prompt?, a:
     if (a.options.isNotEmpty() || a.identity.isNotEmpty()) {
         if (a.options != alertOptionsSig(now.choices) || a.identity != alertIdentity(now)) return false
     }
-    if (a.isKey) return true
+    if (a.isKey) return !now.hermesExpandCommand
     fun norm(s: String) = s.take(200).filterNot { it.isWhitespace() }
     // An empty label is a button from an alert posted before 1.4.2: the question alone decides, as then.
     return now.choices.any { it.keys == a.keys && (a.label.isEmpty() || norm(it.label) == norm(a.label)) }

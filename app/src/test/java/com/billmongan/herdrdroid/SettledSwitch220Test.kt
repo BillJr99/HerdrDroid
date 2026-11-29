@@ -171,10 +171,13 @@ class SettledSwitch220Test {
         val screens = mutableMapOf<String, String>()
 
         /** The chat log's answer for [paneId] arriving: no log for this agent (as a reader says). */
-        fun answerLog(paneId: String) {
-            val m = AppViewModel::class.java.getDeclaredMethod("applyTranscript", String::class.java, com.billmongan.herdrdroid.transcript.TranscriptRead::class.java)
-            m.isAccessible = true
-            m.invoke(vm, paneId, com.billmongan.herdrdroid.transcript.TranscriptRead(false, "no log", "", false, false, null, emptyList()))
+        suspend fun answerLog(paneId: String) {
+            assertFalse(vm.readTranscript(paneId))
+        }
+
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            assertTrue(command.contains("python3"))
+            return ExecResult(1, "", "no log")
         }
 
         fun install() {

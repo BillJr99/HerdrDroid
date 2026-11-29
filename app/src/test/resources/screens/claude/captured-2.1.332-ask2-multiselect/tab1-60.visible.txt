@@ -1,0 +1,45 @@
+
+
+❯ UI test again. Only use AskUserQuestion, once, with 2
+  questions. Question 1 (header Checks) must be
+  multiSelect true with 4 options, each with a 30 word
+  description. Question 2 (header Owner) is single-select
+  with 3 short options. Do nothing else.
+──────────────────────────────────────────────────────────
+←  ☐ Checks  ☐ Owner  ✔ Submit  →
+
+Which checks should run before code is merged into the
+main branch?
+
+❯ 1. [ ] Linting
+         Runs a static analyzer to flag style problems,
+         unused variables, and risky patterns before
+         review. It is quick to set up and keeps
+         formatting consistent, though it cannot judge
+         design choices.
+  2. [ ] Unit tests
+         Runs automated tests for individual functions and
+         modules on every commit. Failures point to a
+         specific location quickly, but writing good tests
+         takes effort, and coverage numbers can give
+         false confidence.
+  3. [ ] Security scan
+         Scans dependencies and source code for known
+         vulnerabilities and leaked secrets. It catches
+         problems that would otherwise reach production,
+         but findings often need triage, and false
+         positives waste time unless severity thresholds
+         are agreed.
+  4. [ ] Manual review only
+         Relies on teammates reading each change before it
+         merges. It costs nothing to set up and spreads
+         knowledge across the team, but attention fades,
+         routine errors slip through, and progress depends
+         on availability.
+  5. [ ] Type something
+     Next
+──────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

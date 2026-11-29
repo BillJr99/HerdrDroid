@@ -1,0 +1,19 @@
+         dashboard after each run
+         Scan. This option is described at length on
+         purpose, so that the description wraps across
+         several rows at narrow widths and the parser has
+         to join the wrapped pieces back into one
+         description without losing words.
+  3. [ ] Also mail a short summary to the release channel
+         when the job fails
+         Mail. This option is described at length on
+         purpose, so that the description wraps across
+         several rows at narrow widths and the parser has
+         to join the wrapped pieces back into one
+         description without losing words.
+  4. [ ] Type something
+     Submit
+──────────────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 24 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

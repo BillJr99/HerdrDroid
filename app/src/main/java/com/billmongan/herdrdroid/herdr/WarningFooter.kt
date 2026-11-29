@@ -12,6 +12,9 @@ internal fun paneWarningCount(agent: String?, viewport: String): Int? {
     return count.takeIf { (it == 1) == (match.groupValues[2] == "warning") }
 }
 
+internal fun codexFooterWarningText(count: Int): String =
+    if (count == 1) "Codex reported 1 warning." else "Codex reported $count warnings."
+
 internal sealed interface PaneWarningResult {
     data class Ready(val warnings: List<String>) : PaneWarningResult
     data class Unavailable(val reason: String) : PaneWarningResult

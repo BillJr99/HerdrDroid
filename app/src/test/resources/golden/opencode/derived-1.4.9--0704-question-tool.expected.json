@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Which database should demo-box use?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "opencode",
+  "options": [
+    "SQLite",
+    "Postgres",
+    "Type your own answer"
+  ],
+  "source": "fixture screens/opencode/derived-1.4.9/0704-question-tool.txt",
+  "multi": false
+}

@@ -1,0 +1,45 @@
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Extras  [0m✔ Submit  →
+
+[0m[2m│ [0m[1m[38;2;255;255;255mBefore I change the release pipeline, I need one [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mdecision from you: which build cache strategy should the[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mnightly job use (it currently takes about 47 minutes, [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mand 31 of those are spent re-downloading dependencies)? [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mOption A keeps the Gradle cache in a named volume called[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mhd_cache_v2, which is fast but can grow past 12 GB. [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mOption B rebuilds from scratch every night, which is [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mslow but always clean. Option C uses a remote cache [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mkeyed by the lockfile hash (see build.gradle.kts, line [0m
+[0m[2m│ [0m[1m[38;2;255;255;255m118: `buildCache { remote<HttpBuildCache>() }`), which [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mneeds a small server. Note: whatever you pick, the [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mweekly full rebuild (Sundays at 03:00) stays as it is. [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mWhich of these should also apply (pick any)?[0m
+
+  [0m[38;2;153;153;153m1. [0m[ ] Also prune cache entries older than thirty days
+         on every Sunday run
+         [0m[38;2;153;153;153mPrune. This option is described at length on [0m
+         [0m[38;2;153;153;153mpurpose, so that the description wraps across [0m
+         [0m[38;2;153;153;153mseveral rows at narrow widths and the parser has [0m
+         [0m[38;2;153;153;153mto join the wrapped pieces back into one [0m
+         [0m[38;2;153;153;153mdescription without losing words.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m2. [0m[38;2;78;186;101m[✔] [0m[38;2;177;185;249mAlso upload the build scan to the internal [0m
+         [0m[38;2;177;185;249mdashboard after each run[0m
+         [0m[38;2;153;153;153mScan. This option is described at length on [0m
+         [0m[38;2;153;153;153mpurpose, so that the description wraps across [0m
+         [0m[38;2;153;153;153mseveral rows at narrow widths and the parser has [0m
+         [0m[38;2;153;153;153mto join the wrapped pieces back into one [0m
+         [0m[38;2;153;153;153mdescription without losing words.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Also mail a short summary to the release channel
+         when the job fails
+         [0m[38;2;153;153;153mMail. This option is described at length on [0m
+         [0m[38;2;153;153;153mpurpose, so that the description wraps across [0m
+         [0m[38;2;153;153;153mseveral rows at narrow widths and the parser has [0m
+         [0m[38;2;153;153;153mto join the wrapped pieces back into one [0m
+         [0m[38;2;153;153;153mdescription without losing words.[0m
+  [0m[38;2;153;153;153m4. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

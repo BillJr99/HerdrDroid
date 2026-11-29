@@ -1,0 +1,19 @@
+ questions - one for fruit and one for drink. Each
+ option needs a description of about 40 words. Let me
+ create this form.
+╭─ Ask · 0 of 2 answered ───────────────────────────────╮
+│ Q1: Which fruit?                                    █ │
+│ ❯ ○ Apple - Crisp, sweet-tart flesh with a          █ │
+│     satisfying crunch; versatile for eating fresh,  █ │
+│     baking into pies, or pressing into cider; stores█ │
+│     well for weeks.                                 │ │
+│   ○ Pear - Buttery, juicy texture with delicate     │ │
+│     floral sweetness; ripens off the tree to melting│ │
+│     tenderness; excellent poached, in salads, or    │ │
+│     simply eaten out of hand.                       │ │
+╰───────────────────────────────────────────────────────╯
+
+
+  ⎋ Two-question preference form          Run ls /var/tmp
+ ❓ 44s > 📁 …rove ▶──────────30%───────────╎──┃────128K─
+╰─

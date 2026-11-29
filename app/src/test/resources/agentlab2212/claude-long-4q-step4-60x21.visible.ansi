@@ -1,0 +1,21 @@
+ [0m[2m│[0m   everything said above about wrapping.
+   [0m[38;2;78;186;101m→ Claude[0m
+ [0m[2m│[0m ● Context sentence 1 explains one more constraint on how
+ [0m[2m│[0m   the notes wrap on a narrow phone screen and in the
+ [0m[2m│[0m   terminal. Context sentence 2 explains one more
+ [0m[2m│[0m   constraint on how the notes wrap on a narrow phone
+ [0m[2m│[0m   screen and in the terminal. Context  Question 3 of four
+ [0m[2m│   [0masks which branch the lab should use first, given
+ [0m[2m│[0m   everything said above about wrapping.
+   [0m[38;2;78;186;101m→ Fix[0m
+ [0m[2m│ [0m● Context sentence 1 explains one more constraint on how
+ [0m[2m│   [0mthe notes wrap on a narrow phone screen and in the
+ [0m[2m│[0m   terminal. Context sentence 2 explains one more
+ [0m[2m│   [0mconstraint on how the notes wrap on a narrow phone
+ [0m[2m│   [0mscreen and in the terminal. Context  Question 4 of four
+ [0m[2m│   [0masks which format the lab should use first, given
+ [0m[2m│[0m   everything said above about wrapping.
+   [0m[38;2;78;186;101m→ JSON[0m
+[0m[38;2;255;193;7m ↑ 19 more lines [0m
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSubmit answers[0m
+  [0m[38;2;153;153;153m2. [0mCancel

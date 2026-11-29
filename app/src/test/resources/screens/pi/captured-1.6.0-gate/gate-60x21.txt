@@ -1,0 +1,17 @@
+ $ sudo -n true
+
+
+──────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: core list 2: rm or
+ sudo)
+ sudo -n true
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+──────────────────────────────────────────────────────────
+~/Projects/sample-dir/outputs/sample-root-dir0/samplewd...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  provider/flagship__

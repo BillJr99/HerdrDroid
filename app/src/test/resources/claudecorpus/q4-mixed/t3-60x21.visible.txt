@@ -1,0 +1,17 @@
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+←  ☐ Theme  ☐ Font  ☐ Pins  ☐ Haptics  ✔ Submit  →
+
+Which panes should be pinned?
+
+❯ 1. [ ] claude
+  2. [ ] codex
+  3. [ ] hermes
+  4. [ ] Type something
+     Next
+──────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

@@ -183,12 +183,12 @@ class ChatStore(
 
     private fun kept(f: File) = f.isFile && (f.name.endsWith(".chat") || f.name.endsWith(".q"))
 
-    @Synchronized fun save(serverId: String, paneId: String, chat: CachedChat) {
+    @Synchronized fun save(serverId: String, paneId: String, chat: CachedChat): Boolean =
         runCatching {
             dir.mkdirs()
             writeKept(file(serverId, paneId), oldFile(serverId, paneId, ".chat"), ChatCodec.encode(chat).toByteArray(Charsets.UTF_8), aad(serverId, paneId, "chat"))
         }.onFailure { DiagLog.log("chat", "a kept chat wasn't saved (${it.javaClass.simpleName}); the previous copy stays") }
-    }
+            .getOrDefault(false)
 
 
     /**
@@ -208,16 +208,16 @@ class ChatStore(
      *  - [old] (the 1.4.0 name) is removed only when it opens and holds the same text, or when its
      *    contents were what the app loaded, or when it is older than the [f] this save replaced.
      */
-    private fun writeKept(f: File, old: File, plain: ByteArray, ad: ByteArray) {
+    private fun writeKept(f: File, old: File, plain: ByteArray, ad: ByteArray): Boolean {
         val existed = f.isFile
         if (existed && f.name !in trusted) {
             DiagLog.log("chat", "a kept file the app hasn't read yet wasn't written over; it is saved once that file has been loaded")
-            return
+            return false
         }
         val before = if (existed) f.lastModified() else 0L
         if (!swapIn(f, plain, ad)) {
             DiagLog.log("chat", "a save didn't read back the same; the kept file stays as it was")
-            return
+            return false
         }
         trusted += f.name
         if (old.isFile) {
@@ -227,6 +227,7 @@ class ChatStore(
             }
         }
         trim(keep = f)
+        return true
     }
 
     /**
@@ -336,9 +337,12 @@ class ChatStore(
         loadPane(serverId, paneId, "q", ".q", qfile(serverId, paneId)) { QuestionLog.decode(it) }
 
     /** Removes the pane's chat. Its question history goes too, unless [questions] is false (the agent's log was only re-read). */
-    @Synchronized fun remove(serverId: String, paneId: String, questions: Boolean = true) {
-        file(serverId, paneId).delete(); oldFile(serverId, paneId, ".chat").delete()
+    @Synchronized fun remove(serverId: String, paneId: String, questions: Boolean = true): Boolean {
+        val chat = file(serverId, paneId)
+        val oldChat = oldFile(serverId, paneId, ".chat")
+        val chatGone = (!chat.exists() || chat.delete()) && (!oldChat.exists() || oldChat.delete())
         if (questions) { qfile(serverId, paneId).delete(); oldFile(serverId, paneId, ".q").delete() }
+        return chatGone
     }
 
     @Synchronized fun removeServer(serverId: String) {
