@@ -2906,7 +2906,7 @@ internal fun composerBoxStart(screen: String, agent: String?): Int? {
 }
 
 /** One character of a styled row and how it is drawn (1.4.6). */
-internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false)
+internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1)
 
 /** A colour that reads as grey: the three channels within 28 of each other, of middle brightness. */
 private fun greyRgb(r: Int, g: Int, b: Int): Boolean =
@@ -2928,6 +2928,8 @@ internal fun styledChars(row: String): List<Styled> {
     var colored = false
     // Reverse video (SGR 7): how Kiro draws its cursor block (2.1.2).
     var reverse = false
+    // The exact 24-bit foreground (r shl 16 or g shl 8 or b), -1 when it is not one (2.2.13).
+    var rgb = -1
     var background = emptyList<Int>()
     var i = 0
     while (i < row.length) {
@@ -2939,20 +2941,20 @@ internal fun styledChars(row: String): List<Styled> {
                 var k = 0
                 while (k < ps.size) {
                     when (val c = ps[k]) {
-                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; background = emptyList() }
+                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; background = emptyList() }
                         2 -> faint = true
                         22 -> faint = false
                         3 -> italic = true
                         23 -> italic = false
                         7 -> reverse = true
                         27 -> reverse = false
-                        39 -> { grey = false; colored = false }
-                        in 30..37 -> { grey = false; colored = true }
-                        90 -> { grey = true; colored = true }
-                        in 91..97 -> { grey = false; colored = true }
+                        39 -> { grey = false; colored = false; rgb = -1 }
+                        in 30..37 -> { grey = false; colored = true; rgb = -1 }
+                        90 -> { grey = true; colored = true; rgb = -1 }
+                        in 91..97 -> { grey = false; colored = true; rgb = -1 }
                         38 -> {
-                            if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; k += 4 }
-                            else if (ps.getOrNull(k + 1) == 5 && k + 2 < ps.size) { grey = grey256(ps[k + 2]); colored = true; k += 2 }
+                            if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; rgb = (ps[k + 2] shl 16) or (ps[k + 3] shl 8) or ps[k + 4]; k += 4 }
+                            else if (ps.getOrNull(k + 1) == 5 && k + 2 < ps.size) { grey = grey256(ps[k + 2]); colored = true; rgb = -1; k += 2 }
                         }
                         in 40..47, in 100..107 -> background = listOf(c)
                         49 -> background = emptyList()
@@ -2968,7 +2970,7 @@ internal fun styledChars(row: String): List<Styled> {
             i = m.range.last + 1
             continue
         }
-        out += Styled(row[i], faint, italic, grey, background, colored, reverse)
+        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb)
         i++
     }
     return out
