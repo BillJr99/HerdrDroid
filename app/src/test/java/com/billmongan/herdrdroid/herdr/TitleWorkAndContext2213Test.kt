@@ -172,6 +172,16 @@ class TitleWorkAndContext2213Test {
         assertEquals(listOf(3), WorkInfo(ocProcs, emptyList(), emptyList()).activeProcs("opencode-hosted").map { it.pid })
     }
 
+    @Test fun failedReadFooterDoesNotOverrideFreshSnapshot() {
+        val snap = parseContextUse(
+            """{"generated_at":${now / 1000L - 5L},"panes":[{"pane":"kiro","pct":45.0,"window":1000000}]}""", now,
+        )
+        val footer = res("screens/kiro/live-2026-11-22-menus/screen.ansi")
+        val kiro = pane("kiro", "kiro")
+        assertEquals(3.0, resolveContext(kiro, snap, contextScreenEvidence(null, footer), now)!!.percent, 0.01)
+        assertEquals(45.0, resolveContext(kiro, snap, contextScreenEvidence("the screen couldn't be read", footer), now)!!.percent, 0.01)
+    }
+
     private fun job(pid: Int, ppid: Int, pgid: Int = 0) = ProcInfo(pid, ppid, 1, "p$pid", "p$pid", 5, 0.0, 0, null, pgid)
 
     @Test fun shellCountCountsIndependentJobsNotRows() {

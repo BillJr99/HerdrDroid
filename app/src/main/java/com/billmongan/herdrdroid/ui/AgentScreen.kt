@@ -728,7 +728,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 runningPill(w, pane?.agent, vm.endedProcs[paneId].orEmpty().size)?.let { RunningPillChip(vm, paneId, it) }
             }
             // 2.2.12/2.2.13: compact context pie (tap for "context NN%" tooltip), hidden while unknown.
-            vm.contextFor(pane, liveScreenText.ifBlank { terminalFrame?.text.orEmpty() })?.let {
+            vm.contextFor(pane, com.billmongan.herdrdroid.herdr.contextScreenEvidence(vm.paneReadProblem, liveScreenText.ifBlank { terminalFrame?.text.orEmpty() }))?.let {
                 ContextPie(it.percent, Modifier.padding(horizontal = 2.dp), it.window, resetKey = paneId)
             }
             // Everything else lives in one menu, so the header stays readable on a phone.

@@ -210,6 +210,14 @@ internal fun resolveContext(
     return if (live != null) live.copy(window = live.window ?: snapshot?.window) else snapshot
 }
 
+/**
+ * The screen text that may supply a footer context reading: only text from a pane read that succeeded.
+ * While the latest read failed, the kept text is stale, and parsing it would stamp an old percentage
+ * with the current time and override a fresh server snapshot.
+ */
+internal fun contextScreenEvidence(readProblem: String?, screen: String): String =
+    if (readProblem == null) screen else ""
+
 /** A reading is shown only while it is recent; an old one reads as unknown. */
 internal fun contextFresh(reading: ContextReading?, now: Long): ContextReading? =
     reading?.takeIf { now - it.at <= CONTEXT_STALE_MILLIS }
