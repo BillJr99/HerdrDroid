@@ -155,9 +155,14 @@ class BackgroundVm228Test {
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(paneOn(remoteTerminal ?: terminal)))
                 if (now != occupant) return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
                 atCheck?.also { atCheck = null }?.invoke()
-                val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}' && """).containsMatchIn(command) }
+                val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: [0-9a-f]{64})? && """).containsMatchIn(command) }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
-                if (!exactViewportMatches() || (" bottom && echo" in command && remoteScroll != 0)) return changed()
+                // 2.2.13: Claude's check carries the running task's identity instead of the exact viewport.
+                val task = Regex("""'p1' 'claude' ([0-9a-f]{64}) && """).find(command)?.groupValues?.get(1)
+                if (task != null) {
+                    val now = com.billmongan.herdrdroid.herdr.claudeRunningTask(frame)
+                    if (now == null || task != com.billmongan.herdrdroid.herdr.sha256Hex(now.toByteArray())) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
+                } else if (!exactViewportMatches() || (" bottom && echo" in command && remoteScroll != 0)) return changed()
                 keys += "ctrl+b"
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()
@@ -463,12 +468,21 @@ class BackgroundVm228Test {
         assertTrue(keys.isEmpty())
     }
 
-    @Test fun backgroundRefusesAReplacementWithTheSameHint() = fixture("claude", fg) {
-        atCheck = { frame = "Old output changed\n" + frame }
+    @Test fun backgroundRefusesADifferentTaskUnderTheSameHint() = fixture("claude", fg) {
+        atCheck = { frame = frame.replace("sleep", "sleeep") }
         vm.backgroundForeground("p1")
         drain()
         assertEquals(1, checks)
         assertEquals(emptyList<String>(), keys)
+    }
+
+    /** 2.2.13: the task's own output and timer change the screen between the read and the key; the task is the same. */
+    @Test fun backgroundStillGoesWhenTheSameTasksOutputScrolled() = fixture("claude", fg) {
+        afterCtrlB = moved
+        atCheck = { frame = "Old output changed\n" + frame }
+        vm.backgroundForeground("p1")
+        drain()
+        assertEquals(listOf("ctrl+b"), keys)
     }
 
     @Test fun clearDoesNotTouchAReplacementDraftAfterTheViewportRead() = fixture("omp", ompDraft()) {
