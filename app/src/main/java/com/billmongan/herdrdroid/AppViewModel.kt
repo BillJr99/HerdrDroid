@@ -4676,8 +4676,15 @@ class AppViewModel internal constructor(
         hermesPoll = viewModelScope.launch {
             while (isActive) {
                 val before = hermesState
-                refreshHermesGatewayPrompts()
-                readHermesPrompts()
+                // 2.2.12 crash fix: one failed round is logged and the loop goes on; nothing leaves this job.
+                try {
+                    refreshHermesGatewayPrompts()
+                    readHermesPrompts()
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
+                }
                 if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
                 val states = hermesLiveStates
                 val next = hermesState
