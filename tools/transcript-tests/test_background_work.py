@@ -38,12 +38,24 @@ class BackgroundWork(unittest.TestCase):
                     patch.object(reader, "proc_table", return_value={}),
                     patch.object(reader, "pane_procs", side_effect=[(working, set()), (idle, set())]),
                 ):
-                    self.assertEqual({"p": 2}, reader.work_counts([("p", agent, "", "")])["busy"])
+                    self.assertEqual({"p": 1}, reader.work_counts([("p", agent, "", "")])["busy"])
                     self.assertEqual({"p": 0}, reader.work_counts([("p", agent, "", "")])["busy"])
                 explicit_agent = proc(9, 3, 3, parent['name'])
                 self.assertEqual([9], [p['pid'] for p in reader.active_shells(idle + [explicit_agent], agent)])
             self.assertEqual([], reader.active_shells([shell, unrelated], ""))
             self.assertEqual([], reader.active_shells([shell, dict(launcher, cmd='bash -c opencode')], "opencode"))
+
+    def test_jobs_count_once_per_top_level_job_and_pipeline(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            one = [proc(6, 4, 5, "sh"), proc(7, 6, 6, "sleep")]
+            self.assertEqual(1, reader.count_jobs(one))
+            pipe = [dict(proc(6, 4, 5, "cat"), pgid=6), dict(proc(7, 4, 5, "grep"), pgid=6),
+                    dict(proc(8, 4, 5, "wc"), pgid=6)]
+            self.assertEqual(1, reader.count_jobs(pipe))
+            two = [proc(6, 4, 5, "sh"), proc(7, 6, 6, "sleep"), proc(9, 4, 5, "sh"), proc(10, 9, 6, "sleep")]
+            self.assertEqual(2, reader.count_jobs(two))
+            self.assertEqual(0, reader.count_jobs([]))
 
     def test_recent_agent_child_counts_but_helpers_and_old_orphans_do_not(self):
         with tempfile.TemporaryDirectory() as home:

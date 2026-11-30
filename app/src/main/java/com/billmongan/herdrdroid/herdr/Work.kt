@@ -9,6 +9,8 @@ data class ProcInfo(
     val ageSec: Long, val cpu: Double, val rssKb: Long,
     /** 2.2.8: for a shell Claude Code started, the command it runs (masked like [cmd]), else null. */
     val shell: String? = null,
+    /** Process group, 0 when unknown. Rows of one pipeline share it. */
+    val pgid: Int = 0,
 )
 
 /** A Claude subagent: its own log [file], a title, and whether it wrote in the last two minutes. */
@@ -55,10 +57,19 @@ data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>
 
     /** The reports can overlap with process observations, so use the largest count. */
     fun shellCount(agent: String?): Int =
-        maxOf(activeProcs(agent).size, runningTasks, reportedBackgroundShells ?: 0)
+        maxOf(jobCount(activeProcs(agent)), runningTasks, reportedBackgroundShells ?: 0)
 
     /** What is still active: running subagents, running background tasks, and active processes. */
     fun activeCount(agent: String?): Int = (subagentCount(agent) ?: activeSubagents) + shellCount(agent)
+}
+
+/**
+ * Independent background jobs among [rows]: one per top-level row. A child of another row belongs to
+ * its parent's job, and a pipeline (rows sharing a process group) counts once.
+ */
+fun jobCount(rows: List<ProcInfo>): Int {
+    val pids = rows.mapTo(HashSet()) { it.pid }
+    return rows.filter { it.ppid !in pids }.mapTo(HashSet()) { if (it.pgid != 0) "g${it.pgid}" else "p${it.pid}" }.size
 }
 
 /** Long-lived helpers an agent starts on demand. Kept in step with HELPER_RE in transcript.py. */
@@ -81,7 +92,7 @@ fun parseWork(json: String): WorkInfo {
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
             ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), it.optString("cmd"),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
-                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") })
+                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }, it.optInt("pgid"))
         },
         subagents = o.list("subagents").map {
             SubagentInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
