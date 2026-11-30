@@ -27,10 +27,8 @@ class ClaudeTitledComposerTest {
 
     @Test fun aPlaceholderInTheTitledBoxIsNoDraft() {
         val text = screen("composer-titled-list-placeholder.ansi")
-        // 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): Claude's own prompt suggestion is faint but is not one of its
-        // known placeholder phrases (its Try "..." examples and queued-message hints), so it reads as a draft.
-        assertEquals("what changed in the last release?", composerDraftOf(text, "claude")?.text)
-        assertEquals("what changed in the last release?", inputLineOf(text, "claude"))
+        assertNull(composerDraftOf(text, "claude"))
+        assertEquals("", inputLineOf(text, "claude"))
     }
 
     @Test fun aTypedDraftInTheTitledBoxIsReadExactlyAndBounded() {

@@ -2809,7 +2809,8 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): 
         if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
-    if (keep < text.length && !isPlaceholderPhrase(agent, text.substring(keep))) return text
+    // Claude's faint suggestion is the exception (Bill, "Claude-only exception"): a trailing faint run is never typed text.
+    if (keep < text.length && agent?.lowercase() != "claude" && !isPlaceholderPhrase(agent, text.substring(keep))) return text
     return text.substring(0, keep).trimEnd()
 }
 
@@ -3079,6 +3080,11 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     val seen = chars.subList(start, start + typed.length).filter { !it.ch.isWhitespace() }
     if (seen.isEmpty()) return false
     if (seen.all { placeholderStyled(agent, it) } && isPlaceholderPhrase(agent, typed)) return true
+    // 2.2.13 (Bill, 2026-11-30, "Claude-only exception"): Claude Code draws its own free-text prompt suggestion faint
+    // (SGR 2), alone on the row of an otherwise empty box; typed text is normal colour and replaces it. So for Claude only,
+    // a row drawn wholly faint is empty. Any normal-colour character on the row, faint text after normal text, or a
+    // multi-row box (judged by the caller, one row only) is a draft; every other agent keeps the phrase rule above.
+    if (agent?.lowercase() == "claude" && seen.all { it.faint }) return true
     if (cursorBeforeHint(chars, leadEnd, start, typed, agent)) return true
     return isStyledHint(agent, typed) && seen.all { it.colored || it.faint || it.italic }
 }
