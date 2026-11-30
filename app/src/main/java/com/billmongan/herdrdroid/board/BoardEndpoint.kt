@@ -25,7 +25,7 @@ internal fun JSONObject.objects(key: String): List<JSONObject> =
 internal fun JSONObject.strings(key: String): List<String> =
     optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
 
-internal val boardStatuses = listOf("backlog", "todo", "doing", "review", "waiting", "waiting-on-bill", "blocked", "done")
+internal val boardStatuses = listOf("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
 
 internal data class BoardCard(val data: JSONObject) {
     val id: String = data.string("id")?.takeIf(String::isNotBlank) ?: error("Board card has no ID.")

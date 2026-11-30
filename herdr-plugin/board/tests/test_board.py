@@ -99,6 +99,19 @@ class BoardTest(unittest.TestCase):
         arguments = dict(by="editor", id="sample", base_rev=base["rev"], text="Still allowed", mutation_id="note-1")
         self.assertEqual(self.call("note", **arguments), self.call("note", **arguments))
 
+    def test_waiting_on_user_is_the_only_user_wait_status(self):
+        self.assertIn("waiting-on-user", MODULE.STATUSES)
+        self.assertNotIn("waiting-on-bill", MODULE.STATUSES)
+        self.create()
+        moved = self.call("move", by="editor", id="sample", status="waiting-on-user")
+        self.assertEqual(moved["card"]["status"], "waiting-on-user")
+        self.assertEqual(self.call("info")["counts"]["waiting-on-user"], 1)
+        listed = self.call("list", status=["waiting-on-user"])["cards"]
+        self.assertEqual([card["id"] for card in listed], ["sample"])
+        self.call("move", ok=False, by="editor", id="sample", status="waiting-on-bill")
+        self.call("list", ok=False, status=["waiting-on-bill"])
+        self.call("create", ok=False, by="editor", card={"id": "old", "title": "Old", "status": "waiting-on-bill"})
+
     def test_move_waiting_and_removal_receipt(self):
         base = self.create()
         self.create("dependency")
