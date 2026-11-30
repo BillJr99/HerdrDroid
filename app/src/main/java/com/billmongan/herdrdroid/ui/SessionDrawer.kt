@@ -140,13 +140,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
             item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
             item(key = "server-settings") { DrawerLink("Servers…") { vm.drawerOpen = false; vm.openServers() } }
-            item(key = "settings") {
-                DrawerLink("Settings") {
-                    val back = vm.screen
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Settings(back)
-                }
-            }
+            // 2.2.12 (Bill): Board and Questions above Settings, which is last.
             if (vm.hasBoard) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
@@ -154,6 +148,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 QuestionsDrawerItem(vm.openQuestionCount(), selected = vm.screen == Screen.Questions) {
                     vm.drawerOpen = false
                     vm.screen = Screen.Questions
+                }
+            }
+            item(key = "settings") {
+                DrawerLink("Settings") {
+                    val back = vm.screen
+                    vm.drawerOpen = false
+                    vm.screen = Screen.Settings(back)
                 }
             }
             item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
