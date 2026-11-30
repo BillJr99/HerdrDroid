@@ -828,7 +828,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.7: the chat with the left drawer: the open server's last agent when it is still there, else [Screen.Home]. */
     internal fun mainScreen(): Screen {
-        val last = prefs.lastAgent.split("|", limit = 2)
+        val last = prefs.lastAgent.orEmpty().split("|", limit = 2)
         val cur = current
         return if (cur != null && last.getOrNull(0) == cur.id && panes.any { it.id == last.getOrNull(1) }) Screen.Agent(last[1])
             else Screen.Home
@@ -9419,7 +9419,7 @@ class AppViewModel internal constructor(
     }
 
     private fun homeScreen(): Screen {
-        val last = prefs.lastAgent.split("|", limit = 2)
+        val last = prefs.lastAgent.orEmpty().split("|", limit = 2)
         return if (last.getOrNull(0) == current?.id && panes.any { it.id == last.getOrNull(1) }) Screen.Agent(last[1])
             else if (current != null) Screen.Tabs else Screen.Servers
     }
@@ -9602,9 +9602,7 @@ class AppViewModel internal constructor(
 
     fun autoOpen() {
         if (servers.isEmpty() || current != null || connecting || starting) return
-        val lastAgent = try {
-            prefs.lastAgent
-        } catch (_: ClassCastException) {
+        val lastAgent = prefs.lastAgent ?: run {
             error = "Could not read the last opened agent. Choose a server to continue."
             screen = Screen.Servers
             return
