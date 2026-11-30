@@ -140,7 +140,9 @@ class BoardTest(unittest.TestCase):
         self.assertEqual([(card["id"], card["status"]) for card in listed], [("old", "waiting-on-user")])
         self.assertEqual(self.call("list", status=["waiting-on-user"])["cards"][0]["id"], "old")
         self.assertEqual(self.call("get", id="old")["card"]["status"], "waiting-on-user")
-        self.assertEqual(self.call("changes")["cards"][0]["status"], "waiting-on-user")
+        first = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD~1"], capture_output=True, text=True,
+                               check=True).stdout.strip()
+        self.assertEqual(self.call("changes", since_rev=first)["cards"][0]["status"], "waiting-on-user")
         # Serving the store wrote nothing.
         self.assertEqual(subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True,
                                         text=True, check=True).stdout.strip(), head)
