@@ -1231,86 +1231,96 @@ class AppViewModel internal constructor(
      */
     suspend fun checkServers() = healthLock.withLock {
         val now = System.currentTimeMillis()
-        val jobs = servers.map { s ->
-            viewModelScope.launch {
-                // A server that just failed waits out its back-off; its last light stays.
-                if (s.id != current?.id && backingOff(s.id)) return@launch
-                if (s.fingerprint == null || !canSignInSilently(s)) {
-                    // It can't be signed in to without asking, but whether it answers at all can be
-                    // checked: a plain connection with no sign-in. Red when it doesn't answer.
-                    val answers = reachable(s)
-                    serverHealth = serverHealth + (s.id to when {
-                        !answers -> ServerHealth(Health.DOWN, "Can't reach it", now)
-                        s.fingerprint == null -> ServerHealth(Health.LOCKED, "Reachable · not connected yet", now)
-                        else -> ServerHealth(Health.LOCKED, "Reachable · sign in to see agents", now)
-                    })
-                    return@launch
+        kotlinx.coroutines.coroutineScope {
+            for (server in servers) launch {
+                try {
+                    checkServer(server, now)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    serverHealth = serverHealth + (server.id to ServerHealth(Health.DOWN, "Could not check this server", now))
+                    com.billmongan.herdrdroid.diag.DiagLog.log("check", "server check failed (${e.javaClass.simpleName})")
                 }
-                serverQuotas = serverQuotas + (s.id to prefs.quotas(s.id))
-                // 2.2.8 (Bill: "I'm surprised by how many SSH connections HerdrDroid creates"): a server the
-                // watcher already holds a live connection to is checked on that one, not on a new one.
-                val watched = if (s.id == current?.id) null else fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }
-                if (s.id == current?.id && herdr != null && link != Link.CONNECTED) {
-                    healthFor(s.id)?.let { serverHealth = serverHealth + (s.id to it.copy(at = now)) }
-                    return@launch
-                }
-                val panes: List<Pane>? = if (s.id == current?.id && herdr != null) panes
-                else if (watched != null) runCatching {
-                    com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
-                    val listed = watched.panes()
-                    val connection = watched.connectionIdentity
-                    val sequence = ++modelReadSequence
-                    val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
-                    val footers = runCatching { watched.previews(eligible.map { it.id }) }.getOrDefault(emptyMap())
-                    if (s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection)
-                        eligible.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
-                    withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
-                }.getOrNull()
-                else runCatching {
-                    val ssh = HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, s.smallPacketsMss, s.id,
-                        sessionFallbackMss = sessionMssFor(s.id))
-                    try {
-                        val d = if (s.backend == null) detectBackend(ssh, s.herdrPath) else null
-                        val core = s.backend == "core" || (d != null && d.coreRunning && !d.tuiRunning)
-                        val h = Herdr(ssh, s.herdrPath, if (core) Backend.CORE else Backend.TUI, d?.hcPath)
-                        // Agents whose subagents or background shells still run count as working
-                        // here too, so the server list says "working" before its cards are opened.
-                        val list = withBusy(h.panes(), runCatching { h.workCounts(h.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
-                        // The light goes up now; the usage checks that are due follow in the
-                        // background on this same connection, then it closes.
-                        // Usage that is due there is checked on every background round, not only at
-                        // startup, so every server's cards have current usage ready.
-                        val due = s.id !in startupQuotasDone
-                        if (due) viewModelScope.launch {
-                            try { runCatching { startupQuotas(s, h, list) } } finally { ssh.close() }
-                        }
-                        if (!due) ssh.close()
-                        list
-                    } catch (e: Exception) {
-                        ssh.close()
-                        throw e
-                    }
-                }.onFailure {
-                    // 2.2.7: why the light went red, and with which packets (names and numbers only).
-                    com.billmongan.herdrdroid.diag.DiagLog.log("check", "server=${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(s.id)} result=down " +
-                        "reason=${com.billmongan.herdrdroid.diag.LinkDiag.errorClass(it)} mss=${s.smallPacketsMss ?: sessionMssFor(s.id) ?: "normal"} " +
-                        "net=${com.billmongan.herdrdroid.diag.NetworkWatch.type} session=${if (s.id == current?.id) link.name.lowercase() else "none"}")
-                }.getOrNull()
-                panes?.let { serverPanes = serverPanes + (s.id to it) }
-                if (s.id != current?.id) { if (panes == null) failed(s.id) else succeeded(s.id) }
-                val h = when {
-                    panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
-                    panes.any { it.status == Status.NEEDS_YOU } ->
-                        ServerHealth(Health.NEEDS_YOU, "${panes.count { it.status == Status.NEEDS_YOU }} need you · ${panes.count { it.status == Status.WORKING }} working", now)
-                    else -> {
-                        val w = panes.count { it.status == Status.WORKING }
-                        ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)
-                    }
-                }
-                serverHealth = serverHealth + (s.id to h)
             }
         }
-        jobs.forEach { it.join() }
+    }
+
+    private suspend fun checkServer(s: Server, now: Long) {
+        // A server that just failed waits out its back-off; its last light stays.
+        if (s.id != current?.id && backingOff(s.id)) return
+        if (s.fingerprint == null || !canSignInSilently(s)) {
+            // It can't be signed in to without asking, but whether it answers at all can be
+            // checked: a plain connection with no sign-in. Red when it doesn't answer.
+            val answers = reachable(s)
+            serverHealth = serverHealth + (s.id to when {
+                !answers -> ServerHealth(Health.DOWN, "Can't reach it", now)
+                s.fingerprint == null -> ServerHealth(Health.LOCKED, "Reachable · not connected yet", now)
+                else -> ServerHealth(Health.LOCKED, "Reachable · sign in to see agents", now)
+            })
+            return
+        }
+        serverQuotas = serverQuotas + (s.id to prefs.quotas(s.id))
+        // 2.2.8 (Bill: "I'm surprised by how many SSH connections HerdrDroid creates"): a server the
+        // watcher already holds a live connection to is checked on that one, not on a new one.
+        val watched = if (s.id == current?.id) null else fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }
+        if (s.id == current?.id && herdr != null && link != Link.CONNECTED) {
+            healthFor(s.id)?.let { serverHealth = serverHealth + (s.id to it.copy(at = now)) }
+            return
+        }
+        val panes: List<Pane>? = if (s.id == current?.id && herdr != null) panes
+        else if (watched != null) runCatching {
+            com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
+            val listed = watched.panes()
+            val connection = watched.connectionIdentity
+            val sequence = ++modelReadSequence
+            val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
+            val footers = runCatching { watched.previews(eligible.map { it.id }) }.getOrDefault(emptyMap())
+            if (s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection)
+                eligible.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
+            withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
+        }.getOrNull()
+        else runCatching {
+            val ssh = HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, s.smallPacketsMss, s.id,
+                sessionFallbackMss = sessionMssFor(s.id))
+            try {
+                val d = if (s.backend == null) detectBackend(ssh, s.herdrPath) else null
+                val core = s.backend == "core" || (d != null && d.coreRunning && !d.tuiRunning)
+                val h = Herdr(ssh, s.herdrPath, if (core) Backend.CORE else Backend.TUI, d?.hcPath)
+                // Agents whose subagents or background shells still run count as working
+                // here too, so the server list says "working" before its cards are opened.
+                val list = withBusy(h.panes(), runCatching { h.workCounts(h.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
+                // The light goes up now; the usage checks that are due follow in the
+                // background on this same connection, then it closes.
+                // Usage that is due there is checked on every background round, not only at
+                // startup, so every server's cards have current usage ready.
+                val due = s.id !in startupQuotasDone
+                if (due) viewModelScope.launch {
+                    try { runCatching { startupQuotas(s, h, list) } } finally { ssh.close() }
+                }
+                if (!due) ssh.close()
+                list
+            } catch (e: Exception) {
+                ssh.close()
+                throw e
+            }
+        }.onFailure {
+            // 2.2.7: why the light went red, and with which packets (names and numbers only).
+            com.billmongan.herdrdroid.diag.DiagLog.log("check", "server=${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(s.id)} result=down " +
+                "reason=${com.billmongan.herdrdroid.diag.LinkDiag.errorClass(it)} mss=${s.smallPacketsMss ?: sessionMssFor(s.id) ?: "normal"} " +
+                "net=${com.billmongan.herdrdroid.diag.NetworkWatch.type} session=${if (s.id == current?.id) link.name.lowercase() else "none"}")
+        }.getOrNull()
+        panes?.let { serverPanes = serverPanes + (s.id to it) }
+        if (s.id != current?.id) { if (panes == null) failed(s.id) else succeeded(s.id) }
+        val h = when {
+            panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
+            panes.any { it.status == Status.NEEDS_YOU } ->
+                ServerHealth(Health.NEEDS_YOU, "${panes.count { it.status == Status.NEEDS_YOU }} need you · ${panes.count { it.status == Status.WORKING }} working", now)
+            else -> {
+                val w = panes.count { it.status == Status.WORKING }
+                ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)
+            }
+        }
+        serverHealth = serverHealth + (s.id to h)
     }
 
     // -- The app lock ------------------------------------------------------------------------------
@@ -9592,7 +9602,14 @@ class AppViewModel internal constructor(
 
     fun autoOpen() {
         if (servers.isEmpty() || current != null || connecting || starting) return
-        val (sid, pid) = prefs.lastAgent.split("|", limit = 2).let { (it.getOrNull(0) ?: "") to it.getOrNull(1) }
+        val lastAgent = try {
+            prefs.lastAgent
+        } catch (_: ClassCastException) {
+            error = "Could not read the last opened agent. Choose a server to continue."
+            screen = Screen.Servers
+            return
+        }
+        val (sid, pid) = lastAgent.split("|", limit = 2).let { it.first() to it.getOrNull(1) }
         // The last agent's server first, then every other server that signs in without asking.
         // One that is down (a WebSocket server that is off, say) just moves on to the next; the
         // drawer still lists it as unreachable, and opening it later tries it again.
