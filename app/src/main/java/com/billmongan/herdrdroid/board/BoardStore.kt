@@ -31,7 +31,7 @@ internal data class BoardEdit(
 
     companion object {
         fun parse(o: JSONObject) = BoardEdit(o.getString("token"), BoardEditKind.valueOf(o.getString("kind")),
-            o.string("id"), o.string("rev"), o.getJSONObject("fields"), o.string("issue"),
+            o.string("id"), o.string("rev"), o.getJSONObject("fields").normalizeBoardStatus(), o.string("issue"),
             o.optJSONObject("current")?.let(::BoardCard), o.optJSONObject("base")?.let(::BoardCard),
             o.optBoolean("conflict"), o.optBoolean("attempted"),
             o.string("incarnation"), o.optBoolean("hardConflict"))
