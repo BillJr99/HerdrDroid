@@ -1984,13 +1984,15 @@ def active_shells(procs, agent):
 
 def count_jobs(rows):
     """Independent background jobs among the active rows: one per top-level job. A child of an active
-    row belongs to its parent's job, and a pipeline (rows sharing a process group) counts once."""
+    row belongs to its parent's job. Top-level rows share a job only when they share a group that one
+    of them leads (a pipeline); an inherited group, led by the agent, does not join two launches."""
     pids = {p["pid"] for p in rows}
     keys = set()
     for p in rows:
         if p["ppid"] in pids:
             continue
-        keys.add(("g", p["pgid"]) if p.get("pgid") else ("p", p["pid"]))
+        g = p.get("pgid")
+        keys.add(("g", g) if g and g in pids else ("p", p["pid"]))
     return len(keys)
 
 

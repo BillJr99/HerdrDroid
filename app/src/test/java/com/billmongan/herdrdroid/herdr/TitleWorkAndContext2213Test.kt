@@ -188,6 +188,7 @@ class TitleWorkAndContext2213Test {
         assertEquals(1, jobCount(listOf(job(6, 4), job(7, 6))))
         assertEquals(1, jobCount(listOf(job(6, 4, 6), job(7, 4, 6), job(8, 4, 6))))
         assertEquals(2, jobCount(listOf(job(6, 4), job(7, 6), job(9, 4), job(10, 9))))
+        assertEquals(2, jobCount(listOf(job(6, 4, 4), job(9, 4, 4))))
         val w = WorkInfo(listOf(job(6, 4), job(7, 6)), emptyList(), emptyList(), agentOwnedOnly = true)
         assertEquals(1, w.shellCount("opencode"))
     }

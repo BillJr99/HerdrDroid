@@ -55,6 +55,8 @@ class BackgroundWork(unittest.TestCase):
             self.assertEqual(1, reader.count_jobs(pipe))
             two = [proc(6, 4, 5, "sh"), proc(7, 6, 6, "sleep"), proc(9, 4, 5, "sh"), proc(10, 9, 6, "sleep")]
             self.assertEqual(2, reader.count_jobs(two))
+            inherited = [dict(proc(6, 4, 5, "sh"), pgid=4), dict(proc(9, 4, 5, "sh"), pgid=4)]
+            self.assertEqual(2, reader.count_jobs(inherited))
             self.assertEqual(0, reader.count_jobs([]))
 
     def test_recent_agent_child_counts_but_helpers_and_old_orphans_do_not(self):
