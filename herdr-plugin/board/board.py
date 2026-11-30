@@ -24,6 +24,9 @@ VERSION = "1.1.0"
 AUTHOR_NAME = "William Mongan"
 AUTHOR_EMAIL = "1581249+BillJr99@users.noreply.github.com"
 STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
+# Stores written by plugin 1.0.x hold this status. It is read as the new one and never written; a card is
+# normalized when it is next edited, so serving an old store rewrites nothing.
+LEGACY_STATUSES = {"waiting-on-bill": "waiting-on-user"}
 CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 OPAQUE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
@@ -248,7 +251,10 @@ class Board:
             content = stream.read(size)
             if len(content) != size or stream.read(1) != b"\n":
                 raise Failure("store_error", "Could not read a complete Board card.")
-            result.append(json.loads(content))
+            card = json.loads(content)
+            if isinstance(card, dict) and card.get("status") in LEGACY_STATUSES:
+                card["status"] = LEGACY_STATUSES[card["status"]]
+            result.append(card)
         return result
 
     def card(self, ident, rev=None):
