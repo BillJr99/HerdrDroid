@@ -1,0 +1,10 @@
+[0m[38;5;230mThe exact-commit activation and rollback design is recorded on hermes-approved-update-1130. Next decision: approve isolated implement[0m
+[0m[38;5;230mation and rehearsal with synthetic data only. Live cutover remains blocked; no protected data was copied and no services were changed[0m
+[0m[38;5;230m.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 29.3s · read 1 file · ran 1 command · 11:48 AM[0m
+[0m[38;5;102m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── [0m[38;5;178mBot Chat[0m[38;5;102m ─[0m
+[0m[38;5;230m❯ [0m[3m[38;5;136mResearch this topic and write me a brief[0m
+[0m[38;5;102m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · ~258K/500K · [0m[1m[38;5;220m[█████░░░░░][0m[38;5;101m [0m[1m[38;5;220m~52%[0m[38;5;101m · [0m[1m[38;5;108m◎ 99.2%[0m[38;5;101m · ◷ 8.1s · ↑ 23 t/s · 7.7d · ⏲ 29s · ✓ 0s[0m   [0m[1m[38;5;220m/[0m[38;5;101m commands · [0m[1m[38;5;220m@[0m[38;5;101m files · [0m[1m[38;5;220m![0m[38;5;101m shell[0m 
