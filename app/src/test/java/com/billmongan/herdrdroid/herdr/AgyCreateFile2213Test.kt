@@ -123,7 +123,7 @@ class AgyCreateFile2213Test {
         val later = create + "\nChoose a response:\n> 1. Continue\n  2. Wait\n  3. Stop\n"
         val prompt = detectPrompt(later, true, "agy")
         assertFalse(prompt?.agyFileAccess == true)
-        assertFalse(prompt?.choices.orEmpty().any { "allow creation" in it.label })
+        assertFalse(prompt?.choices.orEmpty().any { it.label.contains("allow", ignoreCase = true) })
     }
 
     @Test fun declinedCreateDialogIsNotAQuestion() {
