@@ -633,7 +633,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         )
     }
 
-    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
+    // 2.2.12 crash fix: the screen's body and its dialogs are composed in lambdas of their own
+    // (AgentScreenColumn, AgentScreenPart) rather than inline, so no single dex method needs more than
+    // 255 registers (tools/dex-register-check.sh; ART rejected the 2.2.12 AgentScreen at 261).
+    AgentScreenColumn(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
         // ---- Header: the agent, what it's doing, and its model -----------------------------
         // Tap the agent's name to switch to another agent on this server (no swipe: a sideways
         // drag on the header switched agents by accident).
@@ -1211,103 +1214,117 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
     }
 
-    if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
+    AgentScreenPart {
+        if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
 
-    if (showSnippets) {
-        SnippetsDialog(vm, onInsert = { t -> editMessage(if (message.isBlank()) t else message.trimEnd() + "\n" + t) }, onDismiss = { showSnippets = false })
-    }
-
-    opened?.let { t ->
-        FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); opened = null }, onClose = { opened = null })
-    }
-
-    if (exportingScreen) PaneScreenExportHost(vm, paneId) { exportingScreen = false }
-    if (showingPaneReads) PaneReadsDialog(vm) { showingPaneReads = false }
-
-    // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
-    // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
-    if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
-        onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
-
-    if (choosingMode != null && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(pane.agent).firstOrNull { it.title == choosingMode }?.let { spec ->
-        ModeDialog(pane.agentName, spec, spec.read(liveScreenText),
-            idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.switchMode(paneId, it, spec.title) }, onDismiss = { choosingMode = null })
-    }
-    if (choosingThinking && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.thinking(pane.agent)?.let { spec ->
-        ThinkingDialog(pane.agentName, spec, spec.shown(liveScreenText) ?: vm.efforts[paneId],
-            idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.setThinking(paneId, it) }, onDismiss = { choosingThinking = false })
-    }
-    if (choosingSession && pane != null) com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane.agent)?.let { spec ->
-        AgentSessionsDialog(vm, paneId, pane, spec, status, onClose = { choosingSession = false },
-            onPickerRead = { pickerWhat = "session"; readingPicker = true }, onGatewayLive = { hermesLive = true })
-    }
-
-    // After "Open the picker": read the agent's menu off its screen for a few seconds and list it.
-    // If no menu can be read, fall back to the terminal view and the keys.
-    LaunchedEffect(readingPicker) {
-        if (!readingPicker) return@LaunchedEffect
-        var found: Prompt? = null
-        repeat(12) {
-            kotlinx.coroutines.delay(500)
-            vm.guardScreenRead(paneId) { vm.readPane(paneId) }
-            found = detectPrompt(vm.paneText, blocked = true)?.takeIf { it.choices.size >= 2 }
-                ?: com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(vm.paneText)
-            if (found != null) return@repeat
+        if (showSnippets) {
+            SnippetsDialog(vm, onInsert = { t -> editMessage(if (message.isBlank()) t else message.trimEnd() + "\n" + t) }, onDismiss = { showSnippets = false })
         }
-        readingPicker = false
-        if (found != null) pickerMenu = found else { fullTerminal = true; vm.setKeysShown(true) }
-    }
-    pickerMenu?.let { menuNow ->
-        AlertDialog(
-            onDismissRequest = { pickerMenu = null },
-            title = { Text(menuNow.question.lines().firstOrNull()?.take(80)?.ifBlank { null } ?: if (pickerWhat == "session") "Choose a session" else "Choose a model") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    menuNow.choices.forEach { c ->
-                        val now = menuNow.selected == c.keys
-                        Surface(
-                            shape = RoundedCornerShape(12.dp), color = if (now) Palette.BlueSoft else Palette.Card,
-                            border = BorderStroke(1.dp, if (now) Palette.Blue else Palette.Line),
-                            modifier = Modifier.fillMaxWidth().clickable { pickerMenu = null; vm.answerChoice(paneId, menuNow, c) },
-                        ) {
-                            Text(c.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+
+        opened?.let { t ->
+            FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); opened = null }, onClose = { opened = null })
+        }
+
+        if (exportingScreen) PaneScreenExportHost(vm, paneId) { exportingScreen = false }
+        if (showingPaneReads) PaneReadsDialog(vm) { showingPaneReads = false }
+
+        // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
+        // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
+        if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
+            onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
+
+        if (choosingMode != null && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(pane.agent).firstOrNull { it.title == choosingMode }?.let { spec ->
+            ModeDialog(pane.agentName, spec, spec.read(liveScreenText),
+                idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.switchMode(paneId, it, spec.title) }, onDismiss = { choosingMode = null })
+        }
+        if (choosingThinking && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.thinking(pane.agent)?.let { spec ->
+            ThinkingDialog(pane.agentName, spec, spec.shown(liveScreenText) ?: vm.efforts[paneId],
+                idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.setThinking(paneId, it) }, onDismiss = { choosingThinking = false })
+        }
+        if (choosingSession && pane != null) com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane.agent)?.let { spec ->
+            AgentSessionsDialog(vm, paneId, pane, spec, status, onClose = { choosingSession = false },
+                onPickerRead = { pickerWhat = "session"; readingPicker = true }, onGatewayLive = { hermesLive = true })
+        }
+
+        // After "Open the picker": read the agent's menu off its screen for a few seconds and list it.
+        // If no menu can be read, fall back to the terminal view and the keys.
+        LaunchedEffect(readingPicker) {
+            if (!readingPicker) return@LaunchedEffect
+            var found: Prompt? = null
+            repeat(12) {
+                kotlinx.coroutines.delay(500)
+                vm.guardScreenRead(paneId) { vm.readPane(paneId) }
+                found = detectPrompt(vm.paneText, blocked = true)?.takeIf { it.choices.size >= 2 }
+                    ?: com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(vm.paneText)
+                if (found != null) return@repeat
+            }
+            readingPicker = false
+            if (found != null) pickerMenu = found else { fullTerminal = true; vm.setKeysShown(true) }
+        }
+        pickerMenu?.let { menuNow ->
+            AlertDialog(
+                onDismissRequest = { pickerMenu = null },
+                title = { Text(menuNow.question.lines().firstOrNull()?.take(80)?.ifBlank { null } ?: if (pickerWhat == "session") "Choose a session" else "Choose a model") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        menuNow.choices.forEach { c ->
+                            val now = menuNow.selected == c.keys
+                            Surface(
+                                shape = RoundedCornerShape(12.dp), color = if (now) Palette.BlueSoft else Palette.Card,
+                                border = BorderStroke(1.dp, if (now) Palette.Blue else Palette.Line),
+                                modifier = Modifier.fillMaxWidth().clickable { pickerMenu = null; vm.answerChoice(paneId, menuNow, c) },
+                            ) {
+                                Text(c.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                            }
                         }
                     }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { pickerMenu = null; fullTerminal = true; vm.setKeysShown(true) }) { Text("Show terminal") } },
-        )
-    }
-    if (readingPicker) {
-        AlertDialog(onDismissRequest = {}, title = { Text(if (pickerWhat == "session") "Reading the session picker…" else "Reading the model menu…") },
-            text = { Text(if (pickerWhat == "session") "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(pane?.agent)}.") }, confirmButton = {})
-    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { pickerMenu = null; fullTerminal = true; vm.setKeysShown(true) }) { Text("Show terminal") } },
+            )
+        }
+        if (readingPicker) {
+            AlertDialog(onDismissRequest = {}, title = { Text(if (pickerWhat == "session") "Reading the session picker…" else "Reading the model menu…") },
+                text = { Text(if (pickerWhat == "session") "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(pane?.agent)}.") }, confirmButton = {})
+        }
 
-    if (closingSession && pane != null) {
-        val srv = vm.current
-        if (srv != null) CloseSessionDialog(
-            AppViewModel.Session(srv, pane, status, false, true),
-            onDismiss = { closingSession = false },
-        ) { closingSession = false; vm.closeSession(srv.id, pane) }
-    }
+        if (closingSession && pane != null) {
+            val srv = vm.current
+            if (srv != null) CloseSessionDialog(
+                AppViewModel.Session(srv, pane, status, false, true),
+                onDismiss = { closingSession = false },
+            ) { closingSession = false; vm.closeSession(srv.id, pane) }
+        }
 
-    if (confirmCtrlC) {
-        AlertDialog(
-            onDismissRequest = { confirmCtrlC = false },
-            title = { Text("Send Ctrl+C?") },
-            text = { Text("This interrupts whatever ${pane?.agentName ?: "the tab"} is doing right now.") },
-            confirmButton = {
-                Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
-            },
-            dismissButton = { TextButton(onClick = { confirmCtrlC = false }) { Text("Cancel") } },
-        )
+        if (confirmCtrlC) {
+            AlertDialog(
+                onDismissRequest = { confirmCtrlC = false },
+                title = { Text("Send Ctrl+C?") },
+                text = { Text("This interrupts whatever ${pane?.agentName ?: "the tab"} is doing right now.") },
+                confirmButton = {
+                    Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
+                },
+                dismissButton = { TextButton(onClick = { confirmCtrlC = false }) { Text("Cancel") } },
+            )
+        }
     }
 }
 
 // ---- Keys -------------------------------------------------------------------------------------
 
 private val KEY_HEIGHT = 42.dp
+
+/** 2.2.12: [Column] with its content in a lambda of its own, not inlined into the caller's dex method. */
+@Composable
+private fun AgentScreenColumn(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(modifier, content = content)
+}
+
+/** 2.2.12: composes [content] in a lambda of its own, not inlined into the caller's dex method. */
+@Composable
+private fun AgentScreenPart(content: @Composable () -> Unit) {
+    content()
+}
 
 /** The model menu of [AgentScreen] (2.2.12: its own function, see tools/dex-register-check.sh). */
 @OptIn(ExperimentalLayoutApi::class)
