@@ -1674,7 +1674,7 @@ def proc_table():
             rest = st[st.rindex(")") + 2:].split()
             if rest[0] in ("Z", "X"):
                 continue
-            procs[int(d)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]), int(rest[3]), int(rest[4]))
+            procs[int(d)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]), int(rest[3]), int(rest[4]), int(rest[2]))
         except Exception:
             continue
     return procs
@@ -1727,7 +1727,7 @@ def pane_procs(pane, table=None, pids=None):
     out = []
 
     def walk(pid, depth):
-        ppid, start, cpu, sid, tty = mine[pid]
+        ppid, start, cpu, sid, tty, *more = mine[pid]
         age = max(0.0, up - start / hz)
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
@@ -1740,7 +1740,7 @@ def pane_procs(pane, table=None, pids=None):
         except Exception:
             rss_kb = 0
         row = {"pid": pid, "ppid": ppid, "depth": depth, "cmd": mask_args(args) or "?",
-                    "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty,
+                    "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty, "pgid": more[0] if more else 0,
                     "age": int(age), "cpu": round(100.0 * (cpu / hz) / age, 1) if age > 1 else 0.0, "rss": rss_kb}
         shell = claude_shell_command(args)
         if shell is not None:
@@ -1982,6 +1982,18 @@ def active_shells(procs, agent):
     return out
 
 
+def count_jobs(rows):
+    """Independent background jobs among the active rows: one per top-level job. A child of an active
+    row belongs to its parent's job, and a pipeline (rows sharing a process group) counts once."""
+    pids = {p["pid"] for p in rows}
+    keys = set()
+    for p in rows:
+        if p["ppid"] in pids:
+            continue
+        keys.add(("g", p["pgid"]) if p.get("pgid") else ("p", p["pid"]))
+    return len(keys)
+
+
 def work_counts(panes):
     """For the cards: running subagents per pane (cheap)."""
     now = time.time()
@@ -2005,7 +2017,7 @@ def work_counts(panes):
         pids = by_pane.get(pane, set())
         try:
             procs, _ = pane_procs(pane, table, pids)
-            shells[pane] = len(active_shells(procs, agent))
+            shells[pane] = count_jobs(active_shells(procs, agent))
         except Exception:
             shells[pane] = 0
         if agent == "claude" and cwd:

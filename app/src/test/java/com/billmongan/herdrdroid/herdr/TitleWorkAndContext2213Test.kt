@@ -171,4 +171,14 @@ class TitleWorkAndContext2213Test {
         )
         assertEquals(listOf(3), WorkInfo(ocProcs, emptyList(), emptyList()).activeProcs("opencode-hosted").map { it.pid })
     }
+
+    private fun job(pid: Int, ppid: Int, pgid: Int = 0) = ProcInfo(pid, ppid, 1, "p$pid", "p$pid", 5, 0.0, 0, null, pgid)
+
+    @Test fun shellCountCountsIndependentJobsNotRows() {
+        assertEquals(1, jobCount(listOf(job(6, 4), job(7, 6))))
+        assertEquals(1, jobCount(listOf(job(6, 4, 6), job(7, 4, 6), job(8, 4, 6))))
+        assertEquals(2, jobCount(listOf(job(6, 4), job(7, 6), job(9, 4), job(10, 9))))
+        val w = WorkInfo(listOf(job(6, 4), job(7, 6)), emptyList(), emptyList(), agentOwnedOnly = true)
+        assertEquals(1, w.shellCount("opencode"))
+    }
 }
