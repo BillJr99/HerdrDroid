@@ -52,7 +52,9 @@ done
 checked=$(awk '{ s += $1 } END { print s + 0 }' "$WORK/counts.txt")
 if [ "${DEXCHECK_TOP:-0}" -gt 0 ] 2>/dev/null; then
   echo "largest methods under $PREFIX (registers):"
-  sort -rn "$OUT.all" | head -n "$DEXCHECK_TOP" | sed 's/^/  /'
+  # Sorted to a file first: under pipefail, head closing the pipe early would end the script.
+  sort -rn "$OUT.all" > "$OUT.sorted"
+  head -n "$DEXCHECK_TOP" "$OUT.sorted" | sed 's/^/  /'
 fi
 [ "$checked" -gt 0 ] || { echo "no methods under $PREFIX were found in $APK" >&2; exit 2; }
 if [ -s "$OUT" ]; then
