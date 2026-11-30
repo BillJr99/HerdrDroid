@@ -12,6 +12,7 @@
 #   CLASS_PREFIX  the classes checked, as a dex descriptor prefix (default Lcom/billmongan/herdrdroid/)
 # Needs dexdump from the Android build-tools: $DEXDUMP, else the newest under $ANDROID_HOME or
 # $ANDROID_SDK_ROOT. Needs unzip or the JDK's jar to unpack the APK.
+# DEXCHECK_TOP=N also lists the N methods with the most registers (to see the margin).
 # Exit: 0 every method is within MAX; 1 some method is over MAX (each is listed); 2 usage or tool error.
 set -euo pipefail
 APK=${1:-}; MAX=${2:-255}; PREFIX=${3:-Lcom/billmongan/herdrdroid/}
@@ -32,7 +33,7 @@ APK_ABS=$(cd "$(dirname "$APK")" && pwd)/$(basename "$APK")
 if command -v unzip >/dev/null; then unzip -q -o "$APK_ABS" 'classes*.dex' -d "$WORK"
 else (cd "$WORK" && jar xf "$APK_ABS" $(jar tf "$APK_ABS" | grep -E '^classes[0-9]*\.dex$')); fi
 ls "$WORK"/classes*.dex >/dev/null 2>&1 || { echo "no classes*.dex in $APK" >&2; exit 2; }
-OUT="$WORK/over.txt"; : > "$OUT"
+OUT="$WORK/over.txt"; : > "$OUT"; : > "$OUT.all"
 checked=0
 for d in "$WORK"/classes*.dex; do
   # dexdump's method headers: "(in Lpkg/Class;)", then "name : 'm'", "type : '(...)V'", "registers : N".
@@ -43,11 +44,16 @@ for d in "$WORK"/classes*.dex; do
     /^ *registers *: / {
       if (index(cls, prefix) != 1) next
       n = $3 + 0; checked++
+      printf "%d %s.%s\n", n, cls, name >> (out ".all")
       if (n > max) printf "%d %s.%s%s\n", n, cls, name, type >> out
     }
     END { print checked }' >> "$WORK/counts.txt"
 done
 checked=$(awk '{ s += $1 } END { print s + 0 }' "$WORK/counts.txt")
+if [ "${DEXCHECK_TOP:-0}" -gt 0 ] 2>/dev/null; then
+  echo "largest methods under $PREFIX (registers):"
+  sort -rn "$OUT.all" | head -n "$DEXCHECK_TOP" | sed 's/^/  /'
+fi
 [ "$checked" -gt 0 ] || { echo "no methods under $PREFIX were found in $APK" >&2; exit 2; }
 if [ -s "$OUT" ]; then
   echo "dex register check FAILED: $(wc -l < "$OUT") method(s) need more than $MAX registers ($checked checked):"
