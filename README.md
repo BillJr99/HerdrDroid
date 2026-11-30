@@ -207,6 +207,14 @@ HerdrDroid checks each connected server for the [Herdr Board plugin](herdr-plugi
 When it finds the plugin, that server has its own Board view and appears in **All**. The drawer
 shows **Board** when at least one server provides a board or offers to set one up.
 
+- **Board columns (2.2.13).** The Board now shows one column per state (backlog, to do, doing, review,
+  waiting, waiting on Bill, blocked, done), side by side. Swipe sideways to move between columns; the next
+  column peeks in at the edge. Each column scrolls up and down and its header shows the state and how many
+  cards it holds. Each card shows its title (two lines), owner, next step (two lines, muted), when it was
+  updated, and a Blocked or Waiting badge. Tap a card to open it. **List view** in the filter row switches
+  back to the plain list, and the app remembers your choice. Filters, server tabs, pending edits, setup
+  rows and pull to refresh work as before.
+
 - **Set up a board from the Board page (2.2.13).** Under **Servers without a board**, the Board page
   lists every saved server that has no board, with its state and the matching action. **No Board
   plugin** offers **Install plugin and create board**. **Plugin installed, no board** offers **Create
