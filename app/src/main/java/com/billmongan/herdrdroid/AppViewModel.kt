@@ -73,6 +73,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import android.os.Build
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -627,6 +628,9 @@ class AppViewModel internal constructor(
     }
     var paneText by mutableStateOf("")
         private set
+    /** When the successful read that produced [paneText] happened (epoch millis); 0 when none. */
+    var paneTextAt by mutableLongStateOf(0L)
+        private set
     /** The pane [paneText] was read from: a read still on its way when you switch agents is dropped. */
     var paneTextPane by mutableStateOf<String?>(null)
         private set
@@ -751,9 +755,9 @@ class AppViewModel internal constructor(
         private set
     private var lastContextTry = 0L
     /** The shown context reading for a pane: recent, and only while connected; null reads as unknown. */
-    fun contextFor(pane: Pane?, screen: String = ""): com.billmongan.herdrdroid.herdr.ContextReading? =
+    fun contextFor(pane: Pane?, screen: String = "", screenReadAt: Long = System.currentTimeMillis()): com.billmongan.herdrdroid.herdr.ContextReading? =
         if (link != Link.CONNECTED) null
-        else com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, screen, System.currentTimeMillis())
+        else com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, screen, System.currentTimeMillis(), screenReadAt)
 
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
@@ -3279,6 +3283,7 @@ class AppViewModel internal constructor(
                 else -> null
             }
             paneText = text
+            paneTextAt = System.currentTimeMillis()
             paneTextPane = paneId
             paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
             // Keep the native placeholder proof separate from the plain screen used by every renderer.
@@ -3459,6 +3464,7 @@ class AppViewModel internal constructor(
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()
         saveSeen()
         paneText = ""
+        paneTextAt = 0L
         clippedCardRead = null
         styledCardRead = null
         current?.id?.let { questionRescanNotes = questionRescanNotes - "$it|$paneId" }
