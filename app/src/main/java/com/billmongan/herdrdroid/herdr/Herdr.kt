@@ -2809,8 +2809,8 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): 
         if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
-    // Claude's faint suggestion is the exception (Bill, "Claude-only exception"): a trailing faint run is never typed text.
-    if (keep < text.length && agent?.lowercase() != "claude" && !isPlaceholderPhrase(agent, text.substring(keep))) return text
+    // Claude's faint suggestion is the exception (Bill, "Claude-only exception"): a trailing faint run after normal text is never typed text (a wholly faint row is kept, so a multi-row box stays a draft).
+    if (keep < text.length && !(agent?.lowercase() == "claude" && keep > 0) && !isPlaceholderPhrase(agent, text.substring(keep))) return text
     return text.substring(0, keep).trimEnd()
 }
 
