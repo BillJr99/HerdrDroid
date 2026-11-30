@@ -287,7 +287,6 @@ private fun QuestionEntryCard(
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
 ) {
     val pane = e.source.pane
-    var expanded by remember(e.key, e.since) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(16.dp), color = Palette.Card,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("question-entry")
@@ -325,56 +324,15 @@ private fun QuestionEntryCard(
                 e.state == EntryState.READING -> Text("Reading the question…", color = Palette.Muted, fontSize = 13.sp)
                 e.state == EntryState.UNREAD || p == null -> {
                     Text("The app couldn't read a question on this pane's screen.", color = Palette.Muted, fontSize = 13.sp)
-                    onScanTallAsk?.let { rescan ->
-                        OutlinedButton(
-                            enabled = !sending && !scanningTallAsk,
-                            onClick = rescan,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
-                        ) {
-                            Text(if (scanningTallAsk) "Reading the whole question…" else "Read the whole question")
-                        }
-                    }
                     OutlinedButton(onClick = onOpen) { Text("Open pane") }
                 }
                 else -> {
-                    if (expanded) PromptQuestion(p, pane.agentName)
-                    else Text(QuestionText.prose(p.question).ifBlank { "${pane.agentName} is waiting for you." }, color = Palette.Ink, fontSize = 14.sp,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("question-text"))
-                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show all") }
+                    // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
+                    PromptQuestion(p, pane.agentName)
                     val why = cannotAnswerWhy(e)
-                    val isTallClaudeReview = e.source.current && pane.agent.equals("claude", true) &&
-                        p.terminalReview && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     if (why != null) {
-                        if (isTallClaudeReview && canRescan) {
-                            Text(
-                                if (scanningTallAsk) "Reading the whole question (temporarily moving terminal focus)…"
-                                else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
-                                color = Palette.Muted, fontSize = 13.sp,
-                            )
-                            Button(
-                                enabled = !sending && !scanningTallAsk,
-                                onClick = onScanTallAsk!!,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                                modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
-                            ) {
-                                Text(if (scanningTallAsk) "Reading the whole question…" else "Read the whole question")
-                            }
-                        } else {
-                            Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
-                            if (canRescan) {
-                                OutlinedButton(
-                                    enabled = !sending && !scanningTallAsk,
-                                    onClick = onScanTallAsk!!,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
-                                ) {
-                                    Text(if (scanningTallAsk) "Reading the whole question…" else "Read the whole question")
-                                }
-                            }
-                        }
+                        Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
                         p, agent = pane.agentName, sending = sending,
