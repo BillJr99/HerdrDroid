@@ -43,7 +43,7 @@ class ClaudeTallAskScanVm2212Test {
     private fun corpus(path: String): String =
         checkNotNull(javaClass.getResource("/claudecorpus/$path")) { path }.readText()
 
-    private class SlidingDialog(fullAnsi: String, initialClippedAnsi: String, initialFocus: Int) {
+    internal class SlidingDialog(fullAnsi: String, initialClippedAnsi: String, initialFocus: Int) {
         private val fullLines = fullAnsi.lines().dropLastWhile { stripAnsi(it).isBlank() }
         private val fullPlain = fullLines.map { stripAnsi(it).trimEnd() }
         private val footerStart = claudeAskFooterStart(fullPlain)
@@ -665,7 +665,7 @@ class ClaudeTallAskScanVm2212Test {
         }
     }
 
-    private class Fixture : Herdr.Commands {
+    internal class Fixture : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "fixture-g8", name = "FixtureG8", host = "127.0.0.1", port = 1, user = "fixg8", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -676,6 +676,8 @@ class ClaudeTallAskScanVm2212Test {
         var onKeySent: ((String) -> Unit)? = null
         var onPaneGet: (() -> Unit)? = null
         var onBeforeAdmit: ((String) -> Unit)? = null
+        /** 2.2.12 crash fix: a read this returns true for fails the way HerdrSsh.capped reports a timeout (exit -2). */
+        var failImmediate: ((String, Long) -> Boolean)? = null
         val sent = mutableListOf<String>()
         var scrolled = 0
         var omitScrollInPaneGet = false
@@ -741,6 +743,7 @@ class ClaudeTallAskScanVm2212Test {
         )
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if (failImmediate?.invoke(command, timeoutSeconds) == true) return ExecResult(-2, "", "timed out after $timeoutSeconds s")
             val screenNow = dynamicScreen()
             Regex("""(?s)'p1' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64})'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 val occupantNow = cardOccupantDigest(org.json.JSONObject(pane))
