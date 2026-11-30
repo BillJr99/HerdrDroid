@@ -7378,6 +7378,12 @@ class AppViewModel internal constructor(
     )
 
     private val tallAskScans = java.util.concurrent.ConcurrentHashMap<String, TallAskScanCache>()
+    /**
+     * 2.2.12: the occupant whose last arrow scan ended on a failed read. Its screen may be left one step
+     * off, so a later automatic read does not scan it again (that would send more keys on a link that
+     * just failed); the explicit "Read the whole question" retry still does.
+     */
+    private val tallAskScanReadFailed = java.util.concurrent.ConcurrentHashMap<String, com.billmongan.herdrdroid.herdr.Occupant>()
     private val scanningTallAsk: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var scanningTallAskKey by mutableStateOf<String?>(null)
     private var questionRescanNotes by mutableStateOf<Map<String, String>>(emptyMap())
@@ -7561,11 +7567,12 @@ class AppViewModel internal constructor(
      * timeout is exit -2, or the link dropped or changed) gives null, so the caller stops as it would for
      * a read that proves nothing; only cancellation goes on up. The next ordinary read sees a lost link.
      */
-    private suspend fun <T> tallScanRead(what: String, read: suspend () -> T): T? = try {
+    private suspend fun <T> tallScanRead(what: String, onFail: () -> Unit = {}, read: suspend () -> T): T? = try {
         read()
     } catch (c: CancellationException) {
         throw c
     } catch (e: Exception) {
+        onFail()
         com.billmongan.herdrdroid.diag.DiagLog.log("tall-scan", "$what read failed: ${e.javaClass.simpleName}" +
             ((e as? HerdrError)?.exit?.let { " exit $it" } ?: ""))
         null
@@ -7643,6 +7650,7 @@ class AppViewModel internal constructor(
                 return RecoveredTallAsk(cached.verifiedText ?: fallbackPlain, cached.styledVerifiedText, liveViewport)
             }
         }
+        if (!forceRetry && tallAskScanReadFailed[cacheKey] == occ) return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
         val dispatchKey = serverId to pane.id
         val closeEpoch = writeGate.epoch(dispatchKey)
         if (writeGate.isClosing(dispatchKey)) return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
@@ -7671,26 +7679,28 @@ class AppViewModel internal constructor(
             ) {
                 return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
             }
+            var scanReadFailed = false
+            val failed = { scanReadFailed = true }
             val result = com.billmongan.herdrdroid.herdr.scanTallClaudeAsk(
                 initialRaw = liveViewport,
                 blocked = blocked,
                 version = version,
                 readFrame = read@{
                     if (!scanStillAllowed()) return@read null
-                    val paneNowCheck = tallScanRead("frame pane") { h.cardPane(pane.id, connection) } ?: return@read null
+                    val paneNowCheck = tallScanRead("frame pane", failed) { h.cardPane(pane.id, connection) } ?: return@read null
                     val occupantOk = paneNowCheck.sameCardOccupant(pane) &&
                         paneNowCheck.status != Status.WORKING && !paneNowCheck.backgroundBusy
                     val scrollOffset = paneNowCheck.scrollOffset ?: -1
                     if (!occupantOk || scrollOffset != 0 || !scanStillAllowed()) {
                         return@read com.billmongan.herdrdroid.herdr.TallAskScanFrame("", occupantOk = false, scrollOffset = scrollOffset)
                     }
-                    val frameRaw = tallScanRead("frame") { h.readStyledViewport(pane.id, connection, timeoutSeconds = 3) }
+                    val frameRaw = tallScanRead("frame", failed) { h.readStyledViewport(pane.id, connection, timeoutSeconds = 3) }
                         ?: return@read null
                     com.billmongan.herdrdroid.herdr.TallAskScanFrame(frameRaw, occupantOk = scanStillAllowed(), scrollOffset = 0)
                 },
                 sendArrow = send@{ arrow, expectedRaw ->
                     if (!canSendArrow(expectedRaw)) return@send false
-                    val (paneNowCheck, guardOcc) = tallScanRead("arrow pane") { h.cardPaneGuarded(pane.id, connection) } ?: return@send false
+                    val (paneNowCheck, guardOcc) = tallScanRead("arrow pane", failed) { h.cardPaneGuarded(pane.id, connection) } ?: return@send false
                     if (!canSendArrow(expectedRaw) ||
                         !paneNowCheck.sameCardOccupant(pane) || paneNowCheck.scrollOffset != 0 ||
                         paneNowCheck.status == Status.WORKING || paneNowCheck.backgroundBusy
@@ -7725,6 +7735,7 @@ class AppViewModel internal constructor(
                     "finalFocus=${result.record.finalFocus ?: "unknown"} " +
                     "outcome=${result.record.outcome}${result.record.reason?.let { " reason=$it" } ?: ""}",
             )
+            if (scanReadFailed) tallAskScanReadFailed[cacheKey] = occ else tallAskScanReadFailed.remove(cacheKey)
             val restoredDigest = com.billmongan.herdrdroid.herdr.cardScreenDigest(result.restoredLiveRaw, "claude")
             tallAskScans[cacheKey] = TallAskScanCache(
                 serverId = serverId,
