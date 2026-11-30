@@ -285,7 +285,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val screenReadable = canReadScreen()
     LaunchedEffect(vm, paneId, structured, fullTerminal, screenReadable, pane?.status == Status.NEEDS_YOU) {
         while (!fullTerminal && screenReadable && canReadScreen()) {
-            readScreen(paneId)
+            // 2.2.12 crash fix: a failed read is shown and the loop goes on; it never kills the app.
+            vm.guardScreenRead(paneId) { readScreen(paneId) }
             kotlinx.coroutines.delay(when {
                 vm.pane(paneId)?.status == Status.NEEDS_YOU -> 750L
                 !liveNow && vm.pane(paneId)?.status == Status.WORKING && vm.paneReadProblem == null -> 500L
@@ -320,7 +321,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val terminalChat = screenView && !fullTerminal
     LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
         if (terminalControls) while (screenReadable && canReadScreen()) {
-            vm.readTerminalPane(paneId, chatView = terminalChat)
+            vm.guardScreenRead(paneId) { vm.readTerminalPane(paneId, chatView = terminalChat) }
             kotlinx.coroutines.delay(if (vm.pane(paneId)?.status == Status.NEEDS_YOU) 750 else 1_500)
         }
     }
@@ -1359,7 +1360,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         var found: Prompt? = null
         repeat(12) {
             kotlinx.coroutines.delay(500)
-            vm.readPane(paneId)
+            vm.guardScreenRead(paneId) { vm.readPane(paneId) }
             found = detectPrompt(vm.paneText, blocked = true)?.takeIf { it.choices.size >= 2 }
                 ?: com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(vm.paneText)
             if (found != null) return@repeat

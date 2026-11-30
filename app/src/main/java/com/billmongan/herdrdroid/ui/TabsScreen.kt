@@ -165,6 +165,9 @@ fun TabsScreen(vm: AppViewModel) {
                             enabled = anyWorking,
                             onClick = { menu = false; confirmStopAll = true },
                         )
+                        // 2.2.12 (Bill): Board and Questions above Settings, which is last.
+                        if (vm.hasBoard) DropdownMenuItem(text = { Text("Board") }, onClick = { menu = false; vm.openBoard() })
+                        DropdownMenuItem(text = { Text("Questions") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })
                     }
                 }
