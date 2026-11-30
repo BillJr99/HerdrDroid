@@ -2977,10 +2977,10 @@ class AppViewModel internal constructor(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
-            val why = (e.message?.take(120)?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
             com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: screen read failed (${e.javaClass.simpleName}" +
                 ((e as? HerdrError)?.exit?.let { ", exit $it" } ?: "") + ")")
-            if ((screen as? Screen.Agent)?.paneId == paneId) paneReadProblem = why
+            // A fixed message: an exception's own text is never put on screen.
+            if ((screen as? Screen.Agent)?.paneId == paneId) paneReadProblem = SCREEN_READ_FAILED
         }
     }
 
@@ -3192,7 +3192,8 @@ class AppViewModel internal constructor(
                 cachedTall != null -> RecoveredTallAsk(cachedTall.first, cachedTall.second, liveViewport ?: "")
                 // 2.2.12 crash fix: like every other remote read here, the recovery runs in quietly, so a
                 // read that times out (exit -2) or a dropped link falls back to the shown text instead of
-                // escaping readPane and AgentScreen's read loop (it crashed the app at every launch).
+                // escaping readPane and AgentScreen's read loop. That path is the likely cause of the
+                // crash at launch (found by reading the code; no device trace).
                 useLive && nativeClaudeTall && liveViewport != null && cardOwner != null && serverId != null ->
                     quietly { h ->
                         if (h !== cardOwner.client) null
@@ -7569,12 +7570,25 @@ class AppViewModel internal constructor(
         val cacheKey = "$serverId|${pane.id}"
         val occ = com.billmongan.herdrdroid.herdr.Occupant.of(pane)
         val initialDigest = com.billmongan.herdrdroid.herdr.cardScreenDigest(liveViewport, "claude")
-        // 2.2.12 crash fix: every remote read in the recovery is guarded ([tallScanRead]). A failed history
-        // read ends the history attempt (null, as for no more history); a failed check read means not
-        // proven; a failed scan read aborts the scan through its own restore-or-abort path.
+        // 2.2.12 crash fix: every remote read in the recovery is guarded. A history read that fails (a
+        // timeout, a dropped link) is not the same as no more history: the shown text stays a review card
+        // and no arrow scan starts, so no key goes out on a link that just failed. A failed check read
+        // means not proven; a failed scan read aborts the scan through its own restore-or-abort path.
+        var historyReadFailed = false
         val completed = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(liveViewport, blocked, version) { n ->
-            if (stillCurrent()) tallScanRead("history") { h.readCardHistory(pane.id, n, connection) } else null
+            if (!stillCurrent()) null
+            else try {
+                h.readCardHistory(pane.id, n, connection)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                historyReadFailed = true
+                com.billmongan.herdrdroid.diag.DiagLog.log("tall-scan", "${pane.id}: history read failed: ${e.javaClass.simpleName}" +
+                    ((e as? HerdrError)?.exit?.let { " exit $it" } ?: ""))
+                null
+            }
         }
+        if (historyReadFailed) return RecoveredTallAsk(shownText, null, liveViewport)
         if (completed != null && com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(completed.plain)) {
             val stillLive = stillCurrent() &&
                 com.billmongan.herdrdroid.herdr.hasStableOccupant(pane) &&
@@ -11655,3 +11669,5 @@ internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this c
 /** 2.2.12: short feedback after tapping Read the whole question on any card. */
 internal const val QUESTION_RESCAN_OK = "question re-read"
 internal const val QUESTION_RESCAN_FAILED = "could not read the whole question; open the terminal"
+/** 2.2.12: the pane's note when a screen read failed in a way the read itself did not handle. */
+internal const val SCREEN_READ_FAILED = "the screen could not be read"

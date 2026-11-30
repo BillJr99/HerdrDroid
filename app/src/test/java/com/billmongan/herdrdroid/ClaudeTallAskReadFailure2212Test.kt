@@ -26,10 +26,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.12 crash on every launch after the biometric unlock: the last pane reopened at sign-in showed a
- * Claude Ask dialog taller than the pane, and readPane's tall-dialog recovery made its SSH reads
- * (history, the 3-second visible reads, pane get) outside `quietly`. A read that timed out (exit -2)
- * escaped readPane and AgentScreen's LaunchedEffect and killed the activity. Each test fails one kind
+ * 2.2.12 crash on every launch after the biometric unlock. The likely cause, found by reading the code
+ * (there is no device trace): the last pane reopened at sign-in showed a Claude Ask dialog taller than
+ * the pane, and readPane's tall-dialog recovery made its SSH reads (history, the 3-second visible
+ * reads, pane get) outside `quietly`, so a read that timed out (exit -2) could escape readPane and
+ * AgentScreen's LaunchedEffect and end the activity. Each test fails one kind
  * of read inside the recovery and checks that the read is absorbed: readPane returns, the card falls
  * back to the text the screen shows (a review card), and the pane's dispatch lease is released.
  */
@@ -85,6 +86,10 @@ class ClaudeTallAskReadFailure2212Test {
         failImmediate = { command, _ -> inTallRecovery() && "'--source' 'recent'" in command }
         openAndReadTwice()
         assertFellBackToShownText("history exit -2")
+        // A failed history read is not "no more history": no arrow scan starts on a link that just failed.
+        assertTrue("no key sent after a failed history read: $sent", sent.isEmpty())
+        runBlocking { vm.readPane("p1") }
+        assertTrue("still no key on the next read: $sent", sent.isEmpty())
     }
 
     @Test fun visibleThreeSecondReadTimeoutInsideRecoveryDoesNotEscapeReadPane() = fixture {
@@ -147,7 +152,7 @@ class ClaudeTallAskReadFailure2212Test {
             rule.mainClock.advanceTimeBy(2_000)
             rule.runOnUiThread {
                 assertTrue("the read loop kept going after a failed read: $reads", reads >= 2)
-                assertNotNull("the failure is shown as a screen-read problem", vm.paneReadProblem)
+                assertEquals("the failure is shown with the fixed message", SCREEN_READ_FAILED, vm.paneReadProblem)
             }
         } finally {
             vm.clearForTest()
