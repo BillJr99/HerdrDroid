@@ -2546,9 +2546,8 @@ private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
     ),
     "codex" to listOf(
         Regex("""^(?:Resuming|Forking) session(?:\u2026|\.\.\.)?$"""),
-        // Codex's older rotating example prompts (not in the 0.172.0 binary; "Explain this codebase" is in the repo's
-        // captures and tests, the others are the same list from Codex's source).
-        Regex("""^(?:Explain this codebase|Summarize recent commits|Implement \{feature\}|Find and fix a bug in @filename|Write tests for @filename|Improve documentation in @filename|Run /review on my current changes|Use /skills to list available skills)$"""),
+        // Codex's older example prompt, from the repo's captures and tests (Release146Test, PaneDraftTest); not in the 0.172.0 binary.
+        Regex("""^Explain this codebase$"""),
     ),
     "kiro" to listOf(
         Regex("""^ask a question,? or describe a task(?: (?:\u21B5|\u23CE|[Ee]nter|[Rr]eturn))?(?: +[\u00B7.|] +\S.{0,60})?$"""),
