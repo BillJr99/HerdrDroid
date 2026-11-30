@@ -146,6 +146,8 @@ private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
 private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
 private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
+private fun fileChoice(row: String) = row.trim().removePrefix("> ").removePrefix("❯ ")
+
 /** One of the native file dialogs: its title row, its question and its three choices. */
 private class AgyFileDialog(val title: String, val question: String, val choices: List<String>)
 
@@ -162,36 +164,63 @@ private val FILE_DIALOGS = listOf(FILE_ACCESS_DIALOG, FILE_CREATE_DIALOG)
 internal fun agyFileAccess(screen: String): Prompt? {
     val raw = stripAnsi(screen).lines().takeLast(80)
     val rows = raw.withIndex().filter { it.value.isNotBlank() }
+    // Anchor recognition to the last numbered run, not to a title left in the transcript.
+    // The question and distinctive labels can identify a file dialog even if its chrome changed.
+    val lastChoice = rows.indexOfLast { MENU_OPTION_ROW.matches(it.value) }
+    if (lastChoice < 0) return null
+    var choiceStart = lastChoice
+    while (choiceStart > 0 && MENU_OPTION_ROW.matches(rows[choiceStart - 1].value)) choiceStart--
+    val labels = (choiceStart..lastChoice).mapNotNull { at ->
+        MENU_OPTION_ROW.matchEntire(rows[at].value)?.groups?.get(6)?.value?.trimEnd()
+    }
     val footer = rows.lastIndex
-    if (footer < 6 || !AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) ||
-        !FILE_NAV_HINT.matches(rows[footer - 1].value.trim())) return null
-    val choiceStart = footer - 4
+    val below = rows.subList(lastChoice + 1, rows.size)
+    if (below.count { row -> FILE_DIALOGS.none { it.question == row.value.trim() } } > 2 ||
+        below.any { it.value.trim().startsWith("? for shortcuts") } ||
+        agentWentOn(raw.subList(rows[lastChoice].index + 1, raw.size))) return null
     val question = choiceStart - 1
-    val dialog = FILE_DIALOGS.firstOrNull { rows[question].value.trim() == it.question } ?: return null
-    val create = dialog === FILE_CREATE_DIALOG
-    val title = (question - 1 downTo maxOf(0, question - if (create) 40 else 16)).firstOrNull {
-        rows[it].value.trim() == dialog.title && it + 1 < question && RULE.matches(rows[it + 1].value.trim())
+    val nearby = maxOf(0, choiceStart - 2) until rows.size
+    val dialog = FILE_DIALOGS.firstOrNull { candidate ->
+        val distinctive = candidate.choices.first() in labels || candidate.choices.last() in labels
+        (distinctive && candidate.choices.count { it in labels } >= 2) ||
+            (candidate.choices.any { it in labels } && nearby.any { rows[it].value.trim() == candidate.question })
     } ?: return null
-    if (title + 3 >= question) return null
+
+    fun review(frame: List<String>, parts: QuestionParts? = null) =
+        Prompt(dialog.question, emptyList(), region = frame, parts = parts,
+            terminalReview = true, agyFileAccess = true)
+    fun reviewTail() = review(raw.takeLast(16))
+    if (lastChoice != choiceStart + 2 || lastChoice != footer - 2 ||
+        !AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) ||
+        !FILE_NAV_HINT.matches(rows[footer - 1].value.trim()) ||
+        rows.getOrNull(question)?.value?.trim() != dialog.question) return reviewTail()
+
+    val create = dialog === FILE_CREATE_DIALOG
+    val rule = (question - 1 downTo maxOf(1, question - if (create) 39 else 15)).firstOrNull {
+        val row = rows[it].value.trim()
+        RULE.matches(row) || AGY_APPROVAL_FOOTER.matches(row) || FILE_DIALOGS.any { it.question == row }
+    } ?: return reviewTail()
+    val title = rule - 1
+    if (rows[title].value.trim() != dialog.title || !RULE.matches(rows[rule].value.trim()) ||
+        title + 3 >= question) return reviewTail()
     val frame = raw.subList(rows[title].index, rows[footer].index + 1)
     val reason = rows.subList(title + 2, question - 1).map { it.value.trim() }
     val access = rows[question - 1].value.trim()
     val detail = if (create) rows.subList(title + 3, question).map { it.value.trim() } else listOf(access)
     val parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, dialog.question)) +
         (if (create) listOf(rows[title + 2].value.trim()) + detail else reason + access).map { QBlock(QKind.TEXT, it) })
-    fun review() = Prompt(dialog.question, emptyList(), region = frame, parts = parts,
-        terminalReview = true, agyFileAccess = true)
-    val pathOk = if (create) detail.isNotEmpty() && FILE_CREATE_PATH.matchEntire(detail.first()) != null &&
-            rows[title + 2].value.trim().startsWith("Reason: ") && !detail.first().endsWith("…")
-        else reason.first().startsWith("Reason: ") && FILE_ACCESS_PATH.matchEntire(access) != null
-    if (!pathOk ||
-        frame.any { row -> row.any { c -> c.isISOControl() && c != '\t' || c == '\uFFFD' } } ||
-        (!create && (access.endsWith("…") || access.endsWith("...")))) return review()
+    val path = if (create && rows[title + 2].value.trim().startsWith("Reason: "))
+        FILE_CREATE_PATH.matchEntire(detail.first())?.groupValues?.get(1)
+    else if (!create && reason.first().startsWith("Reason: "))
+        FILE_ACCESS_PATH.matchEntire(access)?.groupValues?.get(2)
+    else null
+    if (path == null || "…" in path || "..." in path ||
+        frame.any { row -> row.any { c -> c.isISOControl() && c != '\t' || c == '\uFFFD' } }) return review(frame, parts)
     val focused = mutableListOf<String>()
     for ((index, label) in dialog.choices.withIndex()) {
         val choice = rows[choiceStart + index].value.trim()
         val digit = (index + 1).toString()
-        if (choice.removePrefix("> ").removePrefix("❯ ") != "$digit. $label") return review()
+        if (fileChoice(choice) != "$digit. $label") return review(frame, parts)
         if (choice.startsWith("> ") || choice.startsWith("❯ ")) focused += digit
     }
     return Prompt(dialog.question,

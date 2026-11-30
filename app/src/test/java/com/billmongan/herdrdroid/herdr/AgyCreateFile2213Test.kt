@@ -13,23 +13,35 @@ class AgyCreateFile2213Test {
 
     private fun pane(status: Status) = Pane("p1", "tab", "w1", "agy", status, "", "/fixture", tabLabel = "agy")
 
+    private fun assertTerminalFileReview(screen: String) {
+        val prompt = checkNotNull(detectPrompt(screen, true, "agy")) { screen }
+        assertTrue(prompt.question, prompt.agyFileAccess)
+        assertTrue(prompt.question, prompt.terminalReview)
+        assertTrue(prompt.choices.toString(), prompt.choices.isEmpty())
+    }
+
     @Test fun createFileDialogHasThreeOptionsAndKeys() {
-        val prompt = checkNotNull(agyFileAccess(create))
+        val prompt = checkNotNull(detectPrompt(create, true, "agy"))
         assertEquals("Allow creation of this file?", prompt.question)
         assertEquals(listOf("Yes, allow creation", "Yes, and always allow non-workspace access",
             "No, deny creation", "Cancel"), prompt.choices.map { it.label })
         assertEquals(listOf("1", "2", "3", "esc"), prompt.choices.map { it.keys })
+        assertEquals(listOf(listOf("1"), listOf("2"), listOf("3"), listOf("esc")),
+            prompt.choices.map { menuKeys(prompt, it) })
         assertEquals("1", prompt.selected)
         assertFalse(prompt.terminalReview)
         val text = prompt.parts!!.blocks.joinToString("\n") { it.text }
         assertTrue(text, "/home/user/scratch/probe-other/created-probe.txt" in text)
         assertTrue(text, "Reason: policy: no objection; agy rules decide" in text)
+        assertTrue(text, "1  +  hello" in text)
     }
 
     @Test fun fileAccessLiveCaptureStillHasThreeOptionsAndKeys() {
-        val prompt = checkNotNull(agyFileAccess(access))
+        val prompt = checkNotNull(detectPrompt(access, true, "agy"))
         assertEquals("Allow access to this file?", prompt.question)
         assertEquals(listOf("1", "2", "3", "esc"), prompt.choices.map { it.keys })
+        assertEquals(listOf(listOf("1"), listOf("2"), listOf("3"), listOf("esc")),
+            prompt.choices.map { menuKeys(prompt, it) })
         assertFalse(prompt.terminalReview)
     }
 
@@ -53,19 +65,65 @@ class AgyCreateFile2213Test {
     }
 
     @Test fun createDialogWithChangedChoiceLabelFallsBackToTerminalReview() {
-        val odd = create.replace("3. No, deny creation", "3. No, deny the creation")
-        assertTrue(checkNotNull(agyFileAccess(odd)).terminalReview)
+        assertTerminalFileReview(create.replace("3. No, deny creation", "3. No, deny the creation"))
+    }
+
+    @Test fun changedOrMissingTitleCannotReachTheGenericNumberedMenu() {
+        for (title in listOf("New file", "")) assertTerminalFileReview(create.replace("Create file", title))
+        assertTerminalFileReview(access.replace("File access", "Read request"))
+    }
+
+    @Test fun changedRuleCannotReachTheGenericNumberedMenu() {
+        assertTerminalFileReview(create.lineSequence().filterNot { it.startsWith("──") }.joinToString("\n"))
+    }
+
+    @Test fun changedHintOrFooterCannotReachTheGenericNumberedMenu() {
+        assertTerminalFileReview(create.replace("↑/↓ Navigate · f full diff", "↑/↓ Move · f full diff"))
+        assertTerminalFileReview(create.replace("esc to cancel", "press Esc to back out"))
+        assertTerminalFileReview(create.substringBefore("esc to cancel"))
+    }
+
+    @Test fun displacedOrChangedQuestionCannotReachTheGenericNumberedMenu() {
+        assertTerminalFileReview(create.replace("Allow creation of this file?", "Allow creation of this file?\nChoose one:"))
+        assertTerminalFileReview(access.replace("Allow access to this file?", "Allow the requested read?"))
+    }
+
+    @Test fun malformedChoiceRunCannotReachTheGenericNumberedMenu() {
+        assertTerminalFileReview(create.replace("> 1. Yes, allow creation", "> 1) Yes, allow creation"))
+        assertTerminalFileReview(create.lineSequence().filterNot { "3. No, deny creation" in it }.joinToString("\n"))
+    }
+
+    @Test fun clippedCreateDestinationIsTerminalReviewWithOrWithoutChangeCounts() {
+        for (marker in listOf("…", "...")) {
+            for (count in listOf("", "  +1", "  +1 -2")) {
+                assertTerminalFileReview(create.replace(Regex("/home/user\\S+\\s+\\+1"), "/work/fixture$marker$count"))
+            }
+        }
+    }
+
+    @Test fun clippedAccessDestinationIsTerminalReview() {
+        for (marker in listOf("…", "...")) {
+            assertTerminalFileReview(access.replace(Regex("Read: /home/user\\S+"), "Read: /work/$marker/fixture"))
+        }
     }
 
     @Test fun createDialogWithoutPathIsTerminalReview() {
         val odd = create.replace(Regex("/home/user\\S+\\s+\\+1"), "created-probe.txt")
-        assertTrue(checkNotNull(agyFileAccess(odd)).terminalReview)
+        assertTerminalFileReview(odd)
     }
 
     @Test fun answeredCreateDialogScrolledAboveNewOutputIsNotAQuestion() {
         val later = create + "\n  Created the file.\n> \n\nesc to cancel   Orchestrator · Gemini 4 Neon · high\n"
         assertNull(agyFileAccess(later))
+        assertNull(detectPrompt(later, true, "agy"))
         assertEquals(Status.DONE, markScreenNeedsYou(listOf(pane(Status.DONE)), mapOf("p1" to later)).single().status)
+    }
+
+    @Test fun staleFileQuestionDoesNotClaimANewerMenu() {
+        val later = create + "\nChoose a response:\n> 1. Continue\n  2. Wait\n  3. Stop\n"
+        val prompt = detectPrompt(later, true, "agy")
+        assertFalse(prompt?.agyFileAccess == true)
+        assertFalse(prompt?.choices.orEmpty().any { "allow creation" in it.label })
     }
 
     @Test fun declinedCreateDialogIsNotAQuestion() {
