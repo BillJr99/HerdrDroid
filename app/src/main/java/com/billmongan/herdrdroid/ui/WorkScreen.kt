@@ -190,12 +190,16 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             }
             // ---- Subagents -------------------------------------------------------------------
             val runningSubs = w.subagents.filter { it.active }
+            val reportedSubs = w.reportedSubagents
             if (runningSubs.isNotEmpty()) {
                 item { SectionTitle("Subagents", "${runningSubs.size} running") }
                 items(runningSubs, key = { "s:" + it.id }) { a ->
                     // 2.2.8: no Foreground or Background mark: nothing on screen ties a subagent to its log for certain.
                     WorkRow(Palette.Blue, a.title, "Subagent · running · updated ${ago(a.updated)} · ${a.kb} KB") { vm.screen = Screen.Work(paneId, "sub", a.file, a.title) }
                 }
+            } else if (reportedSubs != null && reportedSubs > 0) {
+                item { SectionTitle("Subagents", "$reportedSubs reported on screen") }
+                item { Text("Reported by ${pane?.agentName ?: "the agent"} in its footer.", color = Palette.Muted, fontSize = 13.sp) }
             }
             // ---- Finished --------------------------------------------------------------------
             if (doneSubs.isNotEmpty() || doneTasks.isNotEmpty() || ended.isNotEmpty()) {

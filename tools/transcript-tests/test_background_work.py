@@ -54,6 +54,22 @@ class BackgroundWork(unittest.TestCase):
                      proc(7, 99, 0, "sh", 30), proc(8, 7, 1, "sleep", 30)]
             self.assertEqual([3, 4], [p["pid"] for p in reader.active_shells(procs, "codex")])
             self.assertEqual([], reader.active_shells(procs[:2] + procs[4:], "codex"))
+            code_mode = dict(proc(9, 2, 2, "codex-code-mode-host", 8),
+                             cmd="/home/user/.codex/packages/standalone/bin/codex-code-mode-host --listen grpc+stdio://")
+            self.assertEqual([], reader.active_shells(procs[:2] + [code_mode], "codex"))
+
+    def test_kiro_v3_bundled_runtime_is_ignored_while_real_shells_count(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            shell = proc(1, 0, 0, "bash")
+            launcher = proc(2, 1, 1, "python3")
+            kiro = dict(proc(3, 2, 2, "kiro-cli"), cmd="kiro-cli chat --agent work --resume")
+            bun = dict(proc(4, 3, 3, "bun"), cmd="/home/user/.local/share/kiro-cli/bun --no-env-file")
+            node = dict(proc(5, 4, 4, "node"), sid=5, tty=0, cmd="/home/user/.local/share/kiro-cli/node --experimental-wasm-modules")
+            idle = [shell, launcher, kiro, bun, node]
+            self.assertEqual([], reader.active_shells(idle, "kiro"))
+            working = idle + [dict(proc(6, 5, 5, "bash"), cmd="bash -c pytest -q")]
+            self.assertEqual([6], [p["pid"] for p in reader.active_shells(working, "kiro")])
 
     def test_subagent_zero_requires_a_readable_metadata_directory(self):
         with tempfile.TemporaryDirectory() as home:

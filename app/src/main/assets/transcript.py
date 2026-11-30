@@ -1933,7 +1933,7 @@ def pane_work(pane, agent, cwd, session=""):
 # HELPER in Work.kt.
 HELPER_RE = re.compile(
     r"language[-_ ]?server|langserver|\blsp\b|pyright|pylsp|gopls|rust-analyzer|clangd|jdtls|tsserver|"
-    r"eslint_d|biome|\bmcp\b|mcp[-_]|[-_]mcp\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|daemon",
+    r"eslint_d|biome|\bmcp\b|mcp[-_]|[-_]mcp\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|codex-code-mode-host|daemon",
     re.I)
 
 
@@ -1967,6 +1967,10 @@ def active_shells(procs, agent):
         bun = {p["pid"] for p in procs if p["ppid"] == root and p["name"] == "bun"}
         for p in procs:
             if p["ppid"] in bun and detached(p, "kiro-cli"):
+                runtime.update((p["ppid"], p["pid"]))
+            elif p["pid"] in bun and "/kiro-cli/bun" in p.get("cmd", ""):
+                runtime.add(p["pid"])
+            elif p["ppid"] in bun and p["name"] == "node" and "/kiro-cli/node" in p.get("cmd", ""):
                 runtime.update((p["ppid"], p["pid"]))
     out = []
     for p in procs:  # tree order: a parent comes before its children
