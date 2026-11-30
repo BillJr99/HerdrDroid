@@ -42,17 +42,40 @@ class MutedSuggestion2213Test {
         }
     }
 
-    @Test fun `omp suggestion after the gutter is empty input`() {
+    private val suggestionText = "what are the 3 gaps and which can we fix without the radio?"
+
+    @Test fun `omp suggestion after the gutter is hidden from the chat but held at the write guard`() {
         val s = omp("suggestion")
         assertTrue(s.contains("$e[38;2;141;148;163mwhat are the 3 gaps"))
-        assertEquals("", AgentComposers.omp(s))
+        // Display: the chat's draft card shows nothing for the suggestion.
+        assertEquals("", AgentComposers.omp(s, display = true))
         assertNull(paneDraftOf(s, "omp"))
-        assertTrue(paneBoxEmpty(s, "omp"))
+        assertTrue(paneBoxEmpty(s, "omp", display = true))
+        // Decisions: herdr 0.9.5 gives no cursor, so style alone can't prove the box empty. Never typed over, never cleared.
+        assertEquals(suggestionText, AgentComposers.omp(s))
+        assertEquals(suggestionText, inputLineOf(s, "omp", menuWrite = true))
+        assertEquals(suggestionText, inputLineOf(s, "omp", menuWrite = false))
+        assertEquals(false, paneBoxEmpty(s, "omp"))
+    }
+
+    @Test fun `a real draft typed in the exact suggestion colour is never erased`() {
+        // Codex's REREVIEW2213OS blocker: a theme draws typed text in 141,148,163 (or faint).
+        val real = omp("typed").replace("38;2;229;229;231mhello world", "38;2;141;148;163mhello world")
+        assertTrue(real.contains("$e[38;2;141;148;163mhello world"))
+        assertEquals("hello world", AgentComposers.omp(real))
+        assertEquals("hello world", inputLineOf(real, "omp", menuWrite = true))
+        assertEquals(false, paneBoxEmpty(real, "omp"))
+        val faint = omp("typed").replace("38;2;229;229;231mhello world", "2mhello world")
+        assertEquals("hello world", inputLineOf(faint, "omp", menuWrite = true))
+        assertEquals(false, paneBoxEmpty(faint, "omp"))
+        // A send held at the guard: the one-row line is the whole draft, not the empty string a send needs.
+        assertTrue(inputLineOf(real, "omp", menuWrite = true) != "")
     }
 
     @Test fun `omp empty box and both hint spellings are empty`() {
         for (n in listOf("empty", "hint-shifttab")) {
             assertEquals(n, "", AgentComposers.omp(omp(n)))
+            assertEquals(n, "", inputLineOf(omp(n), "omp", menuWrite = true))
             assertNull(n, paneDraftOf(omp(n), "omp"))
         }
     }
@@ -61,12 +84,14 @@ class MutedSuggestion2213Test {
         assertEquals("hello world", AgentComposers.omp(omp("typed")))
         assertEquals("hello world", paneDraftOf(omp("typed"), "omp")?.text)
         // The grey "s" after "draft test" is omp's ghost completion; the first typed row sat under a bare gutter.
-        assertEquals("draft test", AgentComposers.omp(omp("typed-nextrow")))
+        // The chat's card leaves the ghost out; the write guard keeps every visible character.
+        assertEquals("draft test", AgentComposers.omp(omp("typed-nextrow"), display = true))
+        assertEquals("draft tests", AgentComposers.omp(omp("typed-nextrow")))
     }
 
     @Test fun `omp text in the suggestion row but in the normal colour is typing`() {
         val typed = omp("suggestion").replace("38;2;141;148;163mwhat", "38;2;229;229;231mwhat")
-        assertEquals("what are the 3 gaps and which can we fix without the radio?", AgentComposers.omp(typed))
+        assertEquals(suggestionText, AgentComposers.omp(typed))
         assertNotNull(paneDraftOf(typed, "omp"))
     }
 
@@ -112,12 +137,13 @@ class MutedSuggestion2213Test {
     @Test fun `omp draft typed in the suggestion colour with another colour before it is kept up to the trailing run`() {
         // A grey segment between normal text stays; only a trailing run in the suggestion style is a ghost.
         val s = omp("typed").replace("${normal}hello world", "${normal}hello ${mute}grey${normal} world")
-        assertEquals("hello grey world", AgentComposers.omp(s))
+        assertEquals("hello grey world", AgentComposers.omp(s, display = true))
         val ghost = omp("typed").replace("${normal}hello world", "${normal}hello world${mute} tail")
-        assertEquals("hello world", AgentComposers.omp(ghost))
+        assertEquals("hello world", AgentComposers.omp(ghost, display = true))
+        assertEquals("hello world tail", AgentComposers.omp(ghost))
         // Muted text at the start of typed text, then normal text: typing.
         val lead = omp("typed").replace("${normal}hello world", "${mute}hello ${normal}world")
-        assertEquals("hello world", AgentComposers.omp(lead))
+        assertEquals("hello world", AgentComposers.omp(lead, display = true))
     }
 
     @Test fun `omp theme whose typed colour is another grey never loses text`() {
@@ -131,22 +157,25 @@ class MutedSuggestion2213Test {
         // typed-nextrow: bare marker, then an indented row "draft test" with a trailing muted "s".
         assertEquals("draft test", AgentComposers.omp(omp("typed-nextrow")))
         val greyRow = omp("typed-nextrow").replace(normal, greyTyped)
-        assertEquals("draft test", AgentComposers.omp(greyRow))
+        assertEquals("draft test", AgentComposers.omp(greyRow, display = true))
         val mid = omp("typed-nextrow").replace("${normal}draft test", "${normal}draft ${mute}x${normal} test")
-        assertEquals("draft x test", AgentComposers.omp(mid))
-        // Everything on the continuation row in the suggestion style under a bare marker is the suggestion.
+        assertEquals("draft x test", AgentComposers.omp(mid, display = true))
+        // Everything on the continuation row in the suggestion style under a bare marker is the suggestion: hidden from
+        // the chat, held at the write guard.
         val all = omp("typed-nextrow").replace(normal, mute)
-        assertEquals("", AgentComposers.omp(all))
+        assertEquals("", AgentComposers.omp(all, display = true))
+        assertEquals("draft tests", AgentComposers.omp(all))
         assertNull(paneDraftOf(all, "omp"))
         // A muted continuation row after a normal first row is a trailing ghost.
         val first = omp("typed").lines().joinToString("\n") { if (it.contains("hello world")) it + "\n   $mute" + "more words$e[0m" else it }
-        assertEquals("hello world", AgentComposers.omp(first))
+        assertEquals("hello world", AgentComposers.omp(first, display = true))
+        assertEquals("hello world\nmore words", AgentComposers.omp(first))
     }
 
-    @Test fun `write guard holds for a muted-looking real draft and a mixed draft, and passes the suggestion`() {
-        assertEquals("", inputLineOf(omp("suggestion"), "omp", menuWrite = true))
+    @Test fun `write guard holds for a muted-looking real draft, a mixed draft and the suggestion itself`() {
+        assertEquals(suggestionText, inputLineOf(omp("suggestion"), "omp", menuWrite = true))
         assertEquals("hello world", inputLineOf(omp("typed").replace(normal, greyTyped), "omp", menuWrite = true))
-        assertEquals("hello world", inputLineOf(omp("typed").replace("${normal}hello world", "${normal}hello world${mute} tail"), "omp", menuWrite = true))
+        assertEquals("hello world tail", inputLineOf(omp("typed").replace("${normal}hello world", "${normal}hello world${mute} tail"), "omp", menuWrite = true))
         assertEquals("hello grey world", inputLineOf(omp("typed").replace("${normal}hello world", "${normal}hello ${mute}grey${normal} world"), "omp", menuWrite = true))
     }
 

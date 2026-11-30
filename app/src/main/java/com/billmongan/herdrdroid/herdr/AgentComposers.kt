@@ -8,10 +8,16 @@ package com.billmongan.herdrdroid.herdr
  * of the screen isn't that box (a list, a dialog, a layout it doesn't know), which counts as not empty.
  */
 internal object AgentComposers {
-    /** What is typed in [agent]'s box, "" when it is empty, or null when this reader doesn't know the agent or can't find the box. */
-    fun line(screen: String, agent: String?): String? = when (agent?.lowercase()) {
+    /**
+     * What is typed in [agent]'s box, "" when it is empty, or null when this reader doesn't know the agent or can't find the box.
+     * [display] (2.2.13, Codex review: a theme may draw typed text in a suggestion's exact colour): true only for what the
+     * chat SHOWS, where Oh My Pi's muted suggestion is left out; every send, hold and clear decision reads with the default
+     * false, where all visible text is the draft, because style alone can't prove a box empty and herdr 0.9.5 gives no
+     * cursor position (the cursor at the start of the input would be the second proof).
+     */
+    fun line(screen: String, agent: String?, display: Boolean = false): String? = when (agent?.lowercase()) {
         "pi" -> pi(screen)
-        "omp" -> omp(screen)
+        "omp" -> omp(screen, display)
         "copilot" -> copilot(screen)
         else -> null
     }
@@ -110,7 +116,7 @@ internal object AgentComposers {
      * under that. Empty when nothing follows the gutter but, on a plain read, one of its own hints far
      * to the right; on a styled read the hint is judged by its faint or italic style.
      */
-    internal fun omp(screen: String): String? {
+    internal fun omp(screen: String, display: Boolean = false): String? {
         val raw = screen.lines().map { it.replace("\r", "") }
         val r = raw.map { stripAnsi(it).trimEnd() }
         val last = r.indexOfLast { it.isNotBlank() }
@@ -126,7 +132,7 @@ internal object AgentComposers {
         if (more.any(::completionRow)) return null
         val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
         val text = if (more.all { it.isBlank() } && (OMP_HINT.matches(first) && !raw[prompt].contains('\u001B') || styledHint)) ""
-            else draftText(raw.subList(prompt, last + 1), listOf(first) + more)
+            else draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
         return text
     }
 
@@ -142,15 +148,19 @@ internal object AgentComposers {
      * TRAILING run after the typed text (omp's ghost completion). Suggestion-styled text before or between
      * normal text is typing and stays, and so does any other colour, however grey. A plain read, or a row whose
      * styles do not reproduce its plain text, keeps its text as it is.
+     *
+     * Only with [display] (what the chat shows). Without it, every visible character is the draft: the suggestion
+     * colour can't be told from a theme's typed text (Codex's REREVIEW2213OS), the cursor isn't readable, and so a box
+     * showing a suggestion is held (a send never types over it, Clear never targets it) until it is cleared at the computer.
      */
-    private fun draftText(raw: List<String>, plain: List<String>): String {
+    private fun draftText(raw: List<String>, plain: List<String>, display: Boolean): String {
         class Cell(val ch: Char, val muted: Boolean)
         val rows = plain.indices.map { i ->
             val gutter = if (i == 0) 2 else 0
             val chars = if (raw[i].contains('\u001B')) styledChars(raw[i]) else null
             val text = chars?.joinToString("") { it.ch.toString() }
             if (chars != null && text!!.trimEnd() == (if (i == 0) "╰─" else "") + plain[i])
-                chars.drop(gutter).map { Cell(it.ch, it.faint || it.rgb == OMP_SUGGESTION_RGB) }
+                chars.drop(gutter).map { Cell(it.ch, display && (it.faint || it.rgb == OMP_SUGGESTION_RGB)) }
             else plain[i].map { Cell(it, false) }
         }
         // The last visible character that is not suggestion-styled ends the typed part.
