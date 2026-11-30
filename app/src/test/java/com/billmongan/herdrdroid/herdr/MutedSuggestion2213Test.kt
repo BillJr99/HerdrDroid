@@ -38,7 +38,9 @@ class MutedSuggestion2213Test {
             assertNull("$agent draft", paneDraftOf(s, agent))
             // The send guards ([PromptRelay], the queue) hold unless this is exactly "": null is not an empty box.
             val line = inputLineOf(s, agent, menuWrite = true)
-            assertEquals("$agent at the write guard", "", line)
+            // The omp golden was taken with omp's own suggestion up: the chat shows no draft, but the write guard holds it.
+            if (agent == "omp") assertEquals("omp suggestion held", suggestionText, line)
+            else assertEquals("$agent at the write guard", "", line)
         }
     }
 
@@ -155,7 +157,8 @@ class MutedSuggestion2213Test {
 
     @Test fun `omp continuation rows keep the same rule`() {
         // typed-nextrow: bare marker, then an indented row "draft test" with a trailing muted "s".
-        assertEquals("draft test", AgentComposers.omp(omp("typed-nextrow")))
+        assertEquals("draft test", AgentComposers.omp(omp("typed-nextrow"), display = true))
+        assertEquals("draft tests", AgentComposers.omp(omp("typed-nextrow")))
         val greyRow = omp("typed-nextrow").replace(normal, greyTyped)
         assertEquals("draft test", AgentComposers.omp(greyRow, display = true))
         val mid = omp("typed-nextrow").replace("${normal}draft test", "${normal}draft ${mute}x${normal} test")
