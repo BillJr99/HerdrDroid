@@ -20,10 +20,10 @@ import uuid
 
 PLUGIN_ID = "herdrdroid.board"
 SETUP_NONCE_FILE = ".board-setup-nonce"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 AUTHOR_NAME = "William Mongan"
 AUTHOR_EMAIL = "1581249+BillJr99@users.noreply.github.com"
-STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-bill", "blocked", "done")
+STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
 CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 OPAQUE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")

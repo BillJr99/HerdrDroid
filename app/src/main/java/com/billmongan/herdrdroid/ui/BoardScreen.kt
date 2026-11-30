@@ -386,7 +386,7 @@ private fun statusLabel(key: String) = fieldLabel(key.replace('-', ' '))
 @Composable
 private fun statusColor(status: String) = when (status) {
     "doing", "review" -> Palette.Blue
-    "waiting", "waiting-on-bill" -> Palette.OrangeInk
+    "waiting", "waiting-on-user" -> Palette.OrangeInk
     "blocked" -> Palette.Red
     "done" -> Palette.Green
     else -> Palette.Muted
