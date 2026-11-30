@@ -157,4 +157,57 @@ class MutedSuggestion2213Test {
         assertEquals("fix the build", AgentComposers.copilot(typed))
         assertEquals("fix the build", paneDraftOf(typed, "copilot")?.text)
     }
+
+    /** [agent]'s real empty golden with [typed] drawn after its prompt glyph (or in place of its placeholder [ph]) in [rgb]. */
+    private fun typedGrey(agent: String, ph: String?, glyph: String, typed: String, rgb: String): String {
+        val style = "$e[0m$e[38;2;${rgb}m"
+        var done = false
+        return empty(agent).lines().joinToString("\n") { row ->
+            if (done) return@joinToString row
+            if (ph != null) {
+                val at = row.indexOf(ph)
+                if (at < 0) return@joinToString row
+                done = true
+                val cut = row.lastIndexOf("$e[0m", at).let { if (it < 0) 0 else it }
+                row.substring(0, cut) + style + typed + "$e[0m" + row.substring(at + ph.length)
+            } else {
+                val at = Regex(Regex.escape(glyph)).find(row)?.range?.first ?: -1
+                if (at < 0 || !stripAnsi(row).trimStart(' ', '│').startsWith(glyph)) return@joinToString row
+                done = true
+                row.substring(0, at + glyph.length) + " " + style + typed + "$e[0m" + row.substring(at + glyph.length)
+            }
+        }
+    }
+
+    private val greyCases = listOf(
+        // agent, placeholder text in its golden (null: nothing drawn), prompt glyph
+        Triple("claude", null as String?, "❯"),
+        Triple("codex", "Ask Codex to do anything", "›"),
+        Triple("hermes", "Research this topic and write me a brief", "❯"),
+        Triple("muse", "Ask to 'use a workflow' to fan out parallel agents on big tasks", "❯"),
+        Triple("kiro", "ask a question or describe a task ↵", "›"),
+        Triple("grok", null, "❯"),
+        Triple("agy", null, ">"),
+        Triple("vibe", null, ">"),
+    )
+
+    @Test fun `a draft typed in 150 or 170 grey stays a draft at the write guard for every glyph harness`() {
+        for ((agent, ph, glyph) in greyCases) {
+            assertEquals("$agent empty golden", "", inputLineOf(empty(agent), agent, menuWrite = true))
+            assertNull("$agent empty draft", paneDraftOf(empty(agent), agent))
+            for (rgb in listOf("150;150;150", "170;170;170")) {
+                val s = typedGrey(agent, ph, glyph, "fix the build", rgb)
+                assertTrue("$agent $rgb typed present", stripAnsi(s).contains("fix the build"))
+                assertEquals("$agent $rgb at the write guard", "fix the build", inputLineOf(s, agent, menuWrite = true)?.trim())
+                assertNotNull("$agent $rgb draft", paneDraftOf(s, agent))
+            }
+        }
+    }
+
+    @Test fun `each harness's own observed placeholder style still reads empty`() {
+        // The goldens: muse's exact 103,108,116, codex's SGR 2, hermes's italic.
+        assertEquals("", inputLineOf(empty("muse"), "muse", menuWrite = true))
+        assertEquals("", inputLineOf(empty("codex"), "codex", menuWrite = true))
+        assertEquals("", inputLineOf(empty("hermes"), "hermes", menuWrite = true))
+    }
 }
