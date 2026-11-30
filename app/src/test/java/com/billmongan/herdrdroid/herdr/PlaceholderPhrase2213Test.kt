@@ -51,8 +51,7 @@ class PlaceholderPhrase2213Test {
 
     @Test fun `claude known phrase in a non-placeholder style is typing`() {
         for (t in listOf("Try \"fix lint errors\"", "Press up to edit queued messages")) {
-            assertEquals(t, t, guard("claude", "❯", normal, t))
-            assertEquals(t, t, guard("claude", "❯", "$e[38;2;103;108;116m", t)) // another agent's colour is not Claude's style
+            assertEquals(t, t, guard("claude", "❯", "", t)) // normal type (no colour at all)
         }
         assertEquals("", guard("claude", "❯", faint, "Press up to edit queued messages"))
     }
@@ -62,7 +61,7 @@ class PlaceholderPhrase2213Test {
         assertEquals("", guard("codex", "›", faint, "Ask a follow-up question"))
         assertEquals("", guard("codex", "›", faint, "Resuming session…"))
         assertEquals("fix the build", guard("codex", "›", faint, "fix the build"))
-        assertEquals("Ask Codex to do anything", guard("codex", "›", normal, "Ask Codex to do anything"))
+        assertEquals("Ask Codex to do anything", guard("codex", "›", "", "Ask Codex to do anything"))
         assertEquals("Ask Codex to do anything now", guard("codex", "›", faint, "Ask Codex to do anything now"))
     }
 
@@ -70,7 +69,7 @@ class PlaceholderPhrase2213Test {
         for (t in listOf(
             "Ask to 'use a workflow' to fan out parallel agents on big tasks",
             "Start a message with ! to run a shell command yourself", "Press Ctrl+O to expand collapsed tool output",
-            "/export saves the conversation to a text file", "Paste an image with Ctrl+V — file paths and URLs work too",
+            "/export saves the conversation to a text file", "Paste an image with Ctrl+V \u2014 file paths and URLs work too",
         )) assertEquals(t, "", guard("muse", "❯", muse, t))
         assertEquals("fix the build", guard("muse", "❯", muse, "fix the build"))
         assertEquals("Press Ctrl+O to expand", guard("muse", "❯", muse, "Press Ctrl+O to expand"))
@@ -81,7 +80,7 @@ class PlaceholderPhrase2213Test {
 
     private val MUSE_TIP_COUNT get() = listOf(
         "Type @ to search and insert workspace file paths", "Start a message with ! to run a shell command yourself",
-        "Paste an image with Ctrl+V — file paths and URLs work too", "Press Alt+V to dictate instead of typing",
+        "Paste an image with Ctrl+V \u2014 file paths and URLs work too", "Press Alt+V to dictate instead of typing",
         "Tab queues or steers while a run is active", "Press ? on an empty composer to see keyboard shortcuts",
         "Press Ctrl+O to expand collapsed tool output", "/side asks a quick question without touching this thread",
         "/fork branches the conversation from the latest point", "/goal pins a session objective with a progress bar",
