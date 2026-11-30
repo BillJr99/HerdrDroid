@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
@@ -111,5 +113,33 @@ class BoardColumnsUiTest {
     @Test fun unknownStatusesGetTheirOwnColumnAfterTheKnownOnes() {
         val entries = listOf(card("x", "X", "weird"), card("y", "Y", "done")).map { BoardColumnEntry("one", null, it, false) }
         assertEquals(listOf("done", "weird"), boardColumnStatuses(entries))
+    }
+
+    @Test fun identicalCardsOnTwoServersHaveDistinctDescriptionsAndOpenTheirOwnRecord() {
+        val opened = mutableListOf<String>()
+        val one = card("p1", "Same title", "doing")
+        val two = card("p2", "Same title", "doing")
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First", online = true), BoardSource("two", "Second", online = true)),
+                state = mapOf(
+                    "one" to BoardServer("store", loaded = true, cards = mapOf(one.id to one)),
+                    "two" to BoardServer("store", loaded = true, cards = mapOf(two.id to two)),
+                ),
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { s, id -> opened += "$s:$id"; BoardDetail(if (id == "p1") one else two, emptyList(), emptyList()) },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+                columns = true, onColumns = {},
+            )
+        }
+        fun desc(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
+        val d1 = desc("board-card-p1")
+        val d2 = desc("board-card-p2")
+        assertTrue(d1, d1.contains("First"))
+        assertTrue(d2, d2.contains("Second"))
+        assertTrue(d1 != d2)
+        rule.onNodeWithTag("board-card-p2").performClick()
+        assertEquals(listOf("two:p2"), opened)
     }
 }
