@@ -160,6 +160,7 @@ class BackgroundVm228Test {
                 // 2.2.13: Claude's check carries the running task's identity instead of the exact viewport.
                 val task = Regex("""'p1' 'claude' ([0-9a-f]{64}) && """).find(command)?.groupValues?.get(1)
                 if (task != null) {
+                    if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                     val now = com.billmongan.herdrdroid.herdr.claudeRunningTask(frame)
                     if (now == null || task != com.billmongan.herdrdroid.herdr.sha256Hex(now.toByteArray())) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 } else if (!exactViewportMatches() || (" bottom && echo" in command && remoteScroll != 0)) return changed()

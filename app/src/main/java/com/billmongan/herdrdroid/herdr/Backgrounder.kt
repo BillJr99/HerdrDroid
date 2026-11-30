@@ -206,6 +206,18 @@ internal val BACKGROUND_CHECK = """
         out = subprocess.check_output([herdr, 'pane', 'read', pane, '--source', 'visible'], timeout=8).decode('utf-8', 'replace')
     except Exception:
         sys.exit(4)
+    if len(sys.argv) > 4:
+        # 2.2.13: the task-identity form still needs the live bottom of the pane, not a scrolled-back view.
+        try:
+            import json
+            rec = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))['result']['pane']
+            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0:
+                print('$BACKGROUND_REFUSED_MARK')
+                sys.exit(6)
+        except SystemExit:
+            raise
+        except Exception:
+            sys.exit(4)
     rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in out.replace('\r', '').split('\n')]
     while rows and not rows[-1].strip():
         rows.pop()
