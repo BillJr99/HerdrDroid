@@ -72,13 +72,29 @@ internal object AgentComposers {
      */
     internal fun copilot(screen: String): String? {
         val r = rows(screen)
-        val bottom = r.indices.lastOrNull { COPILOT_BOTTOM.matches(r[it].trim()) } ?: return null
+        val bottom = r.indices.lastOrNull { COPILOT_BOTTOM.matches(r[it].trim()) } ?: return copilotRuled(r)
         val under = r.drop(bottom + 1)
         if (under.count { it.isNotBlank() } !in 1..3 || under.any(::completionRow)) return null
         val top = (bottom - 1 downTo maxOf(0, bottom - 31)).firstOrNull { COPILOT_TOP.matches(r[it].trim()) } ?: return null
         val inside = r.subList(top + 1, bottom)
         if (inside.isEmpty() || inside.any { !it.trimStart().startsWith("┃") }) return null
         return inside.joinToString("\n") { it.trimStart().removePrefix("┃").trim() }.trim()
+    }
+
+    /**
+     * The Copilot CLI layout captured on 2026-11-30: a "❯" row between two full-width rules, with the one
+     * status row ("⇠ open sidebar · Interactive · ...") under the bottom rule and the folder row above the top
+     * one. The text after the "❯" (and any rows under it) is the draft; "" when none. Anything else is no box.
+     */
+    private fun copilotRuled(r: List<String>): String? {
+        val status = r.indices.lastOrNull { r[it].contains("open sidebar") } ?: return null
+        if (r.drop(status + 1).any { it.isNotBlank() } || status < 3) return null
+        val bottom = status - 1
+        if (!PLAIN_RULE.matches(r[bottom].trim())) return null
+        val top = (bottom - 2 downTo maxOf(0, bottom - 31)).firstOrNull { PLAIN_RULE.matches(r[it].trim()) } ?: return null
+        val inside = r.subList(top + 1, bottom)
+        if (inside.isEmpty() || !inside.first().trimStart().startsWith("❯")) return null
+        return (listOf(inside.first().trimStart().removePrefix("❯")) + inside.drop(1)).joinToString("\n") { it.trim() }.trim()
     }
 
     /** Oh My Pi's hints right-aligned in an empty box (its "learned" tips): "shift+tab to change thinking effort", "← to see 2 running agents". */
@@ -110,24 +126,43 @@ internal object AgentComposers {
         if (more.any(::completionRow)) return null
         val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
         val text = if (more.all { it.isBlank() } && (OMP_HINT.matches(first) && !raw[prompt].contains('\u001B') || styledHint)) ""
-            else (listOf(mutedFree(raw[prompt], first, 2).trim()) +
-                more.mapIndexed { i, row -> mutedFree(raw[prompt + 1 + i], row, 0).trim() }).joinToString("\n").trim()
+            else draftText(raw.subList(prompt, last + 1), listOf(first) + more)
         return text
     }
 
+    /** Oh My Pi's suggestion colour, 38;2;141;148;163 (typed text there is 229,229,231), as seen on its real panes. */
+    private const val OMP_SUGGESTION_RGB = (141 shl 16) or (148 shl 8) or 163
+
     /**
      * 2.2.13 (Bill, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
-     * prompt suggestion, drawn after the gutter in a muted blue-grey 38;2;141;148;163 where typed text is
-     * 229,229,231): on a styled read, text after the gutter drawn faint or grey (the suggestion, or a ghost
-     * completion after typed text) is not typing and is left out; text in any other colour is kept. A plain
-     * read, or one whose styles do not reproduce the plain text, keeps [first] as it is.
+     * prompt suggestion, drawn after the gutter in the muted blue-grey [OMP_SUGGESTION_RGB]): on a styled read
+     * the draft is the text after the gutter, minus a suggestion. A character is suggestion-styled only when it
+     * is faint (SGR 2) or in exactly that colour; no other grey is. The suggestion is either the whole content
+     * (every visible character suggestion-styled, across the first row and its continuation rows) or the
+     * TRAILING run after the typed text (omp's ghost completion). Suggestion-styled text before or between
+     * normal text is typing and stays, and so does any other colour, however grey. A plain read, or a row whose
+     * styles do not reproduce its plain text, keeps its text as it is.
      */
-    private fun mutedFree(rawRow: String, plainRow: String, gutter: Int): String {
-        if (!rawRow.contains('\u001B')) return plainRow
-        val chars = styledChars(rawRow)
-        val plain = chars.joinToString("") { it.ch.toString() }
-        if (plain.trimEnd() != (if (gutter == 2) "╰─" else "") + plainRow) return plainRow
-        return chars.drop(gutter).filterNot { it.faint || it.grey }.joinToString("") { it.ch.toString() }
+    private fun draftText(raw: List<String>, plain: List<String>): String {
+        class Cell(val ch: Char, val muted: Boolean)
+        val rows = plain.indices.map { i ->
+            val gutter = if (i == 0) 2 else 0
+            val chars = if (raw[i].contains('\u001B')) styledChars(raw[i]) else null
+            val text = chars?.joinToString("") { it.ch.toString() }
+            if (chars != null && text!!.trimEnd() == (if (i == 0) "╰─" else "") + plain[i])
+                chars.drop(gutter).map { Cell(it.ch, it.faint || it.rgb == OMP_SUGGESTION_RGB) }
+            else plain[i].map { Cell(it, false) }
+        }
+        // The last visible character that is not suggestion-styled ends the typed part.
+        var endRow = -1; var endCol = -1
+        rows.forEachIndexed { r, cells -> cells.forEachIndexed { c, cell -> if (!cell.ch.isWhitespace() && !cell.muted) { endRow = r; endCol = c } } }
+        return rows.mapIndexed { r, cells ->
+            when {
+                r < endRow -> cells.joinToString("") { it.ch.toString() }
+                r == endRow -> cells.take(endCol + 1).joinToString("") { it.ch.toString() }
+                else -> ""
+            }.trim()
+        }.joinToString("\n").trim()
     }
 
     /** The hint's label is faint or italic; the key before it can use another style. */
