@@ -157,6 +157,27 @@ private val FILE_CREATE_DIALOG = AgyFileDialog("Create file", "Allow creation of
     listOf("Yes, allow creation", "Yes, and always allow non-workspace access", "No, deny creation"))
 private val FILE_DIALOGS = listOf(FILE_ACCESS_DIALOG, FILE_CREATE_DIALOG)
 
+/** A complete native picker above newer activity cannot supply the generic parser's question or hint. */
+internal fun agyAfterFileDialog(rows: List<String>): Int? {
+    for (footer in rows.indices.reversed()) {
+        if (!AGY_APPROVAL_FOOTER.matches(rows[footer].trim())) continue
+        val tail = rows.subList(footer + 1, rows.size)
+        if (!agentWentOn(tail) && tail.none { it.trimStart().startsWith("? for shortcuts") }) continue
+        var at = footer
+        fun previous(): String? {
+            do { at-- } while (at >= 0 && rows[at].isBlank())
+            return rows.getOrNull(at)?.trim()
+        }
+        if (previous()?.let(FILE_NAV_HINT::matches) != true) continue
+        val last = previous() ?: continue
+        val dialog = FILE_DIALOGS.firstOrNull { fileChoice(last) == "3. ${it.choices[2]}" } ?: continue
+        if (fileChoice(previous() ?: continue) == "2. ${dialog.choices[1]}" &&
+            fileChoice(previous() ?: continue) == "1. ${dialog.choices[0]}" &&
+            previous() == dialog.question) return footer + 1
+    }
+    return null
+}
+
 /**
  * The file access and file create pickers have their own digit shortcuts and an Esc cancel. The create
  * dialog (2.2.13) also shows the new path and a short diff, and its hint row can end in "f full diff".
