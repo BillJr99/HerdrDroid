@@ -543,24 +543,28 @@ object Notify {
     /** Opens the exact pending prompt in the app. There are no answer buttons or routing IDs. */
     fun hermesPrompt(ctx: Context, openKey: String, text: String): Boolean {
         if (!allowed(ctx)) return false
-        val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$text Open HerdrDroid to answer."
-        val i = Intent(ctx, MainActivity::class.java)
-            .setData(android.net.Uri.Builder().scheme("herdrdroid").authority("hermes-prompt")
-                .appendPath(openKey).build())
-            .putExtra(EXTRA_HERMES_QUESTION, openKey)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val open = PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(ctx, ATTENTION)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Hermes needs you")
-            .setContentText(shown)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .build()
-        return runCatching { NotificationManagerCompat.from(ctx).notify("hermes-prompt:$openKey", 0, n) }.isSuccess
+        // 2.2.12 crash fix: building the notification can fail too (a context that is going away), so it
+        // sits inside the same guard as posting it.
+        return runCatching {
+            val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$text Open HerdrDroid to answer."
+            val i = Intent(ctx, MainActivity::class.java)
+                .setData(android.net.Uri.Builder().scheme("herdrdroid").authority("hermes-prompt")
+                    .appendPath(openKey).build())
+                .putExtra(EXTRA_HERMES_QUESTION, openKey)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val open = PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = NotificationCompat.Builder(ctx, ATTENTION)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Hermes needs you")
+                .setContentText(shown)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .build()
+            NotificationManagerCompat.from(ctx).notify("hermes-prompt:$openKey", 0, n)
+        }.isSuccess
     }
 
     fun clearHermesPrompt(ctx: Context, openKey: String) {
