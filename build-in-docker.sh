@@ -40,6 +40,8 @@ export HD_KEYSTORE_DIR=/signing
 echo "sdk.dir=$ANDROID_HOME" > local.properties
 "$G" --no-daemon --console=plain -q testDebugUnitTest assembleRelease
 cp app/build/outputs/apk/release/app-release.apk /w/out/HerdrDroid.apk
+# 2.2.12: no method may need more than 255 dex registers (the phone's verifier rejected one).
+bash tools/dex-register-check.sh /w/out/HerdrDroid.apk
 "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs /w/out/HerdrDroid.apk | head -3
 chown -R "$HOST_UID:$HOST_GID" /w/src /w/out /w/.cache
 INNER

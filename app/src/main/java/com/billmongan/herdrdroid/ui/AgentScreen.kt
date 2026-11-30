@@ -1224,70 +1224,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     if (exportingScreen) PaneScreenExportHost(vm, paneId) { exportingScreen = false }
     if (showingPaneReads) PaneReadsDialog(vm) { showingPaneReads = false }
 
-    if (choosingModel && pane != null) {
-        val presets = ModelPresets.forAgent(pane.agent)
-        val seen = if (ModelPresets.takesName(pane.agent)) vm.knownModels(pane.agent) else emptyList()
-        val efforts = ModelPresets.efforts(pane.agent)
-        val now = vm.models[paneId]
-        val idle = status == Status.IDLE || status == Status.DONE
-        AlertDialog(
-            onDismissRequest = { choosingModel = false },
-            title = { Text("Model for ${pane.agentName}") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
-                    if (!idle) {
-                        Text("${pane.agentName} is working. The model can be changed once it's done.", color = Palette.OrangeInk, fontSize = 14.sp)
-                    }
-                    val choice: @Composable (String, String, Boolean) -> Unit = { label, cmd, current ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp), color = if (current) Palette.BlueSoft else Palette.Card,
-                            border = BorderStroke(1.dp, if (current) Palette.Blue else Palette.Line),
-                            modifier = Modifier.fillMaxWidth().clickable(enabled = idle) {
-                                choosingModel = false
-                                vm.runCommand(paneId, cmd)
-                            },
-                        ) {
-                            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                Text(label + if (current) "  (now)" else "", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                Text(cmd, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    presets.forEach { (label, cmd) -> choice(label, cmd, now?.contains(label, ignoreCase = true) == true) }
-                    val extra = seen.filter { m -> presets.none { m.equals(it.first, ignoreCase = true) } }
-                    if (extra.isNotEmpty()) {
-                        Text("Used before", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                        extra.forEach { m -> choice(m, "/model $m", m == now) }
-                    }
-                    if (efforts.isNotEmpty()) {
-                        Text("Reasoning effort", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            efforts.forEach { (label, cmd) ->
-                                ComposerChip(label, vm.efforts[paneId].equals(label, ignoreCase = true)) {
-                                    if (idle) { choosingModel = false; vm.runCommand(paneId, cmd) }
-                                }
-                            }
-                        }
-                    }
-                    Text(
-                        "\"Open the picker\" sends the agent's own model command, reads its menu, and lists it here; your choice is sent as the keys.",
-                        color = Palette.Muted, fontSize = 12.5.sp,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = idle, onClick = {
-                    choosingModel = false
-                    vm.runCommand(paneId, ModelPresets.pickerCommand(pane.agent)) {
-                        pickerWhat = "model"
-                        readingPicker = true
-                    }
-                }) { Text("Open the picker") }
-            },
-            dismissButton = { TextButton(onClick = { choosingModel = false }) { Text("Cancel") } },
-        )
-    }
+    // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
+    // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
+    if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
+        onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
 
     if (choosingMode != null && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(pane.agent).firstOrNull { it.title == choosingMode }?.let { spec ->
         ModeDialog(pane.agentName, spec, spec.read(liveScreenText),
@@ -1298,59 +1238,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.setThinking(paneId, it) }, onDismiss = { choosingThinking = false })
     }
     if (choosingSession && pane != null) com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane.agent)?.let { spec ->
-        val identity = SessionMenuIdentity(vm.current?.id, paneId, pane.terminalId, pane.cwd, spec.agent)
-        val menu = rememberSessionMenu(identity)
-        val sessionScope = androidx.compose.runtime.rememberCoroutineScope()
-        val hermesMenu = identity.agent == "hermes"
-        LaunchedEffect(identity, vm.inFront, vm.link) {
-            if (!vm.inFront || vm.link != Link.CONNECTED) {
-                menu.sessions = null
-                return@LaunchedEffect
-            }
-            pollSessionList(keepPolling = hermesMenu, picking = { menu.picking }) {
-                menu.refresh { vm.resumableSessions(paneId) }
-            }
-        }
-        val liveNow = vm.liveSession(paneId)
-        val pendingNow = if (hermesMenu) vm.hermesPendingSession(paneId) else null
-        val byId = spec.resumeById != null
-        SessionsDialog(
-            pane.agentName, menu.sessions, menu.pickProblem ?: menu.problem,
-            isCurrent = { s ->
-                if (pendingNow != null) s.ref == pendingNow
-                else liveNow?.isSession(s.ref, s.db) ?: if (hermesMenu) s.ref == pane.sessionId else s == menu.sessions?.firstOrNull()
-            },
-            canSwitch = byId || spec.picker != null,
-            switchNote = if (byId) "Tap a session to switch with ${spec.resumeById} <id>."
-                else if (spec.picker != null) "Tapping a session opens ${pane.agentName}'s own picker (${spec.picker}); choose it there."
-                else "${pane.agentName} switches sessions only at the computer.",
-            herdrOutOfDate = vm.herdrOutOfDate(paneId),
-            idle = !menu.picking && (status == Status.IDLE || status == Status.DONE),
-            checking = menu.picking,
-            onNew = { vm.newSession(paneId) },
-            onPick = { s ->
-                if (hermesMenu && !menu.picking) {
-                    menu.beginPick()
-                    sessionScope.launch {
-                        try {
-                            vm.resumeHermesSession(paneId, s).onSuccess { choosingSession = false }.onFailure { err ->
-                                if (!menu.takeFailure(err)) menu.refresh(clearPick = false) { vm.resumableSessions(paneId) }
-                            }
-                        } finally {
-                            menu.endPick()
-                        }
-                    }
-                } else if (!hermesMenu) vm.resumeSession(paneId, s) { pickerWhat = "session"; readingPicker = true }
-            },
-            onPicker = spec.picker?.takeIf { byId }?.let { { vm.openSessionPicker(paneId) { pickerWhat = "session"; readingPicker = true } } },
-            dismissOnPick = !hermesMenu,
-            onGateway = if (hermesMenu) ({
-                choosingSession = false
-                hermesLive = true
-                vm.hermesChat()?.showPicker()
-            }) else null,
-            onDismiss = { choosingSession = false },
-        )
+        AgentSessionsDialog(vm, paneId, pane, spec, status, onClose = { choosingSession = false },
+            onPickerRead = { pickerWhat = "session"; readingPicker = true }, onGatewayLive = { hermesLive = true })
     }
 
     // After "Open the picker": read the agent's menu off its screen for a few seconds and list it.
@@ -1419,6 +1308,132 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 // ---- Keys -------------------------------------------------------------------------------------
 
 private val KEY_HEIGHT = 42.dp
+
+/** The model menu of [AgentScreen] (2.2.12: its own function, see tools/dex-register-check.sh). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmongan.herdrdroid.herdr.Pane, status: Status,
+    onClose: () -> Unit, onPicker: () -> Unit) {
+    val presets = ModelPresets.forAgent(pane.agent)
+    val seen = if (ModelPresets.takesName(pane.agent)) vm.knownModels(pane.agent) else emptyList()
+    val efforts = ModelPresets.efforts(pane.agent)
+    val now = vm.models[paneId]
+    val idle = status == Status.IDLE || status == Status.DONE
+    AlertDialog(
+        onDismissRequest = { onClose() },
+        title = { Text("Model for ${pane.agentName}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
+                if (!idle) {
+                    Text("${pane.agentName} is working. The model can be changed once it's done.", color = Palette.OrangeInk, fontSize = 14.sp)
+                }
+                val choice: @Composable (String, String, Boolean) -> Unit = { label, cmd, current ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp), color = if (current) Palette.BlueSoft else Palette.Card,
+                        border = BorderStroke(1.dp, if (current) Palette.Blue else Palette.Line),
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = idle) {
+                            onClose()
+                            vm.runCommand(paneId, cmd)
+                        },
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                            Text(label + if (current) "  (now)" else "", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(cmd, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 12.sp)
+                        }
+                    }
+                }
+                presets.forEach { (label, cmd) -> choice(label, cmd, now?.contains(label, ignoreCase = true) == true) }
+                val extra = seen.filter { m -> presets.none { m.equals(it.first, ignoreCase = true) } }
+                if (extra.isNotEmpty()) {
+                    Text("Used before", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    extra.forEach { m -> choice(m, "/model $m", m == now) }
+                }
+                if (efforts.isNotEmpty()) {
+                    Text("Reasoning effort", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        efforts.forEach { (label, cmd) ->
+                            ComposerChip(label, vm.efforts[paneId].equals(label, ignoreCase = true)) {
+                                if (idle) { onClose(); vm.runCommand(paneId, cmd) }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "\"Open the picker\" sends the agent's own model command, reads its menu, and lists it here; your choice is sent as the keys.",
+                    color = Palette.Muted, fontSize = 12.5.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = idle, onClick = {
+                onClose()
+                vm.runCommand(paneId, ModelPresets.pickerCommand(pane.agent)) { onPicker() }
+            }) { Text("Open the picker") }
+        },
+        dismissButton = { TextButton(onClick = { onClose() }) { Text("Cancel") } },
+    )
+}
+
+/** The sessions menu of [AgentScreen] (2.2.12: its own function, see tools/dex-register-check.sh). */
+@Composable
+private fun AgentSessionsDialog(vm: AppViewModel, paneId: String, pane: com.billmongan.herdrdroid.herdr.Pane,
+    spec: com.billmongan.herdrdroid.herdr.SessionControls.Spec, status: Status,
+    onClose: () -> Unit, onPickerRead: () -> Unit, onGatewayLive: () -> Unit) {
+    val identity = SessionMenuIdentity(vm.current?.id, paneId, pane.terminalId, pane.cwd, spec.agent)
+    val menu = rememberSessionMenu(identity)
+    val sessionScope = androidx.compose.runtime.rememberCoroutineScope()
+    val hermesMenu = identity.agent == "hermes"
+    LaunchedEffect(identity, vm.inFront, vm.link) {
+        if (!vm.inFront || vm.link != Link.CONNECTED) {
+            menu.sessions = null
+            return@LaunchedEffect
+        }
+        pollSessionList(keepPolling = hermesMenu, picking = { menu.picking }) {
+            menu.refresh { vm.resumableSessions(paneId) }
+        }
+    }
+    val liveNow = vm.liveSession(paneId)
+    val pendingNow = if (hermesMenu) vm.hermesPendingSession(paneId) else null
+    val byId = spec.resumeById != null
+    SessionsDialog(
+        pane.agentName, menu.sessions, menu.pickProblem ?: menu.problem,
+        isCurrent = { s ->
+            if (pendingNow != null) s.ref == pendingNow
+            else liveNow?.isSession(s.ref, s.db) ?: if (hermesMenu) s.ref == pane.sessionId else s == menu.sessions?.firstOrNull()
+        },
+        canSwitch = byId || spec.picker != null,
+        switchNote = if (byId) "Tap a session to switch with ${spec.resumeById} <id>."
+            else if (spec.picker != null) "Tapping a session opens ${pane.agentName}'s own picker (${spec.picker}); choose it there."
+            else "${pane.agentName} switches sessions only at the computer.",
+        herdrOutOfDate = vm.herdrOutOfDate(paneId),
+        idle = !menu.picking && (status == Status.IDLE || status == Status.DONE),
+        checking = menu.picking,
+        onNew = { vm.newSession(paneId) },
+        onPick = { s ->
+            if (hermesMenu && !menu.picking) {
+                menu.beginPick()
+                sessionScope.launch {
+                    try {
+                        vm.resumeHermesSession(paneId, s).onSuccess { onClose() }.onFailure { err ->
+                            if (!menu.takeFailure(err)) menu.refresh(clearPick = false) { vm.resumableSessions(paneId) }
+                        }
+                    } finally {
+                        menu.endPick()
+                    }
+                }
+            } else if (!hermesMenu) vm.resumeSession(paneId, s) { onPickerRead() }
+        },
+        onPicker = spec.picker?.takeIf { byId }?.let { { vm.openSessionPicker(paneId) { onPickerRead() } } },
+        dismissOnPick = !hermesMenu,
+        onGateway = if (hermesMenu) ({
+            onClose()
+            onGatewayLive()
+            vm.hermesChat()?.showPicker()
+        }) else null,
+        onDismiss = { onClose() },
+    )
+}
 
 @Composable
 internal fun UsageOverlayBanner(
