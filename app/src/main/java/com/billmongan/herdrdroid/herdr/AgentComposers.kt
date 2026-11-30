@@ -100,7 +100,8 @@ internal object AgentComposers {
         val last = r.indexOfLast { it.isNotBlank() }
         if (last < 0) return null
         val prompt = (last downTo maxOf(0, last - 30)).firstOrNull { r[it].startsWith("╰─") } ?: return null
-        if (prompt < 1 || !r[prompt - 1].contains(" > ") || !r[prompt - 1].contains("⬢")) return null
+        // The model glyph before the name is "⬢" at rest and another symbol while a turn or a suggestion shows ("◒").
+        if (prompt < 1 || !r[prompt - 1].contains(" > ") || !(r[prompt - 1].contains("⬢") || r[prompt - 1].contains("▶─"))) return null
         val more = r.subList(prompt + 1, last + 1)
         if (more.any { it.isNotBlank() && !it.startsWith("   ") }) return null
         val first = r[prompt].removePrefix("╰─")
@@ -109,8 +110,24 @@ internal object AgentComposers {
         if (more.any(::completionRow)) return null
         val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
         val text = if (more.all { it.isBlank() } && (OMP_HINT.matches(first) && !raw[prompt].contains('\u001B') || styledHint)) ""
-            else (listOf(first.trim()) + more.map { it.trim() }).joinToString("\n").trim()
+            else (listOf(mutedFree(raw[prompt], first, 2).trim()) +
+                more.mapIndexed { i, row -> mutedFree(raw[prompt + 1 + i], row, 0).trim() }).joinToString("\n").trim()
         return text
+    }
+
+    /**
+     * 2.2.13 (Bill, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
+     * prompt suggestion, drawn after the gutter in a muted blue-grey 38;2;141;148;163 where typed text is
+     * 229,229,231): on a styled read, text after the gutter drawn faint or grey (the suggestion, or a ghost
+     * completion after typed text) is not typing and is left out; text in any other colour is kept. A plain
+     * read, or one whose styles do not reproduce the plain text, keeps [first] as it is.
+     */
+    private fun mutedFree(rawRow: String, plainRow: String, gutter: Int): String {
+        if (!rawRow.contains('\u001B')) return plainRow
+        val chars = styledChars(rawRow)
+        val plain = chars.joinToString("") { it.ch.toString() }
+        if (plain.trimEnd() != (if (gutter == 2) "╰─" else "") + plainRow) return plainRow
+        return chars.drop(gutter).filterNot { it.faint || it.grey }.joinToString("") { it.ch.toString() }
     }
 
     /** The hint's label is faint or italic; the key before it can use another style. */
