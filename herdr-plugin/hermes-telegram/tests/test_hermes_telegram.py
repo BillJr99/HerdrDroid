@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -223,6 +224,120 @@ class AttachTests(Harness):
         self.assertIn(("session.events.since", {"session_id": SID, "last_sequence": 7, "replay_epoch": "e1"}),
                       self.conn.calls)
         self.assertIn("hermes> missed reply", self.lines)
+
+
+class BackgroundReconnectTests(Harness):
+    """A dropped socket retries in the background: bounded backoff, the input loop keeps running,
+    nothing is sent by a reconnect, and the approve and answer paths still refuse."""
+
+    def make(self, failures=0, wait=None, **kw):
+        self.failures = failures
+        self.attempts = 0
+        self.waits = []
+        self.later = []
+        self.conn = kw.pop("conn", None) or FakeConn()
+        self.lines = []
+        self.asks = list(kw.pop("asks", ()))
+        self.tmp = tempfile.mkdtemp(prefix="ht-test-")
+        app = App(self._connect, out=lambda t="", end="\n": self.lines.append(t),
+                  ask=lambda prompt: self.asks.pop(0) if self.asks else "", isatty=lambda: True,
+                  state_dir=self.tmp, sleep=lambda s: None, wait=wait or self._fake_wait)
+        app.reconnect()
+        return app
+
+    def _connect(self, on_event, on_close):
+        self.attempts += 1
+        if self.attempts == 1:
+            self.conn.alive = True
+            return self.conn
+        if self.attempts - 1 <= self.failures:
+            raise GatewayError("connection_lost", "refused")
+        conn = FakeConn()
+        self.later.append(conn)
+        return conn
+
+    def _fake_wait(self, seconds):
+        self.waits.append(seconds)
+        return False
+
+    def test_drop_then_background_reconnect_succeeds(self):
+        app = self.attached()
+        n = len(self.lines)
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.reconnect_thread.join(5)
+        self.assertFalse(app.reconnect_thread.is_alive())
+        self.assertFalse(app.reconnecting)
+        self.assertIn("! connection to Hermes lost (socket closed); reconnecting in the background",
+                      self.lines[n:])
+        self.assertIn("reconnected to Hermes's gateway", self.lines[n:])
+        self.assertTrue(app.conn is not self.conn and app.conn.alive)
+        # Resubscribed on the new socket, exactly like a reconnect driven by a command.
+        self.assertIn(("session.resume", {"session_id": SID, "omit_messages": True}), app.conn.calls)
+        self.assertIn("connected", self.lines)  # the startup line is untouched
+
+    def test_repeated_failures_back_off_without_spinning(self):
+        app = self.attached(failures=6)
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.reconnect_thread.join(10)
+        self.assertEqual(self.waits, [2, 5, 10, 30, 60, 60])  # bounded backoff, capped at 60
+        self.assertEqual(self.attempts, 8)  # startup plus six failures plus the success
+        self.assertTrue(app.conn.alive)
+        self.assertFalse(app.reconnecting)
+        self.assertIn("reconnected to Hermes's gateway", self.lines)
+        # No failure chatter: one line when the connection comes back, none per attempt.
+        self.assertNotIn("! reconnect failed (refused)", self.lines)
+
+    def test_input_loop_is_not_blocked_while_retries_wait(self):
+        blocker = threading.Event()
+        app = self.make(failures=1, wait=lambda seconds: blocker.wait(10))
+        app.list_sessions()
+        app.open(1)
+        self.conn.alive = False
+        start = time.monotonic()
+        app.on_close("socket closed")  # returns at once; the retries wait in the background
+        self.assertLess(time.monotonic() - start, 1)
+        self.assertTrue(app.reconnecting)
+        blocker.set()
+        app.reconnect_thread.join(5)
+        self.assertFalse(app.reconnecting)
+        self.assertTrue(app.conn.alive)
+
+    def test_approve_and_answer_refuse_while_disconnected_and_never_reconnect(self):
+        conn = FakeConn(responses={"session.resume": dict(
+            FakeConn().responses["session.resume"], prompts=[approval(), clarify()])})
+        app = self.make(conn=conn)
+        app.list_sessions()
+        app.open(1)
+        self.conn.alive = False
+        before = self.attempts
+        self.assertEqual(app.approve(1, "once"), "changed")
+        self.assertIn("the prompt or the connection changed", self.text())
+        self.assertEqual(app.answer(2, "main"), "changed")
+        self.assertEqual(self.attempts, before)  # the approve and answer path never reconnects
+        self.assertEqual(self.later, [])
+        for m, _ in self.conn.calls:
+            self.assertNotIn(m, (ht.BRIDGE_MARK, "approval.respond", "clarify.respond"))
+
+    def test_nothing_is_sent_on_background_reconnect(self):
+        app = self.attached()
+        app.pending_unmarks = {"tok": SID}  # an unmark that could not be delivered earlier
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.reconnect_thread.join(5)
+        for m in app.conn.methods():
+            self.assertNotIn(m, (ht.BRIDGE_MARK, ht.BRIDGE_UNMARK, "approval.respond",
+                                 "clarify.respond", "prompt.submit"))
+        self.assertEqual(app.pending_unmarks, {"tok": SID})  # still queued for a later ensure()
+
+    def test_shutdown_stops_the_background_retry(self):
+        app = self.make(failures=100)
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.shutdown()
+        self.assertFalse(app.reconnect_thread.is_alive())
+        self.assertFalse(app.reconnecting)
 
 
 class ApprovalTests(Harness):

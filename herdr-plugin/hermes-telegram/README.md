@@ -116,6 +116,12 @@ prompt of that kind.
 - **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
   transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
   lost is resent with the same `submission_id`.
+- **Background reconnect.** When the gateway closes the socket the pane says so once and retries in
+  the background with bounded backoff (2, 5, 10, 30, then every 60 seconds), printing one line when
+  it is back, so the prompt keeps working without typing a command first. A reconnect sends nothing
+  on its own: no message, approval, answer, mark or unmark, and an approve or answer that was
+  waiting on the dropped socket refuses (see the rule above) instead of reconnecting and replaying.
+  An unmark that could not be delivered stays queued for the next command that reconnects.
 - **Messages typed in Telegram.** The event stream carries no user text for a turn someone else
   started, so on `message.start` of such a turn the pane reads the newest user row with
   `session.transcript` and shows it. The result is used only if it names exactly that session and
