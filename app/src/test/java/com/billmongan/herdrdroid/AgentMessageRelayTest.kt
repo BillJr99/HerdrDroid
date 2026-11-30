@@ -319,10 +319,23 @@ class AgentMessageRelayTest {
     }
 
     /** The captured idle CLAUDE2 (2.1.330): 3 shells and Claude's faint prompt suggestion in the empty box. Sent once. */
-    @Test fun anIdleClaudeWithShellsAndADimSuggestionGetsTheMessageOnce() = runBlocking {
+    @Test fun anIdleClaudeWithShellsAndADimSuggestionIsHeldAsADraft() = runBlocking {
+        // 2.2.13 (Bill: "Match placeholder text too"): Claude's free-text prompt suggestion is faint but not a known phrase, so it is a draft.
         vm.changeAgentMessaging(true)
         destination.busy = 3
         destination.visible = resource("/screens/claude/derived-2.1.330-shells/idle-3-shells-suggestion.ansi")
+        val approval = checkNotNull(vm.crossServerApprovalOf(frame()))
+        sweptDestination(3)
+        assertTrue(vm.approveCrossServer(approval))
+        assertEquals(CrossServerState.PENDING, settle().state)
+        assertTrue(destination.writes.isEmpty())
+    }
+
+    /** The captured idle CLAUDE2 (2.1.330): 3 shells and an empty box. Sent once. */
+    @Test fun anIdleClaudeWithShellsAndAnEmptyBoxGetsTheMessageOnce() = runBlocking {
+        vm.changeAgentMessaging(true)
+        destination.busy = 3
+        destination.visible = resource("/screens/claude/derived-2.1.330-shells/idle-3-shells.ansi")
         val approval = checkNotNull(vm.crossServerApprovalOf(frame()))
         sweptDestination(3)
         assertTrue(vm.approveCrossServer(approval))

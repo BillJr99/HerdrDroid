@@ -40,8 +40,9 @@ class CrossServerShells221Test {
     @Test fun claude2130DimSuggestionIsAnEmptyBoxOnlyOnAStyledRead() = runBlocking {
         val suggested = fixture("idle-3-shells-suggestion.ansi")
         assertTrue(suggested.contains("\u001B[2mCheck the build log and summary"))
-        assertEquals("", inputLineOf(suggested, "claude"))
-        assertNull(composerDraftOf(suggested, "claude"))
+        // 2.2.13 (Bill: "Match placeholder text too"): Claude's free-text prompt suggestion is faint but not a known phrase, so it is a draft.
+        assertEquals("Check the build log and summary", inputLineOf(suggested, "claude"))
+        assertNotNull(composerDraftOf(suggested, "claude"))
         assertFalse(composerFooterSaysWorking(suggested))
         assertNull(detectPrompt(forPhone(suggested), false, "claude"))
         val plain = stripAnsi(suggested)
