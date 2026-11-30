@@ -247,9 +247,15 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("seenModels", "{}") ?: "{}"
         set(v) = prefs.edit().putString("seenModels", v).apply()
 
+    private fun optionalString(key: String, default: String? = null): String? = try {
+        prefs.getString(key, default)
+    } catch (_: ClassCastException) {
+        null
+    }
+
     /** The last agent opened, "serverId|paneId", which the app opens again at startup. */
-    var lastAgent: String
-        get() = prefs.getString("lastAgent", "") ?: ""
+    var lastAgent: String?
+        get() = optionalString("lastAgent", "")
         set(v) = prefs.edit().putString("lastAgent", v).apply()
 
     /** Pinned sessions, one "serverId|tab label" per line, kept at the top of their group. */
@@ -314,7 +320,7 @@ class AppPrefs(context: Context) {
         set(v) = prefs.edit().putString("darkPalette", v).apply()
 
     fun quotas(serverId: String): Map<String, QuotaReading> {
-        val raw = prefs.getString("quota_$serverId", null) ?: return emptyMap()
+        val raw = optionalString("quota_$serverId") ?: return emptyMap()
         return runCatching {
             val o = JSONObject(raw)
             o.keys().asSequence().associateWith { agent ->
