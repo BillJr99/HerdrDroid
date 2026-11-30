@@ -142,44 +142,60 @@ internal fun agyClippedShellCommand(screen: String): String? {
 }
 
 private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
-private const val FILE_ACCESS_QUESTION = "Allow access to this file?"
-private val FILE_ACCESS_CHOICES = listOf(
-    "Yes, allow access", "Yes, and always allow non-workspace access", "No, deny access",
-)
+/** The create dialog names the new file bare, then a "+N" (or "+N -M") change count. */
+private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
+private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
-/** The file access picker has its own digit shortcuts and an Esc cancel. */
+/** One of the native file dialogs: its title row, its question and its three choices. */
+private class AgyFileDialog(val title: String, val question: String, val choices: List<String>)
+
+private val FILE_ACCESS_DIALOG = AgyFileDialog("File access", "Allow access to this file?",
+    listOf("Yes, allow access", "Yes, and always allow non-workspace access", "No, deny access"))
+private val FILE_CREATE_DIALOG = AgyFileDialog("Create file", "Allow creation of this file?",
+    listOf("Yes, allow creation", "Yes, and always allow non-workspace access", "No, deny creation"))
+private val FILE_DIALOGS = listOf(FILE_ACCESS_DIALOG, FILE_CREATE_DIALOG)
+
+/**
+ * The file access and file create pickers have their own digit shortcuts and an Esc cancel. The create
+ * dialog (2.2.13) also shows the new path and a short diff, and its hint row can end in "f full diff".
+ */
 internal fun agyFileAccess(screen: String): Prompt? {
     val raw = stripAnsi(screen).lines().takeLast(80)
     val rows = raw.withIndex().filter { it.value.isNotBlank() }
     val footer = rows.lastIndex
     if (footer < 6 || !AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) ||
-        rows[footer - 1].value.trim() != "↑/↓ Navigate") return null
+        !FILE_NAV_HINT.matches(rows[footer - 1].value.trim())) return null
     val choiceStart = footer - 4
     val question = choiceStart - 1
-    if (rows[question].value.trim() != FILE_ACCESS_QUESTION) return null
-    val title = (question - 1 downTo maxOf(0, question - 16)).firstOrNull {
-        rows[it].value.trim() == "File access"
+    val dialog = FILE_DIALOGS.firstOrNull { rows[question].value.trim() == it.question } ?: return null
+    val create = dialog === FILE_CREATE_DIALOG
+    val title = (question - 1 downTo maxOf(0, question - if (create) 40 else 16)).firstOrNull {
+        rows[it].value.trim() == dialog.title && it + 1 < question && RULE.matches(rows[it + 1].value.trim())
     } ?: return null
-    if (title + 3 >= question || !RULE.matches(rows[title + 1].value.trim())) return null
+    if (title + 3 >= question) return null
     val frame = raw.subList(rows[title].index, rows[footer].index + 1)
     val reason = rows.subList(title + 2, question - 1).map { it.value.trim() }
     val access = rows[question - 1].value.trim()
-    val parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, FILE_ACCESS_QUESTION)) +
-        reason.map { QBlock(QKind.TEXT, it) } + QBlock(QKind.TEXT, access))
-    fun review() = Prompt(FILE_ACCESS_QUESTION, emptyList(), region = frame, parts = parts,
+    val detail = if (create) rows.subList(title + 3, question).map { it.value.trim() } else listOf(access)
+    val parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, dialog.question)) +
+        (if (create) listOf(rows[title + 2].value.trim()) + detail else reason + access).map { QBlock(QKind.TEXT, it) })
+    fun review() = Prompt(dialog.question, emptyList(), region = frame, parts = parts,
         terminalReview = true, agyFileAccess = true)
-    if (!reason.first().startsWith("Reason: ") || FILE_ACCESS_PATH.matchEntire(access) == null ||
+    val pathOk = if (create) detail.isNotEmpty() && FILE_CREATE_PATH.matchEntire(detail.first()) != null &&
+            rows[title + 2].value.trim().startsWith("Reason: ") && !detail.first().endsWith("…")
+        else reason.first().startsWith("Reason: ") && FILE_ACCESS_PATH.matchEntire(access) != null
+    if (!pathOk ||
         frame.any { row -> row.any { c -> c.isISOControl() && c != '\t' || c == '\uFFFD' } } ||
-        access.endsWith("…") || access.endsWith("...")) return review()
+        (!create && (access.endsWith("…") || access.endsWith("...")))) return review()
     val focused = mutableListOf<String>()
-    for ((index, label) in FILE_ACCESS_CHOICES.withIndex()) {
+    for ((index, label) in dialog.choices.withIndex()) {
         val choice = rows[choiceStart + index].value.trim()
         val digit = (index + 1).toString()
         if (choice.removePrefix("> ").removePrefix("❯ ") != "$digit. $label") return review()
         if (choice.startsWith("> ") || choice.startsWith("❯ ")) focused += digit
     }
-    return Prompt(FILE_ACCESS_QUESTION,
-        FILE_ACCESS_CHOICES.mapIndexed { index, label -> Choice(label, (index + 1).toString(), false) } +
+    return Prompt(dialog.question,
+        dialog.choices.mapIndexed { index, label -> Choice(label, (index + 1).toString(), false) } +
             Choice("Cancel", "esc", false),
         selected = focused.singleOrNull(), parts = parts, letterKeys = true,
         approvalIdentity = frame.joinToString("\n"), agyFileAccess = true)
