@@ -46,7 +46,9 @@ internal fun clearableDraft(agent: String?, draft: ComposerDraft): Boolean {
  * isn't found.
  */
 internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when {
-    AgentComposers.handles(agent) -> AgentComposers.line(screen, agent)
+    // The chat's draft card is display only: Oh My Pi's muted suggestion is left out of it (2.2.13). Every send, hold
+    // and clear decision reads the box with [inputLineOf] or [paneBoxEmpty], which count that suggestion as typed.
+    AgentComposers.handles(agent) -> AgentComposers.line(screen, agent, display = true)
         ?.takeIf { it.isNotBlank() && it != AgentComposers.UNSURE_BLANK }
         ?.let { ComposerDraft(it, bounded = true, menu = false) }
     isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) }
@@ -54,10 +56,10 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
 }
 
 /** 2.2.8: [agent]'s input box positively found empty on [screen] (a placeholder counts as empty). */
-internal fun paneBoxEmpty(screen: String?, agent: String?): Boolean {
+internal fun paneBoxEmpty(screen: String?, agent: String?, display: Boolean = false): Boolean {
     if (screen.isNullOrBlank()) return false
     return when {
-        AgentComposers.handles(agent) -> AgentComposers.line(screen, agent) == ""
+        AgentComposers.handles(agent) -> AgentComposers.line(screen, agent, display) == ""
         isOpenCode(agent) -> openCodeComposerEmpty(screen)
         else -> inputLineOf(screen, agent) == "" && composerDraftOf(screen, agent) == null
     }
@@ -133,7 +135,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         return paneDraftOf(visible, pane.agent)
     }
 
-    private fun emptyBox(pane: Pane, visible: String?): Boolean = paneBoxEmpty(visible, pane.agent)
+    private fun emptyBox(pane: Pane, visible: String?, display: Boolean = false): Boolean = paneBoxEmpty(visible, pane.agent, display)
 
     /** Presses Enter once, only if the box still holds [shownText]. */
     suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome =
@@ -169,7 +171,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             repeat(CONFIRM_READS) {
                 port.pause(SETTLE_MS)
                 val after = readOrNull { port.viewport(shown.id) }
-                if (emptyBox(fresh, after)) return@guarded Outcome.SENT
+                // A new suggestion after the send is not the sent draft: the confirmation reads as the chat shows the box.
+                if (emptyBox(fresh, after, display = true)) return@guarded Outcome.SENT
             }
             Outcome.UNCERTAIN
         }
