@@ -10374,6 +10374,8 @@ class AppViewModel internal constructor(
             val muse = p.agent.equals("muse", true)
             var museTask: String? = null
             var musePreviousReceipts = 0
+            val claude = p.agent.equals("claude", true)
+            var claudeShellsBefore: Int? = null
             val outcome = try {
                 runBackgrounder(client, server, p, com.billmongan.herdrdroid.herdr.Backgrounder.Limits(maxPresses = if (muse) 1 else 2, maxReads = 8, pollMs = 700),
                     onPressed = { pressed = it }, permitted = permitted) { s ->
@@ -10394,8 +10396,12 @@ class AppViewModel internal constructor(
                     // Before any key: the shells this screen shows in the foreground for certain.
                     if (last == null) fg = com.billmongan.herdrdroid.herdr.shellPlaces(p.agent, s, work[paneId]?.activeProcs(p.agent).orEmpty())
                         .filterValues { it == com.billmongan.herdrdroid.herdr.RunPlace.FOREGROUND }.keys
+                    if (last == null) claudeShellsBefore = com.billmongan.herdrdroid.herdr.claudeBackgroundShellCount(s)
                     // Moved: the hint the last key answered is gone (Agy: its confirmation is gone too).
-                    last != null && step != last && step != com.billmongan.herdrdroid.herdr.BackgroundStep.AGY_CONFIRM
+                    // Claude (2.2.13): and its footer counts one more shell, so a command that merely ended
+                    // is not reported as moved.
+                    last != null && step != last && step != com.billmongan.herdrdroid.herdr.BackgroundStep.AGY_CONFIRM &&
+                        (!claude || com.billmongan.herdrdroid.herdr.claudeMovedShellCount(claudeShellsBefore, com.billmongan.herdrdroid.herdr.claudeBackgroundShellCount(s)))
                 }
             } finally {
                 backgroundingPanes = backgroundingPanes - paneId
@@ -10406,6 +10412,8 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.DONE -> "Moved to the background."
                 com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.TIMED_OUT -> if (muse && pressed != null)
                     "Ctrl+B reached ${p.agentName}, but the app could not verify that the shell moved."
+                    else if (claude && pressed != null)
+                    "Ctrl+B reached ${p.agentName}, but its footer did not show one more background shell. The task may have ended on its own."
                     else "Nothing running in the foreground in ${p.agentName} could be moved just now."
                 else -> com.billmongan.herdrdroid.herdr.backgroundOutcomeText(outcome, p.agentName) ?: ""
             })

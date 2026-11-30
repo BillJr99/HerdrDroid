@@ -33,14 +33,27 @@ private fun rowsAboveInput(screen: String): List<String> {
 }
 
 /** A running tool's own status row just above the hint: "⎿  Running… (7s)" or a command line ending "… (7s)". */
-private val RUNNING_ROW = Regex("""Running…|\(\d+(\.\d+)?m?s\)\s*$|\(\d+m \d+s\)\s*$""")
+private val RUNNING_ROW = Regex("""Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$""")
+
+/** The timer Claude Code 2.1.332 appends to a running command row: "(13s · 8 lines)" (2.2.13). */
+private val RUN_TIMER_TAIL = Regex("""\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$""")
+/** The timer on the row above (its leading bullet blinks, so it is dropped too) ("● Printing 50 ticks, two seconds apart · 12s"). */
+private val TITLE_TIMER_TAIL = Regex("""\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$""")
 
 /**
  * True when Claude Code's screen shows a running command it can move to the background with Ctrl+B:
  * the hint as Claude draws it under that command (indented, right below the command's running row),
  * never the same words in the chat's text (pre-review L5).
  */
-internal fun claudeBackgroundHint(screen: String): Boolean {
+internal fun claudeBackgroundHint(screen: String): Boolean = claudeRunningTask(screen) != null
+
+/**
+ * 2.2.13 (Bill: "backgrounding a task in Claude didn't move it ... running view changed"): the identity of
+ * the foreground task the hint belongs to, with every ticking number removed (the row's "(13s · 8 lines)"
+ * and the title row's "· 12s"), or null when no hint shows. The key is allowed while this is unchanged,
+ * however the task's own output scrolls; the check on the computer ([BACKGROUND_CHECK]) mirrors it.
+ */
+internal fun claudeRunningTask(screen: String): String? {
     // All rows above the input box, so the row above a hint at the top of the window is still seen.
     val all = stripAnsi(screen).lines()
     val box = all.indexOfLast { it.trimStart().startsWith("❯") }
@@ -48,10 +61,13 @@ internal fun claudeBackgroundHint(screen: String): Boolean {
     for (i in maxOf(0, rows.size - HINT_ROWS) until rows.size) {
         val r = rows[i]
         if (!CLAUDE_BACKGROUND_HINT.matches(r.trim()) || !r.startsWith(" ")) continue
-        val above = (i - 1 downTo maxOf(0, i - 2)).map { rows[it] }.firstOrNull { it.isNotBlank() } ?: continue
-        if (RUNNING_ROW.containsMatchIn(above)) return true
+        val aboveAt = (i - 1 downTo maxOf(0, i - 2)).firstOrNull { rows[it].isNotBlank() } ?: continue
+        val above = rows[aboveAt]
+        if (!RUNNING_ROW.containsMatchIn(above)) continue
+        val title = (aboveAt - 1 downTo 0).map { rows[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
+        return above.trim().replace(RUN_TIMER_TAIL, "") + "|" + title.trim().trimStart('●', '⏺', ' ').replace(TITLE_TIMER_TAIL, "")
     }
-    return false
+    return null
 }
 
 /** herdr says working, or the agent's own running status row ("esc to interrupt") is on screen. */

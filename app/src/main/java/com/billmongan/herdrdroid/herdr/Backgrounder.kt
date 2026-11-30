@@ -196,11 +196,12 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
 /**
  * Run on the computer just before the background key, in the same command (2.2.8, from Muse's review):
  * reads the pane's visible screen and exits 0 only when it still shows the step's hint ([backgroundCheckPasses]),
- * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step.
+ * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] (2.2.13).
  */
 internal val BACKGROUND_CHECK = """
-    import re, subprocess, sys
+    import hashlib, re, subprocess, sys
     herdr, pane, step = sys.argv[1:4]
+    want = sys.argv[4] if len(sys.argv) > 4 else None
     try:
         out = subprocess.check_output([herdr, 'pane', 'read', pane, '--source', 'visible'], timeout=8).decode('utf-8', 'replace')
     except Exception:
@@ -218,14 +219,20 @@ internal val BACKGROUND_CHECK = """
         box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
         above = rows[:box] if box >= 0 else rows
         hint = re.compile(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', re.I)
-        running = re.compile(r'Running…|\(\d+(\.\d+)?m?s\)\s*$|\(\d+m \d+s\)\s*$')
+        running = re.compile(r'Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
+        tail = re.compile(r'\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
+        ttail = re.compile(r'\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$')
         for i in range(max(0, len(above) - 40), len(above)):
             r = above[i]
             if not hint.match(r.strip()) or not r.startswith(' '):
                 continue
-            prev = [above[j] for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()]
-            if prev and running.search(prev[0]):
-                return True
+            at = next((j for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()), None)
+            if at is None or not running.search(above[at]):
+                continue
+            title = next((above[j] for j in range(at - 1, -1, -1) if above[j].strip()), '')
+            ident = tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ '))
+            # 2.2.13: the task's identity, not the whole screen (its timer and output tick every second).
+            return want is None or hashlib.sha256(ident.encode('utf-8')).hexdigest() == want
         return False
     def grok():
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
@@ -326,6 +333,10 @@ internal fun claudeBackgroundShellCount(screen: String): Int? {
     val row = stripAnsi(screen).lines().lastOrNull { CLAUDE_MODE_LINE.matches(it.trimEnd()) } ?: return null
     return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 }
+
+/** One more background shell than before; unknown counts (no footer count on either read) are not held against the move. */
+internal fun claudeMovedShellCount(before: Int?, after: Int?): Boolean =
+    if (before == null || after == null) true else after > before
 
 /** [shell] (Claude's eval'd command) is the command the screen shows as [shown] ("…" at its end: cut). */
 private fun sameCommand(shown: String, shell: String): Boolean {
