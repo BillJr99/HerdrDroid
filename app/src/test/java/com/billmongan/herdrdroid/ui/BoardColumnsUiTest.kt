@@ -140,6 +140,7 @@ class BoardColumnsUiTest {
         assertTrue(d2, d2.contains("Second"))
         assertTrue(d1 != d2)
         rule.onNodeWithTag("board-card-p2").performClick()
+        rule.onNodeWithText("Back to boards").assertExists()
         assertEquals(listOf("two:p2"), opened)
     }
 }
