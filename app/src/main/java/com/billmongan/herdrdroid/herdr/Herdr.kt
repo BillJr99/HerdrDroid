@@ -2736,11 +2736,10 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): 
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != raw.replace(ANSI_SEQ, "")) return text
     val start = plain.indexOf(text, from).takeIf { it >= 0 } ?: return text
-    val hermes = agent?.lowercase() == "hermes"
     var keep = text.length
     while (keep > 0) {
         val c = chars[start + keep - 1]
-        if (c.ch.isWhitespace() || c.faint || c.grey || (hermes && c.italic)) keep-- else break
+        if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
     return text.substring(0, keep).trimEnd()
 }
@@ -2977,6 +2976,18 @@ internal fun styledChars(row: String): List<Styled> {
 }
 
 /**
+ * 2.2.13: [c] is drawn in [agent]'s own placeholder style, as observed in the 2026-11-30 captures: faint (SGR 2: Claude
+ * Code, Codex), Hermes's italic, Muse's exactly 103,108,116 and Kiro's exactly 158,158,158. No other grey is a
+ * placeholder, because a theme may draw typed text in one (a draft in 150 or 170 grey is a draft).
+ */
+internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || when (agent?.lowercase()) {
+    "hermes" -> c.italic
+    "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)
+    "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
+    else -> false
+}
+
+/**
  * True when [typed], the text of the composer row [raw] (as read with its styles), is drawn the
  * way agents draw a placeholder (1.4.6, Bill: "ask codex to do anything" is "the greyed out text in
  * the input pane that just appears for you to type over"): every visible character of it faint
@@ -2996,10 +3007,9 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     val leadEnd = INPUT_LEAD.find(plain)?.range?.last?.plus(1) ?: return false
     val start = plain.indexOf(typed, leadEnd)
     if (start < 0) return false
-    val hermes = agent?.lowercase() == "hermes"
     val seen = chars.subList(start, start + typed.length).filter { !it.ch.isWhitespace() }
     if (seen.isEmpty()) return false
-    if (seen.all { it.faint || it.grey || (hermes && it.italic) }) return true
+    if (seen.all { placeholderStyled(agent, it) }) return true
     if (cursorBeforeHint(chars, leadEnd, start, typed, agent)) return true
     return isStyledHint(agent, typed) && seen.all { it.colored || it.faint || it.italic }
 }
