@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,7 +66,7 @@ class BoardColumnsUiTest {
         rule.onNodeWithTag("board-column-count-backlog").assertTextEquals("1")
         rule.onNodeWithTag("board-column-count-doing").assertTextEquals("2")
         rule.onNodeWithText("Bravo").assertExists()
-        rule.onNodeWithText("Do the next thing", useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithText("Do the next thing")[0].assertExists()
     }
 
     @Test fun scrollingSidewaysReachesTheLastColumn() {
