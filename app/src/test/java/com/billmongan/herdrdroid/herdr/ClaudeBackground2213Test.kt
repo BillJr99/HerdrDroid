@@ -50,7 +50,7 @@ class ClaudeBackground2213Test {
         val ready = claudeKeyOffer(a, draftHold = null, dialogOpen = false)
         assertTrue(ready is ClaudeOffer.Ready)
         assertEquals(1, (ready as ClaudeOffer.Ready).shellsBefore)
-        assertEquals("❯", ready.composerRow)
+        assertEquals("❯", ready.composerRegion)
         assertTrue(claudeKeyOffer(a, "a draft", false) is ClaudeOffer.Refused)
         assertTrue(claudeKeyOffer(a, null, true) is ClaudeOffer.Refused)
         assertTrue(claudeKeyOffer(after, null, false) is ClaudeOffer.Refused)
@@ -69,17 +69,17 @@ class ClaudeBackground2213Test {
     }
 
     /** Runs the generated guard for real (python3 and a stub herdr), as the computer would. */
-    private fun runGuard(screen: String, taskScreen: String = a, boxScreen: String = taskScreen, offset: Int = 0): Int? {
+    private fun runGuard(screen: String, taskScreen: String = a, boxScreen: String = taskScreen, offset: Int = 0, status: String = "working"): Int? {
         val py = runCatching { ProcessBuilder("python3", "--version").redirectErrorStream(true).start().waitFor() }.getOrNull()
         if (py != 0) return null
         val dir = java.nio.file.Files.createTempDirectory("guard").toFile()
         try {
             java.io.File(dir, "screen.txt").writeText(screen)
             val stub = java.io.File(dir, "herdr")
-            stub.writeText("#!/bin/sh\nif [ \"\$2\" = read ]; then cat '${dir}/screen.txt'; else echo '{\"result\":{\"pane\":{\"scroll\":{\"offset_from_bottom\":$offset}}}}'; fi\n")
+            stub.writeText("#!/bin/sh\nif [ \"\$2\" = read ]; then cat '${dir}/screen.txt'; else echo '{\"result\":{\"pane\":{\"agent_status\":\"$status\",\"scroll\":{\"offset_from_bottom\":$offset}}}}'; fi\n")
             stub.setExecutable(true)
             val args = mutableListOf("python3", "-c", BACKGROUND_CHECK, stub.path, "p1", "claude",
-                sha256Hex(checkNotNull(claudeRunningTask(taskScreen)).toByteArray()), sha256Hex(checkNotNull(claudeComposerRow(boxScreen)).toByteArray()))
+                sha256Hex(checkNotNull(claudeRunningTask(taskScreen)).toByteArray()), sha256Hex(checkNotNull(claudeComposerRegion(boxScreen)).toByteArray()))
             return ProcessBuilder(args).redirectErrorStream(true).start().let { it.inputStream.readBytes(); it.waitFor() }
         } finally { dir.deleteRecursively() }
     }
@@ -94,6 +94,61 @@ class ClaudeBackground2213Test {
         assertEquals("scrolled back", BACKGROUND_REFUSED_EXIT, runGuard(a, offset = 3))
         assertEquals("a different task", BACKGROUND_REFUSED_EXIT, runGuard(a.replace("seq 1 50", "seq 1 60"), taskScreen = a))
         assertEquals("no task", BACKGROUND_REFUSED_EXIT, runGuard(after, taskScreen = a))
+    }
+
+    /** [screen] with [rows] added inside the input box, under its prompt row (a multiline draft). */
+    private fun withBoxRows(screen: String, vararg rows: String) = screen.lines().toMutableList().also { l ->
+        l.addAll(l.indexOfLast { it.startsWith("❯") } + 1, rows.toList())
+    }.joinToString("\n")
+
+    private val esc = "\u001B"
+    /** [screen] with the prompt row replaced by [row] (styles allowed). */
+    private fun withPromptRow(screen: String, row: String) = screen.lines().toMutableList().also { l ->
+        l[l.indexOfLast { it.startsWith("❯") }] = row
+    }.joinToString("\n")
+
+    @Test fun theBoxIsTheWholeRegionBetweenItsRulesWithItsStyles() {
+        assertEquals("❯", claudeComposerRegion(a))
+        assertEquals("❯\n  second", claudeComposerRegion(withBoxRows(a, "  second")))
+        assertEquals("❯ ${esc}[2mrun the tests", claudeComposerRegion(withPromptRow(a, "❯ ${esc}[2mrun the tests${esc}[0m   ")))
+        assertNull("no box, no region", claudeComposerRegion(after.lines().filterNot { it.startsWith("─") }.joinToString("\n")))
+        assertNull(claudeComposerRegion("hello"))
+    }
+
+    @Test fun theGuardRefusesAMultilineDraftUnderAnEmptyFirstRow() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(a) != null)
+        // Codex review 2, finding 1: the first row stays "❯" and the draft is on the row under it.
+        assertEquals(BACKGROUND_REFUSED_EXIT, runGuard(withBoxRows(a, "  half a plan", "  and more"), taskScreen = a, boxScreen = a))
+        assertEquals("unchanged box", 0, runGuard(b, taskScreen = a, boxScreen = a))
+    }
+
+    @Test fun theGuardRefusesASuggestionAcceptedIntoADraftWithTheSameCharacters() {
+        val muted = withPromptRow(a, "❯ ${esc}[2mrun the tests${esc}[0m")
+        val typed = withPromptRow(a, "❯ run the tests")
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(a) != null)
+        assertEquals("the app saw the muted suggestion and it is still muted", 0, runGuard(muted, taskScreen = muted, boxScreen = muted))
+        // Same plain text, different styles: a draft now.
+        assertEquals(stripAnsi(muted), stripAnsi(typed))
+        assertEquals(BACKGROUND_REFUSED_EXIT, runGuard(typed, taskScreen = muted, boxScreen = muted))
+        assertEquals("a different grey is a different box too", BACKGROUND_REFUSED_EXIT,
+            runGuard(withPromptRow(a, "❯ ${esc}[38;2;1;2;3mrun the tests${esc}[0m"), taskScreen = muted, boxScreen = muted))
+    }
+
+    @Test fun theGuardRefusesAStatusOnlyChangeAndAnUnnamedStatus() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(a) != null)
+        // Codex review 2, finding 2: same task, same box, no dialog phrase; only herdr's status moved to blocked.
+        assertEquals(0, runGuard(a, status = "idle"))
+        assertEquals(0, runGuard(a, status = "working"))
+        for (status in listOf("blocked", "done", "unknown", "")) assertEquals(status, BACKGROUND_REFUSED_EXIT, runGuard(a, status = status))
+    }
+
+    @Test fun theGuardRefusesPanelsAndATallFooterThatTheOnePhraseListMisses() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(a) != null)
+        for (hint in listOf("  Esc to close", "  Enter to select · ↑/↓ to navigate", "  Tab to amend", "  Esc to go back"))
+            assertEquals(hint, BACKGROUND_REFUSED_EXIT, runGuard(a.trimEnd() + "\n" + hint))
+        assertEquals("a long panel under the box", BACKGROUND_REFUSED_EXIT, runGuard(a.trimEnd() + "\n  one\n  two\n  three\n  four"))
+        // A rule-less screen: no box to compare, so no key.
+        assertEquals(BACKGROUND_REFUSED_EXIT, runGuard(a.lines().filterNot { it.startsWith("─") }.joinToString("\n")))
     }
 
     @Test fun theCheckOnTheComputerMirrorsTheIdentityRules() {

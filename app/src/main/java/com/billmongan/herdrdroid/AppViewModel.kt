@@ -10353,7 +10353,7 @@ class AppViewModel internal constructor(
                         ?: return@launch flash("Not sent: the pane is busy. Try again.")
                     val went = try {
                         client.sendBackgroundKey(paneId, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE, before, bound.second, connection, permit,
-                            key = key.key, composerRow = offer.composerRow)
+                            key = key.key, composerRegion = offer.composerRegion)
                     } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
                         return@launch flash("Not sent: the pane occupant changed. No key went to its new occupant.")
                     } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {

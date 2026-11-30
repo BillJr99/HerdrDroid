@@ -165,8 +165,10 @@ class BackgroundVm228Test {
                     // The computer's own rules: exactly one running task, the one the app saw, and the input box row the app saw.
                     val tasks = com.billmongan.herdrdroid.herdr.claudeRunningTasks(frame)
                     if (tasks.size != 1 || task.groupValues[1] != com.billmongan.herdrdroid.herdr.sha256Hex(tasks.single().toByteArray())) return refuse()
-                    val row = com.billmongan.herdrdroid.herdr.claudeComposerRow(frame)
-                    if (task.groupValues[2].isNotEmpty() && (row == null || task.groupValues[2] != com.billmongan.herdrdroid.herdr.sha256Hex(row.toByteArray()))) return refuse()
+                    val region = com.billmongan.herdrdroid.herdr.claudeComposerRegion(frame)
+                    if (task.groupValues[2].isNotEmpty() && (region == null || task.groupValues[2] != com.billmongan.herdrdroid.herdr.sha256Hex(region.toByteArray()))) return refuse()
+                    // ... and herdr's own status for the pane: only idle or working, as the app requires.
+                    if (statusNow != Status.IDLE && statusNow != Status.WORKING) return refuse()
                 } else if (!exactViewportMatches() || (" bottom && echo" in command && remoteScroll != 0)) return changed()
                 keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
                 afterCtrlB?.let { frame = it }
@@ -584,6 +586,66 @@ class BackgroundVm228Test {
         assertEquals("No change seen yet.", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(2, 2))
         assertEquals("No change seen yet.", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(2, 1))
         assertEquals("Claude now shows 3 background tasks (it showed 1).", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(1, 3))
+    }
+
+    // Codex review 2 (REVIEW2213BG2): the computer repeats every refusal condition the app used.
+    @Test fun aMultilineDraftUnderAnEmptyFirstRowGetsNoKey() {
+        for (key in listOf("background", "enter")) fixture("claude", tickA) {
+            atCheck = {
+                frame = tickA.lines().toMutableList().also { rows -> rows.add(rows.indexOfLast { it.trimStart().startsWith("❯") } + 1, "  a plan typed on row two") }.joinToString("\n")
+            }
+            if (key == "enter") vm.ctrlEnterForeground("p1") else vm.backgroundForeground("p1")
+            drain()
+            assertTrue(checks >= 1)
+            assertTrue(keys.isEmpty())
+            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
+        }
+    }
+
+    @Test fun aSuggestionAcceptedIntoADraftWithTheSameCharactersGetsNoKey() {
+        val mutedFrame = tickA.lines().toMutableList().also { rows ->
+            rows[rows.indexOfLast { it.trimStart().startsWith("❯") }] = "❯ \u001b[2mrun the tests\u001b[0m"
+        }.joinToString("\n")
+        fixture("claude", mutedFrame) {
+            atCheck = { frame = mutedFrame.replace("\u001b[2mrun the tests\u001b[0m", "run the tests") }
+            vm.backgroundForeground("p1")
+            drain()
+            assertTrue(checks >= 1)
+            assertTrue(keys.isEmpty())
+        }
+    }
+
+    @Test fun aStatusOnlyChangeToBlockedGetsNoKey() {
+        for (key in listOf("background", "enter")) fixture("claude", tickA) {
+            // Same task, same box, no dialog phrase: only herdr's status for the pane moves to blocked.
+            atCheck = { status(Status.NEEDS_YOU) }
+            if (key == "enter") vm.ctrlEnterForeground("p1") else vm.backgroundForeground("p1")
+            drain()
+            assertTrue(checks >= 1)
+            assertTrue(keys.isEmpty())
+            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
+        }
+    }
+
+    // The generic press-limit loop is Grok's and Agy's now (Claude's queue tests went with 2.2.13): the limits still hold.
+    private val grokHintless get() = grokMoved
+
+    @Test fun grokPendingMessageStopsAtSixPresses() = fixture("grok", grokRunning) {
+        vm.pushLimits = Backgrounder.Limits(pollMs = 10)
+        beforeNthRead = { n -> frame = if (n % 2 == 1) grokRunning else grokHintless }
+        startPending()
+        drain()
+        assertEquals(List(6) { "ctrl+b" }, keys)
+        assertTrue(vm.pushingSends.isEmpty())
+    }
+
+    @Test fun grokPendingMessageStopsAfterSixtyReadsWithNoHint() = fixture("grok", grokHintless) {
+        vm.pushLimits = Backgrounder.Limits(pollMs = 1)
+        startPending()
+        drain()
+        assertEquals(60, pushReads)
+        assertEquals(emptyList<String>(), keys)
+        assertTrue(vm.pushingSends.isEmpty())
     }
 
     @Test fun sendNowNoLongerBackgroundsAClaudeTask() = fixture("claude", tickA) {
