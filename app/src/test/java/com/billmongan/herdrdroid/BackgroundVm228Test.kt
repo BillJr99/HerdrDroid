@@ -155,16 +155,20 @@ class BackgroundVm228Test {
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(paneOn(remoteTerminal ?: terminal)))
                 if (now != occupant) return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
                 atCheck?.also { atCheck = null }?.invoke()
-                val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: [0-9a-f]{64})? && """).containsMatchIn(command) }
+                val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: [0-9a-f]{64}){0,2} && """).containsMatchIn(command) }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 // 2.2.13: Claude's check carries the running task's identity instead of the exact viewport.
-                val task = Regex("""'p1' 'claude' ([0-9a-f]{64}) && """).find(command)?.groupValues?.get(1)
+                val task = Regex("""'p1' 'claude' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
                 if (task != null) {
-                    if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
-                    val now = com.billmongan.herdrdroid.herdr.claudeRunningTask(frame)
-                    if (now == null || task != com.billmongan.herdrdroid.herdr.sha256Hex(now.toByteArray())) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
+                    fun refuse() = ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
+                    if (remoteScroll != 0) return refuse()
+                    // The computer's own rules: exactly one running task, the one the app saw, and the input box row the app saw.
+                    val tasks = com.billmongan.herdrdroid.herdr.claudeRunningTasks(frame)
+                    if (tasks.size != 1 || task.groupValues[1] != com.billmongan.herdrdroid.herdr.sha256Hex(tasks.single().toByteArray())) return refuse()
+                    val row = com.billmongan.herdrdroid.herdr.claudeComposerRow(frame)
+                    if (task.groupValues[2].isNotEmpty() && (row == null || task.groupValues[2] != com.billmongan.herdrdroid.herdr.sha256Hex(row.toByteArray()))) return refuse()
                 } else if (!exactViewportMatches() || (" bottom && echo" in command && remoteScroll != 0)) return changed()
-                keys += "ctrl+b"
+                keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()
                 return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
@@ -316,7 +320,7 @@ class BackgroundVm228Test {
                 com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK, "pane occupant changed"),
             Triple(4, "", "check on the computer failed"),
         )
-        for (push in listOf(false, true)) for ((exit, marker, expected) in cases) fixture("claude", fg) {
+        for (push in listOf(false)) for ((exit, marker, expected) in cases) fixture("claude", fg) {
             backgroundFailure = ExecResult(exit, marker + "\n", "")
             startBackground(push)
             drain()
@@ -324,19 +328,6 @@ class BackgroundVm228Test {
             assertTrue(keys.isEmpty())
             assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains(expected))
         }
-    }
-
-    @Test fun sendImmediatelyPressesUntilTheMessageIsTaken() = fixture("claude", fg) {
-        val p = pending("pick this up")
-        afterCtrlB = moved
-        vm.sendPendingImmediately(p.text, p.at)
-        drain(rounds = 10)
-        assertEquals(listOf("ctrl+b"), keys)
-        // Claude took it: the chat shows it, the run ends with no more keys.
-        state("pendingSends", emptyList<AppViewModel.PendingSend>())
-        drain()
-        assertEquals(listOf("ctrl+b"), keys)
-        assertTrue(vm.pushingSends.isEmpty())
     }
 
     @Test fun sendImmediatelyStopsAtADialogAndWhenTheLinkDrops() = fixture("claude", dialog) {
@@ -366,7 +357,7 @@ class BackgroundVm228Test {
             { replaceServer() },
             { status(Status.NEEDS_YOU) },
         )
-        for (push in listOf(false, true)) for (change in changes) fixture("claude", fg) {
+        for (push in listOf(false)) for (change in changes) fixture("claude", fg) {
             afterRead = { change() }
             startBackground(push)
             drain()
@@ -377,7 +368,7 @@ class BackgroundVm228Test {
     }
 
     @Test fun atTheRemoteCheckBothActionsRefuseAChangedScreenOrOccupant() {
-        for (push in listOf(false, true)) for (replacement in listOf(dialog, moved, null)) fixture("claude", fg) {
+        for (push in listOf(false)) for (replacement in listOf(dialog, moved, null)) fixture("claude", fg) {
             if (replacement == null) afterRead = { remoteTerminal = "replacement" }
             else atCheck = { frame = replacement }
             startBackground(push)
@@ -394,7 +385,7 @@ class BackgroundVm228Test {
             { replaceServer() },
             { terminal = "replacement"; status(Status.WORKING) },
         )
-        for (push in listOf(false, true)) for (change in changes) fixture("claude", fg) {
+        for (push in listOf(false)) for (change in changes) fixture("claude", fg) {
             afterKey = { change() }
             startBackground(push)
             drain()
@@ -409,37 +400,6 @@ class BackgroundVm228Test {
             assertEquals(agent, emptyList<String>(), keys)
             assertEquals(agent, 0, checks)
         }
-    }
-
-    @Test fun pendingMessageStopsAtSixPresses() = fixture("claude", fg) {
-        vm.pushLimits = Backgrounder.Limits(pollMs = 10)
-        beforeNthRead = { n -> frame = if (n % 2 == 1) fg else fg.replace("(ctrl+b to run in background)", "") }
-        startPending()
-        drain()
-        assertEquals(List(6) { "ctrl+b" }, keys)
-        assertTrue(vm.pushingSends.isEmpty())
-    }
-
-    @Test fun pendingMessageStopsAfterSixtyReadsWithNoHint() = fixture("claude", fg.replace("(ctrl+b to run in background)", "")) {
-        vm.pushLimits = Backgrounder.Limits(pollMs = 1)
-        startPending()
-        drain()
-        assertEquals(60, pushReads)
-        assertEquals(emptyList<String>(), keys)
-        assertTrue(vm.pushingSends.isEmpty())
-    }
-
-    @Test fun queuedSendStopsIfAQuestionOpensAfterTheBackgroundKey() = fixture("claude", fg) {
-        vm.backgroundCheckMs = 10
-        state("paneText", fg)
-        state("paneTextPane", "p1")
-        vm.enqueue("p1", "finish the sample")
-        afterCtrlB = dialog
-        vm.sendQueuedNow(vm.queued.single())
-        drain()
-        assertEquals(listOf("ctrl+b"), keys)
-        assertEquals(emptyList<String>(), prompts)
-        assertEquals("finish the sample", vm.queued.single().text)
     }
 
     private fun ompDraft() = res("/screens/omp/live-2026-11-25-probe/omp-draft.ansi")
@@ -492,5 +452,155 @@ class BackgroundVm228Test {
         vm.clearPaneDraft(draftCard("alpha beta gamma"))
         drain()
         assertEquals(emptyList<String>(), keys)
+    }
+
+    // -- 2.2.13: Claude's keys, best effort and honest (Bill, 2026-11-30) ------------------------------------------
+
+    private fun cap(n: String) = res("/screens/claude/captured-2.1.332-background/$n.txt")
+    private val tickA get() = cap("foreground-tick-a")
+    private val tickAfter get() = cap("after-ctrl-b")
+    private val taskHint = "     (ctrl+b to run in background)"
+    private val twoTasks get() = tickA.replace(taskHint, taskHint + "\n\n● Another task · 3s\n  ⎿  \$ sleep 99 (4s · 1 line)\n" + taskHint)
+    private fun withDraft(screen: String, text: String) = screen.lines().toMutableList().also { rows ->
+        val at = rows.indexOfLast { it.trimStart().startsWith("❯") }
+        rows[at] = "❯ $text"
+    }.joinToString("\n")
+
+    @Test fun backgroundIsOfferedForExactlyOneTaskAndAnEmptyBox() = fixture("claude", tickA) {
+        refreshWorkScreen()
+        assertTrue(vm.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready)
+        for ((why, screen) in listOf("dialog" to tickA.trimEnd() + "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend",
+            "draft" to withDraft(tickA, "fix the bug first"), "two tasks" to twoTasks, "no task" to tickAfter)) {
+            frame = screen
+            refreshWorkScreen()
+            val offer = vm.claudeKeyOffer("p1")
+            assertTrue("$why: not offered, said why", offer is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused)
+            assertTrue(why, (offer as com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused).why.isNotBlank())
+        }
+    }
+
+    @Test fun mutedSuggestionCountsAsAnEmptyBox() = fixture("claude", tickA.lines().toMutableList().also { rows ->
+        val at = rows.indexOfLast { it.trimStart().startsWith("❯") }
+        rows[at] = "❯ \u001b[2mrun the tests\u001b[0m"
+    }.joinToString("\n")) {
+        refreshWorkScreen()
+        assertTrue(vm.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready)
+        vm.backgroundForeground("p1")
+        drain()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    @Test fun eachTapSendsOneKeyAndSaysCheckThePane() {
+        for (key in listOf("ctrl+b", "ctrl+enter")) fixture("claude", tickA) {
+            vm.backgroundCheckMs = 10
+            if (key == "ctrl+b") vm.backgroundForeground("p1") else vm.ctrlEnterForeground("p1")
+            drain(ms = 30, rounds = 120)
+            assertEquals(listOf(key), keys)
+            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Sent ${if (key == "ctrl+b") "Ctrl+B" else "Ctrl+Enter"}; check the pane"))
+            assertTrue(vm.backgroundingPanes.isEmpty())
+        }
+    }
+
+    @Test fun aSecondTapWhileTheFirstRunsIsIgnored() = fixture("claude", tickA) {
+        vm.backgroundCheckMs = 50
+        vm.backgroundForeground("p1")
+        vm.ctrlEnterForeground("p1")
+        vm.backgroundForeground("p1")
+        drain(ms = 30, rounds = 200)
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    @Test fun redrawsAfterTheKeyNeverSendASecondKey() = fixture("claude", tickA) {
+        vm.backgroundCheckMs = 10
+        var n = 0
+        beforeNthRead = { frame = if (n++ % 2 == 0) tickA else tickA.replace(taskHint, "") }
+        vm.backgroundForeground("p1")
+        drain(ms = 30, rounds = 200)
+        assertEquals(1, keys.size)
+    }
+
+    @Test fun draftDialogOrSecondTaskArrivingBeforeTheComputersCheckGetsNoKey() {
+        for (replacement in listOf(withDraft(tickA, "typed meanwhile"), twoTasks, tickA.trimEnd() + "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend")) {
+            for (key in listOf("background", "enter")) fixture("claude", tickA) {
+                atCheck = { frame = replacement }
+                if (key == "enter") vm.ctrlEnterForeground("p1") else vm.backgroundForeground("p1")
+                drain()
+                assertTrue(checks >= 1)
+                assertTrue(keys.isEmpty())
+                assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
+            }
+        }
+    }
+
+    @Test fun aDraftOrADialogOrTwoTasksOnTheFreshReadGetsNoKeyAndNoCheck() {
+        for (screen in listOf(withDraft(tickA, "a draft"), twoTasks, dialog, tickAfter)) fixture("claude", screen) {
+            vm.backgroundForeground("p1")
+            vm.ctrlEnterForeground("p1")
+            drain()
+            assertEquals(0, checks)
+            assertTrue(keys.isEmpty())
+            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
+        }
+    }
+
+    @Test fun theResultIsNeutralAndAnIncreaseFromAKnownCountIsOnlyReported() {
+        // One shell before, two after: the count is reported, still not called a move.
+        fixture("claude", tickA) {
+            vm.backgroundCheckMs = 10
+            afterCtrlB = tickAfter
+            vm.backgroundForeground("p1")
+            drain(ms = 30, rounds = 120)
+            assertEquals("Sent Ctrl+B; check the pane. Claude now shows 2 background tasks (it showed 1).", vm.notice)
+        }
+        // The count is the same: no change seen.
+        fixture("claude", tickA) {
+            vm.backgroundCheckMs = 10
+            afterCtrlB = tickA.replace(taskHint, "")
+            vm.backgroundForeground("p1")
+            drain(ms = 30, rounds = 120)
+            assertEquals("Sent Ctrl+B; check the pane. No change seen yet.", vm.notice)
+        }
+        // No count before the key (the footer shows none): an increase is not a move.
+        fixture("claude", fg) {
+            vm.backgroundCheckMs = 10
+            afterCtrlB = moved
+            vm.backgroundForeground("p1")
+            drain(ms = 30, rounds = 120)
+            assertEquals("Sent Ctrl+B; check the pane. No change seen yet.", vm.notice)
+        }
+        // No count after the key: nothing is claimed.
+        fixture("claude", tickA) {
+            vm.backgroundCheckMs = 10
+            afterCtrlB = tickAfter.lines().filterNot { it.contains("shell") }.joinToString("\n")
+            vm.backgroundForeground("p1")
+            drain(ms = 30, rounds = 120)
+            assertEquals("Sent Ctrl+B; check the pane. No change seen yet.", vm.notice)
+        }
+    }
+
+    @Test fun theNeutralTextRules() {
+        assertEquals("No change seen yet.", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(null, 3))
+        assertEquals("No change seen yet.", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(2, null))
+        assertEquals("No change seen yet.", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(2, 2))
+        assertEquals("No change seen yet.", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(2, 1))
+        assertEquals("Claude now shows 3 background tasks (it showed 1).", com.billmongan.herdrdroid.herdr.claudeKeyAfterText(1, 3))
+    }
+
+    @Test fun sendNowNoLongerBackgroundsAClaudeTask() = fixture("claude", tickA) {
+        vm.backgroundCheckMs = 10
+        state("paneText", tickA)
+        state("paneTextPane", "p1")
+        vm.enqueue("p1", "finish the sample")
+        vm.sendQueuedNow(vm.queued.single())
+        drain()
+        assertTrue("no key from Send now", keys.isEmpty())
+        assertEquals(0, checks)
+        assertEquals(emptyList<String>(), prompts)
+        // Send immediately on a greyed message does not press Ctrl+B for Claude either.
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertTrue(vm.sendImmediatelyBlock("p1") != null)
     }
 }

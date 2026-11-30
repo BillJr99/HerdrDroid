@@ -7,9 +7,7 @@ package com.billmongan.herdrdroid.herdr
  *
  * The route is chosen from the pane's status and its latest screen:
  * - [SendNowRoute.NORMAL]: the agent is not working; an ordinary send with every guard.
- * - [SendNowRoute.BACKGROUND_THEN_SEND]: Claude Code is running a command and its screen shows the
- *   command's own hint "(ctrl+b to run in background)": Ctrl+B first, then a fresh read must show
- *   the hint gone (or the agent idle) before the message is sent once.
+ * - Claude Code never gets Ctrl+B from Send now (2.2.13): the Background button is the one place the app sends it, once per tap.
  * - [SendNowRoute.FORCE_CONFIRM]: Claude Code is working with no such hint: the 2.2.2 Force Send
  *   confirmation, since Claude takes text typed during a turn after its current step.
  *   Codex also supports confirmed steering from its verified working composer.
@@ -17,7 +15,7 @@ package com.billmongan.herdrdroid.herdr
  *
  * Grok and Antigravity follow the separate guarded background route in the view model.
  */
-internal enum class SendNowRoute { NORMAL, BACKGROUND_THEN_SEND, FORCE_CONFIRM, WAIT_FOR_IDLE }
+internal enum class SendNowRoute { NORMAL, FORCE_CONFIRM, WAIT_FOR_IDLE }
 
 /** Claude Code's hint under a running command (captured 2.1.330: "     (ctrl+b to run in background)"). */
 private val CLAUDE_BACKGROUND_HINT = Regex("""^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$""", RegexOption.IGNORE_CASE)
@@ -53,11 +51,15 @@ internal fun claudeBackgroundHint(screen: String): Boolean = claudeRunningTask(s
  * and the title row's "· 12s"), or null when no hint shows. The key is allowed while this is unchanged,
  * however the task's own output scrolls; the check on the computer ([BACKGROUND_CHECK]) mirrors it.
  */
-internal fun claudeRunningTask(screen: String): String? {
+internal fun claudeRunningTask(screen: String): String? = claudeRunningTasks(screen).firstOrNull()
+
+/** Every running task whose hint shows above the input box, as [claudeRunningTask] names it (2.2.13: Background is offered for exactly one). */
+internal fun claudeRunningTasks(screen: String): List<String> {
     // All rows above the input box, so the row above a hint at the top of the window is still seen.
     val all = stripAnsi(screen).lines()
     val box = all.indexOfLast { it.trimStart().startsWith("❯") }
     val rows = if (box >= 0) all.take(box) else all
+    val found = mutableListOf<String>()
     for (i in maxOf(0, rows.size - HINT_ROWS) until rows.size) {
         val r = rows[i]
         if (!CLAUDE_BACKGROUND_HINT.matches(r.trim()) || !r.startsWith(" ")) continue
@@ -65,9 +67,9 @@ internal fun claudeRunningTask(screen: String): String? {
         val above = rows[aboveAt]
         if (!RUNNING_ROW.containsMatchIn(above)) continue
         val title = (aboveAt - 1 downTo 0).map { rows[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
-        return above.trim().replace(RUN_TIMER_TAIL, "") + "|" + title.trim().trimStart('●', '⏺', ' ').replace(TITLE_TIMER_TAIL, "")
+        found += above.trim().replace(RUN_TIMER_TAIL, "") + "|" + title.trim().trimStart('●', '⏺', ' ').replace(TITLE_TIMER_TAIL, "")
     }
-    return null
+    return found
 }
 
 /** herdr says working, or the agent's own running status row ("esc to interrupt") is on screen. */
@@ -77,7 +79,6 @@ internal fun agentWorking(status: Status, screen: String): Boolean =
 internal fun sendNowRoute(agent: String?, status: Status, screen: String,
                           codexSteeringProven: Boolean = agent == "codex" && codexSteeringReady(screen)): SendNowRoute = when {
     !agentWorking(status, screen) -> SendNowRoute.NORMAL
-    agent.equals("claude", true) && claudeBackgroundHint(screen) -> SendNowRoute.BACKGROUND_THEN_SEND
     (takesInputDuringBackgroundWork(agent) || agent == "codex" && codexSteeringProven) -> SendNowRoute.FORCE_CONFIRM
     else -> SendNowRoute.WAIT_FOR_IDLE
 }

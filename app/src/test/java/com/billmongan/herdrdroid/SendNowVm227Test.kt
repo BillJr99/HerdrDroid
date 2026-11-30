@@ -437,29 +437,14 @@ class SendNowVm227Test {
         }
     }
 
-    @Test fun claudeWithTheBackgroundHintGetsCtrlBThenTheMessageOnce() = fixture("claude", withHint) {
-        afterCtrlB = working
+    /** 2.2.13: Send now never presses Ctrl+B for Claude, hint or not; it asks the Force Send question. */
+    @Test fun claudeWithTheBackgroundHintGetsNoCtrlBFromSendNow() = fixture("claude", withHint) {
         shown()
         val q = queue("look at the logs")
         vm.sendQueuedNow(q)
-        drainUntil { vm.queued.isEmpty() }
-        drain()
-        assertEquals(listOf("keys:ctrl+b", "prompt:look at the logs"), writes)
-        assertNull(vm.sendNowConfirm)
-        // Nothing more goes later: the idle loop never sends it again.
-        status(Status.IDLE)
         drain(400)
-        assertEquals(1, writes.count { it.contains("look at the logs") })
-    }
-
-    @Test fun ctrlBThatDoesNotTakeSendsNothingAndKeepsItQueued() = fixture("claude", withHint) {
-        afterCtrlB = null // the hint stays: the task did not move
-        shown()
-        val q = queue("after the build")
-        vm.sendQueuedNow(q)
-        drainUntil { vm.queued.single().note?.startsWith("Not sent") == true }
-        assertEquals(listOf("keys:ctrl+b"), writes)
-        assertFalse(vm.queued.single().sending)
+        assertEquals(q.id, vm.sendNowConfirm?.id)
+        assertTrue("no key and no text", writes.isEmpty())
     }
 
     @Test fun claudeWithoutTheHintAsksForceSendFirst() = fixture("claude", working) {
@@ -519,40 +504,11 @@ class SendNowVm227Test {
 
     @Test fun aDraftOrAQuestionStopsSendNow() = fixture("claude", drafted(withHint)) {
         assertEquals("half typed", inputLineOf(frame, "claude"))
-        afterCtrlB = drafted(working)
         shown()
         val q = queue("not over a draft")
         vm.sendQueuedNow(q)
         drain()
-        drainUntil { vm.queued.single().note?.startsWith("Not sent") == true }
         assertTrue("no Ctrl+B and no text over a draft", writes.isEmpty())
-    }
-
-    /** Pre-review M1: Remove during the check after Ctrl+B means nothing is typed. */
-    @Test fun removedDuringTheCtrlBCheckIsNeverSent() = fixture("claude", withHint) {
-        afterCtrlB = working
-        vm.backgroundCheckMs = 2_000
-        shown()
-        val q = queue("removed while checking")
-        vm.sendQueuedNow(q)
-        drainUntil { writes.contains("keys:ctrl+b") }
-        vm.cancelQueued(q)
-        drain(400)
-        assertEquals(listOf("keys:ctrl+b"), writes)
-        assertTrue(vm.queued.isEmpty())
-    }
-
-    /** Pre-review M2: a link drop at Ctrl+B is never replayed; the row stays queued, not sending. */
-    @Test fun aLinkDropAtCtrlBIsNotReplayed() = fixture("claude", withHint) {
-        dropAtCtrlB = true
-        shown()
-        val q = queue("after the drop")
-        vm.sendQueuedNow(q)
-        drainUntil { vm.queued.single().note?.startsWith("Not sent") == true }
-        drain(400)
-        val left = vm.queued.single()
-        assertFalse(left.inFlight())
-        assertTrue("never typed", writes.none { it.startsWith("prompt:") || it.startsWith("text:") })
     }
 
     /** Pre-review L1: a row whose attempt was dropped without a word is free again after a while. */
