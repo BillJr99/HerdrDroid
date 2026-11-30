@@ -37,7 +37,7 @@ class PaneDraftTest {
     @Test fun `claude empty box placeholders and queued hints are no draft`() {
         assertNull(composerDraftOf(claude("❯ "), "claude"))
         assertNull(composerDraftOf(claude("❯ Press up to edit queued messages"), "claude"))
-        assertNull(composerDraftOf(claude("$e[0m$e[38;2;153;153;153m❯ $e[0m$e[2mTry \"refactor the parser\"$e[0m"), "claude"))
+        assertNull(composerDraftOf(claude("$e[0m$e[38;2;153;153;153m❯ $e[0m$e[2mTry \"refactor Herdr.kt\"$e[0m"), "claude"))
         // Typed text in normal type is a draft, styled or not.
         assertEquals("half typed", composerDraftOf(claude("$e[0m$e[38;2;153;153;153m❯ $e[0mhalf typed$e[0m"), "claude")?.text)
         // A quoted line in the output above an empty box is not a draft.
@@ -107,7 +107,8 @@ class PaneDraftTest {
     }
 
     @Test fun `a ghost suggestion after the typed text is left out`() {
-        assertEquals("fix the", composerDraftOf(claude("$e[0m$e[38;2;153;153;153m❯ $e[0mfix the$e[2m failing test$e[0m"), "claude")?.text)
+        // 2.2.13: a trailing faint run is dropped only when it is a known placeholder phrase, so Claude's free-text ghost stays.
+        assertEquals("fix the failing test", composerDraftOf(claude("$e[0m$e[38;2;153;153;153m❯ $e[0mfix the$e[2m failing test$e[0m"), "claude")?.text)
         assertEquals("check", composerDraftOf(hermes("$e[0m❯ $e[0mcheck$e[3m$e[38;5;136m the cron$e[0m"), "hermes")?.text)
     }
 
