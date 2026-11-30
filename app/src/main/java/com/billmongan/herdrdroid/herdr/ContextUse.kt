@@ -189,7 +189,7 @@ internal fun footerContext(agent: String?, screen: String, now: Long): ContextRe
 
 /**
  * Combines the server snapshot map with live footer context from [screen]. A live footer reading
- * always supplies the freshest percentage (retaining the snapshot's known token [ContextReading.window]
+ * supplies the freshest percentage when its read time ([screenReadAt]) is newer than the snapshot (retaining the snapshot's known token [ContextReading.window]
  * when the compact footer omits it). Probe panes never report context.
  */
 internal fun resolveContext(
@@ -197,6 +197,7 @@ internal fun resolveContext(
     snapshotMap: Map<String, ContextReading>,
     screen: String,
     now: Long,
+    screenReadAt: Long = now,
 ): ContextReading? {
     if (pane == null || pane.isProbe) return null
     val rawSnapshot = when {
@@ -206,8 +207,9 @@ internal fun resolveContext(
         else -> null
     }
     val snapshot = contextFresh(rawSnapshot, now)
-    val live = footerContext(pane.agent, screen, now)
-    return if (live != null) live.copy(window = live.window ?: snapshot?.window) else snapshot
+    val live = footerContext(pane.agent, screen, screenReadAt)
+    // A footer wins only when its read is newer than the snapshot; an older read must not hide it.
+    return if (live != null && (snapshot == null || live.at > snapshot.at)) live.copy(window = live.window ?: snapshot?.window) else snapshot
 }
 
 /**
