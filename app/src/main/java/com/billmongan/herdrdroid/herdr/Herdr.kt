@@ -933,7 +933,7 @@ class Herdr internal constructor(
      */
     internal suspend fun sendBackgroundKey(
         paneId: String, step: BackgroundStep, viewport: String, occupant: String, connection: Any, permit: WritePermit? = null,
-        key: String = Backgrounding.KEY, composerRow: String? = null,
+        key: String = Backgrounding.KEY, composerRegion: String? = null,
     ): Boolean {
         if (core || viewport.isBlank()) return false
         // 2.2.13: Claude's running row and spinner tick every second, so a byte-exact viewport can never
@@ -941,7 +941,7 @@ class Herdr internal constructor(
         val task = if (step == BackgroundStep.CLAUDE) claudeRunningTask(viewport) ?: return false else null
         val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)}" +
             (task?.let { " " + sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "") +
-            (if (task != null && composerRow != null) " " + sha256Hex(composerRow.toByteArray(Charsets.UTF_8)) else "")
+            (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")
         val full = occupantCheckCommand(paneId, occupant) + " && " + check + " && " +
             (if (task == null) exactViewportCheck(paneId, viewport, requireBottom = true) + " && " else "") +
             "echo $OCCUPANT_PASSED_MARK && " +

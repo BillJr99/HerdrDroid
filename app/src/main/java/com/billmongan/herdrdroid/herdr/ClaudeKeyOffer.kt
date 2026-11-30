@@ -21,13 +21,28 @@ internal enum class ClaudeTaskKey(val key: String, val label: String) {
 
 internal sealed interface ClaudeOffer {
     /** The key may be sent: [shellsBefore] is the footer's background count on this read, null when it shows none. */
-    data class Ready(val task: String, val composerRow: String, val shellsBefore: Int?) : ClaudeOffer
+    data class Ready(val task: String, val composerRegion: String, val shellsBefore: Int?) : ClaudeOffer
     data class Refused(val why: String) : ClaudeOffer
 }
 
-/** The input box row as the host compares it: the last row starting with the prompt glyph, plain and trimmed. */
-internal fun claudeComposerRow(screen: String): String? =
-    stripAnsi(screen).lines().map { it.replace("\r", "") }.lastOrNull { it.trimStart().startsWith("❯") }?.trim()
+private val COMPOSER_RULE = Regex("""^[─━]{4,}""")
+private val COMPOSER_TRAIL = Regex("""(?:[ \t\u00A0]|\u001B\[0?m)+$""")
+
+/**
+ * The whole input box as the host compares it (2.2.13, Codex review 2): every row between the box's top rule and
+ * the next rule, from the prompt row down, as read WITH its styles (a muted suggestion and the same words typed
+ * differ only in their styles), each row without trailing blanks and resets. Null when no box with a rule above
+ * and below shows. The computer hashes the same region; any change at all refuses the key. Kept in step with
+ * the `region()` of [BACKGROUND_CHECK].
+ */
+internal fun claudeComposerRegion(screen: String): String? {
+    val raw = screen.replace("\r", "").split("\n")
+    val plain = raw.map { stripAnsi(it) }
+    val at = plain.indexOfLast { it.trimStart().startsWith("❯") }
+    if (at < 1 || !COMPOSER_RULE.containsMatchIn(plain[at - 1].trimStart())) return null
+    val end = (at + 1 until plain.size).firstOrNull { COMPOSER_RULE.containsMatchIn(plain[it].trimStart()) } ?: return null
+    return (at until end).joinToString("\n") { raw[it].replace(COMPOSER_TRAIL, "") }
+}
 
 /**
  * Whether Background / Ctrl+Enter is offered on [screen] (a fresh read). [draftHold] is the pane's draft check on
@@ -40,7 +55,7 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     val tasks = claudeRunningTasks(screen)
     if (tasks.isEmpty()) return ClaudeOffer.Refused("no running task that Claude can move is on its screen right now")
     if (tasks.size > 1) return ClaudeOffer.Refused("Claude shows ${tasks.size} running tasks and the app can't tell which one a key would move. Use Terminal")
-    val row = claudeComposerRow(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen")
+    val row = claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen")
     return ClaudeOffer.Ready(tasks.single(), row, claudeBackgroundShellCountShown(screen))
 }
 

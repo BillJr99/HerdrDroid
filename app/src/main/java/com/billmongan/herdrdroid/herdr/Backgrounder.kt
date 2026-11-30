@@ -196,7 +196,7 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
 /**
  * Run on the computer just before the background key, in the same command (2.2.8, from Muse's review):
  * reads the pane's visible screen and exits 0 only when it still shows the step's hint ([backgroundCheckPasses]),
- * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] and of the input box row (2.2.13).
+ * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] and of the whole input box [claudeComposerRegion] (2.2.13).
  */
 internal val BACKGROUND_CHECK = """
     import hashlib, re, subprocess, sys
@@ -204,7 +204,9 @@ internal val BACKGROUND_CHECK = """
     want = sys.argv[4] if len(sys.argv) > 4 else None
     want_box = sys.argv[5] if len(sys.argv) > 5 else None
     try:
-        out = subprocess.check_output([herdr, 'pane', 'read', pane, '--source', 'visible'], timeout=8).decode('utf-8', 'replace')
+        # 2.2.13: the input box is compared with its styles (a muted suggestion and typed text differ only there).
+        args = [herdr, 'pane', 'read', pane, '--source', 'visible'] + (['--format', 'ansi'] if want_box is not None else [])
+        out = subprocess.check_output(args, timeout=8).decode('utf-8', 'replace')
     except Exception:
         sys.exit(4)
     if len(sys.argv) > 4:
@@ -212,24 +214,41 @@ internal val BACKGROUND_CHECK = """
         try:
             import json
             rec = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))['result']['pane']
-            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0:
+            # The app refuses a pane that herdr reports as blocked (a pending question) or in any state it can't name.
+            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0 or rec.get('agent_status') not in ('idle', 'working'):
                 print('$BACKGROUND_REFUSED_MARK')
                 sys.exit(6)
         except SystemExit:
             raise
         except Exception:
             sys.exit(4)
-    rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in out.replace('\r', '').split('\n')]
+    raw_rows = out.replace('\r', '').split('\n')
+    rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in raw_rows]
     while rows and not rows[-1].strip():
         rows.pop()
     def tail(n):
         return rows[-n:]
     DIALOG = re.compile(r'Do you want to|Enter to confirm|Esc to cancel|❯\s*\d+\.|Yes, proceed|Allow once|allow tool', re.I)
     RULE = re.compile(r'^[─━]{20,}')
+    BOX_RULE = re.compile(r'[─━]{4,}')
+    TRAIL = re.compile(r'(?:[ \t\u00a0]|\x1b\[0?m)+\Z')
+    # Close and confirm hints of a panel or a question that the one-line DIALOG phrases miss.
+    PANEL = re.compile(r'\b(?:esc|enter|tab)\b[^a-z]{0,6}to (?:close|exit|dismiss|go back|select|amend|confirm|cancel|navigate)|to navigate', re.I)
     def dialog():
         return any(DIALOG.search(r) for r in tail(14))
     def claude():
         box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
+        # The whole input box (2.2.13, Codex review 2), with its styles, as the app saw it: from the prompt row to
+        # the next rule. Kept in step with claudeComposerRegion in ClaudeKeyOffer.kt.
+        end = None
+        if box >= 1 and BOX_RULE.match(rows[box - 1].lstrip()):
+            end = next((j for j in range(box + 1, len(rows)) if BOX_RULE.match(rows[j].lstrip())), None)
+        if end is None:
+            return False
+        region = '\n'.join(TRAIL.sub('', raw_rows[k]) for k in range(box, end))
+        # The app's refusal rules again: no recognized dialog or panel in the last rows, and a short footer under the box.
+        if any(PANEL.search(r) for r in rows[-14:]) or len([r for r in rows[end + 1:] if r.strip()]) > 3:
+            return False
         above = rows[:box] if box >= 0 else rows
         hint = re.compile(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', re.I)
         running = re.compile(r'Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
@@ -246,15 +265,15 @@ internal val BACKGROUND_CHECK = """
             title = next((above[j] for j in range(at - 1, -1, -1) if above[j].strip()), '')
             idents.append(tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ ')))
         # 2.2.13 (best effort, honest): exactly one running task, the one the app saw (its identity, not the whole
-        # screen: the timer and output tick every second), and the input box row exactly as the app saw it empty
-        # (a muted suggestion included), so a draft typed since the app's read refuses the key. The key is still sent
+        # screen: the timer and output tick every second), and the whole input box exactly as the app saw it empty
+        # (rows and styles; a muted suggestion included), so any draft typed since the app's read refuses the key. The key is still sent
         # in a later command: the race between this read and that key is not closed.
         if len(idents) != 1:
             return False
         if want is not None and hashlib.sha256(idents[0].encode('utf-8')).hexdigest() != want:
             return False
         if want_box is not None:
-            if box < 0 or hashlib.sha256(rows[box].strip().encode('utf-8')).hexdigest() != want_box:
+            if hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
                 return False
         return True
     def grok():
