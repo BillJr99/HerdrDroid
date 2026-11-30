@@ -552,7 +552,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
         colors = CardDefaults.cardColors(containerColor = Palette.Card),
         border = BorderStroke(1.dp, Palette.Line),
         modifier = Modifier.fillMaxWidth().testTag("board-card-${card.id}")
-            .semantics { contentDescription = "${card.title}, ${statusLabel(card.status)}" + if (card.owner.isNotBlank()) ", owner ${card.owner}" else "" },
+            .semantics { contentDescription = "${card.title}, ${statusLabel(card.status)}" + (if (card.owner.isNotBlank()) ", owner ${card.owner}" else "") + (entry.serverLabel?.let { ", on $it" } ?: "") },
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.title, color = Palette.Ink, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
