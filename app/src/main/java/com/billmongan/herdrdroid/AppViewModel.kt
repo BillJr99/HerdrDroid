@@ -4897,7 +4897,23 @@ class AppViewModel internal constructor(
     }
 
     /** One alert per waiting prompt, with no answer buttons: tapping it opens the conversation's prompt in the app. */
-    private fun alertHermesPrompts() {
+    private fun alertHermesPrompts() = guardAlertJob("hermes prompt alerts") { publishHermesPromptAlerts() }
+
+    /**
+     * 2.2.12 crash fix: alert publication is best-effort. A failure (a notification that cannot be built or
+     * posted, a bad card) is logged and the caller's job goes on; nothing leaves it to reach the app's scope.
+     */
+    internal fun guardAlertJob(what: String, publish: () -> Unit) {
+        try {
+            publish()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("alert", "$what failed (${e.javaClass.simpleName})")
+        }
+    }
+
+    private fun publishHermesPromptAlerts() {
         val app = getApplication<Application>()
         val pane = hermesPaneId()
         val plan = hermesPromptAlerts(hermesPromptAlerted.keys, hermesPromptCards) { card ->

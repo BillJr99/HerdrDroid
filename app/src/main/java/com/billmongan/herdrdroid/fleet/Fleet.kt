@@ -172,7 +172,21 @@ class Fleet(
             retryStep.remove(id)
         }
         states = states + (id to state)
-        if (state.error == null) onSeen(state)
+        if (state.error == null) deliverSeen(state)
+    }
+
+    /**
+     * 2.2.12 crash fix: the seen-callback is the app's own work (board discovery, notices). A failure in
+     * it is logged and the poll loop goes on; nothing leaves this job to reach the app's scope.
+     */
+    internal fun deliverSeen(state: FleetState) {
+        try {
+            onSeen(state)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("fleet", "seen callback failed (${e.javaClass.simpleName})")
+        }
     }
 
     /**
