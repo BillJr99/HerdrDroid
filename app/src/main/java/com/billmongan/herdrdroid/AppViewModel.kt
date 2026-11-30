@@ -9961,7 +9961,6 @@ class AppViewModel internal constructor(
                 updateQueued(item.id) { it.copy(note = why) }
                 flash(why)
             }
-            com.billmongan.herdrdroid.herdr.SendNowRoute.BACKGROUND_THEN_SEND -> backgroundThenSend(item, target)
         }
     }
 
@@ -10112,73 +10111,9 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** How often, and how many times, the screen is read after Ctrl+B for the task to show in the background. */
+    /** How often, and how many times, the screen is read after the key to report what it shows (2.2.13). */
     internal var backgroundCheckMs = 700L
     private val BACKGROUND_CHECKS = 4
-
-    /**
-     * Ctrl+B, then the message (2.2.7). A fresh read must still show Claude's background hint and
-     * no question, panel or draft before Ctrl+B goes; then reads must show the hint gone (the
-     * command moved to the background) or the agent idle before the message is sent, once.
-     */
-    private fun backgroundThenSend(item: QueuedPrompt, target: Pane) {
-        // Pre-review M2: one attempt per tap, by its token. A replay of this action after a reconnect,
-        // or a removed row, finds a different token (or none) and does nothing.
-        val token = System.nanoTime()
-        updateQueued(item.id) { it.copy(sending = true, sendingSince = System.currentTimeMillis(), sendToken = token, note = "Moving the running task to the background…") }
-        fun mine() = queuedById(item.id)?.let { it.sending && it.sendToken == token } == true
-        fun fail(why: String) = updateQueued(item.id) { if (it.sendToken == token) it.copy(sending = false, sendToken = 0L, note = "Not sent: $why. Still queued.") else it }
-        act(target.id, "Couldn't move the task to the background", input = true) { h ->
-            if (!mine()) return@act
-            val connection = h.connectionIdentity
-            try {
-                suspend fun fresh(): String? = connection?.let {
-                    runCatching { h.readStyledViewport(target.id, it) }.getOrNull()?.takeIf(String::isNotBlank)
-                }
-                val before = fresh() ?: return@act fail("its screen couldn't be read first")
-                val now = pane(target.id)?.takeIf { it.sameCardOccupant(target) } ?: return@act fail("the pane changed")
-                if (checkedSendBlocked(now, before, null) || usageDialogShown(now.agent, before)) return@act fail("a question or panel is open in it")
-                holdReason(target.id, before)?.let { return@act fail(it) }
-                val bound = connection?.let { c -> h.boundOccupant(target.id, c) }?.takeIf { it.first.sameCardOccupant(target) }
-                    ?: return@act fail("the pane changed")
-                if (!com.billmongan.herdrdroid.herdr.claudeBackgroundHint(before)) {
-                    // The command finished, or went to the background on its own, since the chat's read.
-                    if (com.billmongan.herdrdroid.herdr.agentWorking(now.status, before)) {
-                        updateQueued(item.id) { it.copy(sending = false, sendToken = 0L, note = null) }
-                        sendNowConfirm = queuedById(item.id)
-                    } else dispatchQueued(item, now, token)
-                    return@act
-                }
-                // 2.2.8 (Muse's review): behind the computer's own check of the occupant and the screen.
-                if (!h.sendBackgroundKey(target.id, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE, before, bound.second, checkNotNull(connection)))
-                    return@act fail("the running command finished, or a question opened, before Ctrl+B")
-                com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now pressed Ctrl+B; checking the task moved to the background")
-                var moved = false
-                for (i in 0 until BACKGROUND_CHECKS) {
-                    delay(backgroundCheckMs)
-                    val after = fresh() ?: continue
-                    val p = pane(target.id) ?: now
-                    if (checkedSendBlocked(p, after, null)) return@act fail("a question opened after Ctrl+B")
-                    if (!com.billmongan.herdrdroid.herdr.claudeBackgroundHint(after) || !com.billmongan.herdrdroid.herdr.agentWorking(p.status, after)) {
-                        moved = true
-                        break
-                    }
-                }
-                if (!moved) return@act fail("the task didn't show as moved to the background after Ctrl+B")
-                if (!mine()) return@act // removed while the check ran (pre-review M1)
-                com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now saw the task in the background; sending")
-                // 2.2.8: then keep moving foreground commands to the background until Claude takes it.
-                dispatchQueued(item, pane(target.id) ?: now, token) { pushUntilTaken(target.id, item.text) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Never rethrown (pre-review M2): a replay could press Ctrl+B and send again. The row
-                // stays queued for the normal path, and a lost link is handled as one.
-                fail(com.billmongan.herdrdroid.diag.DiagLog.describe(e))
-                if (e is LinkDown && herdr === h) linkLost(e)
-            }
-        }
-    }
 
     // -- Send immediately on a message in the agent's own queue (2.2.8) ----------------------------
 
@@ -10360,10 +10295,117 @@ class AppViewModel internal constructor(
         backgroundForeground(paneId) { terminalFrameMatches(paneId, frame, frame.source.client) }
     }
 
+    /** Whether Background and Ctrl+Enter are offered for Claude's pane now, from the latest page read (2.2.13). */
+    internal fun claudeKeyOffer(paneId: String): com.billmongan.herdrdroid.herdr.ClaudeOffer {
+        val p = pane(paneId) ?: return com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused("that pane isn't open on the computer just now")
+        val screen = workScreens[paneId]?.takeIf { it.isNotBlank() }
+            ?: return com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused("Claude's screen hasn't been read yet")
+        return claudeOfferOn(p, screen)
+    }
+
+    private fun claudeOfferOn(p: Pane, screen: String) = com.billmongan.herdrdroid.herdr.claudeKeyOffer(
+        screen, holdReason(p.id, screen),
+        hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
+    )
+
+    fun ctrlEnterForeground(paneId: String) = ctrlEnterForeground(paneId) { true }
+
+    internal fun ctrlEnterForeground(paneId: String, permitted: () -> Boolean) {
+        val p = pane(paneId) ?: return
+        if (!p.agent.equals("claude", true)) return
+        claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER, permitted)
+    }
+
+    /**
+     * 2.2.13, best effort and honest: one [key] to Claude, once per tap, never retried. A fresh read just before
+     * must offer it ([claudeKeyOffer]: one running task, empty input box, no dialog), the computer repeats
+     * those checks and the occupant check right before the key, and the result is never called a move: "Sent
+     * Ctrl+B; check the pane", then what later reads show, neutrally. The residual race (Claude's screen
+     * changing between the computer's check and the key) is not closed: herdr 0.9.5 has no compare-and-send.
+     */
+    private fun claudeTaskKey(paneId: String, key: com.billmongan.herdrdroid.herdr.ClaudeTaskKey, permitted: () -> Boolean) {
+        val p = pane(paneId) ?: return
+        val client = herdr ?: return
+        if (paneId in backgroundingPanes) return
+        val server = current?.id
+        backgroundingPanes = backgroundingPanes + paneId
+        viewModelScope.launch {
+            try {
+                val connection = client.connectionIdentity ?: return@launch flash("Not sent: not connected.")
+                fun same() = permitted() && !locked && foreground && herdr === client && client.connectionIdentity === connection &&
+                    current?.id == server && link == Link.CONNECTED
+                if (!same()) return@launch flash("Not sent: the view changed. Try again.")
+                val bound = quietly { h -> if (h === client) h.boundOccupant(paneId, connection) else null }
+                    ?.takeIf { it.first.sameCardOccupant(p) && it.first.scrollOffset == 0 }
+                    ?: return@launch flash("Not sent: the pane changed or isn't at the bottom of its screen.")
+                suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
+                val before = read() ?: return@launch flash("Not sent: ${p.agentName}'s screen couldn't be read.")
+                workScreens = workScreens + (paneId to before)
+                val live = pane(paneId)?.takeIf { it.sameCardOccupant(p) } ?: return@launch flash("Not sent: the pane changed.")
+                val offer = when (val o = claudeOfferOn(live, before)) {
+                    is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused -> return@launch flash("Not sent: ${o.why}.")
+                    is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> o
+                }
+                val lane = (server ?: return@launch) to paneId
+                val release = paneDispatch.tryAcquire(lane) ?: return@launch flash("Not sent: another action is running on this pane.")
+                try {
+                    val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same))
+                        ?: return@launch flash("Not sent: the pane is busy. Try again.")
+                    val went = try {
+                        client.sendBackgroundKey(paneId, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE, before, bound.second, connection, permit,
+                            key = key.key, composerRow = offer.composerRow)
+                    } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
+                        return@launch flash("Not sent: the pane occupant changed. No key went to its new occupant.")
+                    } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
+                        return@launch flash("${key.label} may have reached ${p.agentName}. No second key was sent; check the pane.")
+                    } catch (e: com.billmongan.herdrdroid.herdr.CardCheckFailed) {
+                        return@launch flash("Not sent: the check on the computer failed.")
+                    } finally {
+                        writeGate.finish(lane, permit)
+                    }
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: ${key.label} for Claude ${if (went) "went" else "refused by the check"}")
+                    if (!went) return@launch flash("Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).")
+                } finally {
+                    release()
+                }
+                flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(key))
+                // Read-only follow-up: never a second key, never a claim that the task moved.
+                var text = com.billmongan.herdrdroid.herdr.claudeKeyAfterText(offer.shellsBefore, null)
+                for (i in 0 until BACKGROUND_CHECKS) {
+                    delay(backgroundCheckMs)
+                    val after = read() ?: continue
+                    workScreens = workScreens + (paneId to after)
+                    text = com.billmongan.herdrdroid.herdr.claudeKeyAfterText(offer.shellsBefore, com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(after))
+                    if (!text.startsWith("No change")) break
+                }
+                flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(key) + ". " + text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: LinkDown) {
+                if (herdr === client) linkLost(e)
+                flash("${key.label} may or may not have been sent: the link dropped. Check the pane.")
+            } catch (e: Exception) {
+                flash("Not sent: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
+            } finally {
+                backgroundingPanes = backgroundingPanes - paneId
+                if (current?.id == server) refreshWork(paneId)
+            }
+        }
+    }
+
+    internal fun ctrlEnterTerminalTask(paneId: String, frame: TerminalFrame?) {
+        if (frame == null || frame.live.id != paneId || !terminalFrameMatches(paneId, frame, frame.source.client)) {
+            flash("Wait for a verified read of this pane before sending a key.")
+            return
+        }
+        ctrlEnterForeground(paneId) { terminalFrameMatches(paneId, frame, frame.source.client) }
+    }
+
     private fun backgroundForeground(paneId: String, permitted: () -> Boolean) {
         val p = pane(paneId) ?: return
         backgroundSupport(p.agent, p.agentName, manual = true)?.let { flash(it); return }
         if (hasPendingQuestion(p)) { flash("Not sent: ${p.agentName} has a question open. Answer it first."); return }
+        if (p.agent.equals("claude", true)) { claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_B, permitted); return }
         val client = herdr ?: return
         if (paneId in backgroundingPanes) return
         val server = current?.id
@@ -10374,8 +10416,6 @@ class AppViewModel internal constructor(
             val muse = p.agent.equals("muse", true)
             var museTask: String? = null
             var musePreviousReceipts = 0
-            val claude = p.agent.equals("claude", true)
-            var claudeShellsBefore: Int? = null
             val outcome = try {
                 runBackgrounder(client, server, p, com.billmongan.herdrdroid.herdr.Backgrounder.Limits(maxPresses = if (muse) 1 else 2, maxReads = 8, pollMs = 700),
                     onPressed = { pressed = it }, permitted = permitted) { s ->
@@ -10396,12 +10436,8 @@ class AppViewModel internal constructor(
                     // Before any key: the shells this screen shows in the foreground for certain.
                     if (last == null) fg = com.billmongan.herdrdroid.herdr.shellPlaces(p.agent, s, work[paneId]?.activeProcs(p.agent).orEmpty())
                         .filterValues { it == com.billmongan.herdrdroid.herdr.RunPlace.FOREGROUND }.keys
-                    if (last == null) claudeShellsBefore = com.billmongan.herdrdroid.herdr.claudeBackgroundShellCount(s)
                     // Moved: the hint the last key answered is gone (Agy: its confirmation is gone too).
-                    // Claude (2.2.13): and its footer counts one more shell, so a command that merely ended
-                    // is not reported as moved.
-                    last != null && step != last && step != com.billmongan.herdrdroid.herdr.BackgroundStep.AGY_CONFIRM &&
-                        (!claude || com.billmongan.herdrdroid.herdr.claudeMovedShellCount(claudeShellsBefore, com.billmongan.herdrdroid.herdr.claudeBackgroundShellCount(s)))
+                    last != null && step != last && step != com.billmongan.herdrdroid.herdr.BackgroundStep.AGY_CONFIRM
                 }
             } finally {
                 backgroundingPanes = backgroundingPanes - paneId
@@ -10412,8 +10448,6 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.DONE -> "Moved to the background."
                 com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.TIMED_OUT -> if (muse && pressed != null)
                     "Ctrl+B reached ${p.agentName}, but the app could not verify that the shell moved."
-                    else if (claude && pressed != null)
-                    "Ctrl+B reached ${p.agentName}, but its footer did not show one more background shell. The task may have ended on its own."
                     else "Nothing running in the foreground in ${p.agentName} could be moved just now."
                 else -> com.billmongan.herdrdroid.herdr.backgroundOutcomeText(outcome, p.agentName) ?: ""
             })

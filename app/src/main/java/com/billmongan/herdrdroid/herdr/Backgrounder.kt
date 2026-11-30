@@ -196,12 +196,13 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
 /**
  * Run on the computer just before the background key, in the same command (2.2.8, from Muse's review):
  * reads the pane's visible screen and exits 0 only when it still shows the step's hint ([backgroundCheckPasses]),
- * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] (2.2.13).
+ * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] and of the input box row (2.2.13).
  */
 internal val BACKGROUND_CHECK = """
     import hashlib, re, subprocess, sys
     herdr, pane, step = sys.argv[1:4]
     want = sys.argv[4] if len(sys.argv) > 4 else None
+    want_box = sys.argv[5] if len(sys.argv) > 5 else None
     try:
         out = subprocess.check_output([herdr, 'pane', 'read', pane, '--source', 'visible'], timeout=8).decode('utf-8', 'replace')
     except Exception:
@@ -234,6 +235,7 @@ internal val BACKGROUND_CHECK = """
         running = re.compile(r'Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
         tail = re.compile(r'\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
         ttail = re.compile(r'\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$')
+        idents = []
         for i in range(max(0, len(above) - 40), len(above)):
             r = above[i]
             if not hint.match(r.strip()) or not r.startswith(' '):
@@ -242,10 +244,19 @@ internal val BACKGROUND_CHECK = """
             if at is None or not running.search(above[at]):
                 continue
             title = next((above[j] for j in range(at - 1, -1, -1) if above[j].strip()), '')
-            ident = tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ '))
-            # 2.2.13: the task's identity, not the whole screen (its timer and output tick every second).
-            return want is None or hashlib.sha256(ident.encode('utf-8')).hexdigest() == want
-        return False
+            idents.append(tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ ')))
+        # 2.2.13 (best effort, honest): exactly one running task, the one the app saw (its identity, not the whole
+        # screen: the timer and output tick every second), and the input box row exactly as the app saw it empty
+        # (a muted suggestion included), so a draft typed since the app's read refuses the key. The key is still sent
+        # in a later command: the race between this read and that key is not closed.
+        if len(idents) != 1:
+            return False
+        if want is not None and hashlib.sha256(idents[0].encode('utf-8')).hexdigest() != want:
+            return False
+        if want_box is not None:
+            if box < 0 or hashlib.sha256(rows[box].strip().encode('utf-8')).hexdigest() != want_box:
+                return False
+        return True
     def grok():
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
     def muse():
@@ -282,7 +293,9 @@ internal const val BACKGROUND_REFUSED_EXIT = 6
  * not, why (2.2.8). Null: it can.
  */
 internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolean = false): String? = when (ruleAgent(agent)) {
-    "claude", "grok", "agy" -> null
+    // 2.2.13: Send now and Send immediately never press Ctrl+B for Claude; only the Background button does, once per tap.
+    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send now doesn't press a key for it."
+    "grok", "agy" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
@@ -346,9 +359,11 @@ internal fun claudeBackgroundShellCount(screen: String): Int? {
     return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 }
 
-/** One more background shell than before; unknown counts (no footer count on either read) are not held against the move. */
-internal fun claudeMovedShellCount(before: Int?, after: Int?): Boolean =
-    if (before == null || after == null) true else after > before
+/** The footer's explicit background count ("2 shells"), null when the footer shows none: a hidden count is not read as zero (2.2.13). */
+internal fun claudeBackgroundShellCountShown(screen: String): Int? {
+    val row = stripAnsi(screen).lines().lastOrNull { CLAUDE_MODE_LINE.matches(it.trimEnd()) } ?: return null
+    return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull()
+}
 
 /** [shell] (Claude's eval'd command) is the command the screen shows as [shown] ("…" at its end: cut). */
 private fun sameCommand(shown: String, shell: String): Boolean {

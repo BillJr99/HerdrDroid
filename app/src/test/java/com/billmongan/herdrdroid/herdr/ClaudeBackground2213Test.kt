@@ -41,17 +41,65 @@ class ClaudeBackground2213Test {
         assertNull(backgroundStep("claude", after))
         assertEquals(1, claudeBackgroundShellCount(a))
         assertEquals(2, claudeBackgroundShellCount(after))
-        assertTrue(claudeMovedShellCount(claudeBackgroundShellCount(a), claudeBackgroundShellCount(after)))
     }
 
-    @Test fun aTaskThatJustEndedIsNotReportedAsMoved() {
-        assertFalse(claudeMovedShellCount(1, 1))
-        assertTrue(claudeMovedShellCount(null, 1))
+    private val hint = "     (ctrl+b to run in background)"
+    private val two = a.replace(hint, hint + "\n\n● Another task · 3s\n  ⎿  \$ sleep 99 (4s · 1 line)\n" + hint)
+
+    @Test fun theOfferNeedsOneTaskAnEmptyBoxAndNoDialog() {
+        val ready = claudeKeyOffer(a, draftHold = null, dialogOpen = false)
+        assertTrue(ready is ClaudeOffer.Ready)
+        assertEquals(1, (ready as ClaudeOffer.Ready).shellsBefore)
+        assertEquals("❯", ready.composerRow)
+        assertTrue(claudeKeyOffer(a, "a draft", false) is ClaudeOffer.Refused)
+        assertTrue(claudeKeyOffer(a, null, true) is ClaudeOffer.Refused)
+        assertTrue(claudeKeyOffer(after, null, false) is ClaudeOffer.Refused)
+        val tooMany = claudeKeyOffer(two, null, false) as ClaudeOffer.Refused
+        assertEquals(2, claudeRunningTasks(two).size)
+        assertTrue(tooMany.why, tooMany.why.contains("2 running tasks"))
+    }
+
+    @Test fun theTextNeverClaimsAMove() {
+        assertEquals("Sent Ctrl+B; check the pane", claudeKeySentText(ClaudeTaskKey.CTRL_B))
+        assertEquals("Sent Ctrl+Enter; check the pane", claudeKeySentText(ClaudeTaskKey.CTRL_ENTER))
+        assertEquals("No change seen yet.", claudeKeyAfterText(1, 1))
+        assertEquals("No change seen yet.", claudeKeyAfterText(null, 2))
+        assertEquals("Claude now shows 2 background tasks (it showed 1).", claudeKeyAfterText(1, 2))
+        assertEquals(listOf("ctrl+b", "ctrl+enter"), ClaudeTaskKey.entries.map { it.key })
+    }
+
+    /** Runs the generated guard for real (python3 and a stub herdr), as the computer would. */
+    private fun runGuard(screen: String, taskScreen: String = a, boxScreen: String = taskScreen, offset: Int = 0): Int? {
+        val py = runCatching { ProcessBuilder("python3", "--version").redirectErrorStream(true).start().waitFor() }.getOrNull()
+        if (py != 0) return null
+        val dir = java.nio.file.Files.createTempDirectory("guard").toFile()
+        try {
+            java.io.File(dir, "screen.txt").writeText(screen)
+            val stub = java.io.File(dir, "herdr")
+            stub.writeText("#!/bin/sh\nif [ \"\$2\" = read ]; then cat '${dir}/screen.txt'; else echo '{\"result\":{\"pane\":{\"scroll\":{\"offset_from_bottom\":$offset}}}}'; fi\n")
+            stub.setExecutable(true)
+            val args = mutableListOf("python3", "-c", BACKGROUND_CHECK, stub.path, "p1", "claude",
+                sha256Hex(checkNotNull(claudeRunningTask(taskScreen)).toByteArray()), sha256Hex(checkNotNull(claudeComposerRow(boxScreen)).toByteArray()))
+            return ProcessBuilder(args).redirectErrorStream(true).start().let { it.inputStream.readBytes(); it.waitFor() }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theGuardOnTheComputerRefusesADraftADialogTwoTasksAScrolledViewAndAChangedTask() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(a) != null)
+        assertEquals("same task, ticking", 0, runGuard(b, taskScreen = a))
+        assertEquals("a draft typed since the app's read", BACKGROUND_REFUSED_EXIT,
+            runGuard(a.lines().toMutableList().also { r -> r[r.indexOfLast { it.startsWith("❯") }] = "❯ typed meanwhile" }.joinToString("\n"), taskScreen = a))
+        assertEquals("a dialog", BACKGROUND_REFUSED_EXIT, runGuard(a.trimEnd() + "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"))
+        assertEquals("two tasks", BACKGROUND_REFUSED_EXIT, runGuard(two, taskScreen = a))
+        assertEquals("scrolled back", BACKGROUND_REFUSED_EXIT, runGuard(a, offset = 3))
+        assertEquals("a different task", BACKGROUND_REFUSED_EXIT, runGuard(a.replace("seq 1 50", "seq 1 60"), taskScreen = a))
+        assertEquals("no task", BACKGROUND_REFUSED_EXIT, runGuard(after, taskScreen = a))
     }
 
     @Test fun theCheckOnTheComputerMirrorsTheIdentityRules() {
         val py = BACKGROUND_CHECK
         assertTrue(py.contains("ttail"))
         assertTrue(py.contains("sys.argv[4]"))
+        assertTrue(py.contains("sys.argv[5]"))
     }
 }
