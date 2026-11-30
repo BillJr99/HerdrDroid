@@ -65,11 +65,13 @@ data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>
 
 /**
  * Independent background jobs among [rows]: one per top-level row. A child of another row belongs to
- * its parent's job, and a pipeline (rows sharing a process group) counts once.
+ * its parent's job. Top-level rows share a job only when one of them leads their process group (a
+ * pipeline); a group inherited from the agent does not join two separate launches.
  */
 fun jobCount(rows: List<ProcInfo>): Int {
     val pids = rows.mapTo(HashSet()) { it.pid }
-    return rows.filter { it.ppid !in pids }.mapTo(HashSet()) { if (it.pgid != 0) "g${it.pgid}" else "p${it.pid}" }.size
+    return rows.filter { it.ppid !in pids }
+        .mapTo(HashSet()) { if (it.pgid != 0 && it.pgid in pids) "g${it.pgid}" else "p${it.pid}" }.size
 }
 
 /** Long-lived helpers an agent starts on demand. Kept in step with HELPER_RE in transcript.py. */
