@@ -36,17 +36,30 @@ class PlaceholderPhrase2213Test {
         }
     }
 
-    @Test fun `claude Try templates in faint are empty and anything else faint is a draft`() {
+    @Test fun `claude faint single-row suggestion is empty, the Try templates included`() {
         for (t in listOf(
-            "Try \"fix lint errors\"", "Try \"fix typecheck errors\"", "Try \"how do I log an error?\"",
-            "Try \"create a util logging.py that…\"", "Try \"how does src/Main.kt work?\"", "Try \"refactor Herdr.kt\"",
-            "Try \"write a test for Herdr.kt\"", "Try \"edit <filepath> to…\"", "Try \"how does <filepath> work?\"",
+            "Try \"fix lint errors\"", "Try \"how does src/Main.kt work?\"", "Try \"edit <filepath> to\u2026\"",
+            "status of the boards cards and eta?", "fix the build", "Try \"deploy to production\"",
         )) assertEquals(t, "", guard("claude", "❯", faint, t))
-        for (t in listOf(
-            "fix the build", "Try \"fix lint errors and push\"", "Try \"deploy to production\"", "Try fix lint errors",
-            "Try \"refactor " + "x".repeat(200) + "\"", "Try \"refactor two words\"", "Press up to edit queued messages now",
-        )) assertEquals(t, t, guard("claude", "❯", faint, t))
-        assertNotNull(paneDraftOf(row("❯", faint, "fix the build"), "claude"))
+        assertNull(paneDraftOf(row("❯", faint, "status of the boards cards and eta?"), "claude"))
+    }
+
+    @Test fun `claude exception boundaries are drafts`() {
+        // Normal-colour text that looks like a suggestion.
+        for (t in listOf("status of the boards cards and eta?", "Try \"fix lint errors\"")) {
+            assertEquals(t, t, guard("claude", "❯", "", t))
+            assertEquals(t, t, guard("claude", "❯", normal, t))
+            assertNotNull(paneDraftOf(row("❯", "", t), "claude"))
+        }
+        // Faint text after normal text: a draft, and Claude's ghost is not part of the draft text.
+        val after = "$e[0m${"─".repeat(40)}\n$e[0m❯\u00A0$e[0mfix the$e[0m$faint failing test$e[0m\n$e[0m${"─".repeat(40)}\n"
+        assertEquals("fix the", paneDraftOf(after, "claude")?.text)
+        assertEquals("fix the failing test", inputLineOf(after, "claude", menuWrite = true))
+        // Two faint rows: a multi-row box is a draft.
+        val two = "$e[0m${"─".repeat(40)}\n$e[0m❯\u00A0$e[0m${faint}first line$e[0m\n  $e[0m${faint}second line$e[0m\n$e[0m${"─".repeat(40)}\n"
+        assertNotNull(paneDraftOf(two, "claude"))
+        // Another agent's faint text that is not its phrase stays a draft (strict rule).
+        for (a in listOf("codex", "hermes", "kiro", "muse")) assertEquals(a, "fix the build", guard(a, if (a == "codex" || a == "kiro") "›" else "❯", faint, "fix the build"))
     }
 
     @Test fun `claude known phrase in a non-placeholder style is typing`() {
@@ -120,8 +133,10 @@ class PlaceholderPhrase2213Test {
         assertEquals("fix the build", guard("claude", "❯", normal, "fix the build"))
     }
 
-    @Test fun `a faint tail after typed text is dropped only when it is a placeholder phrase`() {
+    @Test fun `a faint tail after typed text is dropped from Claude's draft text only`() {
         val s = "$e[0m${"─".repeat(40)}\n$e[0m❯ $e[0m${normal}fix the$e[0m$faint build$e[0m\n$e[0m${"─".repeat(40)}\n"
-        assertEquals("fix the build", paneDraftOf(s, "claude")?.text)
+        assertEquals("fix the", paneDraftOf(s, "claude")?.text)
+        val h = "$e[0m${"─".repeat(40)}\n$e[0m❯ $e[0m${normal}check$e[0m$italic$e[38;5;136m the cron$e[0m\n$e[0m${"─".repeat(40)}\n"
+        assertEquals("check the cron", paneDraftOf(h, "hermes")?.text)
     }
 }

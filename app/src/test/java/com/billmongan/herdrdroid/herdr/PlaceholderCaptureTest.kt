@@ -26,9 +26,6 @@ class PlaceholderCaptureTest {
     @Test fun `no empty box captured live is a draft or typing`() {
         val all = captures.entries.map { it.key to it.value } + ("opencode" to screen("opencode/live-2026-11-20-second/empty.ansi"))
         for ((agent, s) in all) {
-            // 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): Claude's own prompt suggestion is faint but is not one of its
-            // known placeholder phrases, so the capture that holds one is a draft now.
-            if (agent == "claude") { assertEquals("status of the boards cards and eta?", composerDraftOf(s, agent)?.text); continue }
             assertNull(agent, composerDraftOf(s, agent))
             // 2.2.2: a blank Oh My Pi or Copilot box may hold typed spaces (no cursor is drawn), so a normal
             // send holds on it; a menu write takes it as empty and clears it with Ctrl+U first.

@@ -256,12 +256,7 @@ class CrossServerNoticeDeliveryTest {
         vm.changeAgentMessaging(true)
         tick()
         assertTrue(laptop.writes.toString(), laptop.writes.isEmpty())
-        // 2.2.13: a faint free-text suggestion in the box is a draft, so the notice waits; an empty box gets it.
         laptop.screen["p1"] = shellsScreen("idle-3-shells-suggestion.ansi")
-        now += 120_001
-        tick()
-        assertTrue(laptop.writes.toString(), laptop.writes.isEmpty())
-        laptop.screen["p1"] = shellsScreen("idle-3-shells.ansi")
         // A refused notice is tried again after the notifier's two-minute gap.
         now += 120_001
         tick()

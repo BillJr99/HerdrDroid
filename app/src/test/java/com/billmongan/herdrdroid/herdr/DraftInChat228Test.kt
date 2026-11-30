@@ -56,12 +56,9 @@ class DraftInChat228Test {
     // ---- A: the draft, per agent -------------------------------------------------------------
 
     @Test fun `no agent's empty box is a draft`() {
-        for (a in agents - "claude") {
+        for (a in agents) {
             assertNull(a, paneDraftOf(live(a), a))
         }
-        // 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): Claude's own prompt suggestion is faint but is not one of its
-        // known placeholder phrases, so the live capture that holds one is a draft now.
-        assertEquals("status of the boards cards and eta?", paneDraftOf(live("claude"), "claude")?.text)
         assertNull(paneDraftOf(res("/screens/opencode/live-2026-11-20-second/empty.ansi"), "opencode"))
     }
 
