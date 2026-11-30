@@ -2475,7 +2475,7 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
         "describe a task for a new session",
     ),
     "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
-    "kiro" to setOf("ask a question or describe a task ↵"),
+    "kiro" to setOf("ask a question or describe a task ↵", "ask a question, or describe a task ↵"),
     "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
         // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
         "type 1/2/3, or use ↑/↓ then Enter"),
@@ -2497,6 +2497,71 @@ private val STYLED_HINTS: Map<String, Set<String>> = mapOf(
         "Set a reminder or schedule a recurring task",
     ),
 )
+
+/**
+ * 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
+ * drawn in the agent's placeholder style ([placeholderStyled]) AND is one of that agent's own placeholder phrases. Text
+ * in that style that is not a known phrase is a draft (a theme may draw typed text faint or in the same grey); a known
+ * phrase in any other style is typing. Sources (the installed programs, 2026-11-30):
+ *  - claude 2.1.332 (binary, function vUa): `Try "<example>"`, eight templates; the file is the user's frequently
+ *    edited file name or `<filepath>`. Also [COMPOSER_HINTS] (queued-message and background-session prompts).
+ *  - codex 0.172.0 (binary string table): "Ask Codex to do anything", "Ask a follow-up question", "Resuming session...",
+ *    "Forking session..." (the strings stored with the composer placeholder).
+ *  - muse 1.4.25 (binary tip table, tip text only): the 23 composer tips below; the golden shows two of them.
+ *  - kiro 3 (tui.js): "ask a question or describe a task" with or without the comma, then the enter glyph, and its
+ *    planner, tangent and sessions variants.
+ *  - hermes: [COMPOSER_HINTS] and [STYLED_HINTS] (locales/en.yaml placeholders).
+ */
+private val MUSE_TIPS: Set<String> = setOf(
+    "Type @ to search and insert workspace file paths",
+    "Start a message with ! to run a shell command yourself",
+    "Paste an image with Ctrl+V \u2014 file paths and URLs work too",
+    "Press Alt+V to dictate instead of typing",
+    "Tab queues or steers while a run is active",
+    "Press ? on an empty composer to see keyboard shortcuts",
+    "Press Ctrl+O to expand collapsed tool output",
+    "/side asks a quick question without touching this thread",
+    "/fork branches the conversation from the latest point",
+    "/goal pins a session objective with a progress bar",
+    "/resume reopens a past session (--last for the latest)",
+    "Ask to 'use a workflow' to fan out parallel agents on big tasks",
+    "Say 'use a workflow' to fan out agents on big tasks",
+    "Ask to monitor a running build or log and get pinged on changes",
+    "/agent opens the subagent command center",
+    "/tasks shows workflows, subagents and terminals in one place",
+    "/loop 10m <prompt> schedules a recurring prompt",
+    "Ctrl+B sends the selected task to the background queue",
+    "/skills browses ready-made skills for repeatable procedures",
+    "/plugins marketplace installs new commands and skills",
+    "/effort adjusts reasoning depth vs speed",
+    "/usage shows this session's token usage",
+    "/export saves the conversation to a text file",
+)
+
+private val CLAUDE_FILE = """[^\s"]{1,120}"""
+private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
+    "claude" to listOf(
+        Regex("""^Try "(?:fix lint errors|fix typecheck errors|how do I log an error\?|create a util logging\.py that(?:\u2026|\.\.\.)?)"$"""),
+        Regex("""^Try "(?:how does $CLAUDE_FILE work\?|refactor $CLAUDE_FILE|write a test for $CLAUDE_FILE|edit $CLAUDE_FILE to(?:\u2026|\.\.\.)?)"$"""),
+    ),
+    "codex" to listOf(
+        Regex("""^(?:Resuming|Forking) session(?:\u2026|\.\.\.)?$"""),
+    ),
+    "kiro" to listOf(
+        Regex("""^ask a question,? or describe a task(?: (?:\u21B5|\u23CE|[Ee]nter|[Rr]eturn))?(?: +[\u00B7.|] +\S.{0,60})?$"""),
+        Regex("""^ask a question or describe a task(?: (?:\u21B5|\u23CE|[Ee]nter|[Rr]eturn))? +[\u00B7.|] +(?:exit plan mode: shift\+tab|/tangent to go back.{0,40})$"""),
+    ),
+)
+
+/** True when [text] is one of [agent]'s own placeholder phrases ([COMPOSER_HINTS], [STYLED_HINTS], [MUSE_TIPS], [PLACEHOLDER_PATTERNS]). */
+internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
+    val key = agent?.lowercase() ?: return false
+    val norm = text.trim().replace(Regex("""\s+"""), " ")
+    if (norm.isEmpty()) return false
+    if (norm in COMPOSER_HINTS[key].orEmpty() || norm in STYLED_HINTS[key].orEmpty()) return true
+    if (key == "muse" && norm in MUSE_TIPS) return true
+    return PLACEHOLDER_PATTERNS[key].orEmpty().any { it.matches(norm) }
+}
 
 private fun isStyledHint(agent: String?, text: String): Boolean {
     val key = agent?.lowercase() ?: return false
@@ -2741,6 +2806,8 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): 
         val c = chars[start + keep - 1]
         if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
+    // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
+    if (keep < text.length && !isPlaceholderPhrase(agent, text.substring(keep))) return text
     return text.substring(0, keep).trimEnd()
 }
 
@@ -3009,7 +3076,7 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     if (start < 0) return false
     val seen = chars.subList(start, start + typed.length).filter { !it.ch.isWhitespace() }
     if (seen.isEmpty()) return false
-    if (seen.all { placeholderStyled(agent, it) }) return true
+    if (seen.all { placeholderStyled(agent, it) } && isPlaceholderPhrase(agent, typed)) return true
     if (cursorBeforeHint(chars, leadEnd, start, typed, agent)) return true
     return isStyledHint(agent, typed) && seen.all { it.colored || it.faint || it.italic }
 }
