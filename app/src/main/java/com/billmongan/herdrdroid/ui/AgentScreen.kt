@@ -305,6 +305,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     // What runs under this agent (subagents, background tasks, processes), every 5 seconds.
     LaunchedEffect(paneId) {
+        if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
         while (true) {
             if (vm.inFront) vm.refreshWork(paneId)
             kotlinx.coroutines.delay(5_000)
@@ -726,8 +727,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.work[paneId]?.takeUnless { pane?.isProbe == true }?.let { w ->
                 runningPill(w, pane?.agent, vm.endedProcs[paneId].orEmpty().size)?.let { RunningPillChip(vm, paneId, it) }
             }
-            // 2.2.12: how much of the context window is in use, hidden while unknown.
-            vm.contextFor(pane)?.takeUnless { pane?.isProbe == true }?.let { ContextPie(it.percent, Modifier.padding(horizontal = 4.dp), it.window) }
+            // 2.2.12/2.2.13: compact context pie (tap for "context NN%" tooltip), hidden while unknown.
+            vm.contextFor(pane, liveScreenText.ifBlank { terminalFrame?.text.orEmpty() })?.let {
+                ContextPie(it.percent, Modifier.padding(horizontal = 2.dp), it.window, resetKey = paneId)
+            }
             // Everything else lives in one menu, so the header stays readable on a phone.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }

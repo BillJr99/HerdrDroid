@@ -751,9 +751,9 @@ class AppViewModel internal constructor(
         private set
     private var lastContextTry = 0L
     /** The shown context reading for a pane: recent, and only while connected; null reads as unknown. */
-    fun contextFor(pane: Pane?): com.billmongan.herdrdroid.herdr.ContextReading? =
-        if (link != Link.CONNECTED || pane == null || pane.tabLabel.isBlank()) null
-        else com.billmongan.herdrdroid.herdr.contextFresh(contextUse[pane.tabLabel], System.currentTimeMillis())
+    fun contextFor(pane: Pane?, screen: String = ""): com.billmongan.herdrdroid.herdr.ContextReading? =
+        if (link != Link.CONNECTED) null
+        else com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, screen, System.currentTimeMillis())
 
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
@@ -8607,6 +8607,19 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** Loads ~/.local/state/herdrdroid/context-use.json when opening an agent pane if stale or unset. */
+    fun refreshContextIfNeeded() {
+        val client = herdr ?: return
+        val serverId = current?.id ?: return
+        val now = System.currentTimeMillis()
+        if (link != Link.CONNECTED || now - lastContextTry < 30 * 60_000L) return
+        viewModelScope.launch {
+            lastContextTry = now
+            val read = quietly { it.contextUse() }
+            if (herdr === client && current?.id == serverId && read != null) contextUse = read
+        }
+    }
+
     /** The refresh button: check again now, but not more than once every two minutes per agent. */
     fun refreshQuotasSoon(force: Boolean = true) {
         if (!showQuotas || herdr == null) return
@@ -10526,18 +10539,19 @@ class AppViewModel internal constructor(
         val client = herdr ?: return
         val connection = client.connectionIdentity
         quietly { it.work(p, transcriptScript) }?.let { inventory ->
-            val reported = if (connection != null && p.agent.equals("claude", true) && hasStableOccupant(p)) quietly { h ->
+            val reported = if (connection != null && com.billmongan.herdrdroid.herdr.hasVisibleWorkFooter(p.agent) && hasStableOccupant(p)) quietly { h ->
                 if (h !== client) return@quietly null
                 val before = h.relayPane(paneId, connection)
                     ?.takeIf { it.scrollOffset == 0 && sameOccupant(p, it) } ?: return@quietly null
                 val visible = h.readStyledViewport(paneId, connection, timeoutSeconds = 2)
                 val after = h.relayPane(paneId, connection)
                 if (after == null || after.scrollOffset != 0 || !sameOccupant(before, after)) return@quietly null
-                com.billmongan.herdrdroid.herdr.visibleBackgroundShellCount(p.agent, visible)
+                com.billmongan.herdrdroid.herdr.visibleBackgroundShellCount(p.agent, visible) to
+                    com.billmongan.herdrdroid.herdr.visibleSubagentCount(p.agent, visible)
             } else null
             if (herdr !== client || client.connectionIdentity !== connection ||
                 pane(paneId)?.let { !it.isProbe && it.sameWorkIdentity(p) } != true) return
-            val fresh = inventory.copy(reportedBackgroundShells = reported)
+            val fresh = inventory.copy(reportedBackgroundShells = reported?.first, reportedSubagents = reported?.second)
             // Processes that were active and are gone now are kept as finished (the last 30).
             val before = work[paneId]?.activeProcs(p.agent).orEmpty()
             val now = fresh.procs.map { it.pid }.toSet()
