@@ -107,6 +107,8 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk "out/HerdrDroid-$v-unsigned.apk"
           fi
           sha256sum out/*.apk
+          # 2.2.12: the phone's ART verifier rejected a method over 255 dex registers; unit tests can't see it.
+          bash tools/dex-register-check.sh out/*.apk
 
       - name: Test reports
         if: always()

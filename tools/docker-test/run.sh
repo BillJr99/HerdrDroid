@@ -9,7 +9,7 @@
 #   /w/home   an in-memory home folder
 # MODE=compile  compile the app, unit-test and androidTest sources only (a fast check)
 # MODE=tests    the unit tests matching the arguments (all unit tests when there are none)
-# MODE=full     every unit test, then assembleDebug
+# MODE=full     every unit test, then assembleDebug, then tools/dex-register-check.sh on the APK
 # ROBOLECTRIC_REPO_URL  optional Maven repository for Robolectric's android-all jars
 # The exit status is Gradle's, or 1 when the source or the SDK could not be set up, or when a run
 # Gradle passed could not export its results or summary.
@@ -35,7 +35,7 @@ finish() {
     echo "exit=$rc"
     grep -E '^BUILD (SUCCESSFUL|FAILED)' "$LOG" | tail -1
     grep -E '^e: ' "$LOG" | head -10
-    grep -E '^(SETUP|EXPORT): ' "$LOG" | head -5
+    grep -E '^(SETUP|EXPORT|DEXCHECK): ' "$LOG" | head -5
     if [ -d "$OUT/test-results/testDebugUnitTest" ]; then
       t=0 f=0 e=0 s=0 bad=()
       n() { echo "$1" | sed -nE "s/.* $2=\"([0-9]+)\".*/\\1/p"; }
@@ -127,5 +127,12 @@ if [ "$MODE" = full ]; then
     [ -f "$a" ] && { cp "$a" "$OUT/" || export_failed "could not copy $a"; }
   done
   [ "$RC" = 0 ] && ! ls "$OUT"/*.apk >/dev/null 2>&1 && export_failed "no debug APK was exported"
+  # 2.2.12: the phone's ART verifier rejected a method that needed more than 255 dex registers, which
+  # no unit test can see. Every exported APK is checked; an over-large method fails the run.
+  for a in "$OUT"/*.apk; do
+    [ -f "$a" ] || continue
+    if bash tools/dex-register-check.sh "$a" >> "$LOG" 2>&1; then echo "DEXCHECK: passed for ${a##*/}" >> "$LOG"
+    else echo "DEXCHECK: failed for ${a##*/} (see build.log)" >> "$LOG"; RC=1; fi
+  done
 fi
 finish "$RC"
