@@ -408,6 +408,41 @@ class ClaudeTallAskScanVm2212Test {
         assertEquals("the original focus is restored after leaving Questions", 4, dialog.focusPos)
     }
 
+    @Test fun terminalFramesFromAroundTheScanNeverCarryAnEnterToADifferentChoice() = fixture {
+        // codex REREVIEW2213TQ 05454395 BLOCK 1: open the terminal after the first arrow and try Enter from the transient frame.
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readTerminalPane("p1") }
+        val before = vm.terminalFrame("p1")
+        assertNotNull("a frame read before the scan exists", before)
+        vm.screen = Screen.Questions
+        var transient: Any? = "unset"
+        var midScan = false
+        onKeySent = { key ->
+            dialog.sendKey(key)
+            if (!midScan) {
+                midScan = true
+                runBlocking { vm.readTerminalPane("p1") }
+                transient = vm.terminalFrame("p1")
+            }
+        }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("the scan started", midScan)
+        assertNull("a frame read while the scan holds the lease is never published", transient)
+        assertEquals("the original focus is restored", 4, dialog.focusPos)
+        val enterBefore = sent.size
+        vm.screen = Screen.Agent("p1")
+        vm.sendTerminalKeys("p1", before, "enter")
+        runBlocking { vm.readTerminalPane("p1") }
+        assertTrue("an Enter from a frame read before or during the scan is refused: ${sent.drop(enterBefore)}",
+            sent.drop(enterBefore).none { it.contains("enter") })
+        val fresh = vm.terminalFrame("p1")
+        assertNotNull("a fresh read after the scan is published: ${vm.terminalReadProblem}", fresh)
+        vm.sendTerminalKeys("p1", fresh, "enter")
+        assertTrue("a fresh frame may send Enter", sent.drop(enterBefore).any { it.contains("enter") })
+    }
+
     @Test fun questionsListWithADraftInTheMessageBoxSendsZeroArrowsAndKeepsTheReview() = fixture {
         val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
         dynamicScreen = { dialog.render() }
