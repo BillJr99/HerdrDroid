@@ -93,6 +93,29 @@ class AgyCreateFile2213Test {
         assertTerminalFileReview(create.lineSequence().filterNot { "3. No, deny creation" in it }.joinToString("\n"))
     }
 
+    @Test fun allThreeChoiceLabelsClippedStillStaysInTerminalReview() {
+        val clippedCreate = create.replace("Yes, allow creation", "Yes, al")
+            .replace("Yes, and always allow non-workspace access", "Yes, and al")
+            .replace("No, deny creation", "No, de")
+        assertTerminalFileReview(clippedCreate)
+        val clippedAccess = access.replace("Yes, allow access", "Yes, al")
+            .replace("Yes, and always allow non-workspace access", "Yes, and al")
+            .replace("No, deny access", "No, de")
+        assertTerminalFileReview(clippedAccess)
+        // Never the generic numbered menu: no generic choices, and the file marker is set.
+        val prompt = checkNotNull(detectPrompt(clippedCreate, true, "agy"))
+        assertTrue(prompt.agyFileAccess)
+        assertTrue(prompt.choices.isEmpty())
+    }
+
+    @Test fun captureWithoutTheLiveStatusChipOrFocusRowHasNoAnswerButtons() {
+        // A trimmed or quoted copy of a complete dialog lacks the right-aligned status chip or the focus row.
+        assertTerminalFileReview(create.replace(Regex("esc to cancel\\s{2,}\\S.*"), "esc to cancel"))
+        assertTerminalFileReview(access.replace(Regex("esc to cancel\\s{2,}\\S.*"), "esc to cancel"))
+        assertTerminalFileReview(create.replace("> 1. Yes, allow creation", "  1. Yes, allow creation"))
+        assertTerminalFileReview(create.replace("  2. Yes, and always", "> 2. Yes, and always"))
+    }
+
     @Test fun clippedCreateDestinationIsTerminalReviewWithOrWithoutChangeCounts() {
         for (marker in listOf("…", "...")) {
             for (count in listOf("", "  +1", "  +1 -2")) {
