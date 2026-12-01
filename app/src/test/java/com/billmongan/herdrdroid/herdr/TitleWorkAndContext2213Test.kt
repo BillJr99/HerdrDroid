@@ -204,4 +204,20 @@ class TitleWorkAndContext2213Test {
         val w = WorkInfo(listOf(job(6, 4), job(7, 6)), emptyList(), emptyList(), agentOwnedOnly = true)
         assertEquals(1, w.shellCount("opencode"))
     }
+
+    @Test fun leaderlessPipelineCountsOnceButCodexLaunchesInTheInheritedGroupCountTwice() {
+        fun pillFor(rows: String): String? {
+            val work = parseWork("""{"ok":true,"active_procs":[$rows]}""")
+            return runningPill(work, "codex", 0)?.label
+        }
+        val stage = """{"pid":7,"ppid":4,"pgid":6,"parent_pgid":2},
+            {"pid":8,"ppid":4,"pgid":6,"parent_pgid":2}"""
+        val leader = """{"pid":6,"ppid":4,"pgid":6,"parent_pgid":2}"""
+        val launch1 = """{"pid":9,"ppid":4,"pgid":2,"parent_pgid":2}"""
+        val launch2 = """{"pid":10,"ppid":4,"pgid":2,"parent_pgid":2}"""
+        assertEquals("1 sh", pillFor("$leader,$stage"))
+        assertEquals("1 sh", pillFor(stage))
+        assertEquals("2 sh", pillFor("$stage,$launch1"))
+        assertEquals("2 sh", pillFor("$launch1,$launch2"))
+    }
 }

@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.BackgroundStep
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Backgrounder
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.ContextReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.backgroundCheckPasses
 import com.billmongan.herdrdroid.ssh.Credentials
@@ -264,6 +265,28 @@ class BackgroundVm228Test {
         drain()
         assertEquals(listOf("ctrl+b"), keys)
     }
+
+    @Test fun cachedTerminalContextDoesNotOverrideNewerSnapshotWhenPaneTextIsBlank() =
+        fixture("kiro", res("/screens/kiro/live-2026-11-22-menus/screen.ansi")) {
+            val read = vm.viewModelScope.launch { vm.readTerminalPane("p1") }
+            drain(rounds = 10)
+            assertTrue(read.isCompleted)
+            assertTrue(vm.paneText.isBlank())
+            assertEquals(null, vm.paneReadProblem)
+            val cached = checkNotNull(vm.terminalFrame("p1"))
+            assertTrue(cached.capturedAt > 0L)
+            val pane = checkNotNull(vm.pane("p1"))
+            val now = cached.capturedAt + 10_000L
+            assertEquals(3.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+            state("contextUse", mapOf("kiro" to ContextReading(45.0, cached.capturedAt + 5_000L, 1_000_000L)))
+            assertEquals(45.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+            assertEquals(45.0, vm.contextFor(pane, cached.copy(capturedAt = 0L), now)!!.percent, 0.01)
+
+            state("contextUse", mapOf("kiro" to ContextReading(45.0, cached.capturedAt - 5_000L, 1_000_000L)))
+            assertEquals(3.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+            state("paneReadProblem", "Screen read failed")
+            assertEquals(45.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+        }
 
     @Test fun terminalBackgroundRefusesWhenThePaintedFrameIsClearedBeforePress() = fixture("claude", fg) {
         val read = vm.viewModelScope.launch { vm.readTerminalPane("p1") }

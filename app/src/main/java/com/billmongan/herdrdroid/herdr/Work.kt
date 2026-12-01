@@ -11,6 +11,8 @@ data class ProcInfo(
     val shell: String? = null,
     /** Process group, 0 when unknown. Rows of one pipeline share it. */
     val pgid: Int = 0,
+    /** Parent's group from the same process sample, 0 when unknown. */
+    val parentPgid: Int = 0,
 )
 
 /** A Claude subagent: its own log [file], a title, and whether it wrote in the last two minutes. */
@@ -64,14 +66,19 @@ data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>
 }
 
 /**
- * Independent background jobs among [rows]: one per top-level row. A child of another row belongs to
- * its parent's job. Top-level rows share a job only when one of them leads their process group (a
- * pipeline); a group inherited from the agent does not join two separate launches.
+ * Count top-level jobs, using a distinct PGID even after its leader exits. Siblings inheriting their
+ * parent's group count separately. With no parent group, require a live leader as in older samples.
  */
 fun jobCount(rows: List<ProcInfo>): Int {
     val pids = rows.mapTo(HashSet()) { it.pid }
-    return rows.filter { it.ppid !in pids }
-        .mapTo(HashSet()) { if (it.pgid != 0 && it.pgid in pids) "g${it.pgid}" else "p${it.pid}" }.size
+    val jobs = HashSet<Int>()
+    for (row in rows) {
+        if (row.ppid in pids) continue
+        val dedicated = row.pgid > 0 && if (row.parentPgid > 0) row.pgid != row.parentPgid else row.pgid in pids
+        // PIDs are positive; negative keys identify jobs by group without colliding with a PID.
+        jobs.add(if (dedicated) -row.pgid else row.pid)
+    }
+    return jobs.size
 }
 
 /** Long-lived helpers an agent starts on demand. Kept in step with HELPER_RE in transcript.py. */
@@ -94,7 +101,8 @@ fun parseWork(json: String): WorkInfo {
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
             ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), it.optString("cmd"),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
-                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }, it.optInt("pgid"))
+                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") },
+                it.optInt("pgid"), it.optInt("parent_pgid"))
         },
         subagents = o.list("subagents").map {
             SubagentInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
