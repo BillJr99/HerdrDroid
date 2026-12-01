@@ -83,6 +83,35 @@ class SendSecretDestination2213Test {
         rule.onAllNodesWithTextCount("Hermes (Telegram)", 0)
     }
 
+    @Test fun aRefreshThatDropsTheChosenSessionDisablesSaveAndNeverRetargets() {
+        // codex REVIEW2213SD BLOCK 1: removal, reconnect and pane reuse during the 1.5 s refresh.
+        val pane = com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "claude", com.billmongan.herdrdroid.herdr.Status.IDLE, "", "/fixture", terminalId = "t1")
+        val chosen = SecretTarget("s1", "p1", "Mini", "Claude", pane, "conn-1")
+        val other = SecretTarget("s2", "p4", "Lab", "Claude", pane.copy(id = "p4", terminalId = "t4"), "conn-2")
+        val list = androidx.compose.runtime.mutableStateOf(listOf(chosen, other))
+        var sent: SecretTarget? = null
+        rule.setContent { SendSecretDialog(list.value, chosen, { t, _, _ -> sent = t; true }, { _, _, _ -> true }, {}) }
+        rule.onNodeWithText("Session: Claude on Mini", substring = true).assertExists()
+        rule.onNode(hasContentDescription("Secret text") and hasSetTextAction()).performTextInput("value")
+        for (replacement in listOf(
+            listOf(other),                                                              // removed
+            listOf(chosen.copy(connection = "conn-9"), other),                          // reconnected
+            listOf(chosen.copy(pane = pane.copy(terminalId = "t-reused")), other),      // pane id reused by another process
+        )) {
+            list.value = replacement
+            rule.waitForIdle()
+            rule.onNodeWithText(SECRET_DESTINATION_LOST_TEXT).assertExists()
+            rule.onNodeWithText("Session: no longer available", substring = true).assertExists()
+            rule.onNodeWithText("Save on server").assertIsNotEnabled()
+            rule.onAllNodesWithTextCount("Session: Claude on Lab", 0)
+        }
+        // The same destination again (the user's own connection and occupant): Save works and goes to the chosen target.
+        list.value = listOf(chosen.copy(), other)
+        rule.waitForIdle()
+        rule.onNodeWithText("Save on server").performClick()
+        rule.runOnIdle { assertSame("the originally chosen target, never a refreshed copy", chosen, sent) }
+    }
+
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String, n: Int) =
         onAllNodesWithText(text).assertCountEquals(n)
 }

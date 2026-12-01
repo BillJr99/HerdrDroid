@@ -10,7 +10,6 @@ import com.billmongan.herdrdroid.herdr.SecretOutcome
 import com.billmongan.herdrdroid.herdr.SecretSender
 import com.billmongan.herdrdroid.herdr.SecretTarget
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.hermesSecretMessage
 import com.billmongan.herdrdroid.herdr.hermesSessionLine
 import com.billmongan.herdrdroid.herdr.secretNotice
 import com.billmongan.herdrdroid.herdr.sha256Hex
@@ -20,6 +19,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -58,22 +61,54 @@ class SecretDestination2213Test {
         val h = secretPicks(all, HERMES_AGENT, null)
         assertEquals(listOf(hermesA, hermesB), h.sessions)
         assertEquals(hermesA, h.target)
-        assertEquals(hermesB, secretPicks(all, HERMES_AGENT, hermesB.key).target)
+        assertEquals(hermesB, secretPicks(all, HERMES_AGENT, hermesB).target)
     }
 
     @Test fun theOpenPanesAgentAndSessionAreTheDefault() {
         val all = listOf(claudeMini, codexMini, claudeLab)
-        val p = secretPicks(all, claudeLab.agentLabel, claudeLab.key)
+        val p = secretPicks(all, claudeLab.agentLabel, claudeLab)
         assertEquals("Claude", p.agent)
         assertEquals(claudeLab, p.target)
     }
 
-    @Test fun aChoiceThatVanishedFallsBackAndAnAgentSwitchResetsTheSession() {
-        val all = listOf(claudeMini, codexMini)
-        assertEquals(claudeMini, secretPicks(all, "Claude", claudeLab.key).target)
-        assertEquals("Claude", secretPicks(all, "Grok", null).agent)
-        // A session key of another agent is not taken for the new agent.
-        assertEquals(codexMini, secretPicks(all, "Codex", claudeMini.key).target)
+    @Test fun aChosenSessionThatVanishedIsLostAndNeverReplacedByAnotherOne() {
+        // codex REVIEW2213SD BLOCK 1: the 1.5 s refresh must not retarget a pending secret.
+        val chosen = claudeLab
+        val removed = secretPicks(listOf(claudeMini, codexMini), "Claude", chosen)
+        assertNull("no fallback to another session", removed.target)
+        assertTrue(removed.lost)
+        assertEquals("Claude", removed.agent)
+        // An agent that has no session left is still shown as the chosen one, with nothing to save to.
+        val gone = secretPicks(listOf(codexMini), "Claude", chosen)
+        assertNull(gone.target)
+        assertTrue(gone.lost && "Claude" in gone.agents)
+    }
+
+    @Test fun aReconnectOrAReusedPaneIdIsNotTheSessionTheUserChose() {
+        val chosen = SecretTarget("s1", "p1", "Mini", "Claude", pane("p1", "claude", "claude"), connection = "conn-1")
+        // The same list entry, same connection and occupant: kept (the very object the user chose).
+        val same = SecretTarget("s1", "p1", "Mini", "Claude", pane("p1", "claude", "claude"), connection = "conn-1")
+        assertSame(chosen, secretPicks(listOf(same), "Claude", chosen).target)
+        // The server reconnected: a new connection under the same key.
+        val reconnected = SecretTarget("s1", "p1", "Mini", "Claude", pane("p1", "claude", "claude"), connection = "conn-2")
+        assertNull(secretPicks(listOf(reconnected), "Claude", chosen).target)
+        assertTrue(secretPicks(listOf(reconnected), "Claude", chosen).lost)
+        // The pane id now holds another process (another terminal id): not the same occupant.
+        val reused = SecretTarget("s1", "p1", "Mini", "Claude", pane("p1", "claude", "claude").copy(terminalId = "t-other"), connection = "conn-1")
+        assertNull(secretPicks(listOf(reused), "Claude", chosen).target)
+        // A Hermes conversation on a reconnected gateway.
+        val h1 = SecretTarget("s1", "hermes:a", "Mini", "Weekly plan", null, "c", hermesId = "a", hermesGateway = "g1")
+        val h2 = SecretTarget("s1", "hermes:a", "Mini", "Weekly plan", null, "c", hermesId = "a", hermesGateway = "g2")
+        assertSame(h1, secretPicks(listOf(h1.copy()), HERMES_AGENT, h1).target)
+        assertNull(secretPicks(listOf(h2), HERMES_AGENT, h1).target)
+    }
+
+    @Test fun anExplicitChoiceStaysWhenTheListReordersAndAnAgentSwitchStartsAFreshChoice() {
+        val all = listOf(codexMini, claudeLab, claudeMini)
+        assertSame(claudeLab, secretPicks(all, "Claude", claudeLab).target)
+        // Nothing chosen yet: the agent's first session (the dialog pins it at once).
+        assertEquals("Codex", secretPicks(all, "Codex", null).agent)
+        assertEquals("Claude", secretPicks(listOf(claudeMini, codexMini), "Grok", null).agent)
     }
 
     @Test fun nothingOpenIsAnEmptyChoice() {
@@ -127,8 +162,8 @@ class SecretDestination2213Test {
         assertArrayEquals("the secret goes over stdin to the computer", secret.toByteArray(), port.computer.writes[0].second)
         val (to, text) = port.sentTexts.single()
         assertEquals("a", to)
-        assertEquals(hermesSecretMessage(o.path), text)
-        assertTrue(text.contains(o.path))
+        assertEquals("the whole message is the saved file's path and nothing else", o.path, text)
+        assertEquals("/home/u/.herdrdroid/secrets/" + o.path.substringAfterLast('/'), text)
         assertFalse("never the secret", text.contains(secret))
         assertFalse(port.computer.writes[0].first.contains(secret))
         assertFalse(secretNotice(o).contains(secret))
@@ -153,42 +188,151 @@ class SecretDestination2213Test {
         assertFalse(notice.contains(secret))
     }
 
-    // ---- the Hermes route uses only the reply calls ----------------------------------------------
+    // ---- the Hermes route: its own attachment, only the reply calls, only the path ----------------
 
-    private fun session(id: String, source: String = "telegram", title: String = "Weekly plan") =
-        HermesSession(id, title, "", 100.0, source, false, null)
+    private val path = "/home/u/.herdrdroid/secrets/20261130-120000-ab12cd34.txt"
+    private val allowed = setOf("session.list", "session.resume", "prompt.submit", "prompt.receipt", "session.detach")
 
-    @Test fun theGatewayRouteIsResumeSubmitReceiptAndDetachOnly() = runBlocking {
-        val gateway = FakeGateway()
+    private fun <T> withChat(gateway: FakeGateway, body: suspend (HermesChat) -> T): T {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
             chat.start()
-            val message = hermesSecretMessage("/home/u/.herdrdroid/secrets/20261130-120000-ab12cd34.txt")
-            val r = chat.deliverTo(session("telegram-example"), message, attachWaitMs = 2_000, receiptWaitMs = 2_000)
-            assertEquals(HermesDelivery.SENT, r.state)
-            val submit = gateway.requests.single { it.first == "prompt.submit" }.second
-            assertEquals("telegram-example", submit.getString("session_id"))
-            assertEquals(message, submit.getString("text"))
-            assertFalse(submit.getString("text").contains(secret))
-            val allowed = setOf("session.list", "session.resume", "prompt.submit", "prompt.receipt", "session.detach")
-            val used = gateway.requests.map { it.first }.toSet()
-            assertTrue("only allowed calls, used $used", used.all { it in allowed || it.startsWith("commands.") || it.startsWith("plugin.herdr-bridge.status") || it.startsWith("session.transcript") || it.startsWith("session.events") })
-            assertTrue(used.none { it.endsWith(".respond") || it.endsWith(".mark") || it.endsWith(".unmark") })
-            assertEquals("released again, with no end reason", 1, gateway.requests.count { it.first == "session.detach" })
-            assertFalse(gateway.requests.single { it.first == "session.detach" }.second.has("end_reason"))
+            return runBlocking { body(chat) }
         } finally {
             scope.cancel()
         }
     }
 
-    @Test fun anOfflineGatewayIsUnavailableAndSendsNothing() = runBlocking {
+    @Test fun theGatewayRouteIsListResumeSubmitReceiptAndDetachWithOnlyThePath() {
+        val gateway = FakeGateway()
+        withChat(gateway) { chat ->
+            val gw = chat.gatewayConnection!!
+            val r = chat.deliverTo("telegram-example", gw, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            assertEquals(HermesDelivery.SENT, r.state)
+            val submit = gateway.requests.single { it.first == "prompt.submit" }.second
+            assertEquals("telegram-example", submit.getString("session_id"))
+            assertEquals("the submission is exactly the path, with no wrapper or instructions", path, submit.getString("text"))
+            assertFalse(submit.getString("text").contains(secret))
+            val used = gateway.requests.map { it.first }.toSet()
+            assertTrue("only allowed calls, used $used", used.all { it in allowed || it.startsWith("commands.") || it.startsWith("plugin.herdr-bridge.status") })
+            assertTrue(used.none { it.endsWith(".respond") || it.endsWith(".mark") || it.endsWith(".unmark") })
+            val detach = gateway.requests.single { it.first == "session.detach" }.second
+            assertEquals("released exactly its own subscription", "sub-telegram-example", detach.getString("subscription_id"))
+            assertFalse("no end reason", detach.has("end_reason"))
+        }
+    }
+
+    @Test fun deliveryLeavesTheAppsOwnChatAsItWas() {
+        // codex REVIEW2213SD BLOCK 4: no shared-chat open, no returnToPane, no running reset.
+        val gateway = FakeGateway()
+        withChat(gateway) { chat ->
+            val phase = chat.phase
+            val sessionBefore = chat.externalSession
+            val submissionBefore = chat.currentSubmission
+            val running = chat.running
+            chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            assertEquals(phase, chat.phase)
+            assertEquals(sessionBefore, chat.externalSession)
+            assertNull(chat.externalSession)
+            assertEquals(submissionBefore, chat.currentSubmission)
+            assertEquals(running, chat.running)
+        }
+    }
+
+    @Test fun anotherConversationOpenInTheAppIsNotDetachedOrChanged() {
+        val gateway = FakeGateway()
+        withChat(gateway) { chat ->
+            chat.open(session("other-conversation"))
+            val open = chat.externalSession
+            assertEquals("other-conversation", open?.id)
+            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            assertEquals(HermesDelivery.SENT, r.state)
+            assertEquals("the user's open conversation is kept", "other-conversation", chat.externalSession?.id)
+            assertEquals("only the delivery's own subscription was released", listOf("sub-telegram-example"),
+                gateway.requests.filter { it.first == "session.detach" }.map { it.second.getString("subscription_id") })
+        }
+    }
+
+    @Test fun cancellationDuringTheReceiptStillReleasesTheDeliverysAttachment() {
+        val gateway = FakeGateway().apply { hangOnSubmit = true }
+        withChat(gateway) { chat ->
+            val job = CoroutineScope(Dispatchers.Default).launch {
+                chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            }
+            withTimeout(5_000) { while (gateway.requests.none { it.first == "prompt.submit" }) delay(10) }
+            job.cancelAndJoin()
+            assertEquals(1, gateway.requests.count { it.first == "session.detach" })
+        }
+    }
+
+    @Test fun aBusyConversationGetsNothingWhetherTheListOrTheAttachSaysSo() {
+        // codex REVIEW2213SD BLOCK 3: running is read from the gateway for this exact conversation, not the shared flag.
+        for (variant in listOf("list-before", "resume", "list-after")) {
+            val gateway = FakeGateway().apply {
+                when (variant) {
+                    "list-before" -> running = mutableSetOf("telegram-example")
+                    "resume" -> resumeRunning = true
+                    else -> runningAfterAttach = true   // idle at the first check, running by the second (a change between check and admission)
+                }
+            }
+            withChat(gateway) { chat ->
+                val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 500, receiptWaitMs = 500)
+                assertEquals(variant, HermesDelivery.UNAVAILABLE, r.state)
+                assertTrue(variant, r.why.orEmpty().contains("busy"))
+                assertTrue(variant, gateway.requests.none { it.first == "prompt.submit" })
+                if (variant != "list-before") assertEquals(variant, 1, gateway.requests.count { it.first == "session.detach" })
+            }
+        }
+    }
+
+    @Test fun aPathThatHermesQueuedBehindARunningTurnIsNotCountedAsDelivered() {
+        val gateway = FakeGateway().apply { receiptStatus = "queued" }
+        withChat(gateway) { chat ->
+            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            assertEquals(HermesDelivery.QUEUED, r.state)
+            assertFalse(r.delivered)
+            assertTrue(r.why.orEmpty().contains("queued"))
+        }
+    }
+
+    @Test fun aGatewayThatReconnectedIsNotTheOneTheConversationWasChosenOn() {
+        val gateway = FakeGateway()
+        withChat(gateway) { chat ->
+            val r = chat.deliverTo("telegram-example", Any(), path, attachWaitMs = 200, receiptWaitMs = 200)
+            assertEquals(HermesDelivery.UNAVAILABLE, r.state)
+            assertTrue(gateway.requests.none { it.first == "prompt.submit" || it.first == "session.resume" })
+        }
+    }
+
+    @Test fun aConversationGoneAfterTheUploadIsNotSentTheMovedPath() = runBlocking {
+        // codex REVIEW2213SD BLOCK 2: the id and gateway are bound before the upload and checked again after it.
+        val port = object : SecretSender.Port {
+            val computer = Computer()
+            var calls = 0
+            val sent = mutableListOf<String>()
+            override fun present(t: SecretTarget) = false
+            override fun bind(serverId: String) = SecretSender.Bound(computer, { null }, {}, {}, null)
+            override fun isOpen(t: SecretTarget) = false
+            override fun insertLive(t: SecretTarget, path: String) = error("no message box")
+            override fun appendDraft(t: SecretTarget, path: String) = error("no draft")
+            override fun hermesPresent(t: SecretTarget) = ++calls <= 2   // before, then inside the bound section; gone after the upload
+            override suspend fun sendHermes(t: SecretTarget, text: String): HermesSent { sent += text; return HermesSent(true, "sent") }
+        }
+        val o = SecretSender(port).send(hermesA, null, true, secret.toByteArray()) as SecretOutcome.Delivered
+        assertFalse(o.ok)
+        assertTrue(o.detail.contains("changed"))
+        assertTrue("the file was saved", port.computer.writes.size == 1)
+        assertTrue("nothing was sent to the changed conversation", port.sent.isEmpty())
+    }
+
+    @Test fun anOfflineGatewayIsUnavailableAndSendsNothing() {
         val gateway = FakeGateway().apply { failConnect = true }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
             chat.start()
-            val r = chat.deliverTo(session("telegram-example"), "x", attachWaitMs = 200, receiptWaitMs = 200)
+            val r = runBlocking { chat.deliverTo("telegram-example", Any(), "x", attachWaitMs = 200, receiptWaitMs = 200) }
             assertEquals(HermesDelivery.UNAVAILABLE, r.state)
             assertTrue(gateway.requests.none { it.first == "prompt.submit" })
         } finally {
@@ -196,26 +340,31 @@ class SecretDestination2213Test {
         }
     }
 
-    @Test fun aConversationThatCannotBeAttachedGetsNoMessage() = runBlocking {
+    @Test fun aConversationThatCannotBeAttachedGetsNoMessage() {
         val gateway = FakeGateway(resumeAs = "someone-else")
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
-            chat.start()
-            val r = chat.deliverTo(session("telegram-example"), "x", attachWaitMs = 300, receiptWaitMs = 300)
+        withChat(gateway) { chat ->
+            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, "x", attachWaitMs = 300, receiptWaitMs = 300)
             assertEquals(HermesDelivery.UNAVAILABLE, r.state)
             assertTrue(gateway.requests.none { it.first == "prompt.submit" })
-        } finally {
-            scope.cancel()
+            assertEquals("the unexpected subscription is still released", 1, gateway.requests.count { it.first == "session.detach" })
         }
     }
+
+    private fun session(id: String, source: String = "telegram", title: String = "Weekly plan") =
+        HermesSession(id, title, "", 100.0, source, false, null)
 
     private class FakeGateway(private val resumeAs: String? = null) : HermesGatewayPort {
         override var open = false
         override var connectionIdentity: Any? = null
         override val frames = MutableSharedFlow<JSONObject>()
-        val requests = mutableListOf<Pair<String, JSONObject>>()
+        val requests = java.util.Collections.synchronizedList(mutableListOf<Pair<String, JSONObject>>())
         var failConnect = false
+        var running = mutableSetOf<String>()
+        var resumeRunning = false
+        var runningAfterAttach = false
+        var hangOnSubmit = false
+        var receiptStatus = "started"
+        private var attached = false
         override suspend fun connect() {
             if (failConnect) error("Fixture gateway went offline")
             open = true
@@ -228,11 +377,20 @@ class SecretDestination2213Test {
             requests += method to params
             val id = params.optString("session_id")
             return when (method) {
-                "session.resume" -> JSONObject().put("session_id", resumeAs ?: id).put("subscription_id", "sub-${resumeAs ?: id}")
-                    .put("replay_epoch", "epoch").put("last_sequence", 10).put("execution_generation", 7).put("prompts", JSONArray())
-                "prompt.submit" -> receipt(id, "queued")
-                "prompt.receipt" -> receipt(id, "started")
-                "session.list" -> JSONObject().put("sessions", JSONArray())
+                "session.resume" -> {
+                    attached = true
+                    JSONObject().put("session_id", resumeAs ?: id).put("subscription_id", "sub-${resumeAs ?: id}")
+                        .put("replay_epoch", "epoch").put("last_sequence", 10).put("execution_generation", 7).put("prompts", JSONArray())
+                        .put("running", resumeRunning)
+                }
+                "prompt.submit" -> { if (hangOnSubmit) kotlinx.coroutines.awaitCancellation(); receipt(id, "queued") }
+                "prompt.receipt" -> receipt(id, receiptStatus)
+                "session.list" -> {
+                    val rows = JSONArray()
+                    val busy = running + (if (runningAfterAttach && attached) setOf("telegram-example") else emptySet())
+                    busy.forEach { rows.put(JSONObject().put("session_id", it).put("source", "telegram").put("running", true)) }
+                    JSONObject().put("sessions", rows)
+                }
                 "session.transcript" -> JSONObject().put("session_id", id).put("rows", JSONArray())
                 "plugin.herdr-bridge.status" -> throw HermesError("unknown_method", -32601)
                 else -> JSONObject()

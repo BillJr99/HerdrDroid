@@ -99,11 +99,15 @@ fun SendSecretDialog(
     var shown by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<Pair<Uri, String>?>(null) }
-    // 2.2.13: two drop-downs, Agent then Session. The choice is kept by key, so a refreshed list never drops it.
+    // 2.2.13: two drop-downs, Agent then Session. The destination the user chose is kept as that exact target (its
+    // connection and occupant). A refreshed list never retargets it: when it vanishes or is replaced (a reconnect, a
+    // reused pane id) Save is off and the user must choose again (codex REVIEW2213SD BLOCK 1).
     var agentChoice by remember { mutableStateOf(initial?.agentLabel) }
-    var sessionKey by remember { mutableStateOf(initial?.key) }
-    val picks = secretPicks(targets, agentChoice, sessionKey)
+    var chosen by remember { mutableStateOf(initial) }
+    val picks = secretPicks(targets, agentChoice, chosen)
     val target = picks.target
+    // The first listing with nothing chosen yet pins its first destination, once.
+    LaunchedEffect(picks.target) { if (chosen == null && picks.target != null) chosen = picks.target }
     var choosingAgent by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
     var noPicker by remember { mutableStateOf(false) }
@@ -188,20 +192,21 @@ fun SendSecretDialog(
                 }
                 if (choosingAgent) picks.agents.filter { it != picks.agent }.forEach { a ->
                     TextButton(onClick = {
-                        agentChoice = a; sessionKey = null; choosingAgent = false
+                        agentChoice = a; chosen = targets.firstOrNull { it.agentLabel == a }; choosingAgent = false
                     }, modifier = Modifier.fillMaxWidth()) { Text(a, modifier = Modifier.fillMaxWidth()) }
                 }
                 TextButton(
                     onClick = { choosingSession = !choosingSession; choosingAgent = false }, enabled = picks.sessions.size > 1,
                     modifier = Modifier.semantics { contentDescription = "Session" },
                 ) {
-                    Text("Session: " + (target?.let { secretSessionLine(it) } ?: "none open") + if (picks.sessions.size > 1) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
+                    Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (picks.sessions.size > 1) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
                 }
                 if (choosingSession) picks.sessions.filter { it.key != target?.key }.forEach { t ->
-                    TextButton(onClick = { sessionKey = t.key; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
                         Text(secretSessionLine(t), modifier = Modifier.fillMaxWidth())
                     }
                 }
+                if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 hermesNote?.let { Text(it, color = Palette.Muted, fontSize = 13.sp) }
             }
@@ -226,20 +231,31 @@ fun SendSecretDialog(
 /** 2.2.13: shown when no agent session is open anywhere, so there is nowhere to send the path. */
 const val NO_SECRET_DESTINATION_TEXT = "No agent session is open to send the path to."
 
-/** What the two drop-downs show: the agents, the chosen agent's sessions, and the target that Save uses. */
-internal data class SecretPicks(val agents: List<String>, val agent: String?, val sessions: List<SecretTarget>, val target: SecretTarget?)
+/** 2.2.13: shown when the destination the user chose went away or changed (it is never swapped for another). */
+const val SECRET_DESTINATION_LOST_TEXT = "The session you chose is no longer available, or it reconnected. Choose it again; nothing was saved."
+
+/** What the two drop-downs show: the agents, the chosen agent's sessions, and the target that Save uses ([lost]: the chosen one is gone). */
+internal data class SecretPicks(
+    val agents: List<String>, val agent: String?, val sessions: List<SecretTarget>, val target: SecretTarget?, val lost: Boolean = false,
+)
 
 /**
- * 2.2.13: the Agent and Session choices for [targets]. The agent is [agentChoice] while it is still
- * listed, else the first; the session is [sessionKey] while it is still one of that agent's, else the
- * first of them. An agent with no sessions is never offered.
+ * 2.2.13: the Agent and Session choices for [targets]. With nothing [chosen] yet, the agent is [agentChoice]
+ * (else the first) and the target its first session. Once [chosen], that exact target is kept for as long as
+ * the refreshed list still holds the same destination (same connection and occupant); if not, [SecretPicks.target]
+ * is null and [SecretPicks.lost] is set. It never falls back to another session.
  */
-internal fun secretPicks(targets: List<SecretTarget>, agentChoice: String?, sessionKey: String?): SecretPicks {
-    val agents = targets.map { it.agentLabel }.distinct()
-    val agent = agentChoice?.takeIf { it in agents } ?: agents.firstOrNull()
-    val sessions = targets.filter { it.agentLabel == agent }
-    val target = sessions.firstOrNull { it.key == sessionKey } ?: sessions.firstOrNull()
-    return SecretPicks(agents, agent, sessions, target)
+internal fun secretPicks(targets: List<SecretTarget>, agentChoice: String?, chosen: SecretTarget?): SecretPicks {
+    val listed = targets.map { it.agentLabel }.distinct()
+    if (chosen == null) {
+        val agent = agentChoice?.takeIf { it in listed } ?: listed.firstOrNull()
+        val sessions = targets.filter { it.agentLabel == agent }
+        return SecretPicks(listed, agent, sessions, sessions.firstOrNull())
+    }
+    val agent = chosen.agentLabel
+    val agents = if (agent in listed) listed else listed + agent
+    val same = targets.firstOrNull { it.key == chosen.key }?.let { chosen.isSameDestination(it) } == true
+    return SecretPicks(agents, agent, targets.filter { it.agentLabel == agent }, chosen.takeIf { same }, lost = !same)
 }
 
 /** A session's line: a pane's name on its server, or a Hermes conversation on the server that runs Hermes. */

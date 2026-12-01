@@ -180,6 +180,8 @@ data class SecretTarget(
     val connection: Any? = null,
     /** 2.2.13: set for a Hermes (Telegram) conversation, which has no pane; its gateway session id. */
     val hermesId: String? = null,
+    /** 2.2.13: the Hermes gateway connection the conversation was listed from; a delivery is bound to it. */
+    val hermesGateway: Any? = null,
 ) {
     /** 2.2.13: the Agent drop-down entry this target is under. */
     val agentLabel: String get() = when {
@@ -191,16 +193,20 @@ data class SecretTarget(
     /** One stable key per target, so a refreshed list keeps the chosen entry. */
     val key: String get() = "$serverId/$paneId"
 
+    /**
+     * 2.2.13 (codex REVIEW2213SD BLOCK 1): [now] (the same key in a refreshed list) is still the destination the user chose:
+     * the same SSH connection, the same pane occupant (a reused pane id is not it), and for Hermes the same gateway connection.
+     */
+    internal fun isSameDestination(now: SecretTarget): Boolean =
+        key == now.key && connection === now.connection && hermesId == now.hermesId && hermesGateway === now.hermesGateway &&
+            (if (pane == null || now.pane == null) pane == null && now.pane == null else sameOccupant(pane, now.pane))
+
     /** [p] is this target's pane with the same occupant (any pane with its id when none was listed). */
     internal fun matches(p: Pane?): Boolean = p != null && p.id == paneId && (pane == null || sameOccupant(pane, p))
 }
 
 /** 2.2.13: the Agent drop-down's entry for Hermes's gateway conversations. */
 const val HERMES_AGENT = "Hermes (Telegram)"
-
-/** 2.2.13: the only text sent to a Hermes conversation: the path of the saved file, never the secret. */
-fun hermesSecretMessage(path: String): String =
-    "A secret is saved on this computer at $path (owner-only file). Read it from there when you need it; do not print or repeat it."
 
 /** 2.2.13: a Hermes conversation's line in the Session drop-down: title, where it comes from, and when. */
 fun hermesSessionLine(title: String, preview: String, source: String, lastActive: Double, nowSeconds: Double): String {
@@ -286,7 +292,10 @@ class SecretSender(private val port: Port) {
         try {
             if (!port.hermesPresent(t)) return SecretOutcome.Refused("${t.paneLabel} is no longer listed in Hermes, so nothing was saved.")
             val path = when (val s = save(t, label, text, bytes, bound)) { is Saved.No -> return s.refused; is Saved.Ok -> s.path }
-            val sent = port.sendHermes(t, hermesSecretMessage(path))
+            // 2.2.13 (codex REVIEW2213SD BLOCK 2): the conversation id and gateway were captured with the choice, before the
+            // upload; after it they are checked again, and the message is exactly the saved file's path, nothing else.
+            if (!port.hermesPresent(t)) return SecretOutcome.Delivered(t, path, false, "that conversation changed while the file was being saved")
+            val sent = port.sendHermes(t, path)
             return SecretOutcome.Delivered(t, path, sent.ok, sent.detail)
         } finally {
             bound.end()
