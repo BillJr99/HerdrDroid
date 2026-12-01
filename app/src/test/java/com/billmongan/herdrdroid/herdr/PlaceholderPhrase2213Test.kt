@@ -192,6 +192,21 @@ class PlaceholderPhrase2213Test {
         assertEquals("", inputLineOf("$rule$e[0m❯\u00A0$e[0m${faint}fix the build$e[0m\n$rule", "claude", menuWrite = true))
     }
 
+    @Test fun `a continuation that is a path or an at mention is a real second row not a menu row`() {
+        val rule = "$e[0m${"─".repeat(40)}\n"
+        // codex REREVIEW2213OS 7207a953 BLOCK 1: the only continuation is a wholly faint path or @ mention.
+        for (second in listOf("@README.md", "/tmp/project")) {
+            val two = "$rule$e[0m❯\u00A0$e[0m${faint}first line$e[0m\n  $e[0m${faint}$second$e[0m\n$rule"
+            assertNotNull(second, paneDraftOf(two, "claude"))
+            assertEquals(second, "first line\n$second", paneDraftOf(two, "claude")?.text)
+            assertEquals(second, false, paneBoxEmpty(two, "claude"))
+            assertEquals(second, true, inputLineOf(two, "claude", menuWrite = true)?.isNotEmpty())
+        }
+        // A genuine popup (description column, or two menu rows) is still not draft text.
+        val popup = "$rule❯ fix\n  /clear  Clear the conversation\n$rule"
+        assertEquals("fix", paneDraftOf(popup, "claude")?.text)
+    }
+
     @Test fun `ordinary foreground colour is no placeholder evidence for a known phrase`() {
         for (agent in listOf("kiro", "hermes", "codex")) {
             val phrase = when (agent) { "kiro" -> "ask a question or describe a task \u21B5"; "hermes" -> "Research this topic and write me a brief"; else -> "Ask Codex to do anything" }

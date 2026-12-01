@@ -2815,6 +2815,8 @@ private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*(?:\d{1,2
 /** The prompt glyph at column 0, as Codex and other unboxed agents draw it. */
 private val DRAFT_LEAD_AT_ZERO = Regex("""^[>❯›»][\s ]*""")
 /** A row of a command or suggestion list ("/clear  Clear the conversation", "@src/main.kt"). */
+private val DRAFT_MENU_DESC = Regex("""[/@][\w.:/-]+\s{2,}\S""")
+private val DRAFT_MENU_SELECTOR = Regex("""^[\s │┃|]*[❯›>▸▶]\s*[/@]""")
 private val DRAFT_MENU_ROW = Regex("""^[\s │┃|❯›>▸▶]*[/@][\w.:/-]+(\s{2,}\S.*)?[\s │┃|]*$""")
 
 /** [text], a piece of the stripped [raw] row, without a ghost suggestion at its end (styled reads only). */
@@ -2877,7 +2879,13 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val indent = leadLen - (barAt + 1)
         // Suggestion or command rows (a popup under the text) are not the draft, nor counted for Backspace.
         // 2.2.13: the box's rows are counted from what is drawn, before any placeholder or ghost text is taken out of them.
-        val cells = rest.filterNot { DRAFT_MENU_ROW.matches(rows[it]) }.map { i ->
+        // 2.2.13 (codex rereview4 BLOCK 1): a path or @ mention on a continuation line ("/tmp/project", "@README.md") also
+        // matches DRAFT_MENU_ROW, so a menu-shaped row is dropped only with independent evidence of a menu: a
+        // description column, a selector glyph, or a second menu-shaped row. Otherwise it is draft text and counts.
+        val menuShaped = rest.count { DRAFT_MENU_ROW.matches(rows[it]) }
+        fun menuEvident(i: Int): Boolean = DRAFT_MENU_ROW.matches(rows[i]) &&
+            (menuShaped >= 2 || DRAFT_MENU_DESC.containsMatchIn(rows[i]) || DRAFT_MENU_SELECTOR.containsMatchIn(rows[i]))
+        val cells = rest.filterNot { menuEvident(it) }.map { i ->
             var t = rows[i].trimEnd()
             var at = 0
             if (frame) {
