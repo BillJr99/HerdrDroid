@@ -5661,7 +5661,11 @@ class AppViewModel internal constructor(
     internal suspend fun readTerminalPane(paneId: String, chatView: Boolean = false) {
         val target = cardTarget(paneId) ?: return
         val attempt = ++terminalReadSequence
-        fun isCurrent() = attempt > lastTerminalRead && target.isCurrent(target.client)
+        // 2.2.13 (codex rereview3 BLOCK 1): a frame read while (or across) a tall-Ask arrow scan shows a
+        // transient focus. It is never published, and a frame from before the scan is refused for keys after it.
+        val epochAtStart = tallScanEpoch
+        fun isCurrent() = attempt > lastTerminalRead && target.isCurrent(target.client) &&
+            tallScanEpoch == epochAtStart && !scanningTallAsk.contains("${target.server}|${target.pane.id}")
         var problem: String? = null
         val result = quietly { h ->
             if (h !== target.client || !isCurrent()) return@quietly null
@@ -5680,6 +5684,7 @@ class AppViewModel internal constructor(
                 null
             }
         }
+        result?.let { tallScanEpochOfFrame[it] = epochAtStart }
         if (!isCurrent()) return
         lastTerminalRead = attempt
         paintedTerminal = result
@@ -5838,6 +5843,8 @@ class AppViewModel internal constructor(
 
     private fun terminalFrameMatches(paneId: String, frame: TerminalFrame?, client: Herdr) =
         frame != null && frame.source.isCurrent(client) &&
+            tallScanEpochOfFrame[frame] == tallScanEpoch &&
+            !scanningTallAsk.contains("${frame.source.server}|$paneId") &&
             terminalFrame(paneId)?.let { com.billmongan.herdrdroid.herdr.sameOccupant(frame.live, it.live) } == true
 
     /** Keys use the same verified terminal that supplied the displayed screen. */
@@ -7402,6 +7409,9 @@ class AppViewModel internal constructor(
      */
     private val tallAskScanReadFailed = java.util.concurrent.ConcurrentHashMap<String, com.billmongan.herdrdroid.herdr.Occupant>()
     private val scanningTallAsk: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Bumped when any tall-Ask arrow scan starts and again when it ends, so terminal frames from around a scan are stale. */
+    @Volatile private var tallScanEpoch = 0L
+    private val tallScanEpochOfFrame = java.util.Collections.synchronizedMap(java.util.WeakHashMap<TerminalFrame, Long>())
     private var scanningTallAskKey by mutableStateOf<String?>(null)
     private var questionRescanNotes by mutableStateOf<Map<String, String>>(emptyMap())
 
@@ -7689,6 +7699,7 @@ class AppViewModel internal constructor(
             return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
         }
         scanningTallAskKey = cacheKey
+        tallScanEpoch++
         return try {
             // 2.2.13 (codex rereview2 BLOCK 1): once the first arrow is out, the Ask's focus is no longer the
             // user's. Leaving Questions or opening the terminal must not strand it, so from then on the scan
@@ -7784,6 +7795,8 @@ class AppViewModel internal constructor(
         } finally {
             if (scanningTallAskKey == cacheKey) scanningTallAskKey = null
             scanningTallAsk.remove(cacheKey)
+            tallScanEpoch++
+            if (paintedTerminal?.source?.pane?.id == pane.id) paintedTerminal = null
             releaseDispatch()
         }
     }
