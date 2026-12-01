@@ -389,6 +389,25 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue("occupant change mid-scan must not expose an answerable target", changedEntry == null || changedEntry.target == null || changedEntry.prompt?.terminalReview == true)
     }
 
+    @Test fun leavingQuestionsAfterTheFirstArrowStillRestoresTheOriginalFocus() = fixture {
+        // codex REREVIEW2213TQ 853c1e9d BLOCK 1: back out (or open the terminal) after the first Up, same live Ask.
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        var left = false
+        onKeySent = { key ->
+            dialog.sendKey(key)
+            if (!left) {
+                left = true
+                vm.questionsHidden()
+                vm.screen = Screen.Agent("p1")
+            }
+        }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("the scan started and the user left mid-scan", left)
+        assertTrue("only up/down arrows: $sent", sent.all { it.split(' ').all { k -> k == "up" || k == "down" } })
+        assertEquals("the original focus is restored after leaving Questions", 4, dialog.focusPos)
+    }
+
     @Test fun questionsListWithADraftInTheMessageBoxSendsZeroArrowsAndKeepsTheReview() = fixture {
         val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
         dynamicScreen = { dialog.render() }

@@ -7255,6 +7255,7 @@ class AppViewModel internal constructor(
                         version = version,
                         allowArrowScan = questionsArrowScanAllowed(target, session.current, blocked),
                         stillCurrent = { stillCurrent() && screen == Screen.Questions },
+                        navStillCurrent = { stillCurrent() },
                     )
                     if (!stillCurrent()) return null
                     raw = recovered.liveRaw
@@ -7616,6 +7617,7 @@ class AppViewModel internal constructor(
         allowArrowScan: Boolean,
         forceRetry: Boolean = false,
         stillCurrent: () -> Boolean,
+        navStillCurrent: () -> Boolean = stillCurrent,
     ): RecoveredTallAsk {
         val cacheKey = "$serverId|${pane.id}"
         val occ = com.billmongan.herdrdroid.herdr.Occupant.of(pane)
@@ -7688,8 +7690,13 @@ class AppViewModel internal constructor(
         }
         scanningTallAskKey = cacheKey
         return try {
+            // 2.2.13 (codex rereview2 BLOCK 1): once the first arrow is out, the Ask's focus is no longer the
+            // user's. Leaving Questions or opening the terminal must not strand it, so from then on the scan
+            // (and its bounded restore, max 12 steps) is judged by navStillCurrent, which ignores the screen,
+            // and runs NonCancellable. Pane, occupant, lock, write-gate and connection guards still apply.
+            var arrowSent = false
             fun scanStillAllowed(): Boolean =
-                stillCurrent() &&
+                (if (arrowSent) navStillCurrent() else stillCurrent()) &&
                     foreground && !locked &&
                     h.backend == Backend.TUI &&
                     h.connectionIdentity === connection &&
@@ -7707,7 +7714,7 @@ class AppViewModel internal constructor(
             }
             var scanReadFailed = false
             val failed = { scanReadFailed = true }
-            val result = com.billmongan.herdrdroid.herdr.scanTallClaudeAsk(
+            val result = withContext(kotlinx.coroutines.NonCancellable) { com.billmongan.herdrdroid.herdr.scanTallClaudeAsk(
                 initialRaw = liveViewport,
                 blocked = blocked,
                 version = version,
@@ -7737,6 +7744,7 @@ class AppViewModel internal constructor(
                         com.billmongan.herdrdroid.herdr.WritePermit { canSendArrow(expectedRaw) },
                     ) ?: return@send false
                     try {
+                        arrowSent = true
                         h.sendCardInput(
                             pane.id,
                             com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf(arrow.key)),
@@ -7753,7 +7761,7 @@ class AppViewModel internal constructor(
                         writeGate.finish(dispatchKey, permit)
                     }
                 },
-            )
+            ) }
             com.billmongan.herdrdroid.diag.DiagLog.log(
                 "tall-scan",
                 "${pane.id}: source=${result.record.source} steps=${result.record.steps.joinToString(",")} " +
