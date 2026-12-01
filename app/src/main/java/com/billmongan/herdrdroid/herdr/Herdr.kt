@@ -2885,7 +2885,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val menuShaped = rest.count { DRAFT_MENU_ROW.matches(rows[it]) }
         fun menuEvident(i: Int): Boolean = DRAFT_MENU_ROW.matches(rows[i]) &&
             (menuShaped >= 2 || DRAFT_MENU_DESC.containsMatchIn(rows[i]) || DRAFT_MENU_SELECTOR.containsMatchIn(rows[i]))
-        val cells = rest.filterNot { menuEvident(it) }.map { i ->
+        fun cellOf(i: Int): Triple<Int, String, Int> {
             var t = rows[i].trimEnd()
             var at = 0
             if (frame) {
@@ -2894,9 +2894,14 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
                 if (t.isNotEmpty() && t.last() in "│┃|") t = t.dropLast(1)
             }
             val pad = minOf(t.takeWhile { it == ' ' || it == ' ' }.length, indent)
-            Triple(i, t.drop(pad).trimEnd(), at + pad)
+            return Triple(i, t.drop(pad).trimEnd(), at + pad)
         }
-        val multiRow = cells.any { it.second.isNotBlank() }
+        val cells = rest.filterNot { menuEvident(it) }.map { cellOf(it) }
+        // 2.2.13 (codex rereview5 BLOCK 1): any box with more than one content row is a draft, full stop. A row taken out as
+        // menu text still counts as a row, so two continuation lines that look like a menu ("@README.md" then "/tmp/project",
+        // or a mention followed by two spaces and prose) cannot leave a wholly faint first row as the one-row exception. The
+        // single-faint-row exception applies only to exactly one row with nothing else in the box.
+        val multiRow = rest.any { cellOf(it).second.isNotBlank() }
         val more = cells.map { (i, t, from) -> withoutGhost(rawRows[i], t, from, agent, multiRow) }.dropLastWhile { it.isBlank() }
         if (!multiRow && more.all { it.isBlank() }) {
             // A placeholder shows only in an empty box, so it is judged on a one-row draft only.
