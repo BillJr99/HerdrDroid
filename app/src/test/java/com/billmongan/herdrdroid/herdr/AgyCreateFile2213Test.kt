@@ -116,6 +116,21 @@ class AgyCreateFile2213Test {
         assertTerminalFileReview(create.replace("  2. Yes, and always", "> 2. Yes, and always"))
     }
 
+    @Test fun anArbitraryFooterSuffixOrASecondFocusMarkerHasNoAnswerButtons() {
+        // codex REREVIEW2213AGYB 047ae50c BLOCK 1: only the exact "Orchestrator · model · effort" chip and exactly one focus count.
+        val chip = Regex("esc to cancel\\s{2,}\\S.*")
+        for (dialog in listOf(create, access)) {
+            for (suffix in listOf("annotation: copied from an old log", "Orchestrator", "Orchestrator · Gemini 4 Neon",
+                "Orchestrator · Gemini 4 Neon · high · extra", "Gemini 4 Neon · high")) {
+                assertTerminalFileReview(dialog.replace(chip, "esc to cancel   $suffix"))
+            }
+        }
+        assertTerminalFileReview(create.replace("  2. Yes, and always", "> 2. Yes, and always"))
+        assertTerminalFileReview(access.replace(Regex("(?m)^ {2}3\\. "), "> 3. "))
+        // The exact chip with one focus still gets buttons.
+        assertEquals(4, checkNotNull(detectPrompt(create, true, "agy")).choices.size)
+    }
+
     @Test fun clippedCreateDestinationIsTerminalReviewWithOrWithoutChangeCounts() {
         for (marker in listOf("…", "...")) {
             for (count in listOf("", "  +1", "  +1 -2")) {
