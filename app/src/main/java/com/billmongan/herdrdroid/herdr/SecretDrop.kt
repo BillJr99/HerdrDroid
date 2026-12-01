@@ -178,16 +178,50 @@ data class SecretTarget(
     val serverId: String, val paneId: String, val serverLabel: String, val paneLabel: String, val pane: Pane? = null,
     /** 2.2.7 (Codex's review): the SSH connection when the dialog listed it; a reconnect since refuses the save. */
     val connection: Any? = null,
+    /** 2.2.13: set for a Hermes (Telegram) conversation, which has no pane; its gateway session id. */
+    val hermesId: String? = null,
 ) {
+    /** 2.2.13: the Agent drop-down entry this target is under. */
+    val agentLabel: String get() = when {
+        hermesId != null -> HERMES_AGENT
+        pane != null -> pane.agentName
+        else -> paneLabel.substringBefore(" \u00b7 ")
+    }
+
+    /** One stable key per target, so a refreshed list keeps the chosen entry. */
+    val key: String get() = "$serverId/$paneId"
+
     /** [p] is this target's pane with the same occupant (any pane with its id when none was listed). */
     internal fun matches(p: Pane?): Boolean = p != null && p.id == paneId && (pane == null || sameOccupant(pane, p))
 }
+
+/** 2.2.13: the Agent drop-down's entry for Hermes's gateway conversations. */
+const val HERMES_AGENT = "Hermes (Telegram)"
+
+/** 2.2.13: the only text sent to a Hermes conversation: the path of the saved file, never the secret. */
+fun hermesSecretMessage(path: String): String =
+    "A secret is saved on this computer at $path (owner-only file). Read it from there when you need it; do not print or repeat it."
+
+/** 2.2.13: a Hermes conversation's line in the Session drop-down: title, where it comes from, and when. */
+fun hermesSessionLine(title: String, preview: String, source: String, lastActive: Double, nowSeconds: Double): String {
+    val name = title.ifBlank { preview }.ifBlank { "Untitled" }.take(48)
+    val age = if (lastActive <= 0) "" else {
+        val s = (nowSeconds - lastActive).toLong().coerceAtLeast(0)
+        " \u00b7 " + when { s < 60 -> "now"; s < 3600 -> "${s / 60} min ago"; s < 86400 -> "${s / 3600} h ago"; else -> "${s / 86400} d ago" }
+    }
+    return "$name \u00b7 $source$age"
+}
+
+/** What the Hermes route said: delivered or not, in words for the notice. */
+data class HermesSent(val ok: Boolean, val detail: String)
 
 /** How a secret ended: saved (and where its path went) or refused (nothing inserted). */
 sealed class SecretOutcome {
     /** [live]: in the open message box; [draft]: in that pane's draft; neither: the pane went away after the save. */
     data class Saved(val target: SecretTarget, val path: String, val live: Boolean, val draft: Boolean) : SecretOutcome()
     data class Refused(val why: String) : SecretOutcome()
+    /** 2.2.13: saved, and its path sent as a reply to a Hermes conversation ([ok]), or not ([detail] says why). */
+    data class Delivered(val target: SecretTarget, val path: String, val ok: Boolean, val detail: String) : SecretOutcome()
 }
 
 /**
@@ -221,6 +255,42 @@ class SecretSender(private val port: Port) {
         fun isOpen(t: SecretTarget): Boolean
         fun insertLive(t: SecretTarget, path: String)
         fun appendDraft(t: SecretTarget, path: String)
+        /** 2.2.13: the Hermes conversation is still listed. */
+        fun hermesPresent(t: SecretTarget): Boolean = false
+        /** 2.2.13: sends [text] as a reply to the Hermes conversation, through the chat's guarded reply path. */
+        suspend fun sendHermes(t: SecretTarget, text: String): HermesSent = HermesSent(false, "Hermes is not available")
+    }
+
+    private sealed class Saved {
+        class Ok(val path: String) : Saved()
+        class No(val refused: SecretOutcome.Refused) : Saved()
+    }
+
+    private suspend fun save(t: SecretTarget, label: String?, text: Boolean, bytes: ByteArray, bound: Bound): Saved = try {
+        Saved.Ok(SecretDrop.upload(label, text, bytes, bound.run).path)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: com.billmongan.herdrdroid.ssh.ConnectionChanged) {
+        Saved.No(SecretOutcome.Refused("The connection to ${t.serverLabel} changed, so nothing was saved."))
+    } catch (e: Exception) {
+        Saved.No(SecretOutcome.Refused("Couldn't save the secret on ${t.serverLabel}: ${e.message ?: e.javaClass.simpleName}. Nothing went into the message."))
+    }
+
+    private suspend fun sendToHermes(t: SecretTarget, label: String?, text: Boolean, bytes: ByteArray): SecretOutcome {
+        if (!port.hermesPresent(t)) return SecretOutcome.Refused("${t.paneLabel} is no longer listed in Hermes, so nothing was saved.")
+        val bound = port.bind(t.serverId) ?: return SecretOutcome.Refused("${t.serverLabel} isn't connected, so nothing was saved.")
+        if (t.connection != null && bound.connection !== t.connection) {
+            return SecretOutcome.Refused("${t.serverLabel} reconnected after you chose ${t.paneLabel}, so nothing was saved. Choose it again.")
+        }
+        bound.begin()
+        try {
+            if (!port.hermesPresent(t)) return SecretOutcome.Refused("${t.paneLabel} is no longer listed in Hermes, so nothing was saved.")
+            val path = when (val s = save(t, label, text, bytes, bound)) { is Saved.No -> return s.refused; is Saved.Ok -> s.path }
+            val sent = port.sendHermes(t, hermesSecretMessage(path))
+            return SecretOutcome.Delivered(t, path, sent.ok, sent.detail)
+        } finally {
+            bound.end()
+        }
     }
 
     private suspend fun stillThere(b: Bound, t: SecretTarget): Boolean = try {
@@ -233,6 +303,7 @@ class SecretSender(private val port: Port) {
 
     suspend fun send(t: SecretTarget, label: String?, text: Boolean, bytes: ByteArray): SecretOutcome {
         try {
+            if (t.hermesId != null) return sendToHermes(t, label, text, bytes)
             if (!port.present(t)) return SecretOutcome.Refused("${t.paneLabel} is no longer open on ${t.serverLabel}, so nothing was saved.")
             val bound = port.bind(t.serverId) ?: return SecretOutcome.Refused("${t.serverLabel} isn't connected, so nothing was saved.")
             if (t.connection != null && bound.connection !== t.connection) {
@@ -270,6 +341,8 @@ class SecretSender(private val port: Port) {
 /** The one-line notice for an outcome. */
 fun secretNotice(o: SecretOutcome): String = when (o) {
     is SecretOutcome.Refused -> o.why
+    is SecretOutcome.Delivered -> if (o.ok) "Saved on ${o.target.serverLabel} as ${o.path} and sent to ${HERMES_AGENT}: ${o.target.paneLabel}. Only the path went in the message."
+        else "Saved on ${o.target.serverLabel} as ${o.path}, but it was not sent to ${HERMES_AGENT} (${o.detail}). Nothing else went into any message."
     is SecretOutcome.Saved -> "Saved on ${o.target.serverLabel} as ${o.path}; only the path goes in the chat." + when {
         o.live -> ""
         o.draft -> " It is in ${o.target.paneLabel}'s message box, not sent."
