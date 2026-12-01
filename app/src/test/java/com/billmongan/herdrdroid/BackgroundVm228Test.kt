@@ -284,8 +284,35 @@ class BackgroundVm228Test {
 
             state("contextUse", mapOf("kiro" to ContextReading(45.0, cached.capturedAt - 5_000L, 1_000_000L)))
             assertEquals(3.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+            // 2.2.13 (codex REREVIEW2213T 2a4346ab BLOCK 1): a failed ordinary read no longer hides a good terminal frame.
             state("paneReadProblem", "Screen read failed")
-            assertEquals(45.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+            assertEquals(3.0, vm.contextFor(pane, cached, now)!!.percent, 0.01)
+        }
+
+    @Test fun retainedOrdinaryTextDoesNotHideANewerVerifiedTerminalFrame() =
+        fixture("kiro", res("/screens/kiro/live-2026-11-22-menus/screen.ansi")) {
+            val read = vm.viewModelScope.launch { vm.readTerminalPane("p1") }
+            drain(rounds = 10)
+            assertTrue(read.isCompleted)
+            val cached = checkNotNull(vm.terminalFrame("p1"))
+            val pane = checkNotNull(vm.pane("p1"))
+            val gauge = Regex("""(·\s*[◔◕◑◐○●]\s*)3%""")
+            // The ordinary read last saw 3% before the switch to Terminal view and is retained, non-blank, with no error.
+            val before = cached.capturedAt - 60_000L
+            fun set(name: String, type: Class<*>, value: Any?) =
+                AppViewModel::class.java.getDeclaredMethod(name, type).apply { isAccessible = true }.invoke(vm, value)
+            set("setPaneText", String::class.java, cached.text)
+            set("setPaneTextPane", String::class.java, "p1")
+            set("setPaneTextAt", Long::class.javaPrimitiveType!!, before)
+            assertEquals(null, vm.paneReadProblem)
+            // Terminal view keeps reading: a newer verified frame shows 45%, and there is no fresh snapshot.
+            val newer = cached.copy(text = gauge.replace(cached.text, "$145%"), capturedAt = cached.capturedAt)
+            assertTrue("fixture really changes the gauge", newer.text != cached.text)
+            val now = cached.capturedAt + 10_000L
+            assertEquals(45.0, vm.contextFor(pane, newer, now)!!.percent, 0.01)
+            // The same ordinary text with no newer frame still reads 3%, and an ordinary footer ages out like the snapshot.
+            assertEquals(3.0, vm.contextFor(pane, null, now)!!.percent, 0.01)
+            assertEquals(null, vm.contextFor(pane, null, before + com.billmongan.herdrdroid.herdr.CONTEXT_STALE_MILLIS + 1L))
         }
 
     @Test fun terminalBackgroundRefusesWhenThePaintedFrameIsClearedBeforePress() = fixture("claude", fg) {

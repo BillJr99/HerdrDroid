@@ -757,10 +757,20 @@ class AppViewModel internal constructor(
     /** Title context, using the timestamp of the same read as the selected footer text. */
     internal fun contextFor(pane: Pane?, frame: TerminalFrame?, now: Long = System.currentTimeMillis()): com.billmongan.herdrdroid.herdr.ContextReading? {
         if (link != Link.CONNECTED || pane == null) return null
+        // 2.2.13 (codex REREVIEW2213T 2a4346ab BLOCK 1): each source is judged with its own text, read time and read status
+        // (the ordinary read's error never suppresses a good terminal frame), and the newest valid reading wins; the snapshot
+        // is the fallback. Retained ordinary text is no longer preferred just because it is non-blank, and an old footer
+        // from either source ages out like the snapshot does.
         val liveText = paneText.takeIf { paneTextPane == pane.id && it.isNotBlank() }
-        val text = com.billmongan.herdrdroid.herdr.contextScreenEvidence(paneReadProblem, liveText ?: frame?.text.orEmpty())
-        val readAt = if (liveText != null) paneTextAt else frame?.capturedAt ?: 0L
-        return com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, text, now, readAt)
+        val ordinary = liveText?.let {
+            com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, com.billmongan.herdrdroid.herdr.contextScreenEvidence(paneReadProblem, it), now, paneTextAt)
+        }
+        val terminal = frame?.takeIf { it.live.id == pane.id && it.text.isNotBlank() }?.let {
+            com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, it.text, now, it.capturedAt)
+        }
+        val snapshot = com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, "", now, 0L)
+        return listOfNotNull(ordinary, terminal, snapshot).maxByOrNull { it.at }
+            ?.let { com.billmongan.herdrdroid.herdr.contextFresh(it, now) }
     }
 
     /** The latest usage reading for each kind of agent on the open server. */
