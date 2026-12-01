@@ -123,6 +123,22 @@ class VisiblePaneWarnings2212Test {
         assertNull(paneWarningCount("omp", expected))
     }
 
+    @Test fun claudeRetirementWithAnImpossibleDateIsNotAWarningOrACommand() {
+        // codex REVIEW2213LW bd37b2fd BLOCK 2: a marked lookalike with a made-up month or day.
+        val pane = Pane("p1", "tab", "workspace", "claude", Status.IDLE, "", "/work/fixture", scrollOffset = 0)
+        val screen = capture2212("claude-model-retirement-60x21")
+        for (date in listOf("Zzz 19", "Foo 5", "Feb 30", "Feb 31", "Apr 31", "Nov 31", "Jan 0", "Jan 32", "Dec 99", "Feb 00", "Mar 05")) {
+            val warning = "⚠ Sonnet 4.5 retires on $date. Use /model to switch."
+            assertNull(date, paneWarningCommand("claude", warning))
+            assertNull(date, paneWarningGuidance("claude", warning))
+            assertNull(date, checkedWarningCommand(pane, screen.replace("Feb 19", date), warning))
+            assertTrue(date, visiblePaneWarnings("claude", screen.replace("Feb 19", date)).isEmpty())
+        }
+        for (date in listOf("Feb 19", "Feb 29", "Jan 31", "Apr 30", "Dec 1", "Sep 9")) {
+            assertEquals(date, "/model", paneWarningCommand("claude", "⚠ Sonnet 4.5 retires on $date. Use /model to switch."))
+        }
+    }
+
     @Test fun chooseModelRejectsChangedWarningAndUnsafeComposer() {
         val screen = capture2212("claude-model-retirement-60x21")
         val warning = visiblePaneWarnings("claude", screen).single()

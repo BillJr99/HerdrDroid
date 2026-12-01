@@ -81,6 +81,40 @@ esac
         assertEquals(CARD_CHANGED_EXIT to "@@herdrdroid-card-refused@@", status("1"))
     }
 
+    @Test fun warningHostGuardRefusesAStatusThatTurnedWorkingEvenWhenTheViewportBytesMatch() {
+        // codex REVIEW2213LW bd37b2fd BLOCK 2: Herdr reports Working after the app's read, before the first redraw.
+        assumeTrue(java.io.File("/usr/bin/python3").canExecute())
+        val fake = temp.newFile("fixture-herdr-status").apply {
+            writeText("""#!/bin/sh
+case "${'$'}2" in
+    get) printf '{"result":{"pane":{"pane_id":"p1","agent_status":"%s","scroll":{"offset_from_bottom":0}}}}' "${'$'}FAKE_STATUS" ;;
+    read) printf 'the same visible bytes' ;;
+    *) exit 9 ;;
+esac
+""")
+            check(setExecutable(true))
+        }
+        val screen = "the same visible bytes"
+        fun status(agentStatus: String, vararg flags: String): Pair<Int, String> {
+            val proc = ProcessBuilder(listOf("/usr/bin/python3", "-c", EXACT_VIEWPORT_CHECK, fake.absolutePath, "p1",
+                sha256Hex(screen.toByteArray())) + flags)
+                .apply { environment()["FAKE_STATUS"] = agentStatus }
+                .start()
+            val out = proc.inputStream.bufferedReader().use { it.readText() }
+            return proc.waitFor() to out.trim()
+        }
+        assertEquals(0 to "", status("idle", "bottom", "idle"))
+        assertEquals(0 to "", status("done", "bottom", "idle"))
+        assertEquals(CARD_CHANGED_EXIT to "@@herdrdroid-card-refused@@", status("working", "bottom", "idle"))
+        assertEquals(CARD_CHANGED_EXIT to "@@herdrdroid-card-refused@@", status("blocked", "bottom", "idle"))
+        // Other guarded sends do not ask for the status.
+        assertEquals(0 to "", status("working", "bottom"))
+        // The warning submit asks for it; the other callers do not.
+        val herdr = Host().herdr
+        assertTrue(herdr.exactViewportCheck("p1", screen, requireBottom = true, requireIdle = true).endsWith(" bottom idle"))
+        assertTrue(herdr.exactViewportCheck("p1", screen, requireBottom = true).endsWith(" bottom"))
+    }
+
     @Test fun relayUploadCannotFollowAReplacedConnection() = runBlocking {
         val host = Host()
         val original = host.connection
