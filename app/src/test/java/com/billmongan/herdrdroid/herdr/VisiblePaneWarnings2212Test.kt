@@ -154,10 +154,23 @@ class VisiblePaneWarnings2212Test {
         assertNotNull(infoPanelOn("claude", withPanel))
         assertNull("open panel", checkedWarningCommand(pane, withPanel, warning))
 
-        val question = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.329/single-question.txt"))
-            .readText().substringAfter("❯ Please ask me the questions.\n").trimEnd()
+        // A compact exit dialog leaves the empty composer inside the input reader's row window.
+        val question = """
+            |${"▔".repeat(56)}
+            |  Background work is running
+            |  The following will stop when you exit:
+            |  shell · Run the sample test service
+            |  ❯ 1. Exit and stop tasks
+            |    2. Move to background and exit
+            |    3. Stay
+            |  Enter to confirm · Esc to cancel
+        """.trimMargin()
         val withQuestion = screen.trimEnd() + "\n\n" + question
         assertEquals("", inputLineOf(withQuestion, "claude"))
+        assertEquals(listOf(warning), visiblePaneWarnings("claude", withQuestion))
+        assertNull(composerDraftOf(withQuestion, "claude"))
+        assertNull(infoPanelOn("claude", withQuestion))
+        assertTrue(!composerFooterSaysWorking(withQuestion))
         assertNotNull(detectPrompt(withQuestion, blocked = false, agent = "claude"))
         assertNull("open question", checkedWarningCommand(pane, withQuestion, warning))
     }
