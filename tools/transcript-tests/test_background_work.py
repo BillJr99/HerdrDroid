@@ -1,4 +1,5 @@
 """Synthetic process trees and transcripts, with no access to live agent sessions."""
+import io
 import json
 import tempfile
 import time
@@ -58,6 +59,33 @@ class BackgroundWork(unittest.TestCase):
             inherited = [dict(proc(6, 4, 5, "sh"), pgid=4), dict(proc(9, 4, 5, "sh"), pgid=4)]
             self.assertEqual(2, reader.count_jobs(inherited))
             self.assertEqual(0, reader.count_jobs([]))
+
+    def test_leaderless_pipeline_counts_once_but_codex_inherited_launches_stay_separate(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            # pid -> (ppid, start ticks, cpu ticks, sid, tty, pgid), after dead rows are dropped.
+            table = {2: (0, 1, 0, 2, 0, 2), 4: (2, 1, 0, 2, 0, 2)}
+            names = {2: b"bash", 4: b"codex", 6: b"cat", 7: b"grep", 8: b"wc", 9: b"sh", 10: b"sh"}
+
+            def proc_file(path, mode="r"):
+                if path == "/proc/uptime":
+                    return io.StringIO("100 100")
+                _, _, pid, name = path.split("/")
+                return io.BytesIO(names[int(pid)] + b"\0") if name == "cmdline" else io.StringIO("0 0")
+
+            with (patch.object(reader, "proc_table", return_value=table),
+                  patch.object(reader, "pane_of", return_value="p"),
+                  patch.object(reader, "open", side_effect=proc_file, create=True)):
+                for pids, expected in [((6, 7, 8), 1), ((7, 8), 1), ((7, 8, 9), 2), ((9, 10), 2)]:
+                    with self.subTest(pids=pids):
+                        for pid in names.keys() - {2, 4}:
+                            table.pop(pid, None)
+                        table.update({pid: (4, 2, 0, 2, 0, 6 if pid < 9 else 2) for pid in pids})
+                        rows = reader.pane_work("p", "codex", "")["active_procs"]
+                        self.assertEqual(list(pids), [p["pid"] for p in rows])
+                        self.assertEqual([2] * len(pids), [p["parent_pgid"] for p in rows])
+                        counts = reader.work_counts([("p", "codex", "", "")])
+                        self.assertEqual({"p": expected}, counts["shells"])
 
     def test_recent_agent_child_counts_but_helpers_and_old_orphans_do_not(self):
         with tempfile.TemporaryDirectory() as home:

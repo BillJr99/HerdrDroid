@@ -189,8 +189,8 @@ internal fun footerContext(agent: String?, screen: String, now: Long): ContextRe
 
 /**
  * Combines the server snapshot map with live footer context from [screen]. A live footer reading
- * supplies the freshest percentage when its read time ([screenReadAt]) is newer than the snapshot (retaining the snapshot's known token [ContextReading.window]
- * when the compact footer omits it). Probe panes never report context.
+ * supplies the freshest percentage when [screenReadAt] is positive and newer than the snapshot.
+ * An unstamped footer can fill missing context. Probe panes never report context.
  */
 internal fun resolveContext(
     pane: Pane?,
@@ -208,14 +208,13 @@ internal fun resolveContext(
     }
     val snapshot = contextFresh(rawSnapshot, now)
     val live = footerContext(pane.agent, screen, screenReadAt)
-    // A footer wins only when its read is newer than the snapshot; an older read must not hide it.
-    return if (live != null && (snapshot == null || live.at > snapshot.at)) live.copy(window = live.window ?: snapshot?.window) else snapshot
+    return if (live != null && (snapshot == null || (screenReadAt > 0L && live.at > snapshot.at)))
+        live.copy(window = live.window ?: snapshot?.window) else snapshot
 }
 
 /**
  * The screen text that may supply a footer context reading: only text from a pane read that succeeded.
- * While the latest read failed, the kept text is stale, and parsing it would stamp an old percentage
- * with the current time and override a fresh server snapshot.
+ * While the latest read failed, do not use retained text as evidence of current context.
  */
 internal fun contextScreenEvidence(readProblem: String?, screen: String): String =
     if (readProblem == null) screen else ""

@@ -754,10 +754,14 @@ class AppViewModel internal constructor(
     var contextUse by mutableStateOf<Map<String, com.billmongan.herdrdroid.herdr.ContextReading>>(emptyMap())
         private set
     private var lastContextTry = 0L
-    /** The shown context reading for a pane: recent, and only while connected; null reads as unknown. */
-    fun contextFor(pane: Pane?, screen: String = "", screenReadAt: Long = System.currentTimeMillis()): com.billmongan.herdrdroid.herdr.ContextReading? =
-        if (link != Link.CONNECTED) null
-        else com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, screen, System.currentTimeMillis(), screenReadAt)
+    /** Title context, using the timestamp of the same read as the selected footer text. */
+    internal fun contextFor(pane: Pane?, frame: TerminalFrame?, now: Long = System.currentTimeMillis()): com.billmongan.herdrdroid.herdr.ContextReading? {
+        if (link != Link.CONNECTED || pane == null) return null
+        val liveText = paneText.takeIf { paneTextPane == pane.id && it.isNotBlank() }
+        val text = com.billmongan.herdrdroid.herdr.contextScreenEvidence(paneReadProblem, liveText ?: frame?.text.orEmpty())
+        val readAt = if (liveText != null) paneTextAt else frame?.capturedAt ?: 0L
+        return com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, text, now, readAt)
+    }
 
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
@@ -5647,8 +5651,13 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal data class TerminalFrame(val source: CardTarget, val live: Pane, val text: String,
-                                      val unwrappedChatText: String? = null)
+    internal data class TerminalFrame(
+        val source: CardTarget,
+        val live: Pane,
+        val text: String,
+        val unwrappedChatText: String?,
+        val capturedAt: Long,
+    )
     private var paintedTerminal by mutableStateOf<TerminalFrame?>(null)
     internal var terminalReadProblem by mutableStateOf<String?>(null)
         private set
@@ -5672,15 +5681,16 @@ class AppViewModel internal constructor(
         val result = quietly { h ->
             if (h !== target.client || !isCurrent()) return@quietly null
             try {
-                val (live, text) = h.readTerminalFrame(target.pane, target.connection) { live ->
+                val (_, frame) = h.readTerminalFrame(target.pane, target.connection) { live ->
                     val raw = readPaneScreen(h, live.id, 200, live.scrollOffset, target.connection)
+                    val capturedAt = System.currentTimeMillis()
                     val hermesChat = live.agent.equals("hermes", true) ||
                         com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(live)
                     val unwrapped = if (chatView && hermesChat && isCurrent())
                         h.readUnwrappedChat(live.id, 200, target.connection) else null
-                    raw to unwrapped
+                    TerminalFrame(target, live, raw, unwrapped, capturedAt)
                 }
-                TerminalFrame(target, live, text.first, text.second)
+                frame
             } catch (e: HerdrError) {
                 problem = e.message?.take(120)
                 null

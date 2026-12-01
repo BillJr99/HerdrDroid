@@ -1660,7 +1660,7 @@ def mask_args(args):
 
 
 def proc_table():
-    """Own processes: pid -> (ppid, start ticks, CPU ticks, session ID, controlling tty)."""
+    """Own processes: pid -> (ppid, start ticks, CPU ticks, session ID, controlling tty, PGID)."""
     uid = os.getuid()
     procs = {}
     for d in os.listdir("/proc"):
@@ -1739,8 +1739,10 @@ def pane_procs(pane, table=None, pids=None):
                 rss_kb = int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
         except Exception:
             rss_kb = 0
+        parent = table.get(ppid)
         row = {"pid": pid, "ppid": ppid, "depth": depth, "cmd": mask_args(args) or "?",
                     "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty, "pgid": more[0] if more else 0,
+                    "parent_pgid": parent[5] if parent and len(parent) > 5 else 0,
                     "age": int(age), "cpu": round(100.0 * (cpu / hz) / age, 1) if age > 1 else 0.0, "rss": rss_kb}
         shell = claude_shell_command(args)
         if shell is not None:
@@ -1983,16 +1985,20 @@ def active_shells(procs, agent):
 
 
 def count_jobs(rows):
-    """Independent background jobs among the active rows: one per top-level job. A child of an active
-    row belongs to its parent's job. Top-level rows share a job only when they share a group that one
-    of them leads (a pipeline); an inherited group, led by the agent, does not join two launches."""
+    """Count top-level jobs, using a distinct PGID even after its leader exits.
+
+    Siblings inheriting their parent's PGID are separate jobs. If the parent group
+    is unknown, keep the conservative live-leader rule for older rows.
+    """
     pids = {p["pid"] for p in rows}
     keys = set()
     for p in rows:
         if p["ppid"] in pids:
             continue
         g = p.get("pgid")
-        keys.add(("g", g) if g and g in pids else ("p", p["pid"]))
+        parent_g = p.get("parent_pgid")
+        dedicated = g and (g != parent_g if parent_g else g in pids)
+        keys.add(("g", g) if dedicated else ("p", p["pid"]))
     return len(keys)
 
 
