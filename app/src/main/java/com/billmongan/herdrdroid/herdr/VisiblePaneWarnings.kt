@@ -90,7 +90,8 @@ internal fun checkedWarningCommand(pane: Pane, viewport: String, warning: String
 
 private val VISIBLE_WARNING_AGENTS = setOf("claude", "muse", "vibe", "hermes", "omp")
 private val CLAUDE_LOGIN = Regex("""⚠ Your login expires in \d+ (?:day|hour|minute)s? · run /login to renew""")
-private val CLAUDE_RETIREMENT = Regex("""⚠ (?:Haiku|Sonnet|Opus|Fable) \d+(?:\.\d+)* retires on [A-Z][a-z]{2} \d{1,2}\. Use /model to switch\.""")
+/** 2.2.13 (codex REVIEW2213LW BLOCK 2): the date is a real month abbreviation with a day that month can have (no leading zero, as Claude draws it). */
+private val CLAUDE_RETIREMENT = Regex("""⚠ (?:Haiku|Sonnet|Opus|Fable) \d+(?:\.\d+)* retires on (?:(?:Jan|Mar|May|Jul|Aug|Oct|Dec) (?:[1-9]|[12]\d|3[01])|(?:Apr|Jun|Sep|Nov) (?:[1-9]|[12]\d|30)|Feb (?:[1-9]|1\d|2[0-9]))\. Use /model to switch\.""")
 private val CLAUDE_HOOK = Regex("""⎿\s*[A-Za-z][A-Za-z0-9]*:[\w.-]+ hook failed""")
 private val MUSE_USAGE = Regex("""⚠ Usage exhausted \(last reported\) · .+ · resets .+ · /usage""")
 private val OPENCODE_UPDATE = Regex("""(?:⚠\s*)?(?=.*(?:[Uu]pdate|[Nn]ew version))(?=.*(?:^|\s)/update(?:\s|$))(?=.*\bv?\d+\.\d+\.\d+\b).+""")
