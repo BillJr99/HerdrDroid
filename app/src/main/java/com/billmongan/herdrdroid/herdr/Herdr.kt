@@ -2538,7 +2538,35 @@ private val MUSE_TIPS: Set<String> = setOf(
     "/export saves the conversation to a text file",
 )
 
-private val CLAUDE_FILE = """[^\s"]{1,120}"""
+/** A file named in Claude's `Try "..."` examples: the user's frequently edited file (a path, no spaces or quotes) or the literal `<filepath>`. */
+private val CLAUDE_FILE = """(?:<filepath>|[\w.@+~/-]{1,120})"""
+
+/**
+ * Kiro 3's composer placeholder, built from the forms tui.js draws and nothing else (2026-11-30, function bCi and the
+ * prompt default), once for each of its three glyph sets (unicode, ascii and plain) as `[enter, small dot, left arrow]`:
+ *  - the default `ask a question, or describe a task <enter>` (with the comma);
+ *  - `ask a question or describe a task <enter>`, with `<dot> <left> for sessions` after it when sessions are on;
+ *  - the planner's `ask a question or describe a task <enter> <dot> exit plan mode: shift+tab`;
+ *  - the tangent's `ask a question or describe a task <dot> /tangent to go back <dot> /tangent ls to view` (no enter glyph);
+ *  - a session pane's `/ for commands, <left> for sessions, ? for keys`.
+ * No free suffix: any other words after the phrase are typing.
+ */
+private val KIRO_GLYPHS = listOf(
+    Triple("\u21B5", "\u00B7", "\u2190"),
+    Triple("enter", ".", "<-"),
+    Triple("Enter", "|", "left"),
+)
+private val KIRO_PLACEHOLDERS: List<Regex> = KIRO_GLYPHS.flatMap { (enter, dot, left) ->
+    val d = Regex.escape(dot); val l = Regex.escape(left); val en = Regex.escape(enter)
+    listOf(
+        Regex("^ask a question, or describe a task $en$"),
+        Regex("^ask a question or describe a task $en(?: $d $l for sessions)?$"),
+        Regex("^ask a question or describe a task $en $d exit plan mode: shift\\+tab$"),
+        Regex("^ask a question or describe a task $d /tangent to go back $d /tangent ls to view$"),
+        Regex("^/ for commands, $l for sessions, \\? for keys$"),
+    )
+}
+
 private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
     "claude" to listOf(
         Regex("""^Try "(?:fix lint errors|fix typecheck errors|how do I log an error\?|create a util logging\.py that(?:\u2026|\.\.\.)?)"$"""),
@@ -2549,10 +2577,7 @@ private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
         // Codex's older example prompt, from the repo's captures and tests (Release146Test, PaneDraftTest; "Find and fix a bug in @filename" is in Release146Test); not in the 0.172.0 binary.
         Regex("""^(?:Explain this codebase|Find and fix a bug in @filename)$"""),
     ),
-    "kiro" to listOf(
-        Regex("""^ask a question,? or describe a task(?: (?:\u21B5|\u23CE|[Ee]nter|[Rr]eturn))?(?: +[\u00B7.|] +\S.{0,60})?$"""),
-        Regex("""^ask a question or describe a task(?: (?:\u21B5|\u23CE|[Ee]nter|[Rr]eturn))? +[\u00B7.|] +(?:exit plan mode: shift\+tab|/tangent to go back.{0,40})$"""),
-    ),
+    "kiro" to KIRO_PLACEHOLDERS,
 )
 
 /** True when [text] is one of [agent]'s own placeholder phrases ([COMPOSER_HINTS], [STYLED_HINTS], [MUSE_TIPS], [PLACEHOLDER_PATTERNS]). */
@@ -2563,12 +2588,6 @@ internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
     if (norm in COMPOSER_HINTS[key].orEmpty() || norm in STYLED_HINTS[key].orEmpty()) return true
     if (key == "muse" && norm in MUSE_TIPS) return true
     return PLACEHOLDER_PATTERNS[key].orEmpty().any { it.matches(norm) }
-}
-
-private fun isStyledHint(agent: String?, text: String): Boolean {
-    val key = agent?.lowercase() ?: return false
-    val norm = text.trim().replace(Regex("""\s+"""), " ")
-    return norm in COMPOSER_HINTS[key].orEmpty() || norm in STYLED_HINTS[key].orEmpty()
 }
 
 /**
@@ -2605,7 +2624,9 @@ fun inputLineOf(screen: String, agent: String? = null, menuWrite: Boolean = fals
     if (typed.isEmpty()) return ""
     // A row read with its styles is judged only by how it is drawn: the same words as a known hint
     // in normal type are typing (from Grok's review). The hint list is for plain reads.
-    if (raw.contains('\u001B')) return if (isPlaceholderText(raw, typed, agent)) "" else typed
+    // 2.2.13: a Claude box of several rows is never empty, whatever its first row is drawn like (composerDraftOf counts the rows).
+    if (raw.contains('\u001B')) return if (isPlaceholderText(raw, typed, agent) &&
+        !(agent.equals("claude", ignoreCase = true) && composerDraftOf(screen, agent) != null)) "" else typed
     return if (isComposerHint(agent, typed)) "" else typed
 }
 
@@ -2797,7 +2818,7 @@ private val DRAFT_LEAD_AT_ZERO = Regex("""^[>❯›»][\s ]*""")
 private val DRAFT_MENU_ROW = Regex("""^[\s │┃|❯›>▸▶]*[/@][\w.:/-]+(\s{2,}\S.*)?[\s │┃|]*$""")
 
 /** [text], a piece of the stripped [raw] row, without a ghost suggestion at its end (styled reads only). */
-private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): String {
+private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, multiRow: Boolean = false): String {
     if (!raw.contains('\u001B') || text.isEmpty()) return text
     val chars = styledChars(raw)
     val plain = chars.joinToString("") { it.ch.toString() }
@@ -2810,6 +2831,9 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): 
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
     // Claude's faint suggestion is the exception (Bill, "Claude-only exception"): a trailing faint run after normal text is never typed text (a wholly faint row is kept, so a multi-row box stays a draft).
+    // 2.2.13: a placeholder shows only in an empty one-row box, so in a box of several rows a wholly styled row (nothing normal
+    // before it) is never stripped, whatever it says: the rows are counted before any hint is taken out.
+    if (keep < text.length && multiRow && keep == 0) return text
     if (keep < text.length && !(agent?.lowercase() == "claude" && keep > 0) && !isPlaceholderPhrase(agent, text.substring(keep))) return text
     return text.substring(0, keep).trimEnd()
 }
@@ -2852,7 +2876,8 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val barAt = if (frame) content.indexOfFirst { it == '│' || it == '┃' || it == '|' } else -1
         val indent = leadLen - (barAt + 1)
         // Suggestion or command rows (a popup under the text) are not the draft, nor counted for Backspace.
-        val more = rest.filterNot { DRAFT_MENU_ROW.matches(rows[it]) }.map { i ->
+        // 2.2.13: the box's rows are counted from what is drawn, before any placeholder or ghost text is taken out of them.
+        val cells = rest.filterNot { DRAFT_MENU_ROW.matches(rows[it]) }.map { i ->
             var t = rows[i].trimEnd()
             var at = 0
             if (frame) {
@@ -2861,15 +2886,17 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
                 if (t.isNotEmpty() && t.last() in "│┃|") t = t.dropLast(1)
             }
             val pad = minOf(t.takeWhile { it == ' ' || it == ' ' }.length, indent)
-            withoutGhost(rawRows[i], t.drop(pad).trimEnd(), at + pad, agent)
-        }.dropLastWhile { it.isBlank() }
-        if (more.all { it.isBlank() }) {
+            Triple(i, t.drop(pad).trimEnd(), at + pad)
+        }
+        val multiRow = cells.any { it.second.isNotBlank() }
+        val more = cells.map { (i, t, from) -> withoutGhost(rawRows[i], t, from, agent, multiRow) }.dropLastWhile { it.isBlank() }
+        if (!multiRow && more.all { it.isBlank() }) {
             // A placeholder shows only in an empty box, so it is judged on a one-row draft only.
             if (rawTyped.isEmpty()) return null
             if (raw.contains('\u001B')) { if (isPlaceholderText(raw, rawTyped, agent)) return null }
             else if (isComposerHint(agent, rawTyped)) return null
         }
-        val typed = withoutGhost(raw, rawTyped, leadLen, agent)
+        val typed = withoutGhost(raw, rawTyped, leadLen, agent, multiRow)
         val text = (listOf(typed) + more).joinToString("\n").trim('\n')
         if (text.isBlank()) return null
         return ComposerDraft(text, bounded, menu)
@@ -2975,7 +3002,7 @@ internal fun composerBoxStart(screen: String, agent: String?): Int? {
 }
 
 /** One character of a styled row and how it is drawn (1.4.6). */
-internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1)
+internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1)
 
 /** A colour that reads as grey: the three channels within 28 of each other, of middle brightness. */
 private fun greyRgb(r: Int, g: Int, b: Int): Boolean =
@@ -2999,6 +3026,8 @@ internal fun styledChars(row: String): List<Styled> {
     var reverse = false
     // The exact 24-bit foreground (r shl 16 or g shl 8 or b), -1 when it is not one (2.2.13).
     var rgb = -1
+    // The 256-colour palette index of the foreground (38;5;n), -1 when it is not one (2.2.13).
+    var idx = -1
     var background = emptyList<Int>()
     var i = 0
     while (i < row.length) {
@@ -3010,20 +3039,20 @@ internal fun styledChars(row: String): List<Styled> {
                 var k = 0
                 while (k < ps.size) {
                     when (val c = ps[k]) {
-                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; background = emptyList() }
+                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
                         2 -> faint = true
                         22 -> faint = false
                         3 -> italic = true
                         23 -> italic = false
                         7 -> reverse = true
                         27 -> reverse = false
-                        39 -> { grey = false; colored = false; rgb = -1 }
-                        in 30..37 -> { grey = false; colored = true; rgb = -1 }
-                        90 -> { grey = true; colored = true; rgb = -1 }
-                        in 91..97 -> { grey = false; colored = true; rgb = -1 }
+                        39 -> { grey = false; colored = false; rgb = -1; idx = -1 }
+                        in 30..37 -> { grey = false; colored = true; rgb = -1; idx = -1 }
+                        90 -> { grey = true; colored = true; rgb = -1; idx = -1 }
+                        in 91..97 -> { grey = false; colored = true; rgb = -1; idx = -1 }
                         38 -> {
-                            if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; rgb = (ps[k + 2] shl 16) or (ps[k + 3] shl 8) or ps[k + 4]; k += 4 }
-                            else if (ps.getOrNull(k + 1) == 5 && k + 2 < ps.size) { grey = grey256(ps[k + 2]); colored = true; rgb = -1; k += 2 }
+                            if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; rgb = (ps[k + 2] shl 16) or (ps[k + 3] shl 8) or ps[k + 4]; idx = -1; k += 4 }
+                            else if (ps.getOrNull(k + 1) == 5 && k + 2 < ps.size) { grey = grey256(ps[k + 2]); colored = true; rgb = -1; idx = ps[k + 2]; k += 2 }
                         }
                         in 40..47, in 100..107 -> background = listOf(c)
                         49 -> background = emptyList()
@@ -3039,7 +3068,7 @@ internal fun styledChars(row: String): List<Styled> {
             i = m.range.last + 1
             continue
         }
-        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb)
+        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx)
         i++
     }
     return out
@@ -3051,7 +3080,8 @@ internal fun styledChars(row: String): List<Styled> {
  * placeholder, because a theme may draw typed text in one (a draft in 150 or 170 grey is a draft).
  */
 internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || when (agent?.lowercase()) {
-    "hermes" -> c.italic
+    // Hermes draws its example prompts in gold (palette 136), italic in most skins.
+    "hermes" -> c.italic || c.idx == 136
     "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)
     "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
     else -> false
@@ -3064,9 +3094,8 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
  * (Claude Code and Codex draw theirs with SGR 2) or in a grey colour (Kiro's 158,158,158), or, for
  * Hermes, italic (its gold italic examples). Text with any character in normal type is typed,
  * so typing followed by a dim suggestion (Claude's ghost text) still holds. A row read without
- * styles is never a placeholder by this test. 2.1.1: an agent's own known hint ([isStyledHint]) that
- * is the whole row, every character in a colour, faint or italic, is one too (Hermes in a skin
- * whose example prompts are not italic); the same words in the default colour are typing.
+ * styles is never a placeholder by this test. 2.2.13: an agent's known phrase counts only in that agent's own placeholder style (the
+ * generic coloured fallback of 2.1.1 is gone: the ordinary foreground colour is not placeholder evidence), or after Kiro's cursor block.
  */
 fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     if (!raw.contains('\u001B') || typed.isEmpty()) return false
@@ -3085,8 +3114,9 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     // a row drawn wholly faint is empty. Any normal-colour character on the row, faint text after normal text, or a
     // multi-row box (judged by the caller, one row only) is a draft; every other agent keeps the phrase rule above.
     if (agent?.lowercase() == "claude" && seen.all { it.faint }) return true
-    if (cursorBeforeHint(chars, leadEnd, start, typed, agent)) return true
-    return isStyledHint(agent, typed) && seen.all { it.colored || it.faint || it.italic }
+    // 2.2.13: an ordinary foreground colour is not placeholder evidence. Past the harness's own style, only the cursor block
+    // in front of the known hint (Kiro) proves the row empty.
+    return cursorBeforeHint(chars, leadEnd, start, typed, agent)
 }
 
 /**
@@ -4312,7 +4342,15 @@ internal fun openCodeComposerDraft(screen: String): String? {
     return text.ifBlank { null }
 }
 
-private val OPENCODE_PLACEHOLDER = Regex("""^Ask anything(?:\.\.\.|…)(?: "[^"]*")?$""")
+/**
+ * OpenCode's composer placeholder (the 2026-11-30 binary, table `uu`): "Ask anything" with one of its three normal examples,
+ * or "Run a command" with one of its three shell examples (shell mode), each with `...` or an ellipsis; the bare words
+ * show too. Any other quoted text is typing.
+ */
+private val OPENCODE_PLACEHOLDER = Regex(
+    """^(?:Ask anything(?:\.\.\.|\u2026)(?: "(?:Fix a TODO in the codebase|What is the tech stack of this project\?|Fix broken tests)")?""" +
+        """|Run a command(?:\.\.\.|\u2026)(?: "(?:ls -la|git status|pwd)")?)$""",
+)
 
 /**
  * An OpenCode box with nothing typed in it, on the home screen (its grey placeholder) or in a session

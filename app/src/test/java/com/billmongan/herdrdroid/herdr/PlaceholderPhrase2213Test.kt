@@ -109,12 +109,14 @@ class PlaceholderPhrase2213Test {
     @Test fun `kiro placeholders in its exact grey are empty, others are a draft`() {
         for (t in listOf(
             "ask a question or describe a task ↵", "ask a question, or describe a task ↵",
-            "ask a question or describe a task ↵ · ← chat",
+            "ask a question or describe a task ↵ · ← for sessions",
+            "ask a question or describe a task · /tangent to go back · /tangent ls to view", "/ for commands, ← for sessions, ? for keys",
             "ask a question or describe a task ↵  ·  exit plan mode: shift+tab",
         )) assertEquals(t, "", guard("kiro", "›", kiro, t.replace("  ", " ")))
         assertEquals("fix the build", guard("kiro", "›", kiro, "fix the build"))
         assertEquals("ask a question or describe a task now", guard("kiro", "›", kiro, "ask a question or describe a task now"))
-        assertEquals("ask a question or describe a task ↵", guard("kiro", "›", normal, "ask a question or describe a task ↵").let { if (it == "") "ask a question or describe a task ↵" else it })
+        // The unmodified guard result (FIXOS6): an exact Kiro phrase in normal explicit colour is typing, never empty.
+        assertEquals("ask a question or describe a task ↵", guard("kiro", "›", normal, "ask a question or describe a task ↵"))
         assertEquals("fix the build", guard("kiro", "›", "$e[38;2;170;170;170m", "fix the build"))
     }
 
@@ -138,5 +140,72 @@ class PlaceholderPhrase2213Test {
         assertEquals("fix the", paneDraftOf(s, "claude")?.text)
         val h = "$e[0m${"─".repeat(40)}\n$e[0m❯ $e[0m${normal}check$e[0m$italic$e[38;5;136m the cron$e[0m\n$e[0m${"─".repeat(40)}\n"
         assertEquals("check the cron", paneDraftOf(h, "hermes")?.text)
+    }
+
+    // ---- FIXOS6 (codex REREVIEW2213OS 9e9aa028) ----
+
+    @Test fun `kiro placeholder patterns accept only the exact known forms, not any suffix`() {
+        for (t in listOf(
+            "ask a question or describe a task \u21B5 \u00B7 fix the failing build now",
+            "ask a question or describe a task \u21B5 \u00B7 write the release notes",
+            "ask a question, or describe a task \u21B5 \u00B7 deploy to production",
+            "ask a question or describe a task \u21B5 \u00B7 \u2190 chat",
+            "ask a question or describe a task \u00B7 /tangent to go back and then fix it",
+            "ask a question or describe a task \u21B5 \u00B7 exit plan mode: shift+tab now",
+            "ask a question or describe a task",
+            "ask a question or describe a task now",
+        )) {
+            assertEquals(t, false, isPlaceholderPhrase("kiro", t))
+            val shown = t.replace("  ", " ")
+            assertEquals(t, shown, guard("kiro", "\u203A", kiro, shown))
+            assertNotNull(t, paneDraftOf(row("\u203A", kiro, shown), "kiro"))
+        }
+        // The exact forms still match, in each of Kiro's three glyph sets.
+        for (t in listOf(
+            "ask a question or describe a task enter", "ask a question or describe a task enter . <- for sessions",
+            "ask a question or describe a task Enter | left for sessions", "ask a question, or describe a task Enter",
+            "ask a question or describe a task enter . exit plan mode: shift+tab",
+        )) assertEquals(t, true, isPlaceholderPhrase("kiro", t))
+    }
+
+    @Test fun `opencode and claude example patterns are bounded to their native fields`() {
+        assertEquals(true, isPlaceholderPhrase("claude", "Try \"refactor src/main/App.kt\""))
+        assertEquals(true, isPlaceholderPhrase("claude", "Try \"edit <filepath> to\u2026\""))
+        assertEquals(false, isPlaceholderPhrase("claude", "Try \"refactor the whole module and ship it\""))
+        assertEquals(false, isPlaceholderPhrase("claude", "Try \"write a test for a b\""))
+    }
+
+    @Test fun `a multi-row claude box is never empty even when its continuation equals a placeholder phrase`() {
+        val rule = "$e[0m${"─".repeat(40)}\n"
+        // Codex's example: a wholly faint first row and a wholly faint continuation that is a Claude placeholder phrase.
+        for ((first, second) in listOf(
+            "first line" to "Try \"fix lint errors\"", "Try \"fix lint errors\"" to "Try \"fix typecheck errors\"",
+            "status of the boards cards and eta?" to "Press up to edit queued messages",
+        )) {
+            val two = "$rule$e[0m❯\u00A0$e[0m${faint}$first$e[0m\n  $e[0m${faint}$second$e[0m\n$rule"
+            assertNotNull(first, paneDraftOf(two, "claude"))
+            assertEquals(first, "$first\n$second", paneDraftOf(two, "claude")?.text)
+            assertEquals(first, true, inputLineOf(two, "claude", menuWrite = true)?.isNotEmpty())
+            assertEquals(first, false, paneBoxEmpty(two, "claude"))
+        }
+        // The one-row exception is unchanged.
+        assertEquals("", inputLineOf("$rule$e[0m❯\u00A0$e[0m${faint}fix the build$e[0m\n$rule", "claude", menuWrite = true))
+    }
+
+    @Test fun `ordinary foreground colour is no placeholder evidence for a known phrase`() {
+        for (agent in listOf("kiro", "hermes", "codex")) {
+            val phrase = when (agent) { "kiro" -> "ask a question or describe a task \u21B5"; "hermes" -> "Research this topic and write me a brief"; else -> "Ask Codex to do anything" }
+            val glyph = if (agent == "hermes") "❯" else "\u203A"
+            for (style in listOf(normal, "$e[38;5;250m", "$e[31m")) {
+                assertEquals("$agent $style", phrase, guard(agent, glyph, style, phrase))
+                assertNotNull("$agent $style", paneDraftOf(row(glyph, style, phrase), agent))
+            }
+        }
+        // The harness's own styles still work.
+        assertEquals("", guard("kiro", "\u203A", kiro, "ask a question or describe a task \u21B5"))
+        assertEquals("", guard("hermes", "❯", italic, "Research this topic and write me a brief"))
+        // Hermes's own gold (palette 136), also without italic, is its placeholder style; another agent's box in it is typing.
+        assertEquals("", guard("hermes", "❯", "$e[38;5;136m", "Research this topic and write me a brief"))
+        assertEquals("Ask Codex to do anything", guard("codex", "\u203A", "$e[38;5;136m", "Ask Codex to do anything"))
     }
 }
