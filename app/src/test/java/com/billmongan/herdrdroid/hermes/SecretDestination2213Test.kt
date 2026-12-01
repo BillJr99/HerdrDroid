@@ -191,7 +191,7 @@ class SecretDestination2213Test {
     // ---- the Hermes route: its own attachment, only the reply calls, only the path ----------------
 
     private val path = "/home/u/.herdrdroid/secrets/20261130-120000-ab12cd34.txt"
-    private val allowed = setOf("session.list", "session.resume", "prompt.submit", "prompt.receipt", "session.detach")
+    private val allowed = setOf("session.list", "session.resume", "prompt.submit", "prompt.receipt", "session.detach", "prompt.cancel")
 
     private fun <T> withChat(gateway: FakeGateway, body: suspend (HermesChat) -> T): T {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -296,6 +296,66 @@ class SecretDestination2213Test {
         }
     }
 
+    @Test fun aConversationNotPositivelyReportedIdleAndAttachedGetsNothing() {
+        // codex REREVIEW2213SD 6fa5c432 BLOCK 1: a missing session, a missing or malformed running state, or a feed without sessions.
+        val variants = listOf<Pair<String, FakeGateway.() -> Unit>>(
+            "session absent after attach" to { omitTargetAfterAttach = true },
+            "running field missing in the feed" to { omitRunningFlag = true },
+            "feed malformed" to { malformedFeed = true },
+            "attach reply has no running state" to { resumeOmitsRunning = true },
+        )
+        for ((name, setup) in variants) {
+            val gateway = FakeGateway().apply(setup)
+            withChat(gateway) { chat ->
+                val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 500, receiptWaitMs = 500)
+                assertEquals(name, HermesDelivery.UNAVAILABLE, r.state)
+                assertTrue(name, gateway.requests.none { it.first == "prompt.submit" })
+                assertEquals(name, 1, gateway.requests.count { it.first == "session.detach" })
+            }
+        }
+    }
+
+    @Test fun aPathAdmittedBehindATurnThatJustStartedIsWithdrawnNotLeftQueued() {
+        val gateway = FakeGateway().apply { receiptStatus = "queued" }
+        withChat(gateway) { chat ->
+            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            assertEquals(HermesDelivery.QUEUED, r.state)
+            assertTrue(r.why.orEmpty().contains("withdrawn"))
+            val cancel = gateway.requests.single { it.first == "prompt.cancel" }.second
+            assertEquals("telegram-example", cancel.getString("session_id"))
+            assertEquals("receipt-example", cancel.getString("admission_id"))
+            // A started turn is never cancelled (that would interrupt it).
+        }
+        val ok = FakeGateway()
+        withChat(ok) { chat ->
+            chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+            assertTrue(ok.requests.none { it.first == "prompt.cancel" })
+        }
+    }
+
+    @Test fun aMismatchedAttachmentIsDetachedWithTheSessionAndSubscriptionActuallyAttached() {
+        val gateway = FakeGateway(resumeAs = "someone-else")
+        withChat(gateway) { chat ->
+            chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 300, receiptWaitMs = 300)
+            val detach = gateway.requests.single { it.first == "session.detach" }.second
+            assertEquals("someone-else", detach.getString("session_id"))
+            assertEquals("sub-someone-else", detach.getString("subscription_id"))
+        }
+    }
+
+    @Test fun onlyAPathTheGatewayReadsAsPlainTextIsSent() {
+        // gateway/platforms/event.py get_command: a first word holding a second "/" is a file path, never a command.
+        assertTrue(hermesLiteralPath(path))
+        assertTrue(hermesLiteralPath("/home/u/My Folder/a b.txt"))
+        for (bad in listOf("/tmp", "/clear", "/new now", " /home/u/x", "relative/x", "./x", "//", "")) assertFalse(bad, hermesLiteralPath(bad))
+        val gateway = FakeGateway()
+        withChat(gateway) { chat ->
+            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, "/tmp", attachWaitMs = 300, receiptWaitMs = 300)
+            assertEquals(HermesDelivery.UNAVAILABLE, r.state)
+            assertTrue("nothing reaches the gateway", gateway.requests.none { it.first == "prompt.submit" || it.first == "session.resume" })
+        }
+    }
+
     @Test fun aGatewayThatReconnectedIsNotTheOneTheConversationWasChosenOn() {
         val gateway = FakeGateway()
         withChat(gateway) { chat ->
@@ -332,7 +392,7 @@ class SecretDestination2213Test {
         try {
             val chat = HermesChat(gateway, scope, pollDelayMs = 60_000)
             chat.start()
-            val r = runBlocking { chat.deliverTo("telegram-example", Any(), "x", attachWaitMs = 200, receiptWaitMs = 200) }
+            val r = runBlocking { chat.deliverTo("telegram-example", Any(), path, attachWaitMs = 200, receiptWaitMs = 200) }
             assertEquals(HermesDelivery.UNAVAILABLE, r.state)
             assertTrue(gateway.requests.none { it.first == "prompt.submit" })
         } finally {
@@ -343,7 +403,7 @@ class SecretDestination2213Test {
     @Test fun aConversationThatCannotBeAttachedGetsNoMessage() {
         val gateway = FakeGateway(resumeAs = "someone-else")
         withChat(gateway) { chat ->
-            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, "x", attachWaitMs = 300, receiptWaitMs = 300)
+            val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 300, receiptWaitMs = 300)
             assertEquals(HermesDelivery.UNAVAILABLE, r.state)
             assertTrue(gateway.requests.none { it.first == "prompt.submit" })
             assertEquals("the unexpected subscription is still released", 1, gateway.requests.count { it.first == "session.detach" })
@@ -364,6 +424,11 @@ class SecretDestination2213Test {
         var runningAfterAttach = false
         var hangOnSubmit = false
         var receiptStatus = "started"
+        var omitTargetAfterAttach = false
+        var omitRunningFlag = false
+        var malformedFeed = false
+        var resumeOmitsRunning = false
+        var submitStatus = "queued"
         private var attached = false
         override suspend fun connect() {
             if (failConnect) error("Fixture gateway went offline")
@@ -381,15 +446,20 @@ class SecretDestination2213Test {
                     attached = true
                     JSONObject().put("session_id", resumeAs ?: id).put("subscription_id", "sub-${resumeAs ?: id}")
                         .put("replay_epoch", "epoch").put("last_sequence", 10).put("execution_generation", 7).put("prompts", JSONArray())
-                        .put("running", resumeRunning)
+                        .also { if (!resumeOmitsRunning) it.put("running", resumeRunning) }
                 }
-                "prompt.submit" -> { if (hangOnSubmit) kotlinx.coroutines.awaitCancellation(); receipt(id, "queued") }
+                "prompt.submit" -> { if (hangOnSubmit) kotlinx.coroutines.awaitCancellation(); receipt(id, submitStatus) }
+                "prompt.cancel" -> receipt(id, "terminal")
                 "prompt.receipt" -> receipt(id, receiptStatus)
                 "session.list" -> {
                     val rows = JSONArray()
                     val busy = running + (if (runningAfterAttach && attached) setOf("telegram-example") else emptySet())
                     busy.forEach { rows.put(JSONObject().put("session_id", it).put("source", "telegram").put("running", true)) }
-                    JSONObject().put("sessions", rows)
+                    if ("telegram-example" !in busy && !(omitTargetAfterAttach && attached)) {
+                        rows.put(JSONObject().put("session_id", "telegram-example").put("source", "telegram")
+                            .also { if (!omitRunningFlag) it.put("running", false) })
+                    }
+                    if (malformedFeed && attached) JSONObject().put("oops", true) else JSONObject().put("sessions", rows)
                 }
                 "session.transcript" -> JSONObject().put("session_id", id).put("rows", JSONArray())
                 "plugin.herdr-bridge.status" -> throw HermesError("unknown_method", -32601)
