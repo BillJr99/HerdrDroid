@@ -353,19 +353,13 @@ class ClaudeTallAskScanVm2212Test {
         dynamicScreen = { dialog.render() }
         onKeySent = { key -> dialog.sendKey(key) }
 
+        // 2.2.13: the Read the whole question button is gone, so the Questions list runs the guarded scan itself.
         runBlocking { vm.questionsFeed.refreshNow() }
-        assertTrue("automatic Questions refresh must send zero arrows: $sent", sent.isEmpty())
-        val reviewEntry = vm.questionsFeed.entries.single()
-        val reviewPrompt = checkNotNull(reviewEntry.prompt)
-        assertTrue(reviewPrompt.terminalReview)
-        assertTrue(reviewPrompt.topOffScreen)
-        assertNull(reviewEntry.target)
-
-        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
         val countAfterScan = sent.size
-        assertTrue(countAfterScan > 0)
+        assertTrue("the Questions list scans a clipped Ask by itself: $sent", countAfterScan > 0)
+        assertTrue("scan used only up/down arrows: $sent", sent.all { it.split(' ').all { k -> k == "up" || k == "down" } })
         runBlocking { vm.questionsFeed.refreshNow() }
-        assertEquals(countAfterScan, sent.size)
+        assertEquals("a recovered question is not scanned again", countAfterScan, sent.size)
 
         val entry = vm.questionsFeed.entries.single()
         assertEquals(EntryState.READY, entry.state)
@@ -393,6 +387,28 @@ class ClaudeTallAskScanVm2212Test {
         runBlocking { vm.questionsFeed.refreshNow() }
         val changedEntry = vm.questionsFeed.entries.singleOrNull()
         assertTrue("occupant change mid-scan must not expose an answerable target", changedEntry == null || changedEntry.target == null || changedEntry.prompt?.terminalReview == true)
+    }
+
+    @Test fun questionsListWithADraftInTheMessageBoxSendsZeroArrowsAndKeepsTheReview() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> dialog.sendKey(key) }
+        vm.setComposerDraft("p1", "half a message")
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("a draft blocks the automatic scan: $sent", sent.isEmpty())
+        assertTrue(checkNotNull(vm.questionsFeed.entries.single().prompt).topOffScreen)
+    }
+
+    @Test fun questionsListFailedAutomaticScanIsNotRepeated() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { }   // the dialog never moves: the scan finds no scroll
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val after = sent.size
+        assertTrue(after > 0)
+        runBlocking { vm.questionsFeed.refreshNow(); vm.questionsFeed.refreshNow() }
+        assertEquals("a failed scan is not repeated for the same occupant", after, sent.size)
+        assertTrue(checkNotNull(vm.questionsFeed.entries.single().prompt).topOffScreen)
     }
 
     @Test fun presentAppDraftRefusesAutoScanWithZeroSends() = fixture {

@@ -1846,25 +1846,23 @@ internal fun PromptCard(
             }
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.terminalReview) {
-                val isPrimaryClaudeScan = onScanTallAsk != null &&
-                    agent.startsWith("Claude", ignoreCase = true) && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion
-                // 2.2.13: a question taller than the terminal shows whole (or as much as the app read) in the
-                // scrollable question above; no "taller than the terminal" note and no Read button.
-                if (!isPrimaryClaudeScan) {
-                    Text(when {
-                        p.hermesClarify -> "Answer this Hermes question in Terminal."
-                        p.codexQuestion -> "Answer this Codex question in Terminal."
-                        // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
-                        p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
-                        // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
-                        p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
-                        // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
-                        p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
-                        agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
-                        else -> "This preview is incomplete. Open the terminal to review the full command before answering."
-                    },
-                        color = Palette.Muted, fontSize = 12.5.sp)
-                }
+                // 2.2.13: a question taller than the terminal shows whole (or as much as the app read, scrollable)
+                // in the question above; when part of it is above what the app can read, the card says so plainly
+                // next to Show terminal. No "taller than the terminal" note, no Read button.
+                Text(when {
+                    p.hermesClarify -> "Answer this Hermes question in Terminal."
+                    p.codexQuestion -> "Answer this Codex question in Terminal."
+                    // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
+                    p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
+                    // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
+                    p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
+                    // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
+                    p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
+                    agent.startsWith("Claude", ignoreCase = true) && p.topOffScreen -> com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE
+                    agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
+                    else -> "This preview is incomplete. Open the terminal to review the full command before answering."
+                },
+                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }

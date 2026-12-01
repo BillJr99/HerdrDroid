@@ -7253,8 +7253,8 @@ class AppViewModel internal constructor(
                         shownText = plain,
                         blocked = blocked,
                         version = version,
-                        allowArrowScan = false,
-                        stillCurrent = ::stillCurrent,
+                        allowArrowScan = questionsArrowScanAllowed(target, session.current, blocked),
+                        stillCurrent = { stillCurrent() && screen == Screen.Questions },
                     )
                     if (!stillCurrent()) return null
                     raw = recovered.liveRaw
@@ -7415,6 +7415,16 @@ class AppViewModel internal constructor(
         if (toQuestions) questionsFeed.note(key, msg)
         if (toFlash) flash(msg)
     }
+
+    /**
+     * 2.2.13: the Questions list runs the guarded arrow scan by itself (the Read the whole question button is
+     * gone) for a clipped Claude Ask, only when it is safe: the list is on screen, the entry is bound to the
+     * open server's pane with the same occupant, and the pane waits on you. [recoverTallClaudeAsk] adds the
+     * rest (idle, no draft or answer in flight, the exclusive Ask screen, no earlier failed scan for this
+     * occupant, no other scan or write on the pane), so a failed scan is never repeated.
+     */
+    internal fun questionsArrowScanAllowed(target: CardTarget?, currentServer: Boolean, blocked: Boolean): Boolean =
+        target != null && currentServer && blocked && foreground && !locked && screen == Screen.Questions
 
     internal suspend fun scanTallClaudeAskNow(serverId: String, paneId: String, target: CardTarget? = null): Boolean {
         val key = "$serverId|$paneId"

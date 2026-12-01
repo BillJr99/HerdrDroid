@@ -63,8 +63,26 @@ class TallQuestion2213UiTest {
                 onShowTerminal = { shown++ })
         }
         noTruncationUi()
+        // 2.2.13 (Codex review 2, finding 1): a genuinely clipped Ask says plainly, next to Show terminal, that
+        // part of the question is above what the app can read, even while the scan callback is wired.
+        rule.onNodeWithTag("card-review-note").assertIsDisplayed()
+        rule.onNodeWithText(com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE).assertIsDisplayed()
         rule.onNodeWithText("Show terminal").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, shown) }
+    }
+
+    @Test fun clippedAskNoteShowsOnTheQuestionsListEntryToo() {
+        val prompt = reviewPromptFromQ3LongDesc()
+        val pane = Pane("p1", "tab-p1", "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = "claude", terminalId = "t1")
+        val entry = QuestionEntry(QuestionSource("laptop", "Laptop", current = true, pane = pane), EntryState.READY, 9_900_000L,
+            prompt = prompt, target = Any())
+        rule.setContent {
+            Column {
+                QuestionsList(entries = listOf(entry), now = 10_000_000L, sending = { false }, scanningTallAsk = { false },
+                    onScanTallAsk = { }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> })
+            }
+        }
+        rule.onNodeWithText(com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun realTallReviewEntryInQuestionsListShowsItsWholeTextInAScrollAreaWithoutButtons() {
