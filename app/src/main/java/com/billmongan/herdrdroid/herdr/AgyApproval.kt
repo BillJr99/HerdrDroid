@@ -144,6 +144,7 @@ internal fun agyClippedShellCommand(screen: String): String? {
 private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
 /** The create dialog names the new file bare, then a "+N" (or "+N -M") change count. */
 private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
+private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}\S.*""", RegexOption.IGNORE_CASE)
 private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
 private fun fileChoice(row: String) = row.trim().removePrefix("> ").removePrefix("❯ ")
@@ -201,11 +202,19 @@ internal fun agyFileAccess(screen: String): Prompt? {
         agentWentOn(raw.subList(rows[lastChoice].index + 1, raw.size))) return null
     val question = choiceStart - 1
     val nearby = maxOf(0, choiceStart - 2) until rows.size
+    // Exact native chrome (title, question directly above the numbered run, hint row, cancel footer) also
+    // identifies the dialog when every choice label is clipped; such a capture must stay in Terminal review
+    // and never fall through to the generic numbered menu.
+    fun nativeChrome(candidate: AgyFileDialog) =
+        question >= 0 && footer >= 2 && rows[question].value.trim() == candidate.question &&
+            AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) &&
+            FILE_NAV_HINT.matches(rows[footer - 1].value.trim()) &&
+            rows.subList(0, question).any { it.value.trim() == candidate.title }
     val dialog = FILE_DIALOGS.firstOrNull { candidate ->
         val distinctive = candidate.choices.first() in labels || candidate.choices.last() in labels
         (distinctive && candidate.choices.count { it in labels } >= 2) ||
             (candidate.choices.any { it in labels } && nearby.any { rows[it].value.trim() == candidate.question })
-    } ?: return null
+    } ?: FILE_DIALOGS.firstOrNull(::nativeChrome) ?: return null
 
     fun review(frame: List<String>, parts: QuestionParts? = null) =
         Prompt(dialog.question, emptyList(), region = frame, parts = parts,
@@ -244,6 +253,9 @@ internal fun agyFileAccess(screen: String): Prompt? {
         if (fileChoice(choice) != "$digit. $label") return review(frame, parts)
         if (choice.startsWith("> ") || choice.startsWith("❯ ")) focused += digit
     }
+    // Live evidence: the native footer carries the right-aligned status chip and exactly one choice has focus.
+    // A trimmed or quoted copy of the dialog may lack either, so it gets Terminal review, not answer buttons.
+    if (!AGY_LIVE_FOOTER.matches(rows[footer].value.trim()) || focused.size != 1) return review(frame, parts)
     return Prompt(dialog.question,
         dialog.choices.mapIndexed { index, label -> Choice(label, (index + 1).toString(), false) } +
             Choice("Cancel", "esc", false),
