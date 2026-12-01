@@ -315,6 +315,18 @@ class SecretDestination2213Test {
         }
     }
 
+    @Test fun aCancelReceiptThatDoesNotProveWithdrawalNeverClaimsIt() {
+        for (outcome in listOf("completed", "interrupted", "steered", null)) {
+            val gateway = FakeGateway().apply { receiptStatus = "queued"; cancelOutcome = outcome }
+            withChat(gateway) { chat ->
+                val r = chat.deliverTo("telegram-example", chat.gatewayConnection!!, path, attachWaitMs = 2_000, receiptWaitMs = 2_000)
+                assertEquals(outcome, HermesDelivery.QUEUED, r.state)
+                assertFalse(outcome, r.why.orEmpty().contains("withdrawn"))
+                assertTrue(outcome, r.why.orEmpty().contains("may have received the path"))
+            }
+        }
+    }
+
     @Test fun aPathAdmittedBehindATurnThatJustStartedIsWithdrawnNotLeftQueued() {
         val gateway = FakeGateway().apply { receiptStatus = "queued" }
         withChat(gateway) { chat ->
@@ -424,6 +436,7 @@ class SecretDestination2213Test {
         var runningAfterAttach = false
         var hangOnSubmit = false
         var receiptStatus = "started"
+        var cancelOutcome: String? = "cancelled"
         var omitTargetAfterAttach = false
         var omitRunningFlag = false
         var malformedFeed = false
@@ -449,7 +462,7 @@ class SecretDestination2213Test {
                         .also { if (!resumeOmitsRunning) it.put("running", resumeRunning) }
                 }
                 "prompt.submit" -> { if (hangOnSubmit) kotlinx.coroutines.awaitCancellation(); receipt(id, submitStatus) }
-                "prompt.cancel" -> receipt(id, "terminal")
+                "prompt.cancel" -> receipt(id, "terminal").also { if (cancelOutcome != null) it.put("outcome", cancelOutcome) }
                 "prompt.receipt" -> receipt(id, receiptStatus)
                 "session.list" -> {
                     val rows = JSONArray()

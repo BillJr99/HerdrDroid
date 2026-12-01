@@ -121,19 +121,25 @@ internal suspend fun HermesChat.deliverTo(
             SubmissionState.QUEUED -> {
                 // A turn started between the idle check and the submit: withdraw the queued path so it is never delivered later.
                 // (The gateway has no idle-only submit: every prompt.submit is admitted with intent "queue", session_controls.py:904.)
+                // A successful RPC answer is not proof: the gateway returns an existing terminal receipt for a path that
+                // already ran, or stops the claimed generation (session_controls.py cancel). Only a receipt for this exact
+                // session and admission that is terminal with outcome "cancelled" establishes a pre-delivery withdrawal.
                 val withdrawn = withContext(NonCancellable) {
                     try {
-                        withTimeoutOrNull(5_000) {
+                        val answer = withTimeoutOrNull(5_000) {
                             gw.requestOnConnection(gateway, "prompt.cancel",
                                 JSONObject().put("session_id", sessionId).put("admission_id", admitted.id), timeoutMs = 5_000)
-                        } != null
+                        }
+                        answer != null && answer.optJSONObject("ref")?.opt("session_id") == sessionId &&
+                            answer.opt("admission_id") == admitted.id && answer.opt("status") == "terminal" &&
+                            answer.opt("outcome") == "cancelled"
                     } catch (_: Exception) {
                         false
                     }
                 }
                 HermesDeliveryResult(HermesDelivery.QUEUED,
                     if (withdrawn) "Hermes queued the path behind a reply that was running, so it was withdrawn and not delivered"
-                    else "Hermes queued the path behind a reply that was running; it was not delivered now and could not be taken back")
+                    else "Hermes queued the path behind a reply that was running and the withdrawal could not be confirmed, so the selected conversation may have received the path")
             }
             SubmissionState.REFUSED, SubmissionState.STOPPED, SubmissionState.FAILED ->
                 HermesDeliveryResult(HermesDelivery.REFUSED, latest.state.label)
