@@ -32,13 +32,28 @@ internal suspend fun HermesChat.deliverTo(
 ): HermesDeliveryResult {
     fun unavailable(why: String) = HermesDeliveryResult(HermesDelivery.UNAVAILABLE, why)
     if (path.isBlank()) return unavailable("there is nothing to send")
+    // The gateway reads text whose first word is "/name" as a command and treats it as plain text only when that
+    // word holds another "/" (gateway/platforms/event.py get_command, "Reject file paths: valid command names never
+    // contain /"; gateway/session_envelope.py:127 "`/tmp/x is broken` is text, not a command"). A path of one
+    // component ("/tmp") is therefore ambiguous and is refused; any longer absolute path is proven literal.
+    if (!hermesLiteralPath(path)) return unavailable("that path could be read as a Hermes command, so it was not sent")
     val gw = gatewayPort
     if (!gw.open || gw.connectionIdentity !== gateway) return unavailable("Hermes reconnected since you chose that conversation")
     fun same() = gw.open && gw.connectionIdentity === gateway
     var subscription: String? = null
+    var attachedSession: String? = null
     try {
         // The conversation must be idle now: asked of the gateway, for this exact session, before and after the attach.
-        fun busyIn(feed: JSONObject): Boolean? = parseHermesSessionFeed(feed)?.firstOrNull { it.id == sessionId }?.running
+        fun rowIn(feed: JSONObject): JSONObject? {
+            val rows = feed.optJSONArray("sessions") ?: return null
+            return (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.firstOrNull {
+                ((it.opt("session_id") as? String) ?: (it.opt("id") as? String)) == sessionId
+            }
+        }
+        // The gateway's live feed always carries `running` (session_controls.py:653). A row that is missing, or a
+        // `running` that is absent or not a boolean, is unknown and never treated as idle.
+        fun busyIn(feed: JSONObject): Boolean? = rowIn(feed)?.opt("running") as? Boolean
+        fun idleIn(feed: JSONObject): Boolean = busyIn(feed) == false
         val before = try {
             gw.requestOnConnection(gateway, "session.list", JSONObject().put("scope", "live").put("picker", true).put("limit", 200), timeoutMs = 10_000)
         } catch (c: CancellationException) {
@@ -47,6 +62,7 @@ internal suspend fun HermesChat.deliverTo(
             return unavailable("Hermes could not say whether that conversation is busy")
         }
         if (busyIn(before) == true) return unavailable("that Hermes conversation is busy answering; try again when it finishes")
+        // (An idle conversation nobody has open is listed as resumable, not live, so absence is judged after the attach below.)
         val attach = withTimeoutOrNull(attachWaitMs) {
             try {
                 gw.requestOnConnection(gateway, "session.resume", JSONObject().put("session_id", sessionId).put("omit_messages", true), timeoutMs = attachWaitMs)
@@ -57,10 +73,14 @@ internal suspend fun HermesChat.deliverTo(
             }
         }
         subscription = (attach?.opt("subscription_id") as? String)?.takeIf(String::isNotBlank)
+        // Detach what was actually attached: the session id the gateway returned, with its own subscription.
+        attachedSession = (attach?.opt("session_id") as? String)?.takeIf(String::isNotBlank)
         if (attach == null || subscription == null || attach.opt("session_id") != sessionId || !same()) {
             return unavailable("Hermes did not let this phone reply in that conversation (it may be read-only or gone)")
         }
+        // Idle must be positively reported, not inferred from silence.
         if (attach.opt("running") == true) return unavailable("that Hermes conversation is busy answering; try again when it finishes")
+        if (attach.opt("running") != false) return unavailable("Hermes did not confirm that conversation is idle, so nothing was sent")
         val after = try {
             gw.requestOnConnection(gateway, "session.list", JSONObject().put("scope", "live").put("picker", true).put("limit", 200), timeoutMs = 10_000)
         } catch (c: CancellationException) {
@@ -69,6 +89,7 @@ internal suspend fun HermesChat.deliverTo(
             return unavailable("Hermes could not say whether that conversation is busy")
         }
         if (busyIn(after) == true) return unavailable("that Hermes conversation is busy answering; try again when it finishes")
+        if (!idleIn(after)) return unavailable("Hermes did not confirm that conversation is idle, so nothing was sent")
         if (!same()) return unavailable("Hermes reconnected since you chose that conversation")
         val response = try {
             gw.requestOnConnection(gateway, "prompt.submit",
@@ -97,8 +118,23 @@ internal suspend fun HermesChat.deliverTo(
         } ?: admitted
         return when (latest.state) {
             SubmissionState.SENT -> HermesDeliveryResult(HermesDelivery.SENT)
-            SubmissionState.QUEUED -> HermesDeliveryResult(HermesDelivery.QUEUED,
-                "Hermes queued the path behind a reply that was running, so it was not delivered now")
+            SubmissionState.QUEUED -> {
+                // A turn started between the idle check and the submit: withdraw the queued path so it is never delivered later.
+                // (The gateway has no idle-only submit: every prompt.submit is admitted with intent "queue", session_controls.py:904.)
+                val withdrawn = withContext(NonCancellable) {
+                    try {
+                        withTimeoutOrNull(5_000) {
+                            gw.requestOnConnection(gateway, "prompt.cancel",
+                                JSONObject().put("session_id", sessionId).put("admission_id", admitted.id), timeoutMs = 5_000)
+                        } != null
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                HermesDeliveryResult(HermesDelivery.QUEUED,
+                    if (withdrawn) "Hermes queued the path behind a reply that was running, so it was withdrawn and not delivered"
+                    else "Hermes queued the path behind a reply that was running; it was not delivered now and could not be taken back")
+            }
             SubmissionState.REFUSED, SubmissionState.STOPPED, SubmissionState.FAILED ->
                 HermesDeliveryResult(HermesDelivery.REFUSED, latest.state.label)
             else -> HermesDeliveryResult(HermesDelivery.UNCONFIRMED, SubmissionState.UNCONFIRMED.label)
@@ -106,15 +142,22 @@ internal suspend fun HermesChat.deliverTo(
     } finally {
         // Release exactly this delivery's subscription, whatever happened (including cancellation).
         val sub = subscription
+        val attachedId = attachedSession ?: sessionId
         if (sub != null) withContext(NonCancellable) {
             try {
                 withTimeoutOrNull(5_000) {
                     gw.requestOnConnection(gateway, "session.detach",
-                        JSONObject().put("session_id", sessionId).put("subscription_id", sub), timeoutMs = 5_000)
+                        JSONObject().put("session_id", attachedId).put("subscription_id", sub), timeoutMs = 5_000)
                 }
             } catch (_: TimeoutCancellationException) {
             } catch (_: Exception) {
             }
         }
     }
+}
+
+/** True when [path] is an absolute path the gateway provably reads as plain text (its first word holds a second "/"). */
+internal fun hermesLiteralPath(path: String): Boolean {
+    val first = path.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+    return first.startsWith("/") && first.length > 1 && first.indexOf('/', 1) > 1 && path == path.trim()
 }

@@ -114,4 +114,32 @@ class SendSecretDestination2213Test {
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String, n: Int) =
         onAllNodesWithText(text).assertCountEquals(n)
+
+    @Test fun aLostChoiceWithOneSessionLeftStillOffersItForTheUserToPick() {
+        // codex REREVIEW2213SD 6fa5c432 BLOCK 3: one agent, one replacement session, the pinned one gone.
+        val gone = SecretTarget("s1", "p9", "Mini", "Claude")
+        val picks = secretPicks(listOf(claudeLab), "Claude", gone)
+        assertTrue(picks.lost)
+        assertNull("never auto-selected", picks.target)
+        assertEquals(listOf(claudeLab), picks.sessions)
+        assertTrue(secretSessionMenuEnabled(picks))
+        // Not lost with a single session: nothing to choose.
+        assertFalse(secretSessionMenuEnabled(secretPicks(listOf(claudeLab), "Claude", claudeLab)))
+        // Lost and nothing left: nothing to offer.
+        assertFalse(secretSessionMenuEnabled(secretPicks(emptyList(), "Claude", gone)))
+    }
+
+    @Test fun theSessionMenuOffersTheOnlyRemainingSessionWithoutDismissingTheDialog() {
+        val gone = SecretTarget("s1", "p9", "Mini", "Claude")
+        var sent: SecretTarget? = null
+        rule.setContent {
+            SendSecretDialog(listOf(claudeLab), gone, { t, _, _ -> sent = t; true }, { _, _, _ -> true }, {})
+        }
+        rule.onNode(hasContentDescription("Secret text") and hasSetTextAction()).performTextInput("value")
+        rule.onNodeWithText("Save on server").assertIsNotEnabled()
+        rule.onNodeWithText("Session: no longer available", substring = true).performClick()
+        rule.onNodeWithText("Claude on Lab").performClick()
+        rule.onNodeWithText("Save on server").performClick()
+        rule.runOnIdle { assertEquals(claudeLab, sent) }
+    }
 }

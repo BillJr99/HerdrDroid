@@ -196,10 +196,10 @@ fun SendSecretDialog(
                     }, modifier = Modifier.fillMaxWidth()) { Text(a, modifier = Modifier.fillMaxWidth()) }
                 }
                 TextButton(
-                    onClick = { choosingSession = !choosingSession; choosingAgent = false }, enabled = picks.sessions.size > 1,
+                    onClick = { choosingSession = !choosingSession; choosingAgent = false }, enabled = secretSessionMenuEnabled(picks),
                     modifier = Modifier.semantics { contentDescription = "Session" },
                 ) {
-                    Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (picks.sessions.size > 1) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
+                    Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (secretSessionMenuEnabled(picks)) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
                 }
                 if (choosingSession) picks.sessions.filter { it.key != target?.key }.forEach { t ->
                     TextButton(onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
@@ -227,6 +227,14 @@ fun SendSecretDialog(
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
     )
 }
+
+/**
+ * 2.2.13 (codex rereview BLOCK 3): the Session menu opens when there is more than one session, and also when the pinned
+ * destination was lost and even one session remains under the agent: that one is offered for the user to pick explicitly
+ * (never selected for them), so the choice can be made again without dismissing the secret entry.
+ */
+internal fun secretSessionMenuEnabled(picks: SecretPicks): Boolean =
+    picks.sessions.size > 1 || (picks.lost && picks.sessions.isNotEmpty())
 
 /** 2.2.13: shown when no agent session is open anywhere, so there is nowhere to send the path. */
 const val NO_SECRET_DESTINATION_TEXT = "No agent session is open to send the path to."
