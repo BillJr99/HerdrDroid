@@ -207,6 +207,25 @@ class PlaceholderPhrase2213Test {
         assertEquals("fix", paneDraftOf(popup, "claude")?.text)
     }
 
+    @Test fun `a faint first row with menu-shaped continuations is a multiline draft never an empty box`() {
+        val rule = "$e[0m${"─".repeat(40)}\n"
+        // codex REREVIEW2213OS e0a49a62 BLOCK 1: two consecutive paths or mentions, and a mention followed by two spaces and prose.
+        for (rows in listOf(
+            listOf("@README.md", "/tmp/project"),
+            listOf("/tmp/project", "/tmp/other"),
+            listOf("@README.md  notes from today"),
+            listOf("/tmp/project  notes from today"),
+        )) {
+            val box = "$rule$e[0m❯\u00A0$e[0m${faint}first line$e[0m\n" +
+                rows.joinToString("") { "  $e[0m${faint}$it$e[0m\n" } + rule
+            assertNotNull(rows.toString(), paneDraftOf(box, "claude"))
+            assertEquals(rows.toString(), false, paneBoxEmpty(box, "claude"))
+            assertEquals(rows.toString(), true, inputLineOf(box, "claude", menuWrite = true)?.isNotEmpty())
+        }
+        // One row and nothing else is still the empty suggestion.
+        assertEquals("", inputLineOf("$rule$e[0m❯\u00A0$e[0m${faint}fix the build$e[0m\n$rule", "claude", menuWrite = true))
+    }
+
     @Test fun `ordinary foreground colour is no placeholder evidence for a known phrase`() {
         for (agent in listOf("kiro", "hermes", "codex")) {
             val phrase = when (agent) { "kiro" -> "ask a question or describe a task \u21B5"; "hermes" -> "Research this topic and write me a brief"; else -> "Ask Codex to do anything" }
