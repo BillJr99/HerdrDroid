@@ -121,7 +121,7 @@ class AgyCreateFile2213Test {
         val chip = Regex("esc to cancel\\s{2,}\\S.*")
         for (dialog in listOf(create, access)) {
             for (suffix in listOf("annotation: copied from an old log", "Orchestrator", "Orchestrator · Gemini 4 Neon",
-                "Orchestrator · Gemini 4 Neon · high · extra", "Gemini 4 Neon · high")) {
+                "Orchestrator · Gemini 4 Neon · high · extra", "a · b · c · d")) {
                 assertTerminalFileReview(dialog.replace(chip, "esc to cancel   $suffix"))
             }
         }

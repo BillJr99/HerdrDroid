@@ -144,8 +144,8 @@ internal fun agyClippedShellCommand(screen: String): String? {
 private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
 /** The create dialog names the new file bare, then a "+N" (or "+N -M") change count. */
 private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
-/** The native footer's own status chip, and nothing else after it: "esc to cancel", two or more spaces, "mode · model · effort, e.g. Orchestrator · Gemini 4 Neon · high". */
-private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}[A-Za-z]+ · [^·]+ · [A-Za-z]+""", RegexOption.IGNORE_CASE)
+/** The native footer's own status chip, and nothing else after it: "esc to cancel", two or more spaces, "[mode · ]model · effort", e.g. "Orchestrator · Gemini 4 Neon · high" or the older "Gemini 3.8 Flash · low". */
+private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}(?:[A-Za-z]+ · )?[^·]+ · [A-Za-z]+""", RegexOption.IGNORE_CASE)
 private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
 private fun fileChoice(row: String) = row.trim().removePrefix("> ").removePrefix("❯ ")
