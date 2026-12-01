@@ -4582,7 +4582,7 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.herdr.SecretTarget(
                 cur.id, "hermes:" + s.id, cur.label,
                 com.billmongan.herdrdroid.herdr.hermesSessionLine(s.title, s.preview, hermesSessionSourceLabel(s.source), s.lastActive, now),
-                null, conn, hermesId = s.id,
+                null, conn, hermesId = s.id, hermesGateway = chat.gatewayConnection,
             )
         }
     }
@@ -4606,6 +4606,16 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** The open server's Hermes chat when [t] (a Hermes conversation) is still listed on the gateway connection it was chosen from. */
+    private fun hermesStillTheChoice(t: com.billmongan.herdrdroid.herdr.SecretTarget): HermesChat? {
+        val chat = existingHermesChat() ?: return null
+        val id = t.hermesId ?: return null
+        return chat.takeIf {
+            t.serverId == current?.id && it.phase != com.billmongan.herdrdroid.hermes.HermesPhase.OFFLINE &&
+                t.hermesGateway != null && it.gatewayConnection === t.hermesGateway && it.sessions.any { s -> s.id == id }
+        }
+    }
+
     internal val secretSender = com.billmongan.herdrdroid.herdr.SecretSender(object : com.billmongan.herdrdroid.herdr.SecretSender.Port {
         override fun present(t: com.billmongan.herdrdroid.herdr.SecretTarget) = secretPanes(t.serverId)?.any { t.matches(it) } == true
         override fun bind(serverId: String): com.billmongan.herdrdroid.herdr.SecretSender.Bound? {
@@ -4624,15 +4634,12 @@ class AppViewModel internal constructor(
         override fun insertLive(t: com.billmongan.herdrdroid.herdr.SecretTarget, path: String) {
             secretInsert = SecretInsert(t.serverId, t.paneId, path, System.nanoTime(), t.connection, t.pane)
         }
-        override fun hermesPresent(t: com.billmongan.herdrdroid.herdr.SecretTarget) =
-            t.serverId == current?.id && existingHermesChat()?.let { c ->
-                c.phase != com.billmongan.herdrdroid.hermes.HermesPhase.OFFLINE && c.sessions.any { it.id == t.hermesId }
-            } == true
+        override fun hermesPresent(t: com.billmongan.herdrdroid.herdr.SecretTarget) = hermesStillTheChoice(t) != null
         override suspend fun sendHermes(t: com.billmongan.herdrdroid.herdr.SecretTarget, text: String): com.billmongan.herdrdroid.herdr.HermesSent {
-            val chat = existingHermesChat() ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "Hermes is not connected")
-            val session = chat.sessions.firstOrNull { it.id == t.hermesId }
-                ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "that conversation is no longer listed")
-            val r = chat.deliverTo(session, text)
+            // 2.2.13: bound to the conversation id and gateway captured with the choice; the delivery has its own
+            // attachment and leaves the app's open Hermes chat exactly as it was.
+            val chat = hermesStillTheChoice(t) ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "that conversation is no longer the one you chose")
+            val r = chat.deliverTo(t.hermesId!!, t.hermesGateway ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "Hermes is not connected"), text)
             return com.billmongan.herdrdroid.herdr.HermesSent(r.delivered, r.why ?: r.state.name.lowercase())
         }
         override fun appendDraft(t: com.billmongan.herdrdroid.herdr.SecretTarget, path: String) {
