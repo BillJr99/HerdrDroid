@@ -235,6 +235,7 @@ class BackgroundReconnectTests(Harness):
         self.attempts = 0
         self.waits = []
         self.later = []
+        self.tweak = kw.pop("tweak", None)
         self.conn = kw.pop("conn", None) or FakeConn()
         self.lines = []
         self.asks = list(kw.pop("asks", ()))
@@ -254,6 +255,8 @@ class BackgroundReconnectTests(Harness):
             raise GatewayError("connection_lost", "refused")
         conn = FakeConn()
         self.later.append(conn)
+        if self.tweak is not None:
+            self.tweak(conn)
         return conn
 
     def _fake_wait(self, seconds):
@@ -322,6 +325,9 @@ class BackgroundReconnectTests(Harness):
 
     def test_nothing_is_sent_on_background_reconnect(self):
         app = self.attached()
+        self.conn.responses["prompt.submit"] = GatewayError("timeout", "prompt.submit timed out")
+        self.assertEqual(app.reply("are you there?"), "pending")  # kept as unconfirmed
+        self.assertEqual(len(app.unsent), 1)
         app.pending_unmarks = {"tok": SID}  # an unmark that could not be delivered earlier
         self.conn.alive = False
         app.on_close("socket closed")
@@ -330,6 +336,62 @@ class BackgroundReconnectTests(Harness):
             self.assertNotIn(m, (ht.BRIDGE_MARK, ht.BRIDGE_UNMARK, "approval.respond",
                                  "clarify.respond", "prompt.submit"))
         self.assertEqual(app.pending_unmarks, {"tok": SID})  # still queued for a later ensure()
+        self.assertEqual(len(app.unsent), 1)  # never resent from the background
+
+    def test_background_reconnect_does_not_resend_unconfirmed_reply(self):
+        app = self.attached()
+        self.conn.responses["prompt.submit"] = GatewayError("timeout", "prompt.submit timed out")
+        self.assertEqual(app.reply("deploy it now"), "pending")
+        n = len(self.lines)
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.reconnect_thread.join(5)
+        self.assertNotIn("prompt.submit", app.conn.methods())  # nothing was resubmitted
+        self.assertEqual([text for _sub, (_sid, text) in app.unsent.items()], ["deploy it now"])
+        self.assertTrue(any(line.startswith("  not sent, resend by hand: deploy it now")
+                            for line in self.lines[n:]), self.lines[n:])
+
+    def test_second_drop_during_recovery_retries(self):
+        def tweak(conn):
+            if len(self.later) == 1:  # the first replacement drops during the resume request
+                def resume(params):
+                    conn.alive = False
+                    raise GatewayError("connection_lost", "dropped during resume")
+                conn.responses["session.resume"] = resume
+        app = self.attached(tweak=tweak)
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.reconnect_thread.join(10)
+        self.assertFalse(app.reconnect_thread.is_alive())
+        self.assertFalse(app.reconnecting)
+        self.assertEqual(len(self.later), 2)  # a second replacement was made
+        self.assertIs(app.conn, self.later[1])
+        self.assertTrue(app.conn.alive)
+        self.assertTrue(self.waits)  # a backoff wait sat between the two attempts
+        self.assertIn(("session.resume", {"session_id": SID, "omit_messages": True}), self.later[1].calls)
+        self.assertIn("reconnected to Hermes's gateway", self.lines)
+
+    def test_queued_unmark_flushed_after_background_reconnect(self):
+        app = self.attached()
+        app.pending_unmarks = {"tok": SID}
+        self.conn.alive = False
+        app.on_close("socket closed")
+        app.reconnect_thread.join(5)
+        self.assertEqual(app.pending_unmarks, {"tok": SID})
+        self.assertNotIn(ht.BRIDGE_UNMARK, app.conn.methods())
+        app.ensure()  # an eligible foreground action flushes what the reconnect kept
+        self.assertIn(ht.BRIDGE_UNMARK, app.conn.methods())
+        self.assertEqual(app.pending_unmarks, {})
+
+    def test_late_connect_does_not_publish_after_shutdown(self):
+        app = self.attached()
+        old = app.conn
+        app.closing = True
+        with self.assertRaises(GatewayError) as cm:
+            app.connect()
+        self.assertEqual(cm.exception.reason, "connection_lost")
+        self.assertIs(app.conn, old)  # the late socket was never published
+        self.assertFalse(self.later[-1].alive)  # and it was closed, not leaked
 
     def test_shutdown_stops_the_background_retry(self):
         app = self.make(failures=100)
@@ -838,6 +900,43 @@ class CodexReReviewTests(Harness):
         self.assertIn("from before a reconnect", self.text())
         self.assertNotIn("approval.respond", self.conn.methods())
         self.assertEqual(app.approve(2, "once"), "resolved")
+
+    def test_deliberate_close_is_not_reported_as_a_lost_connection(self):
+        class LiveWS:
+            def __init__(self):
+                self.closed = threading.Event()
+
+            def recv(self):
+                self.closed.wait(5)
+                raise wsclient.ConnectionClosed("gone")
+
+            def send(self, _t):
+                pass
+
+            def close(self):
+                self.closed.set()
+        why = []
+        conn = ht.Connection(LiveWS(), lambda p: None, why.append)
+        conn.close()  # our own close: never reported, so no background retry is started
+        for _ in range(100):
+            if not conn.alive:
+                break
+            threading.Event().wait(0.01)
+        self.assertFalse(conn.alive)
+        self.assertEqual(why, [])
+        # A real drop still is reported, so the suppression is only for a close we asked for.
+        lost = []
+
+        def die():
+            raise wsclient.ConnectionClosed("gone")
+        dead = type("DeadWS", (), {"recv": staticmethod(die), "send": lambda s, t: None,
+                                   "close": lambda s: None})()
+        conn2 = ht.Connection(dead, lambda p: None, lost.append)
+        for _ in range(100):
+            if lost:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual(len(lost), 1)
 
     def test_changed_body_same_id_and_generation_retires_the_number(self):
         app = self.attached()

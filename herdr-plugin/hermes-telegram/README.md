@@ -101,8 +101,10 @@ prompt of that kind.
   `messages`.
 - **Connection.** Only a loopback `ws://` address is accepted, because the ticket travels in a
   header. CR, LF and NUL are refused in the address and in every header value. A replaced
-  connection closes the old one. An unmark that could not be delivered is retried on the next
-  connection, and the plugin expires marks after 15 seconds anyway.
+  connection closes the old one, and a close the pane itself asked for starts no background retry.
+  An unmark that could not be delivered is retried on the next connection or the next foreground
+  action (a background reconnect never sends one), and the plugin expires marks after 15 seconds
+  anyway.
 - **Receipts.** "Sent" is shown only after `prompt.submit` returns a valid admission and
   `prompt.receipt` returns that same admission. A valid admission has an id, a known status and,
   when the receipt names one, this exact session. Anything less keeps the reply as unconfirmed.
@@ -115,13 +117,20 @@ prompt of that kind.
   0600). Each line holds the time, kind, choice and result only: no command, no answer text, no ids.
 - **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
   transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
-  lost is resent with the same `submission_id`.
+  lost is resent with the same `submission_id` when a command's reconnect (or `/reconnect`) does the
+  resubscribe. Only the creator of a socket announces it and resubscribes, so a foreground command
+  and a background retry can never both attach.
 - **Background reconnect.** When the gateway closes the socket the pane says so once and retries in
   the background with bounded backoff (2, 5, 10, 30, then every 60 seconds), printing one line when
-  it is back, so the prompt keeps working without typing a command first. A reconnect sends nothing
-  on its own: no message, approval, answer, mark or unmark, and an approve or answer that was
-  waiting on the dropped socket refuses (see the rule above) instead of reconnecting and replaying.
-  An unmark that could not be delivered stays queued for the next command that reconnects.
+  it is back, so the prompt keeps working without typing a command first. A background reconnect
+  sends nothing on its own: no message, approval, answer, mark or unmark, and an approve or answer
+  that was waiting on the dropped socket refuses (see the rule above) instead of reconnecting and
+  replaying. A reply whose receipt was lost is kept, never resubmitted, and shown as
+  `not sent, resend by hand: ...` so you can send it again yourself. If the replacement drops
+  during its resume request, the worker waits its backoff and tries again instead of leaving the
+  pane offline. An unmark that could not be delivered stays queued for the next foreground action,
+  which delivers it. Shutdown owns the worker: the thread is created and started under the lock,
+  and a connect that was in flight when shutdown began is closed instead of published.
 - **Messages typed in Telegram.** The event stream carries no user text for a turn someone else
   started, so on `message.start` of such a turn the pane reads the newest user row with
   `session.transcript` and shows it. The result is used only if it names exactly that session and

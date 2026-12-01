@@ -168,6 +168,7 @@ class Connection:
         self._ids = iter(range(1, 1 << 62))
         self._waiting: dict = {}
         self._lock = threading.Lock()
+        self._deliberate_close = False  # set by close(): this drop is ours, not a lost connection
         self.alive = True
         self.ready = threading.Event()
         threading.Thread(target=self._reader, name="gateway-reader", daemon=True).start()
@@ -216,9 +217,11 @@ class Connection:
             with self._lock:
                 self.alive = False
                 waiting, self._waiting = self._waiting, {}
+                deliberate = self._deliberate_close
             for waiter in waiting.values():
                 waiter.put({"error": {"code": -1, "message": "connection_lost", "data": {"reason": "connection_lost"}}})
-            self.on_close(why)
+            if not deliberate:  # a close we asked for is not a lost connection to retry
+                self.on_close(why)
 
     def _send(self, obj):
         self.ws.send(json.dumps(obj, separators=(",", ":")))
@@ -248,6 +251,7 @@ class Connection:
 
     def close(self):
         with self._lock:
+            self._deliberate_close = True
             self.alive = False
         self.ws.close()
 
@@ -413,15 +417,19 @@ class App:
     def connect(self, flush_unmarks=True):
         old = self.conn
         if old is not None and getattr(old, "alive", False):
-            self.closing = True
-            try:
-                old.close()  # never leak a still-open socket when replacing it
-            finally:
-                self.closing = False
+            old.close()  # never leak a still-open socket when replacing it
         conn = self._connect(self.on_event, self.on_close)
         with self.lock:
-            self.conn = conn
-            self.bridge = None
+            if self.closing:
+                shutting = True
+            else:
+                shutting = False
+                self.conn = conn
+                self.bridge = None
+        if shutting:
+            # Shutdown began while this connect was in flight: never publish it.
+            conn.close()
+            raise GatewayError("connection_lost", "the pane is shutting down")
         self.bridge = self._bridge_status(conn)
         if flush_unmarks:
             self._flush_unmarks(conn)
@@ -430,28 +438,38 @@ class App:
     def ensure(self):
         """The live connection, reconnecting (and reattaching) when it dropped. Never used on the
         approve or answer path: a replaced socket there refuses instead."""
-        if self.conn is not None and self.conn.alive:
-            return self.conn
+        conn = self.conn
+        if conn is not None and conn.alive:
+            # A healthy foreground socket is an eligible action: deliver queued unmarks here.
+            if self.pending_unmarks:
+                self._flush_unmarks(conn)
+            return conn
         self.reconnect()
-        return self.conn
+        conn = self.conn
+        if conn is not None and conn.alive and self.pending_unmarks:
+            self._flush_unmarks(conn)
+        return conn
 
     def _connect_guarded(self, flush_unmarks=True):
         """One connect attempt, with the connect lock held. Never replaces a socket that came up in
-        the meantime, so a background retry and an ``ensure()`` cannot race each other into two."""
+        the meantime, so a background retry and an ``ensure()`` cannot race each other into two.
+        Returns ``(conn, created)``: ``created`` is False for a socket someone else already made
+        live, so only its creator may announce it and reattach to it."""
         with self._reconnect_lock:
             conn = self.conn
             if conn is not None and getattr(conn, "alive", False):
-                return conn
+                return conn, False
             self.connect(flush_unmarks=flush_unmarks)
-            return self.conn
+            return self.conn, True
 
     def reconnect(self, attempts=5):
         """Synchronous reconnect with a few quick retries; used at startup and by the commands
         that call ``ensure()``. Never used on the approve or answer path."""
         delay = 1.0
+        made = False
         for attempt in range(attempts):
             try:
-                self._connect_guarded()
+                _, made = self._connect_guarded()
                 break
             except (GatewayError, OSError, subprocess.SubprocessError) as exc:
                 self.out(f"! reconnect failed ({clean(str(exc))[:160]})")
@@ -459,9 +477,13 @@ class App:
                     raise GatewayError("connection_lost", "Hermes's gateway is unreachable; try /reconnect")
                 self.sleep(delay)
                 delay = min(delay * 2, 30)
-        self.out("connected" + ("" if self.bridge else " (read and reply only: herdr-bridge plugin not found)"))
-        if self.session_id:
-            self._reattach()
+        if made:
+            # A socket a background worker made live is that worker's to announce and resubscribe.
+            self.out("connected" + ("" if self.bridge else " (read and reply only: herdr-bridge plugin not found)"))
+            if self.session_id:
+                self._reattach()
+        if self.conn is not None and self.conn.alive and self.pending_unmarks:
+            self._flush_unmarks(self.conn)
 
     def start_background_reconnect(self):
         """Retry a dropped connection in the background so the pane comes back without a command.
@@ -473,33 +495,49 @@ class App:
                 return
             self.reconnecting = True
             self._reconnect_stop.clear()
-        thread = threading.Thread(target=self._background_reconnect, name="hermes-telegram-reconnect",
-                                  daemon=True)
-        self.reconnect_thread = thread
-        thread.start()
+            # Created and started under the lock, so shutdown never joins an unstarted thread and
+            # two drops can never leave two workers.
+            thread = threading.Thread(target=self._background_reconnect, name="hermes-telegram-reconnect",
+                                      daemon=True)
+            self.reconnect_thread = thread
+            thread.start()
 
     def _background_reconnect(self):
         failures = 0
         try:
             while not self._reconnect_stop.is_set() and not self.closing:
+                wait = self.reconnect_backoff[min(failures, len(self.reconnect_backoff) - 1)]
                 conn = self.conn
                 if conn is not None and getattr(conn, "alive", False):
                     return  # a command's ensure() got there first
                 try:
-                    self._connect_guarded(flush_unmarks=False)
+                    conn, made = self._connect_guarded(flush_unmarks=False)
                 except Exception:  # any failed attempt goes back into the same bounded backoff
-                    wait = self.reconnect_backoff[min(failures, len(self.reconnect_backoff) - 1)]
                     failures += 1
                     self.reconnect_wait(wait)
                     continue
                 if self._reconnect_stop.is_set() or self.closing:
                     return
+                if not made:
+                    if conn is not None and getattr(conn, "alive", False):
+                        return  # a foreground reconnect published it and owns the resubscribe
+                    failures += 1
+                    self.reconnect_wait(wait)
+                    continue
                 self.out("reconnected to Hermes's gateway")
                 if self.session_id:
-                    self._reattach()
+                    # Never resend from the background: kept replies are shown for a hand resend.
+                    self._reattach(retry_unsent=False)
+                live = self.conn
+                if live is None or not live.alive:
+                    # The replacement dropped during the resume request: keep trying, with backoff.
+                    failures += 1
+                    self.reconnect_wait(wait)
+                    continue
                 return
         finally:
-            self.reconnecting = False
+            with self.lock:
+                self.reconnecting = False
 
     def stop_background_reconnect(self, timeout=5):
         self._reconnect_stop.set()
@@ -678,7 +716,7 @@ class App:
             self.needs_resync = False
             self._new_epoch()
 
-    def _reattach(self, conn=None, holder=None):
+    def _reattach(self, conn=None, holder=None, retry_unsent=True):
         """Resubscribe after a reconnect (or to resync): ``session.resume`` without the transcript,
         checked for the exact session; missed transcript events are shown from
         ``session.events.since``; prompt state comes only from the snapshot."""
@@ -739,8 +777,21 @@ class App:
             return False
         if self.prompts:
             self.show_pending()
-        self._retry_unsent()
+        if retry_unsent:
+            self._retry_unsent()
+        else:
+            self._note_unsent_kept(sid)
         return True
+
+    def _note_unsent_kept(self, sid):
+        """A background reconnect never resends: show each kept reply so Bill can send it by hand."""
+        kept = [(submission, text) for submission, (s, text) in list(self.unsent.items()) if s == sid]
+        if not kept:
+            return
+        self.out(f"! {len(kept)} reply(ies) to that chat were not resent (a reconnect never resends); "
+                 "check the chat before sending again")
+        for _submission, text in kept:
+            self.out(f"  not sent, resend by hand: {clean(text)[:200]}")
 
     def _replay_and_finish(self, since, old_epoch, old_seq, watermark, sid):
         """Lock held: show what the old cursor missed, then drain the buffered live events."""
@@ -1408,9 +1459,7 @@ class App:
             self.answer(idx, "", skip=True)
         elif cmd == "/reconnect":
             if self.conn is not None:
-                self.closing = True
-                self.conn.close()
-                self.closing = False
+                self.conn.close()  # a deliberate close: no background retry is started for it
             self.reconnect()
         elif cmd in ("/quit", "/exit"):
             return False
@@ -1419,12 +1468,14 @@ class App:
         return True
 
     def shutdown(self):
-        self.closing = True
+        with self.lock:
+            self.closing = True
         self.stop_background_reconnect()
         if self.session_id:
             self.back()
-        if self.conn is not None:
-            self.conn.close()
+        conn = self.conn
+        if conn is not None:
+            conn.close()
 
 
 def _state_dir():
