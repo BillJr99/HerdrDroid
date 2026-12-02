@@ -248,6 +248,43 @@ class SuccessiveCardAnswerTest {
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "grok"))
     }
 
+    /** 2.2.13 (Codex): the ordinary Approve and Deny buttons get the answered-at-the-computer refusal too. */
+    @Test fun ompApproveAnsweredAtTheComputerBetweenTheReadAndTheSendSendsNothingAndRemovesTheCard() =
+        fixture("omp", res("/screens/omp/live-2026-11-30-approval/commit-approval.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        assertTrue(card.ompApproval)
+        val after = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
+        beforeCheck = { frame = after }
+        answer(card, index = 0)
+        assertTrue(sent.isEmpty())
+        assertEquals(1, cardChecksRefused)
+        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
+    }
+
+    @Test fun ompDenyAnsweredAtTheComputerBeforeTheTapIsRefused() =
+        fixture("omp", res("/screens/omp/live-2026-11-30-approval/commit-approval.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
+        answer(card, index = 1)
+        assertTrue(sent.isEmpty())
+        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
+    }
+
+    @Test fun ompApproveAnsweredAtTheComputerBeforeTheTapIsRefusedAndRemovesTheCard() =
+        fixture("omp", res("/screens/omp/live-2026-11-30-approval/commit-approval.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
+        answer(card, index = 0)
+        assertTrue(sent.isEmpty())
+        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
+    }
+
     /** 2.2.8: approve-everything is never one tap, and a clipped command is expanded before it can be answered. */
     @Test fun grokAlwaysApproveIsRefusedAndAClippedCommandExpandsFirst() = fixture("grok", grokScreen("approval-clipped.ansi")) {
         readSelectedPane()
