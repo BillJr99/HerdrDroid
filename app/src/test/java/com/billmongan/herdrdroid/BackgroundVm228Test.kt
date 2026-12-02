@@ -563,33 +563,51 @@ class BackgroundVm228Test {
         assertEquals(listOf("ctrl+b"), keys)
     }
 
-    // -- 2.2.13: Send now (interrupt) when Background finds nothing but Claude holds queued messages (Bill, 2026-12-01) --
+    // -- 2.2.13: Send now (interrupt) when Background finds nothing but Claude holds queued messages --
 
     private val queuedWriting get() = res("/screens/claude/captured-2.1.334-queued/queued-while-writing.ansi")
     private val queuedTaken get() = res("/screens/claude/captured-2.1.334-queued/after-ctrl-enter.ansi")
+    private val queuedRow = "queued: then summarize it in one line"
 
     @Test fun backgroundWithOnlyAQueueAsksAndSendsNoKey() = fixture("claude", queuedWriting) {
         vm.backgroundForeground("p1")
         drain()
         assertEquals(emptyList<String>(), keys)
-        assertEquals("p1", vm.claudeSendNowAsk)
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        assertTrue(vm.claudeSendNowAsk!!.queue, vm.claudeSendNowAsk!!.queue.contains(queuedRow))
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Send now (interrupt)"))
     }
 
-    // The confirmation is raised with askClaudeSendNow (the page's button) on a fresh screen read: after a first key the
-    // view model refreshes the work list over the fixture's real SSH, which takes the link down for a second key here.
+    /**
+     * The whole flow: Background raises the confirmation, Confirm sends one Ctrl+Enter. The first tap's follow-up
+     * refreshWork goes over the fixture's unconnected SSH and marks the link down; the link is put back as a real
+     * reconnect would, on the same connection.
+     */
+    @Test fun backgroundThenConfirmSendsOneCtrlEnter() = fixture("claude", queuedWriting) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = queuedTaken
+        vm.backgroundForeground("p1")
+        drain()
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+        assertEquals(null, vm.claudeSendNowAsk)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("no longer shows 1 of the queued messages"))
+    }
+
     @Test fun confirmedSendNowSendsOneCtrlEnterAndCancelSendsNone() {
         fixture("claude", queuedWriting) {
             vm.backgroundCheckMs = 10
             afterCtrlB = queuedTaken
             refreshWorkScreen()
             vm.askClaudeSendNow("p1")
-            assertEquals("p1", vm.claudeSendNowAsk)
+            assertEquals("p1", vm.claudeSendNowAsk?.paneId)
             vm.confirmClaudeSendNow("p1")
             drain(ms = 30, rounds = 120)
             assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
             assertEquals(null, vm.claudeSendNowAsk)
-            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("no longer shows 1 of the queued messages"))
         }
         fixture("claude", queuedWriting) {
             refreshWorkScreen()
@@ -601,10 +619,44 @@ class BackgroundVm228Test {
         }
     }
 
+    // Review round 2: the turn ended and a different queue formed while the dialog was open.
+    @Test fun aDifferentQueueBeforeConfirmGetsNoKey() = fixture("claude", queuedWriting) {
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        frame = frame.replace(queuedRow, "queued: something else entirely")
+        vm.confirmClaudeSendNow("p1")
+        drain()
+        assertEquals(0, checks)
+        assertEquals(emptyList<String>(), keys)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("changed since you were asked"))
+    }
+
+    @Test fun aReplacedOccupantBeforeConfirmGetsNoKey() = fixture("claude", queuedWriting) {
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        // Claude restarted in the same pane: same pane ID, a new terminal.
+        terminal = "t2"
+        status(Status.WORKING)
+        vm.confirmClaudeSendNow("p1")
+        drain()
+        assertEquals(0, checks)
+        assertEquals(emptyList<String>(), keys)
+    }
+
+    @Test fun anotherServerBeforeConfirmGetsNoKey() = fixture("claude", queuedWriting) {
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        replaceServer()
+        vm.confirmClaudeSendNow("p1")
+        drain()
+        assertEquals(0, checks)
+        assertEquals(emptyList<String>(), keys)
+    }
+
     @Test fun sendNowRefusedWhenTheQueueChangedBeforeTheComputersCheck() = fixture("claude", queuedWriting) {
         refreshWorkScreen()
         vm.askClaudeSendNow("p1")
-        atCheck = { frame = frame.replace("queued: then summarize it in one line", "queued: another") }
+        atCheck = { frame = frame.replace(queuedRow, "queued: another") }
         vm.confirmClaudeSendNow("p1")
         drain()
         assertEquals(vm.notice.orEmpty(), 1, checks)

@@ -333,8 +333,9 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
  */
 @Composable
 internal fun ClaudeSendNowDialog(vm: AppViewModel, paneId: String, agentName: String) {
-    if (vm.claudeSendNowAsk != paneId) return
-    val queued = (vm.claudeKeyOffer(paneId) as? com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly)?.queued?.size ?: 1
+    if (!vm.claudeSendNowAskedFor(paneId)) return
+    // The count the confirmation was raised for (its own queue), not a later read.
+    val queued = vm.claudeSendNowAsk?.queue?.split("\n\n")?.size ?: 1
     AlertDialog(
         onDismissRequest = { vm.cancelClaudeSendNow() },
         title = { Text("Send now (interrupt)?") },

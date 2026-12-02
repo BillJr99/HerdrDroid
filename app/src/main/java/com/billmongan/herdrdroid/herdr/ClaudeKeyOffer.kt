@@ -55,20 +55,31 @@ private val CLAUDE_QUEUED_ROW = Regex("""^⎿\s+Queued · ctrl\+enter to send no
 private val CLAUDE_INTERRUPT_FOOTER = Regex("""(^|·)\s*esc to interrupt(\s|·|$)""")
 
 /**
- * The messages Claude Code holds until its turn ends, each named by the nearest row above its "Queued" row (a wrapped
- * message: its last row). Kept in step with `queued()` in [BACKGROUND_CHECK].
+ * The messages Claude Code holds until its turn ends, each whole: its "❯ " prompt row and every wrapped row under it
+ * (indented two spaces) down to its "Queued" row, joined with newlines. Review round 2 (codex): a queue marker with no
+ * prompt row directly above its message (ordinary output, a blank gap, more than 12 rows) makes the screen ambiguous,
+ * so the whole screen gives no queue (null), never a partial one. Kept in step with `queued()` in [BACKGROUND_CHECK].
  */
-internal fun claudeQueuedMessages(screen: String): List<String> {
+internal fun claudeQueuedMessages(screen: String): List<String> = claudeQueuedOrNull(screen).orEmpty()
+
+private fun claudeQueuedOrNull(screen: String): List<String>? {
     val all = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
     val box = all.indexOfLast { it.trimStart().startsWith("❯") }
     val rows = if (box >= 0) all.take(box) else all
-    return rows.indices.filter { CLAUDE_QUEUED_ROW.matches(rows[it].trim()) }.mapNotNull { i ->
-        (i - 1 downTo maxOf(0, i - 3)).firstOrNull { rows[it].isNotBlank() }?.let { rows[it].trim() }
+    val out = mutableListOf<String>()
+    for (i in rows.indices) {
+        if (!CLAUDE_QUEUED_ROW.matches(rows[i].trim())) continue
+        // Walk up the message's own rows: indented continuation rows, then its "❯ " prompt row. Nothing else.
+        var j = i - 1
+        while (j >= 0 && j > i - 13 && rows[j].startsWith("  ") && rows[j].isNotBlank() && !rows[j].trimStart().startsWith("❯")) j--
+        if (j < 0 || j <= i - 13 || !rows[j].startsWith("❯ ")) return null
+        out += (j until i).joinToString("\n") { rows[it].trim() }
     }
+    return out
 }
 
-/** What the check on the computer compares for Send now (interrupt): every queued message, in order. */
-internal fun claudeQueuedIdentity(screen: String): String? = claudeQueuedMessages(screen).takeIf { it.isNotEmpty() }?.joinToString("\n")
+/** What the check on the computer compares for Send now (interrupt): every queued message, whole, in order. */
+internal fun claudeQueuedIdentity(screen: String): String? = claudeQueuedOrNull(screen)?.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
 
 /** Claude's footer, under its input box, says a turn is running ("esc to interrupt"). Kept in step with `turn()` in [BACKGROUND_CHECK]. */
 internal fun claudeTurnRunning(screen: String): Boolean {
