@@ -303,7 +303,7 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         title = { Text("New session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("cs357-tutorial") })
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") })
                 Box {
                     OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
                         trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })

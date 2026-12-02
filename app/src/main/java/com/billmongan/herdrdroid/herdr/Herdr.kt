@@ -2623,7 +2623,7 @@ private const val MAX_DRAFT_ROWS = 30
 private val DRAFT_BOX_RULE = Regex("""^([\s ]*)([╭╰├└┌]?[─━═]{20,}[╮╯┤┘┐]?)[\s ]*$""")
 /**
  * The rule above Claude Code's input box with the session's title in it (2.1.1, Claude Code
- * 2.1.329: "──── … ──── Laptop2 ─" after /rename or a named session). Only the rule that opens the
+ * 2.1.329: "──── … ──── Server1 ─" after /rename or a named session). Only the rule that opens the
  * box may carry a title; the rule that closes it is a plain [DRAFT_BOX_RULE].
  */
 private val DRAFT_TITLED_RULE = Regex("""^([\s\u00A0]*)([╭├┌]?[─━═]{20,} [^─━═\s][^─━═]{0,60}? [─━═]{1,4}[╮┤┐]?)[\s\u00A0]*$""")

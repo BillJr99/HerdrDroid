@@ -11,7 +11,7 @@ import org.junit.Test
  * draws no prompt glyph, and inside a session its empty box shows no "Ask anything…" placeholder:
  * only three bare "┃" rows above its "Build · <model>" row. [inputLineOf] read that as "no input
  * line" (null), so the cross-server notice, the voice send and the relay refused every time. The
- * captures are both OpenCode panes on laptop2, idle with an empty box (one with OpenCode's sidebar).
+ * captures are both OpenCode panes on server1, idle with an empty box (one with OpenCode's sidebar).
  */
 class OpenCodeSessionComposer215Test {
     private fun screen(name: String) =

@@ -1,4 +1,4 @@
-[0m[1m[38;5;2mbill@laptop2[0m:[0m[1m[38;5;4m~/scratch/hd228f-probe[0m$ /home/user/bin/tool-muse-start --trust-workspace --disable-sandbox --approval-mode on-request --a
+[0m[1m[38;5;2muser@server1[0m:[0m[1m[38;5;4m~/scratch/hd228f-probe[0m$ /home/user/bin/tool-muse-start --trust-workspace --disable-sandbox --approval-mode on-request --a
 pproval-judge on
 [tool-muse-start] using muse-wonder-full-1.0
 

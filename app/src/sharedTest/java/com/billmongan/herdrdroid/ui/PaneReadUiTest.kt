@@ -27,8 +27,8 @@ class PaneReadUiTest {
         var yes = 0
         var no = 0
         var later = 0
-        rule.setContent { PaneReadApprovalDialog("Claude on laptop2", frame, { yes++ }, { no++ }, { later++ }) }
-        rule.onNodeWithText("Asked by: Claude on laptop2").assertIsDisplayed()
+        rule.setContent { PaneReadApprovalDialog("Claude on server1", frame, { yes++ }, { no++ }, { later++ }) }
+        rule.onNodeWithText("Asked by: Claude on server1").assertIsDisplayed()
         rule.onNodeWithText("Read: codex on laptop").assertIsDisplayed()
         rule.onNodeWithText("Lines: the last 80 lines").assertIsDisplayed()
         rule.onNodeWithText("Reason: see why it stopped").assertIsDisplayed()
@@ -42,7 +42,7 @@ class PaneReadUiTest {
 
     @Test fun paneReadsListsCapturesOpensOneAndClears() {
         val c = PaneCapture("20261123-120000-K7P3QX.txt", "K7P3QX", "laptop", "codex", "w2:p3", "2026-11-23T12:00:00Z", 2,
-            "Claude on laptop2", "s1", "w1:p1", "", "a\nb")
+            "Claude on server1", "s1", "w1:p1", "", "a\nb")
         val opened = mutableListOf<PaneCapture>()
         var cleared = 0
         rule.setContent { PaneReadsList(listOf(c), { opened += it }, { cleared++ }, {}) }
