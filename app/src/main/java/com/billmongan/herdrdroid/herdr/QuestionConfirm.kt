@@ -608,12 +608,14 @@ internal fun claudeGutteredTabAsk(
     if (!recovered && parsedTabs.isEmpty() && body.firstOrNull()?.value?.startsWith("│ ") == true) {
         val gutterRows = body.takeWhile { it.value.startsWith("│") }
         if (gutterRows.any {
-                it.value.trim() == "│" || it.value.removePrefix("│ ").trimStart().startsWith("```") ||
+                // 2.2.13: a bare "│" row is a blank line inside the question (a paragraph break), not a
+                // reason to refuse the dialog: only a code fence or an indented block still is.
+                it.value.removePrefix("│ ").trimStart().startsWith("```") ||
                     it.value.startsWith("│     ")
             }) return null
     }
     val question = if (body.firstOrNull()?.value?.startsWith("│ ") == true) {
-        body.takeWhile { it.value.startsWith("│ ") }
+        body.takeWhile { it.value.startsWith("│ ") || it.value.trimEnd() == "│" }
     } else {
         body.takeWhile {
             !CLAUDE_TABBED_CHOICE.matches(it.value) && !CLAUDE_DIALOG_TOP_RULE.matches(it.value) &&
