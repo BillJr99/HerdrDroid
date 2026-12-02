@@ -39,6 +39,6 @@ internal fun AppViewModel.bindFixtureAlert(action: com.billmongan.herdrdroid.not
 
 
 /** The Claude-style reply mark and continuation indentation taken by provenance checks. */
-internal fun fixtureClaudeReplyFrame(code: String, text: String, to: String = "Hermes on laptop2"): String =
+internal fun fixtureClaudeReplyFrame(code: String, text: String, to: String = "Hermes on server1"): String =
     com.billmongan.herdrdroid.herdr.fixtureMessageFrame(code, text, to)
         .prependIndent("  ").replaceFirst("  ", "⏺ ")

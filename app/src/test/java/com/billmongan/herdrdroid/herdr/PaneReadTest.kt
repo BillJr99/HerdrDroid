@@ -56,7 +56,7 @@ class PaneReadTest {
         override fun enabled() = enabled
         override fun sourceCurrent(source: String) = current
         override fun servers() = listOf(
-            PaneReadServer("s1", listOf("laptop2"), "laptop2", own = true, connected = true, panes = emptyList()),
+            PaneReadServer("s1", listOf("server1"), "server1", own = true, connected = true, panes = emptyList()),
             PaneReadServer("s2", listOf("laptop"), "laptop", own = false, connected = connected, panes = panes),
         )
         override suspend fun livePane(server: PaneReadServer, pane: Pane) = live(pane)
@@ -82,7 +82,7 @@ class PaneReadTest {
 
     @After fun cancelScope() = scope.cancel()
 
-    private fun note(text: String = frame()) = reads.noteFrames("src", "s1", "w1:p1", "Claude on laptop2", text)
+    private fun note(text: String = frame()) = reads.noteFrames("src", "s1", "w1:p1", "Claude on server1", text)
     private fun only() = reads.cardsFor("s1", "w1:p1").single()
     private fun yes(card: PaneReadRequests.Card<String> = only()) = reads.approve(checkNotNull(reads.approvalOf(card)))
 
@@ -141,7 +141,7 @@ class PaneReadTest {
         assertFalse(reads.approve(approval))
         note()
         PaneReadRequests(port, ledger, store, scope) { now }.let {
-            it.noteFrames("src", "s1", "w1:p1", "Claude on laptop2", frame())
+            it.noteFrames("src", "s1", "w1:p1", "Claude on server1", frame())
             assertTrue(it.cards.isEmpty())
         }
         assertEquals(1, port.reads.size)
@@ -190,7 +190,7 @@ class PaneReadTest {
         assertEquals(1_790_000_000_000L + CrossServerCode.LIFETIME_MS, only().deadline)
         // Turned on after them: no card at all.
         val later = PaneReadRequests(port, ledger, store, scope) { now + CrossServerCode.LIFETIME_MS }
-        later.noteFrames("src", "s1", "w1:p1", "Claude on laptop2", frame())
+        later.noteFrames("src", "s1", "w1:p1", "Claude on server1", frame())
         assertTrue(later.cards.isEmpty())
     }
 
@@ -247,7 +247,7 @@ class PaneReadTest {
     @Test fun anAmbiguousPaneAndTheOwnServerAreRefusedForGood() {
         port.panes = listOf(codex, codex.copy(id = "w2:p9"))
         assertEquals(PaneReadRefusal.AMBIGUOUS_PANE, approveRefused().refusal)
-        note(frame(code = "AAAAAA", server = "laptop2"))
+        note(frame(code = "AAAAAA", server = "server1"))
         yes(reads.cardsFor("s1", "w1:p1").last())
         assertEquals(PaneReadRefusal.SAME_SERVER, reads.cardsFor("s1", "w1:p1").last().refusal)
         note(frame(code = "BBBBBB", pane = "w2:p9"))
@@ -307,12 +307,12 @@ class PaneReadTest {
         assertTrue(c.name, c.name.endsWith("-$code-w1_p1.txt"))
         assertEquals("line 2\nline 3", c.body)
         assertTrue(c.text.startsWith("HerdrDroid pane read $code\nserver: laptop\npane: codex (w2:p3)\ntime: "))
-        assertTrue(c.text.contains("\nlines: 2\nrequested by: Claude on laptop2\nrequester: s1 w1:p1\nreason: check it\n----\nline 2"))
+        assertTrue(c.text.contains("\nlines: 2\nrequested by: Claude on server1\nrequester: s1 w1:p1\nreason: check it\n----\nline 2"))
         assertEquals(listOf("w2:p3" to 2), port.reads)
     }
 
     private fun capture(i: Int, pane: String = "w1:p1") = PaneCapture(PaneReadStore.nameFor(now + i * 1000L, "AAAAAA", pane), "AAAAAA", "laptop",
-        "codex", "w2:p3", "t", 1, "Claude on laptop2", "s1", pane, "", "row $i")
+        "codex", "w2:p3", "t", 1, "Claude on server1", "s1", pane, "", "row $i")
 
     @Test fun theStoreNeverOverwritesKeepsTheLastTwentyAndClearsTheSharedCopies() {
         assertTrue(store.save(capture(0)))

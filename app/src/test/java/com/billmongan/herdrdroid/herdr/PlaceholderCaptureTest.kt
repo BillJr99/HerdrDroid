@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * 2.1.1 (Bill, 2026-11-20: "don't see the grey suggestion template text as active text"): every
- * agent pane on laptop2 read with its styles while its input box was empty. None of them is a draft,
+ * agent pane on server1 read with its styles while its input box was empty. None of them is a draft,
  * and none reads as typing; the same boxes with text typed in them are drafts.
  */
 class PlaceholderCaptureTest {

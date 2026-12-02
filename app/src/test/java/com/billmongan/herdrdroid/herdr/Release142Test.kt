@@ -156,7 +156,7 @@ class Release142Test {
         // A traceback the agent shows from your program is not its crash; with the shell back, it is.
         val tb = "Traceback (most recent call last):\n  File \"t.py\", line 1\nZeroDivisionError: division by zero"
         assertEquals(null, detectAgentError(tb + "\n› "))
-        assertTrue(detectAgentError(tb + "\nbill@devbox2:~/x$")!!.contains("the agent exited"))
+        assertTrue(detectAgentError(tb + "\nuser@devbox2:~/x$")!!.contains("the agent exited"))
         // A status word after a path is not part of it.
         val text = "  Would you like to make the following edits?\n  Destination: /tmp/foo\n  Done.\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n  Press enter to confirm or esc to cancel"
         assertEquals("/tmp/foo", detectPrompt(text, blocked = true, agent = "codex")!!.shownParts().blocks.first { it.kind == QKind.COMMAND }.text)
@@ -171,7 +171,7 @@ class Release142Test {
         assertTrue(detectAgentError("429 TOO MANY REQUESTS")!!.contains("model rate-limited"))
         assertEquals(null, detectAgentError("404 Not Found\nlog in again later"))
         // A boxed traceback is content, even with a shell prompt under it.
-        assertEquals(null, detectAgentError("│ Traceback (most recent call last): │\n│ unhandled exception │\nbill@host:~$"))
+        assertEquals(null, detectAgentError("│ Traceback (most recent call last): │\n│ unhandled exception │\nuser@host:~$"))
     }
     @Test fun fourthReviewRules() {
         fun dest(a: String, b: String) = detectPrompt("  Would you like to make the following edits?\n  Destination: $a\n  $b\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n  Press enter to confirm or esc to cancel",
