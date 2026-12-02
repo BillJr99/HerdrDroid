@@ -675,7 +675,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 server = vm.current?.name,
                 model = if (!live && identity.known) headerModelText else null,
                 modifier = Modifier.weight(1f).padding(start = 10.dp),
-                status = if (vm.link == Link.CONNECTED && identity.known) look(status, pane?.backgroundBusy == true).label else null,
+                status = if (vm.link == Link.CONNECTED && identity.known) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
                 statusInk = look(status).ink,
                 compact = keyboardUp,
                 quota = pane?.quotaReading?.takeIf { vm.link == Link.CONNECTED },

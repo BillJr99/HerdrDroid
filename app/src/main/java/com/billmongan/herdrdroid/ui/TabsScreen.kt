@@ -346,7 +346,7 @@ internal fun PaneCard(
                         modifier = Modifier.weight(1f),
                     )
                     warningCount?.let { PaneWarningBadge(it) }
-                    StatusPill(p.status, p.backgroundBusy)
+                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt)
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }
