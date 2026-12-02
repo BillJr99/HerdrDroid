@@ -9,6 +9,10 @@ data class ProcInfo(
     val ageSec: Long, val cpu: Double, val rssKb: Long,
     /** 2.2.8: for a shell Claude Code started, the command it runs (masked like [cmd]), else null. */
     val shell: String? = null,
+    /** Process group, 0 when unknown. Rows of one pipeline share it. */
+    val pgid: Int = 0,
+    /** Parent's group from the same process sample, 0 when unknown. */
+    val parentPgid: Int = 0,
 )
 
 /** A Claude subagent: its own log [file], a title, and whether it wrote in the last two minutes. */
@@ -22,11 +26,13 @@ data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>
     val agentOwnedOnly: Boolean = false,
     val reportedBackgroundShells: Int? = null,
     val subagentsVerified: Boolean = false,
+    val reportedSubagents: Int? = null,
 ) {
     val activeSubagents get() = subagents.count { it.active }
     val runningTasks get() = tasks.count { it.running }
     /** A process list alone cannot establish an empty subagent list. */
     fun subagentCount(agent: String?): Int? = when {
+        reportedSubagents != null -> maxOf(activeSubagents, reportedSubagents)
         subagentsVerified || subagents.isNotEmpty() -> activeSubagents
         agent.isNullOrBlank() -> 0
         else -> null
@@ -53,16 +59,32 @@ data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>
 
     /** The reports can overlap with process observations, so use the largest count. */
     fun shellCount(agent: String?): Int =
-        maxOf(activeProcs(agent).size, runningTasks, reportedBackgroundShells ?: 0)
+        maxOf(jobCount(activeProcs(agent)), runningTasks, reportedBackgroundShells ?: 0)
 
     /** What is still active: running subagents, running background tasks, and active processes. */
-    fun activeCount(agent: String?): Int = activeSubagents + shellCount(agent)
+    fun activeCount(agent: String?): Int = (subagentCount(agent) ?: activeSubagents) + shellCount(agent)
+}
+
+/**
+ * Count top-level jobs, using a distinct PGID even after its leader exits. Siblings inheriting their
+ * parent's group count separately. With no parent group, require a live leader as in older samples.
+ */
+fun jobCount(rows: List<ProcInfo>): Int {
+    val pids = rows.mapTo(HashSet()) { it.pid }
+    val jobs = HashSet<Int>()
+    for (row in rows) {
+        if (row.ppid in pids) continue
+        val dedicated = row.pgid > 0 && if (row.parentPgid > 0) row.pgid != row.parentPgid else row.pgid in pids
+        // PIDs are positive; negative keys identify jobs by group without colliding with a PID.
+        jobs.add(if (dedicated) -row.pgid else row.pid)
+    }
+    return jobs.size
 }
 
 /** Long-lived helpers an agent starts on demand. Kept in step with HELPER_RE in transcript.py. */
 val HELPER = Regex(
     "language[-_ ]?server|langserver|\\blsp\\b|pyright|pylsp|gopls|rust-analyzer|clangd|jdtls|tsserver|" +
-        "eslint_d|biome|\\bmcp\\b|mcp[-_]|[-_]mcp\\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|daemon",
+        "eslint_d|biome|\\bmcp\\b|mcp[-_]|[-_]mcp\\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|codex-code-mode-host|daemon",
     RegexOption.IGNORE_CASE,
 )
 
@@ -79,7 +101,8 @@ fun parseWork(json: String): WorkInfo {
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
             ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), it.optString("cmd"),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
-                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") })
+                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") },
+                it.optInt("pgid"), it.optInt("parent_pgid"))
         },
         subagents = o.list("subagents").map {
             SubagentInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
@@ -132,7 +155,7 @@ fun protectedPids(work: WorkInfo, agent: String?): Set<Int> {
 
 private fun agentProcess(procs: List<ProcInfo>, agent: String?): ProcInfo? {
     if (agent.isNullOrBlank()) return null
-    val a = agent.lowercase()
+    val a = ruleAgent(agent) ?: return null
     // A helper the agent left running (Codex's app server, say) is never taken for the agent itself.
     val ok = procs.filter { !HELPER.containsMatchIn(it.cmd) }
     // A whole word, as in transcript.py (1.3.0): "pi" is not pip or pigz; "kiro-cli" still matches kiro.
@@ -180,14 +203,34 @@ fun parseSearch(json: String): List<SearchHit> {
 internal fun visibleBackgroundShellCount(agent: String?, screen: String): Int? {
     if (!agent.equals("claude", true)) return null
     val rows = stripAnsi(screen).lines().map { it.trimEnd() }.filter { it.isNotBlank() }
-    if (rows.size < 4 || !rows.last().trimEnd().endsWith("· ↓ to manage")) return null
-    if (!workComposerRule.matches(rows[rows.lastIndex - 1].trim()) ||
-        !rows[rows.lastIndex - 2].trimStart().startsWith("❯") ||
-        !workComposerRule.matches(rows[rows.lastIndex - 3].trim())) return null
-    return claudeBackgroundShellCount(rows.last())?.takeIf { it > 0 }
+    val minIdx = maxOf(0, rows.size - 13)
+    val modeIdx = (rows.lastIndex downTo minIdx).firstOrNull { rows[it].trimEnd().endsWith("· ↓ to manage") } ?: return null
+    if (modeIdx < 3) return null
+    val tail = rows.subList(modeIdx + 1, rows.size)
+    if (tail.any { val t = it.trimStart(); !(t.startsWith("●") || t.startsWith("◯") || t.startsWith("⎿") || t.startsWith("·")) }) return null
+    if (!workComposerRule.matches(rows[modeIdx - 1].trim()) ||
+        !rows[modeIdx - 2].trimStart().startsWith("❯") ||
+        !workComposerRule.matches(rows[modeIdx - 3].trim())) return null
+    return claudeBackgroundShellCount(rows[modeIdx])?.takeIf { it > 0 }
 }
 
 private val workComposerRule = Regex("─{20,}")
+private val AGY_FOOTER_SUBAGENTS = Regex("""(?:^\?\s+for\s+shortcuts\b|esc\s+to\s+cancel\b|·\s+(?:minimal|low|medium|high|xhigh|max)\s+·).*·\s+(\d+)\s+subagent(?:\(s\)|s)?\s*$""", RegexOption.IGNORE_CASE)
+
+/** 2.2.13: Agy prints its running subagent count on the right side of its bottom footer ("... · 1 subagent(s)"). */
+internal fun visibleSubagentCount(agent: String?, screen: String): Int? {
+    if (ruleAgent(agent) !in setOf("agy", "antigravity")) return null
+    val rows = stripAnsi(screen).lines().map { it.trim() }.filter { it.isNotBlank() }.takeLast(3)
+    for (row in rows.asReversed()) {
+        val count = AGY_FOOTER_SUBAGENTS.find(row)?.groupValues?.get(1)?.toIntOrNull()
+        if (count != null) return count.takeIf { it > 0 }
+    }
+    return null
+}
+
+/** Agents whose live viewport footer reports background shells or subagents. */
+internal fun hasVisibleWorkFooter(agent: String?): Boolean =
+    ruleAgent(agent) in setOf("claude", "agy", "antigravity")
 
 /** Work belongs to the occupying terminal and session, as well as its pane ID. */
 internal fun Pane.sameWorkIdentity(other: Pane): Boolean = !isProbe && !other.isProbe && sameOccupant(this, other)
