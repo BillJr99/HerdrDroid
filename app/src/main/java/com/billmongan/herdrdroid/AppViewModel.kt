@@ -10532,6 +10532,15 @@ class AppViewModel internal constructor(
         return com.billmongan.herdrdroid.herdr.shellPlaces(p?.agent, workScreens[paneId], procs, movedToBackground[paneId]?.first.orEmpty())
     }
 
+    /**
+     * 2.2.13 (Bill, 2026-12-01): the foreground commands Claude's latest screen shows that no listed shell runs (the
+     * process read lags the screen, or its command was cut or masked differently), so the page lists them from the screen.
+     */
+    internal fun screenOnlyForeground(paneId: String): List<String> {
+        val p = pane(paneId)
+        return com.billmongan.herdrdroid.herdr.screenOnlyForegroundCommands(p?.agent, workScreens[paneId], work[paneId]?.activeProcs(p?.agent).orEmpty())
+    }
+
     /** The page's Background buttons in flight, by pane. */
     var backgroundingPanes by mutableStateOf<Set<String>>(emptySet())
         private set
