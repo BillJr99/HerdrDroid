@@ -1,0 +1,47 @@
+  ⎿  · rpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's
+     exact rules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists
+     locally in the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read?
+     (Local repo copy only (Recommended) / Also the rpi5 copies)
+
+❯ Read q09.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · rpi5 SD backup (card rpi5-duedate-retire). Exact command, run from server2 in ONE xrun session (it brings server's Mongan
+     Wi-Fi up for rpi5 and mounts X): BILL_OK_SUDO=1 tool-server 'bash ~/bin/xrun.sh "ssh -o BatchMode=yes pi@host.example.org   
+     \"sudo dd if=/dev/mmcblk0 bs=1M | gzip -\" > ~/scratch/rpi5-20261202.gz && gzip -t ~/scratch/rpi5-20261202.gz && ls -l
+     ~/scratch/rpi5-20261202.gz && cp ~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new &&
+     sha256sum ~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new"' The only sudo is 'sudo dd
+     if=/dev/mmcblk0 bs=1M' on rpi5 (read-only of the SD card; gzip runs as pi). The image lands on server's disk (~/scratch, 56 GB
+     free), is integrity-tested, then copied to X as rpi5.gz.new. Only if both checksums match do I replace the old rpi5.gz with it
+     (mv), then move the server copy into server's scratch stash with a PROVENANCE line. Note: imaging a running card can catch files
+     mid-write (same as your original command). OK to run? (Yes, run it (Recommended) / Change it / Not now)
+
+❯ Read q10.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Ferrite 0.9.9
+
+│ Ferrite 0.9.9 review (agy, card lodestone-ferrite-099): of 37 upstream changes, 28 are recommended to port and 9 to skip. Top ports
+│ are safety and bug fixes with 0 bytes of RAM: mute the DTMF/pager/SAME decoders before transmit key-up, blank the keypad backlight
+│ during TX (it couples about 70 Hz onto TX audio), fix the KISS 'sent' report that is still broken in Lodestone, refuse remote PTT
+│ on satellite screens, plus several crash and watch-mode fixes. Recommended skips: the large chip-owner rewrite (upstream says not
+│ ready until tested on hardware; conflicts with RAD950) and a POCSAG repeat cache that costs 104 bytes of RAM. How should we
+│ proceed?
+
+❯ 1. Port the 28 after CAT/RAD950 (Recommended)
+     agy ports them in the recommended order (safety fixes first) once CAT and RAD950 land, each batch reviewed by codex; skip the 9;
+     credit Ferrite per the attribution rules.
+  2. Safety fixes only now
+     Port just the 0-byte safety/bug fixes first (TX-49, backlight, KISS sent, satellite PTT, crash fixes); decide the rest later.
+  3. Hold
+     Keep the review on file; port nothing yet.
+  4. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

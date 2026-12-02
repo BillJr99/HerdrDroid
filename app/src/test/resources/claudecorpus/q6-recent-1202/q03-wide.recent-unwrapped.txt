@@ -1,0 +1,47 @@
+  ⎿  · omp now has its own 'llmproxy' provider, and a test omp session shows Opus 5.5 at 1M context through it. Retiring the old
+     providers hit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder
+     (whose config I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other
+     compat-* provider in omp. pi keeps its own copy, so pi is not affected. What should happen? (Uninstall it from omp (Recommended)
+     / Keep it, just unused)
+     · omp's 'llama.cpp' provider is built into omp itself and is added automatically, so it can't be removed by config (only
+     shadowed by defining a provider with the same name). Nothing points at it any more. What do you want? (Leave it, unused
+     (Recommended) / Shadow it with a dead entry)
+
+❯ Read q02.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · omp now has its own 'llmproxy' provider, and a test omp session shows Opus 5.5 at 1M context through it. Retiring the old
+     providers hit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder
+     (whose config I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other
+     compat-* provider in omp. pi keeps its own copy, so pi is not affected. What should happen? (Uninstall it from omp (Recommended)
+     / Keep it, just unused)
+     · omp's 'llama.cpp' provider is built into omp itself and is added automatically, so it can't be removed by config (only
+     shadowed by defining a provider with the same name). Nothing points at it any more. What do you want? (Leave it, unused
+     (Recommended) / Shadow it with a dead entry)
+
+❯ Read q03.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Backup copy  ☐ Guide copy  ☐ Leaky branch  ✔ Submit  →
+
+│ Inkbird backup copy (Hermes card ha-inkbird-notification-mirror). Confirm: copy
+│ /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to
+│ X:\Installs\System\RaspberryPi\rpi-backup\homeassistant\261201.tar. If 261201.tar already exists there I stop and report (no
+│ replace, no next letter without asking). Original stays in place until the X checksum matches. OK?
+
+❯ 1. Yes, copy it (Recommended)
+     Stream it to that exact path on X, read the checksum back on X, report to Hermes.
+  2. Different name/place
+     Tell me the name or folder you want instead.
+  3. Not now
+     Leave it local; Hermes is told it's on hold.
+  4. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

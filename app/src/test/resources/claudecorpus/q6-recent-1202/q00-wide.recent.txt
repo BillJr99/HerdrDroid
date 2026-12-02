@@ -1,0 +1,47 @@
+
+ ▐▛███▛█   Claude Code v2.1.334
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/scratch/qparse-probe/cwd
+
+
+❯ Read q00.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ ServerAB move
+
+│ ServerAB docs/rounds/ move: ServerAB Claude replied that it accepted the move but has NOT started it, because it is paused for quota
+│ until Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now despite the
+│ pause' exception had already reached its relay folder, but it didn't act on it. What do you want?
+
+❯ 1. Wait until Thursday (Recommended)
+     Let ServerAB do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths.
+  2. Re-send: do it now
+     Send a short, explicit relay repeating your exception so ServerAB does the move now despite the pause.
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
