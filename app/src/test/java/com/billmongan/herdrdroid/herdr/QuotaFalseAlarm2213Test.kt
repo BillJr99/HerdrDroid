@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-12-01: "Claude pane reported a quota error in a red card ... because you referred to being out of
- * credits"). The Claude pane was fine. Its screen held a tool result that printed another pane's cooldown record,
+ * 2.2.13: a red quota-error card on a Claude pane whose agent was fine. Its screen held a tool result that printed
+ * another pane's cooldown record,
  * sanitized here (pane and wording kept, the rest generic):
  *   "  ⎿  {'worker': {'since': 1700000000, 'reason': 'quota or rate-limit error: │ 402│Not started. When the work is done"
  * The detector read "⎿" (Claude Code's gutter for every tool result) as an error mark, and then matched the bare "402"
@@ -57,5 +57,18 @@ class QuotaFalseAlarm2213Test {
         assertTrue(detectAgentError(screen("  ⎿  API Error: 401 {\"type\":\"error\"} · Please run /login"))!!.contains("signed out or not allowed"))
         val notice = agentErrorNotice(screen("  ⎿  Claude usage limit reached. Your limit will reset at 7pm."), "claude", "Claude")
         assertEquals("Claude error", notice?.title)
+    }
+
+    // Round 2 (codex review): explicit protocol statuses still raise the card, even as a bare result row.
+    @Test fun protocolStatusRowsStillRaiseTheCard() {
+        for (row in listOf("  ⎿  HTTP 429", "  ⎿  HTTP/2 429", "  ⎿  HTTP/1.1 429 Too Many Requests", "HTTP/2 429", "  ⎿  status 429"))
+            assertTrue(row, detectAgentError(screen("● Calling the API", row))?.contains("model rate-limited") == true)
+        for (row in listOf("  ⎿  HTTP 402", "  ⎿  HTTP/2 402 Payment Required"))
+            assertTrue(row, detectAgentError(screen("● Calling the API", row))?.contains("out of credits") == true)
+    }
+
+    @Test fun aBareNumberOrAStatusInsideASentenceIsNot() {
+        for (row in listOf("  ⎿  429", "  ⎿  Upstream test expected status 429, got 200", "  ⎿  checked 402 HTTP routes"))
+            assertNull(row, detectAgentError(screen("● Running the tests", row)))
     }
 }
