@@ -1,6 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
-import com.billmongan.herdrdroid.transcript.Questions
+import com.billmongan.herdrdroid.transcript.QuestionLog
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import org.json.JSONArray
@@ -15,7 +15,7 @@ import java.io.File
  * AskUserQuestion inputs the claude pane sent that day (claudecorpus-inputs/q6-recent-1202.json, sanitized with
  * same-length replacements) were replayed byte for byte in a probe tab on Claude Code 2.1.334; the screens are
  * claudecorpus/q6-recent-1202/qNN-wide.* (133 x 47, cancelled with Esc). Every one must parse in both places the
- * app shows a Claude question: the chat view (the log's tool input, [Questions.fromTool]) and the live card
+ * app shows a Claude question: the chat view (the log's tool input, [QuestionLog.fromTool]) and the live card
  * ([detectPrompt] on the screen), with every question's text, header and options whole.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -30,7 +30,7 @@ class QuestionParseMore2213Test {
             val input = inputs.getJSONObject(i)
             val tool = ToolItem(key = "k$i", id = "ask-$i", name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
                 input = input.toString(), diff = null, patch = null, out = null, state = ToolState.RUNNING)
-            val q = Questions.fromTool(tool)
+            val q = QuestionLog.fromTool(tool)
             if (q == null) { bad += "q$i: no question item"; continue }
             val qs = input.getJSONArray("questions")
             if (q.parts.size != qs.length()) { bad += "q$i: ${q.parts.size} parts != ${qs.length()}"; continue }
