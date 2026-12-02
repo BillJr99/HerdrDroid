@@ -1,0 +1,10 @@
+{
+  "harness": "kiro",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (synthetic: documented device-flow text (kiro-cli login --use-device-flow refuses while signed in, so it was not probed)); parsed by LoginScreen2213Test, not by the question corpus"
+}

@@ -555,6 +555,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
+        // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
+        PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         val questionCoversDraft = prompt != null || status == Status.NEEDS_YOU
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."

@@ -1,0 +1,8 @@
+{
+  "flow": "PASTE_BACK",
+  "url": "https://claude.ai/oauth/authorize?q=PLACEHOLDER",
+  "deviceCode": null,
+  "loginCommand": "/login",
+  "cancelKey": "esc",
+  "source": "capture: claude-live/live-20261130-065700 (last 20 rows, link query replaced)"
+}

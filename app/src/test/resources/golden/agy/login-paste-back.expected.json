@@ -1,0 +1,10 @@
+{
+  "harness": "agy",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (synthetic: no capture or docs found for the agy sign-in screen; modelled on Google's installed-app flow); parsed by LoginScreen2213Test, not by the question corpus"
+}

@@ -1070,6 +1070,42 @@ class Herdr internal constructor(
         return false
     }
 
+    /** What a sign-in card asks of the pane. The code goes with Enter; the command is the harness's own; cancel is its key. */
+    internal enum class LoginAction { CODE, COMMAND, CANCEL }
+
+    /**
+     * 2.2.13: one sign-in step, sent to [pane] only while its screen still shows the same sign-in flow
+     * ([shown], read again here) and the occupant and screen are byte for byte what this read saw. The
+     * typed text is a credential when [action] is CODE: it is never logged or put in an error, and a
+     * failure says only that the pane could not be checked. True when it went; false when nothing was
+     * typed; [DeliveryUncertain] (fixed text) when it may have gone.
+     */
+    internal suspend fun submitLoginAction(
+        pane: Pane, action: LoginAction, text: String?, shown: LoginPrompt, connection: Any, allowed: () -> Boolean,
+    ): Boolean {
+        if (core || !allowed()) return false
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return false
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
+        val now = detectLogin(after.agent, stripAnsi(viewport)) ?: return false
+        if (!now.sameAs(shown)) return false
+        val typed = when (action) {
+            LoginAction.CODE -> text?.trim()?.takeIf { now.flow == LoginFlow.PASTE_BACK && loginCodeIsSendable(it) } ?: return false
+            LoginAction.COMMAND -> now.loginCommand?.takeIf { now.flow == LoginFlow.SIGNED_OUT || now.flow == LoginFlow.TOKEN_EXPIRED } ?: return false
+            LoginAction.CANCEL -> null
+        }
+        val cancelKey = if (action == LoginAction.CANCEL) now.cancelKey ?: return false else null
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val send = if (typed != null) cmd("pane", "run", pane.id, typed) else cmd("pane", "send-keys", pane.id, cancelKey!!)
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+            throw DeliveryUncertain("The sign-in step may have gone through.")
+        return false
+    }
+
     /** Called only from a user tap while the caller holds the pane's dispatch lane. */
     internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean): PaneWarningResult {
         if (core) return PaneWarningResult.Unavailable("Open in terminal to read.")

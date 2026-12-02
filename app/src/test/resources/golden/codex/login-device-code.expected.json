@@ -1,0 +1,10 @@
+{
+  "harness": "codex",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (probe: codex login --device-auth (standalone command; code replaced)); parsed by LoginScreen2213Test, not by the question corpus"
+}

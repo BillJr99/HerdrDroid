@@ -2451,6 +2451,47 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** How one sign-in step ended, for the card to show. It never carries the code. */
+    enum class LoginResult { SENT, NOT_SENT, MAYBE_SENT, BUSY }
+
+    /**
+     * 2.2.13 sign-in card: pastes the code and Enter, runs the harness's login command or presses its cancel key,
+     * in [paneId] only. [code] is a credential: it is passed on once, never kept here, logged or put in a message.
+     */
+    internal fun runLoginAction(
+        paneId: String, action: Herdr.LoginAction, shown: com.billmongan.herdrdroid.herdr.LoginPrompt,
+        code: String? = null, onResult: (LoginResult) -> Unit,
+    ) = runLoginAction(paneId, action, shown, code, onResult) { target, text, allowed ->
+        target.client.submitLoginAction(target.pane, action, text, shown, target.connection, allowed)
+    }
+
+    internal fun runLoginAction(
+        paneId: String, action: Herdr.LoginAction, shown: com.billmongan.herdrdroid.herdr.LoginPrompt,
+        code: String?, onResult: (LoginResult) -> Unit,
+        submit: suspend (CardTarget, String?, () -> Boolean) -> Boolean,
+    ) {
+        val target = cardTarget(paneId) ?: return onResult(LoginResult.NOT_SENT)
+        val key = target.server to paneId
+        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId) &&
+            !writeGate.isClosing(key)
+        if (!allowed()) return onResult(LoginResult.NOT_SENT)
+        val release = paneDispatch.tryAcquire(key) ?: return onResult(LoginResult.BUSY)
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                if (submit(target, code, ::allowed)) LoginResult.SENT else LoginResult.NOT_SENT
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: DeliveryUncertain) {
+                LoginResult.MAYBE_SENT
+            } catch (_: Exception) {
+                LoginResult.NOT_SENT
+            } finally {
+                release()
+            }
+            onResult(result)
+        }
+    }
+
     fun closePaneWarnings() {
         // A read already opening the panel may finish its guarded cleanup while this chat is still current.
         warningReview = null

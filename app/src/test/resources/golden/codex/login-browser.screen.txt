@@ -1,0 +1,6 @@
+  Finish signing in via your browser
+
+  https://auth.openai.com/oauth/authorize?q=PLACEHOLDER
+
+  If the link doesn't open automatically, press c to copy it
+  On a remote or headless machine? Press Esc and choose Sign in with Device Code to cancel

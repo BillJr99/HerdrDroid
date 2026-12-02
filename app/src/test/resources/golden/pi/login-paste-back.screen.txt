@@ -1,0 +1,13 @@
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Login to Anthropic
+ https://claude.ai/oauth/authorize?q=PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOL
+ DER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUER
+ Y_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_
+ Ctrl+click to open • ctrl+x to copy
+ Complete login in your browser, then copy the code Anthropic shows and paste it here.
+ Paste the code Anthropic shows after you sign in:
+>
+ (escape/ctrl+c to cancel)
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/tmp
+0.0%/128k (auto)                                                                             (provider) model

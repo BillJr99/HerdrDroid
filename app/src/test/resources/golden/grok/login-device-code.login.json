@@ -1,0 +1,8 @@
+{
+  "flow": "DEVICE_CODE",
+  "url": "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234",
+  "deviceCode": "ABCD-1234",
+  "loginCommand": null,
+  "cancelKey": "C-c",
+  "source": "probe: grok login --device-auth (standalone; the dash in the notice replaced)"
+}
