@@ -1,0 +1,13 @@
+File access
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Reason: policy: no objection; agy rules decide
+Read: /home/user/scratch/probe-other/readme-probe.txt
+
+Allow access to this file?
+> 1. Yes, allow access
+  2. Yes, and always allow non-workspace access
+  3. No, deny access
+
+  ↑/↓ Navigate
+esc to cancel                                                                                     Orchestrator · Gemini 4 Neon · high

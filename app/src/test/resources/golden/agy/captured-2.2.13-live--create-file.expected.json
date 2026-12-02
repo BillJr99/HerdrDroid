@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Allow creation of this file?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "agy",
+  "options": [
+    "Yes, allow creation",
+    "Yes, and always allow non-workspace access",
+    "No, deny creation",
+    "Cancel"
+  ],
+  "source": "live probe capture (Antigravity CLI 1.5.20 file create dialog, herdr reported idle)",
+  "multi": false
+}

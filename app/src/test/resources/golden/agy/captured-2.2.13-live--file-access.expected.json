@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Allow access to this file?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "agy",
+  "options": [
+    "Yes, allow access",
+    "Yes, and always allow non-workspace access",
+    "No, deny access",
+    "Cancel"
+  ],
+  "source": "live probe capture (Antigravity CLI 1.5.20 file access dialog, herdr reported idle)",
+  "multi": false
+}
