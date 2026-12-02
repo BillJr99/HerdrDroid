@@ -25,9 +25,18 @@ internal fun JSONObject.objects(key: String): List<JSONObject> =
 internal fun JSONObject.strings(key: String): List<String> =
     optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
 
-internal val boardStatuses = listOf("backlog", "todo", "doing", "review", "waiting", "waiting-on-bill", "blocked", "done")
+internal val boardStatuses = listOf("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
+
+/** The status a 2.2.12 app and a pre-1.1.0 plugin called "waiting-on-user". */
+internal const val LEGACY_WAITING_STATUS = "waiting-on-bill"
+
+/** Rewrites the legacy waiting status in place, so a cached or fetched card shows and filters as the current one. */
+internal fun JSONObject.normalizeBoardStatus(): JSONObject = apply {
+    if (opt("status") == LEGACY_WAITING_STATUS) put("status", "waiting-on-user")
+}
 
 internal data class BoardCard(val data: JSONObject) {
+    init { data.normalizeBoardStatus() }
     val id: String = data.string("id")?.takeIf(String::isNotBlank) ?: error("Board card has no ID.")
     val title: String get() = data.string("title").orEmpty()
     val status: String get() = data.string("status").orEmpty()

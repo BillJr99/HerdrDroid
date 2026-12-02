@@ -99,6 +99,60 @@ class BoardTest(unittest.TestCase):
         arguments = dict(by="editor", id="sample", base_rev=base["rev"], text="Still allowed", mutation_id="note-1")
         self.assertEqual(self.call("note", **arguments), self.call("note", **arguments))
 
+    def test_waiting_on_user_is_the_only_user_wait_status(self):
+        self.assertIn("waiting-on-user", MODULE.STATUSES)
+        self.assertNotIn("waiting-on-bill", MODULE.STATUSES)
+        self.create()
+        moved = self.call("move", by="editor", id="sample", status="waiting-on-user")
+        self.assertEqual(moved["card"]["status"], "waiting-on-user")
+        self.assertEqual(self.call("info")["counts"]["waiting-on-user"], 1)
+        listed = self.call("list", status=["waiting-on-user"])["cards"]
+        self.assertEqual([card["id"] for card in listed], ["sample"])
+        self.call("move", ok=False, by="editor", id="sample", status="waiting-on-bill")
+        self.call("list", ok=False, status=["waiting-on-bill"])
+        self.call("create", ok=False, by="editor", card={"id": "old", "title": "Old", "status": "waiting-on-bill"})
+
+    def write_old_status_card(self, ident="old"):
+        """A card the base plugin (1.0.x) wrote: committed straight into git with the old status."""
+        self.create(ident)
+        git = ["git", "-C", str(self.root)]
+        def out(*args, **kw):
+            return subprocess.run(git + list(args), check=True, capture_output=True, text=True, **kw).stdout.strip()
+        card = json.loads(out("show", f"HEAD:cards/{ident}.json"))
+        card["status"] = "waiting-on-bill"
+        blob = out("hash-object", "-w", "--stdin", input=json.dumps(card))
+        env = dict(os.environ, GIT_INDEX_FILE=str(self.root / ".git/old-index"))
+        subprocess.run(git + ["read-tree", "HEAD"], check=True, env=env)
+        subprocess.run(git + ["update-index", "--cacheinfo", f"100644,{blob},cards/{ident}.json"], check=True, env=env)
+        tree = subprocess.run(git + ["write-tree"], check=True, env=env, capture_output=True, text=True).stdout.strip()
+        commit = out("commit-tree", tree, "-p", "HEAD", "-m", "base plugin: wrote waiting-on-bill",
+                     env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+                              GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid"))
+        out("update-ref", "HEAD", commit)
+        return commit
+
+    def test_pre_1_1_0_store_with_waiting_on_bill_is_served_and_not_rewritten(self):
+        head = self.write_old_status_card()
+        info = self.call("info")
+        self.assertEqual(info["counts"]["waiting-on-user"], 1)
+        self.assertNotIn("waiting-on-bill", info["counts"])
+        listed = self.call("list")["cards"]
+        self.assertEqual([(card["id"], card["status"]) for card in listed], [("old", "waiting-on-user")])
+        self.assertEqual(self.call("list", status=["waiting-on-user"])["cards"][0]["id"], "old")
+        self.assertEqual(self.call("get", id="old")["card"]["status"], "waiting-on-user")
+        first = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD~1"], capture_output=True, text=True,
+                               check=True).stdout.strip()
+        self.assertEqual(self.call("changes", since_rev=first)["cards"][0]["status"], "waiting-on-user")
+        # Serving the store wrote nothing.
+        self.assertEqual(subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True,
+                                        text=True, check=True).stdout.strip(), head)
+        # The next edit writes only the new value.
+        self.call("note", by="editor", id="old", text="edited")
+        stored = subprocess.run(["git", "-C", str(self.root), "show", "HEAD:cards/old.json"], capture_output=True,
+                                text=True, check=True).stdout
+        self.assertEqual(json.loads(stored)["status"], "waiting-on-user")
+        self.assertNotIn("waiting-on-bill", stored)
+
     def test_move_waiting_and_removal_receipt(self):
         base = self.create()
         self.create("dependency")
