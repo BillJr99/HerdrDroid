@@ -1,0 +1,47 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█[0m   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.333[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mOpus 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m/tmp[0m
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead /home/user/projects/demo-workspace-sample-outputs-question-re/question-input.json and then immediately call AskUserQuestion [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwith exactly that JSON as the tool input, unchanged. Do nothing else.[0m[48;2;55;55;55m                                                              [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m  ⎿  [0m[1m[38;2;153;153;153m6[0m[38;2;153;153;153m skills available[0m
+
+
+
+
+
+
+
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ OPS notes [0m
+
+[0m[2m│ [0m[1m[38;2;255;255;255mYes, there's a plain-text notes file on X: Work/Example/OPS/OPS Operations Notes.md (632 bytes, last changed 11/19). It's a bullet [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mlist (dedicated inbox, weekly timesheets, ABC-100, Review Days, Hall B 12, ...). I'd append this section at the end, leaving the [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mrest unchanged:[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m## Matching partnerships[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m1. Look at the course time(s) for the request.[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m2. Compare them with student consultant availability.[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m3. Email the potential available consultant(s) to see if they can still take the partnership.[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m4. Email the faculty member to let them know their consultant partner and the consultant partnership expectations.[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mOther candidates: 'OPS Consultant Program Essentials.docx' (11/18) and 'OPS Partnership Expectations.docx' (11/19). Which file [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mshould I modify?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mOperations Notes.md (Recommended)[0m
+     [0m[38;2;153;153;153mAppend the 'Matching partnerships' section to OPS Operations Notes.md on X (keep a backup copy first, then verify by reading it [0m
+     [0m[38;2;153;153;153mback).[0m
+  [0m[38;2;153;153;153m2. [0mProgram Essentials.docx
+     [0m[38;2;153;153;153mAdd it as a section in OPS Consultant Program Essentials.docx instead (backup first; formatting kept).[0m
+  [0m[38;2;153;153;153m3. [0mPartnership Expectations.docx
+     [0m[38;2;153;153;153mAdd it to OPS Partnership Expectations.docx instead (backup first; formatting kept).[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m
