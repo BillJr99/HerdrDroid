@@ -502,8 +502,7 @@ class App:
             self.reconnect_thread = thread
             thread.start()
 
-    def _background_reconnect(self):
-        failures = 0
+    def _background_reconnect(self, failures=0):
         try:
             while not self._reconnect_stop.is_set() and not self.closing:
                 wait = self.reconnect_backoff[min(failures, len(self.reconnect_backoff) - 1)]
@@ -536,8 +535,28 @@ class App:
                     continue
                 return
         finally:
-            with self.lock:
-                self.reconnecting = False
+            self._retire_reconnect_worker(failures)
+
+    def _retire_reconnect_worker(self, failures=0):
+        """Leave the ownership flag and the socket's liveness decided in one critical section.
+
+        A close that lands between the worker's last liveness read and this point still finds
+        ``reconnecting`` set, so it discards itself (``start_background_reconnect``): the decision
+        is taken again here, and a socket that is already gone starts a fresh attempt instead of
+        the pane sitting offline until a command reconnects. The death right after a successful
+        connect still counts as a failure, so the capped backoff keeps escalating."""
+        with self.lock:
+            self.reconnecting = False
+            if self.closing or self._reconnect_stop.is_set():
+                return
+            conn = self.conn
+            if conn is not None and getattr(conn, "alive", False):
+                return
+            self.reconnecting = True
+            thread = threading.Thread(target=self._background_reconnect, args=(failures + 1,),
+                                      name="hermes-telegram-reconnect", daemon=True)
+            self.reconnect_thread = thread
+            thread.start()
 
     def stop_background_reconnect(self, timeout=5):
         self._reconnect_stop.set()
@@ -776,7 +795,9 @@ class App:
             self.out(superseded)
             return False
         if self.prompts:
-            self.show_pending()
+            # Display only: a refresh must not start here, or a gap this recovery answered could
+            # come back through show_pending() as a second, resend-enabled one.
+            self._print_pending()
         if retry_unsent:
             self._retry_unsent()
         else:
@@ -928,7 +949,9 @@ class App:
                     if not (self.conn is conn and self.session_id == sid):
                         self.resync = None
                         return
-                self._reattach(conn, holder=state)
+                # A resync is automatic, so it never resends a kept reply, even when the gap it
+                # answers arrived during an earlier refresh (see _note_unsent_kept).
+                self._reattach(conn, holder=state, retry_unsent=False)
                 with self.lock:
                     if self.resync is not state:
                         return
@@ -1137,6 +1160,11 @@ class App:
         if self.needs_resync and self.session_id and self.conn is not None and self.conn.alive:
             self._reattach(self.conn)
             return
+        self._print_pending()
+
+    def _print_pending(self):
+        """Display the known prompts only, without refreshing: a reattach calls this, and a
+        refresh from inside a refresh could resend a reply the outer one kept."""
         with self.lock:
             prompts = list(self.prompts.values())
         if not prompts:

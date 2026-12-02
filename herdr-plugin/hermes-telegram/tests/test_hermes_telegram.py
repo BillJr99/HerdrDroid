@@ -105,6 +105,32 @@ class FakeConn:
         return [m for m, _ in self.calls]
 
 
+class EofAfterReadConn(FakeConn):
+    """A replacement whose reader hits EOF just after one liveness read: that read still says the
+    socket is alive, then it is gone and the real close callback fires, exactly as the reader does."""
+
+    armed = False  # class attribute so the worker's boolean read races no write
+
+    def __init__(self):
+        super().__init__()
+        self.on_eof = None
+
+    @property
+    def alive(self):
+        if self._dead:
+            return False
+        if self.armed:
+            self.armed = False
+            self._dead = True
+            if self.on_eof is not None:
+                self.on_eof()
+        return True
+
+    @alive.setter
+    def alive(self, value):
+        self._dead = not value
+
+
 class Harness(unittest.TestCase):
     def make(self, conn=None, tty=True, asks=(), bridge=True):
         self.conn = conn or FakeConn(bridge=bridge)
@@ -236,6 +262,7 @@ class BackgroundReconnectTests(Harness):
         self.waits = []
         self.later = []
         self.tweak = kw.pop("tweak", None)
+        self.conn_factory = kw.pop("conn_factory", FakeConn)
         self.conn = kw.pop("conn", None) or FakeConn()
         self.lines = []
         self.asks = list(kw.pop("asks", ()))
@@ -244,6 +271,7 @@ class BackgroundReconnectTests(Harness):
                   ask=lambda prompt: self.asks.pop(0) if self.asks else "", isatty=lambda: True,
                   state_dir=self.tmp, sleep=lambda s: None, wait=wait or self._fake_wait)
         app.reconnect()
+        self.app = app
         return app
 
     def _connect(self, on_event, on_close):
@@ -253,7 +281,7 @@ class BackgroundReconnectTests(Harness):
             return self.conn
         if self.attempts - 1 <= self.failures:
             raise GatewayError("connection_lost", "refused")
-        conn = FakeConn()
+        conn = self.conn_factory()
         self.later.append(conn)
         if self.tweak is not None:
             self.tweak(conn)
@@ -392,6 +420,82 @@ class BackgroundReconnectTests(Harness):
         self.assertEqual(cm.exception.reason, "connection_lost")
         self.assertIs(app.conn, old)  # the late socket was never published
         self.assertFalse(self.later[-1].alive)  # and it was closed, not leaked
+
+    def test_close_between_the_last_liveness_read_and_the_exit_reconnects(self):
+        """The replacement's reader can hit EOF between the worker's final liveness read and its
+        exit. That close finds the worker still flagged live and is discarded, so the worker's own
+        retirement has to decide again and start a fresh attempt instead of leaving the pane
+        offline until a command reconnects."""
+        eof = {}
+
+        def tweak(conn):
+            if len(self.later) != 1:
+                return
+            eof["conn"] = conn
+            base = dict(conn.responses["session.resume"])
+            conn.responses["session.resume"] = lambda params: dict(base)
+            conn.on_eof = lambda: self.app.on_close("socket closed")
+        app = self.attached(tweak=tweak, conn_factory=EofAfterReadConn)
+        original = app._reattach
+        armed = []
+
+        def reattach(conn=None, **kw):
+            result = original(conn, **kw)
+            target = conn or app.conn
+            if not armed and eof.get("conn") is target:
+                armed.append(1)
+                target.armed = True  # its next liveness read is the worker's final check
+            return result
+        app._reattach = reattach
+        self.conn.alive = False
+        app.on_close("socket closed")
+        for _ in range(500):
+            if not app.reconnecting and len(self.later) == 2 and app.conn.alive:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual(len(self.later), 2)  # the lost close did not strand the pane
+        self.assertIs(app.conn, self.later[1])
+        self.assertTrue(app.conn.alive)
+        self.assertFalse(app.reconnecting)
+        self.assertIn(("session.resume", {"session_id": SID, "omit_messages": True}), self.later[1].calls)
+        app.reconnect_thread.join(10)
+        self.assertFalse(app.reconnect_thread.is_alive())
+
+    def test_gap_during_background_resume_does_not_resend_a_kept_reply(self):
+        """A gap newer than the snapshot, reported while the background resume is in flight, is
+        buffered and applied after the snapshot. Its refresh is automatic too, so it must keep the
+        reply (shown for a hand resend) exactly like the resume that started it."""
+        fired = []
+
+        def tweak(conn):
+            if len(self.later) != 1:
+                return
+            base = dict(conn.responses["session.resume"])
+
+            def resume(params):
+                if not fired:
+                    fired.append(1)  # a second overflow, newer than the snapshot, while recovering
+                    app.on_event({"type": "session.replay_gap", "session_id": SID,
+                                  "payload": {"replay_epoch": "e1", "latest_seq": 60}})
+                return dict(base)
+            conn.responses["session.resume"] = resume
+        app = self.attached(tweak=tweak)
+        self.conn.responses["prompt.submit"] = GatewayError("timeout", "prompt.submit timed out")
+        self.assertEqual(app.reply("deploy it now"), "pending")
+        n = len(self.lines)
+        self.conn.alive = False
+        app.on_close("socket closed")
+        for _ in range(500):
+            if not app.reconnecting and app.resync is None:
+                break
+            threading.Event().wait(0.01)
+        self.assertTrue(fired)
+        self.assertNotIn("prompt.submit", app.conn.methods())  # the automatic refresh never resends
+        self.assertEqual([text for _sub, (_sid, text) in app.unsent.items()], ["deploy it now"])
+        self.assertTrue(any(line.startswith("  not sent, resend by hand: deploy it now")
+                            for line in self.lines[n:]), self.lines[n:])
+        self.assertFalse(app.needs_resync)
+        self.assertTrue(app.conn.alive)
 
     def test_shutdown_stops_the_background_retry(self):
         app = self.make(failures=100)
