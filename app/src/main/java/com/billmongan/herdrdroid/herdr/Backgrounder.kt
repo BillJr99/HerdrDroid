@@ -303,15 +303,20 @@ internal val BACKGROUND_CHECK = """
         above = rows[:box]
         if any(r.startswith(' ') and re.match(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', r.strip(), re.I) for r in above):
             return False
+        # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
+        # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
         names = []
         for i, r in enumerate(above):
             if re.match(r'^⎿\s+Queued · ctrl\+enter to send now$', r.strip()):
-                at = next((j for j in range(i - 1, max(0, i - 3) - 1, -1) if above[j].strip()), None)
-                if at is not None:
-                    names.append(above[at].strip())
+                j = i - 1
+                while j >= 0 and j > i - 13 and above[j].startswith('  ') and above[j].strip() and not above[j].lstrip().startswith('❯'):
+                    j -= 1
+                if j < 0 or j <= i - 13 or not above[j].startswith('❯ '):
+                    return False
+                names.append('\n'.join(above[k].strip() for k in range(j, i)))
         if not names:
             return False
-        if want is not None and hashlib.sha256('\n'.join(names).encode('utf-8')).hexdigest() != want:
+        if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
             return False
         if want_box is not None and hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
             return False

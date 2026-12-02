@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-12-01: "force send"). Real captures from a throwaway Claude Code 2.1.334 pane:
+ * 2.2.13 ("force send" while Claude holds queued messages). Real captures from a throwaway Claude Code 2.1.334 pane:
  * - queued-while-writing: Claude writes a long reply with no tool running, a message is queued under it
  *   ("⎿  Queued · ctrl+enter to send now"), the footer says "esc to interrupt". Background has nothing to move.
  * - queued-behind-foreground-task: the same queue behind a foreground Bash with its Ctrl+B hint.
@@ -90,5 +90,37 @@ class ClaudeSendNow2213Test {
         assertEquals("a draft typed", BACKGROUND_REFUSED_EXIT, runGuard(writing.replace("Press up to edit queued messages", "typed meanwhile")))
         assertEquals("blocked", BACKGROUND_REFUSED_EXIT, runGuard(writing, status = "blocked"))
         assertEquals("turn ended", BACKGROUND_REFUSED_EXIT, runGuard(writing.replace("esc to interrupt", "? for shortcuts")))
+    }
+
+    // -- Review round 2 (codex): a queued message is identified whole, and a marker without its prompt row is refused --
+
+    private val queuedLine = "queued: then summarize it in one line"
+    /** The capture with its queued message wrapped over three rows (Claude indents the wrapped rows two spaces). */
+    private fun wrapped(first: String) = writing.replace(queuedLine, "$first\n  and a middle row of the message\n  $queuedLine")
+
+    @Test fun aWrappedMessageIsIdentifiedWhole() {
+        val w = wrapped("queued: first row")
+        assertEquals(listOf("❯ queued: first row\nand a middle row of the message\n$queuedLine"), claudeQueuedMessages(w))
+        assertNotEquals(claudeQueuedIdentity(w), claudeQueuedIdentity(wrapped("queued: a DIFFERENT first row")))
+    }
+
+    @Test fun aMarkerWithoutItsPromptRowIsRefused() {
+        // The queue marker under ordinary output, not under a "❯ " message row.
+        val orphan = writing.replace("❯ $queuedLine", "  has been told is good but has not yet tested, again.")
+        assertEquals(emptyList<String>(), claudeQueuedMessages(orphan))
+        assertNull(claudeQueuedIdentity(orphan))
+        assertTrue(claudeKeyOffer(orphan, null, false) is ClaudeOffer.Refused)
+        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, orphan))
+    }
+
+    @Test fun theGuardRefusesAChangedWrappedPrefixAndAnOrphanMarker() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(writing) != null)
+        val saw = wrapped("queued: first row")
+        assertEquals("the same wrapped message", 0, runGuard(saw, sawScreen = saw))
+        assertEquals("a different first row, same last row", BACKGROUND_REFUSED_EXIT, runGuard(wrapped("queued: other first row"), sawScreen = saw))
+        assertEquals("a different middle row", BACKGROUND_REFUSED_EXIT,
+            runGuard(saw.replace("and a middle row", "and another middle row"), sawScreen = saw))
+        val orphan = writing.replace("❯ $queuedLine", "  has been told is good but has not yet tested, again.")
+        assertEquals("a marker under ordinary output", BACKGROUND_REFUSED_EXIT, runGuard(orphan))
     }
 }
