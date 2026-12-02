@@ -171,7 +171,9 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             }
             // ---- Shells ----------------------------------------------------------------------
             val runningTasks = w.tasks.filter { it.running }
-            val shellCount = w.shellCount(pane?.agent)
+            // 2.2.13 (Bill, 2026-12-01): foreground commands Claude's screen shows that no listed shell runs.
+            val screenOnly = vm.screenOnlyForeground(paneId)
+            val shellCount = maxOf(w.shellCount(pane?.agent), screenOnly.size)
             if (shellCount > 0) {
                 item { SectionTitle("Shells", "$shellCount observed running") }
                 w.reportedBackgroundShells?.let { count ->
@@ -188,6 +190,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                     WorkRow(Palette.Blue, t.title, "Background task · running · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
                 items(activeProcs, key = { "ap:" + it.pid }) { p -> ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN) { asking = p } }
+                items(screenOnly, key = { "fg:$it" }) { c -> ScreenForegroundRow(c) { vm.backgroundForeground(paneId) } }
             }
             // ---- Subagents -------------------------------------------------------------------
             val runningSubs = w.subagents.filter { it.active }
@@ -230,7 +233,37 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
         }
         }
     }
-    asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent)) { asking = null } }
+    asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent),
+        place = vm.shellPlaces(paneId)[p.pid] ?: RunPlace.UNKNOWN, agent = pane?.agent) { asking = null } }
+}
+
+/**
+ * 2.2.13 (Bill, 2026-12-01): a command Claude's screen shows running in the foreground that the process list doesn't
+ * have (yet). Tapping it offers Background, the same checked Ctrl+B as the page's button.
+ */
+@Composable
+private fun ScreenForegroundRow(command: String, onBackground: () -> Unit) {
+    var ask by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { ask = true }.padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Shown on screen", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                PlaceBadge(RunPlace.FOREGROUND)
+            }
+            Text(command, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("Running in the foreground") },
+        text = { Text("$command\n\nClaude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, after the computer checks the screen still shows it.",
+            color = Palette.Ink, fontSize = 13.sp) },
+        confirmButton = { TextButton(onClick = { ask = false; onBackground() }) { Text("Background it (Ctrl+B)") } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Close") } },
+    )
 }
 
 @Composable
@@ -310,9 +343,13 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
     }
 }
 
-/** A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. */
+/**
+ * A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. 2.2.13 (Bill,
+ * 2026-12-01): a shell Claude's screen shows in the foreground ([place]) also has Background (the checked Ctrl+B).
+ */
 @Composable
-private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop: Boolean, onDismiss: () -> Unit) {
+private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop: Boolean, place: RunPlace = RunPlace.UNKNOWN,
+                          agent: String? = null, onDismiss: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var stopped by remember { mutableStateOf(false) }
@@ -333,6 +370,10 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                     color = Palette.OrangeInk, fontSize = 14.sp,
                 )
                 result?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
+                if (place == RunPlace.FOREGROUND && agent.equals("claude", true) && result == null) TextButton(
+                    onClick = { onDismiss(); vm.backgroundForeground(paneId) },
+                    enabled = paneId !in vm.backgroundingPanes,
+                ) { Text("Background it (Ctrl+B)") }
             }
         },
         confirmButton = {
