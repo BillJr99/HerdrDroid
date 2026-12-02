@@ -190,7 +190,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                     WorkRow(Palette.Blue, t.title, "Background task · running · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
                 items(activeProcs, key = { "ap:" + it.pid }) { p -> ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN) { asking = p } }
-                items(screenOnly, key = { "fg:$it" }) { c -> ScreenForegroundRow(c) { vm.backgroundForeground(paneId) } }
+                items(screenOnly, key = { "fg:$it" }) { c -> ScreenForegroundRow(vm, paneId, c) }
             }
             // ---- Subagents -------------------------------------------------------------------
             val runningSubs = w.subagents.filter { it.active }
@@ -234,18 +234,21 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
         }
     }
     asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent),
-        place = vm.shellPlaces(paneId)[p.pid] ?: RunPlace.UNKNOWN, agent = pane?.agent) { asking = null } }
+        place = vm.shellPlaces(paneId)[p.pid] ?: RunPlace.UNKNOWN, agent = pane?.agent,
+        shellCommand = vm.shellCommandOf(paneId, p.pid)) { asking = null } }
 }
 
 /**
- * 2.2.13 (Bill, 2026-12-01): a command Claude's screen shows running in the foreground that the process list doesn't
- * have (yet). Tapping it offers Background, the same checked Ctrl+B as the page's button.
+ * 2.2.13: a command Claude's screen shows running in the foreground that the process list doesn't have (yet).
+ * Tapping it binds the row to that command's task and the pane's occupant as shown (review round 2), then offers
+ * Background: the same checked Ctrl+B, sent only while a fresh read still shows that task.
  */
 @Composable
-private fun ScreenForegroundRow(command: String, onBackground: () -> Unit) {
+private fun ScreenForegroundRow(vm: AppViewModel, paneId: String, command: String) {
+    var target by remember { mutableStateOf<Pair<com.billmongan.herdrdroid.herdr.Pane, String>?>(null) }
     var ask by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { ask = true }.padding(vertical = 6.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().clickable { target = vm.commandTarget(paneId, command); ask = true }.padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -259,9 +262,14 @@ private fun ScreenForegroundRow(command: String, onBackground: () -> Unit) {
     if (ask) AlertDialog(
         onDismissRequest = { ask = false },
         title = { Text("Running in the foreground") },
-        text = { Text("$command\n\nClaude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, after the computer checks the screen still shows it.",
+        text = { Text("$command\n\n" + if (target != null) "Claude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, only while the screen still shows this same command."
+            else "The app can't tie this row to one running task on Claude's screen right now, so it offers no key. Use Terminal.",
             color = Palette.Ink, fontSize = 13.sp) },
-        confirmButton = { TextButton(onClick = { ask = false; onBackground() }) { Text("Background it (Ctrl+B)") } },
+        confirmButton = {
+            target?.let { (occupant, task) ->
+                TextButton(onClick = { ask = false; vm.backgroundCommand(paneId, occupant, task) }) { Text("Background it (Ctrl+B)") }
+            }
+        },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Close") } },
     )
 }
@@ -344,15 +352,21 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
 }
 
 /**
- * A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. 2.2.13 (Bill,
- * 2026-12-01): a shell Claude's screen shows in the foreground ([place]) also has Background (the checked Ctrl+B).
+ * A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. 2.2.13: a shell
+ * Claude's screen shows in the foreground ([place]) also has Background (the checked Ctrl+B), bound when the dialog
+ * opens to [shellCommand]'s task and the pane's occupant (review round 2): it never moves another command.
  */
 @Composable
 private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop: Boolean, place: RunPlace = RunPlace.UNKNOWN,
-                          agent: String? = null, onDismiss: () -> Unit) {
+                          agent: String? = null, shellCommand: String? = null, onDismiss: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var stopped by remember { mutableStateOf(false) }
+    val bgTarget = remember(p.pid) {
+        if (place != RunPlace.FOREGROUND || !agent.equals("claude", true) || shellCommand == null) null
+        else vm.workScreen(paneId)?.let { com.billmongan.herdrdroid.herdr.foregroundCommandForShell(it, shellCommand) }
+            ?.let { vm.commandTarget(paneId, it) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(p.name) },
@@ -370,10 +384,12 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                     color = Palette.OrangeInk, fontSize = 14.sp,
                 )
                 result?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-                if (place == RunPlace.FOREGROUND && agent.equals("claude", true) && result == null) TextButton(
-                    onClick = { onDismiss(); vm.backgroundForeground(paneId) },
-                    enabled = paneId !in vm.backgroundingPanes,
-                ) { Text("Background it (Ctrl+B)") }
+                bgTarget?.takeIf { result == null }?.let { (occupant, task) ->
+                    TextButton(
+                        onClick = { onDismiss(); vm.backgroundCommand(paneId, occupant, task) },
+                        enabled = paneId !in vm.backgroundingPanes,
+                    ) { Text("Background it (Ctrl+B)") }
+                }
             }
         },
         confirmButton = {

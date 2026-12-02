@@ -10562,6 +10562,38 @@ class AppViewModel internal constructor(
         backgroundForeground(paneId) { terminalFrameMatches(paneId, frame, frame.source.client) }
     }
 
+    /**
+     * Review round 2 (codex): Background from a row that names one command (a "Shown on screen" row or a Foreground
+     * shell's dialog). [task] is that command's task identity on the screen the row was drawn from
+     * ([com.billmongan.herdrdroid.herdr.claudeTaskForCommand]), [occupant] the pane as it was then. The key goes only
+     * while a fresh read shows that same task and occupant; a finished A replaced by B gets no key.
+     */
+    fun backgroundCommand(paneId: String, occupant: Pane, task: String) {
+        val p = pane(paneId)?.takeIf { it.sameCardOccupant(occupant) && it.agent.equals("claude", true) }
+            ?: return flash("Not sent: the pane changed since that row was shown.")
+        if (hasPendingQuestion(p)) return flash("Not sent: ${p.agentName} has a question open. Answer it first.")
+        claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_B, { true }, expectTask = task)
+    }
+
+    /** The task identity and occupant a row for [command] is bound to, from the latest screen; null when not exactly one. */
+    internal fun commandTarget(paneId: String, command: String): Pair<Pane, String>? {
+        val p = pane(paneId) ?: return null
+        val screen = workScreens[paneId] ?: return null
+        return com.billmongan.herdrdroid.herdr.claudeTaskForCommand(screen, command)?.let { p to it }
+    }
+
+    /** The latest screen read for the Running under page, or null. */
+    internal fun workScreen(paneId: String): String? = workScreens[paneId]
+
+    /** The command Claude's wrapper shell runs for [pid] (the process itself, or the wrapper above it), or null. */
+    internal fun shellCommandOf(paneId: String, pid: Int): String? {
+        val procs = work[paneId]?.procs.orEmpty().associateBy { it.pid }
+        var at = procs[pid]
+        var guard = 0
+        while (at != null && at.shell == null && guard++ < 16) at = procs[at.ppid]
+        return at?.shell
+    }
+
     /** Whether Background and Ctrl+Enter are offered for Claude's pane now, from the latest page read (2.2.13). */
     internal fun claudeKeyOffer(paneId: String): com.billmongan.herdrdroid.herdr.ClaudeOffer {
         val p = pane(paneId) ?: return com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused("that pane isn't open on the computer just now")
@@ -10590,7 +10622,8 @@ class AppViewModel internal constructor(
      * Ctrl+B; check the pane", then what later reads show, neutrally. The residual race (Claude's screen
      * changing between the computer's check and the key) is not closed: herdr 0.9.5 has no compare-and-send.
      */
-    private fun claudeTaskKey(paneId: String, key: com.billmongan.herdrdroid.herdr.ClaudeTaskKey, permitted: () -> Boolean) {
+    private fun claudeTaskKey(paneId: String, key: com.billmongan.herdrdroid.herdr.ClaudeTaskKey, permitted: () -> Boolean,
+                              expectTask: String? = null) {
         val p = pane(paneId) ?: return
         val client = herdr ?: return
         if (paneId in backgroundingPanes) return
@@ -10613,6 +10646,9 @@ class AppViewModel internal constructor(
                     is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused -> return@launch flash("Not sent: ${o.why}.")
                     is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> o
                 }
+                // Review round 2: a row's Background moves only the task that row named.
+                if (expectTask != null && offer.task != expectTask)
+                    return@launch flash("Not sent: Claude now runs a different command than the one you picked. Nothing was sent.")
                 val lane = (server ?: return@launch) to paneId
                 val release = paneDispatch.tryAcquire(lane) ?: return@launch flash("Not sent: another action is running on this pane.")
                 try {

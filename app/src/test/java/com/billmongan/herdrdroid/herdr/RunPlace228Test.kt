@@ -66,11 +66,12 @@ class RunPlace228Test {
         assertEquals(RunPlace.BACKGROUND, shellPlaces("claude", probe("claude-fg2"), procs, backgrounded = setOf(3))[3])
     }
 
-    @Test fun `a cut command matches by its start`() {
+    @Test fun `a cut command is never matched to a shell`() {
         val cut = stripAnsi(probe("claude-fg2")).replace("! sleep 122", "! sleep 12…")
         assertEquals(listOf("sleep 12…"), claudeForegroundCommands(cut))
-        // Eight characters before the cut is enough; two ("sl…") is too few to be sure of.
-        assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", cut, procs)[3])
-        assertNull(shellPlaces("claude", cut.replace("! sleep 12…", "! sl…"), procs)[3]?.takeIf { it != RunPlace.UNKNOWN })
+        // 2.2.13 review round 2: a start can't tell "sleep 122" from "sleep 120"; the shell stays unknown and the
+        // command is listed from the screen instead.
+        assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", cut, procs)[3])
+        assertEquals(listOf("sleep 12…"), screenOnlyForegroundCommands("claude", cut, procs))
     }
 }

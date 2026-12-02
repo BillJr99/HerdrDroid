@@ -409,24 +409,18 @@ internal fun claudeBackgroundShellCountShown(screen: String): Int? {
 
 /**
  * [shell] (Claude's eval'd command, masked on the computer) is the command the screen shows as [shown] ("…" at its
- * end: cut). 2.2.13: compared without blanks (a wrapped command's rows are joined, and Claude may break a long word),
- * a value the computer masked as "•••" stands for any text there, and the computer's own cut at 240 characters
- * ("…") compares only what it kept.
+ * end: cut). 2.2.13, review round 2 (codex): whitespace runs are compared as one space (Claude joins a wrapped
+ * command's rows with a space, and a run of spaces in a quoted argument is still a space), never dropped, so
+ * `echo "a b"` and `echo "ab"` differ. A value the computer masked as "•••" stands for one word of text there.
+ * A cut on either side ("…") is not enough to tell two commands apart, so it never matches: the shell is then
+ * unknown, never a guess.
  */
 private fun sameCommand(shown: String, shell: String): Boolean {
-    fun bare(x: String) = x.filterNot { it.isWhitespace() }
-    val shownCut = shown.endsWith("…")
-    val screen = bare(shown.removeSuffix("…"))
-    if (shownCut && screen.length < 6) return false
-    val shellCut = shell.trim().endsWith("…")
-    val parts = bare(shell.trim().removeSuffix("…")).split("•••")
-    if (shownCut) {
-        // The screen kept only a start: it must agree with the shell's text up to its first masked value.
-        val head = parts.first()
-        return if (parts.size == 1) head.startsWith(screen) else screen.startsWith(head) || head.startsWith(screen)
-    }
-    val pattern = parts.joinToString(".+?") { Regex.escape(it) }
-    return Regex("^$pattern" + if (shellCut) "" else "$").containsMatchIn(screen)
+    if (shown.endsWith("…") || shell.trim().endsWith("…")) return false
+    fun norm(x: String) = x.trim().replace(Regex("""\s+"""), " ")
+    val parts = norm(shell).split("•••")
+    val pattern = parts.joinToString("""\S+""") { Regex.escape(it) }
+    return Regex("^$pattern$").matches(norm(shown))
 }
 
 /**
@@ -469,13 +463,29 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
 }
 
 /**
- * 2.2.13 (Bill, 2026-12-01: "chat view shows a command running in the foreground, but the shell list does not
- * include it"): the foreground commands Claude's screen shows ([claudeForegroundCommands], the same rows the chat
- * view shows) that no listed shell runs, so the Running under page can list them from the screen. Empty for other
- * agents, an unread screen, or when every one matches a shell.
+ * 2.2.13 ("chat view shows a command running in the foreground, but the shell list does not include it"): the
+ * foreground commands Claude's screen shows ([claudeForegroundCommands], the same rows the chat view shows) that no
+ * listed shell is certain to run (none, or more than one, matches exactly), so the Running under page lists them from
+ * the screen. Empty for other agents, an unread screen, or when each matches exactly one shell.
  */
 internal fun screenOnlyForegroundCommands(agent: String?, screen: String?, procs: List<ProcInfo>): List<String> {
     if (!agent.equals("claude", true) || screen.isNullOrBlank()) return emptyList()
     val shells = procs.mapNotNull { it.shell }
-    return claudeForegroundCommands(screen).filter { c -> shells.none { sameCommand(c, it) } }
+    return claudeForegroundCommands(screen).filter { c -> shells.count { sameCommand(c, it) } != 1 }
 }
+
+/**
+ * Review round 2 (codex): the task a Background row names, as [claudeRunningTasks] identifies it, for [command]
+ * (a command [claudeForegroundCommands] read from the same [screen]). Null when the screen doesn't show exactly
+ * one task for it. A row's Background sends only while a fresh read still shows this identity.
+ */
+internal fun claudeTaskForCommand(screen: String, command: String): String? {
+    val commands = claudeForegroundCommands(screen)
+    val tasks = claudeRunningTasks(screen)
+    if (commands.size != tasks.size || commands.count { it == command } != 1) return null
+    return tasks[commands.indexOf(command)]
+}
+
+/** The one foreground command on [screen] that a listed shell's [shell] command matches exactly, or null. */
+internal fun foregroundCommandForShell(screen: String, shell: String): String? =
+    claudeForegroundCommands(screen).filter { sameCommand(it, shell) }.singleOrNull()
