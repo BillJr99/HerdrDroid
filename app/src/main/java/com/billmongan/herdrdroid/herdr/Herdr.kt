@@ -5879,6 +5879,10 @@ private fun detectPlainPrompt(
             pastDialog = true
         }
     }
+    if (agent.equals("agy", true)) agyAfterFileDialog(raw)?.let { after ->
+        raw = raw.drop(after)
+        pastDialog = true
+    }
     var lines = raw.filter { it.isNotBlank() }.takeLast(40)
     if (lines.isEmpty()) return if (blocked) Prompt("This agent is waiting for you.", emptyList(), region = listOf(UNREAD_SCREEN)) else null
 

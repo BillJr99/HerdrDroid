@@ -142,44 +142,123 @@ internal fun agyClippedShellCommand(screen: String): String? {
 }
 
 private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
-private const val FILE_ACCESS_QUESTION = "Allow access to this file?"
-private val FILE_ACCESS_CHOICES = listOf(
-    "Yes, allow access", "Yes, and always allow non-workspace access", "No, deny access",
-)
+/** The create dialog names the new file bare, then a "+N" (or "+N -M") change count. */
+private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
+/** The native footer's own status chip, and nothing else after it: "esc to cancel", two or more spaces, "[mode · ]model · effort", e.g. "Orchestrator · Gemini 4 Neon · high" or the older "Gemini 3.8 Flash · low". */
+private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}(?:[A-Za-z]+ · )?[^·]+ · [A-Za-z]+""", RegexOption.IGNORE_CASE)
+private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
-/** The file access picker has its own digit shortcuts and an Esc cancel. */
+private fun fileChoice(row: String) = row.trim().removePrefix("> ").removePrefix("❯ ")
+
+/** One of the native file dialogs: its title row, its question and its three choices. */
+private class AgyFileDialog(val title: String, val question: String, val choices: List<String>)
+
+private val FILE_ACCESS_DIALOG = AgyFileDialog("File access", "Allow access to this file?",
+    listOf("Yes, allow access", "Yes, and always allow non-workspace access", "No, deny access"))
+private val FILE_CREATE_DIALOG = AgyFileDialog("Create file", "Allow creation of this file?",
+    listOf("Yes, allow creation", "Yes, and always allow non-workspace access", "No, deny creation"))
+private val FILE_DIALOGS = listOf(FILE_ACCESS_DIALOG, FILE_CREATE_DIALOG)
+
+/** A complete native picker above newer activity cannot supply the generic parser's question or hint. */
+internal fun agyAfterFileDialog(rows: List<String>): Int? {
+    for (footer in rows.indices.reversed()) {
+        if (!AGY_APPROVAL_FOOTER.matches(rows[footer].trim())) continue
+        val tail = rows.subList(footer + 1, rows.size)
+        if (!agentWentOn(tail) && tail.none { it.trimStart().startsWith("? for shortcuts") }) continue
+        var at = footer
+        fun previous(): String? {
+            do { at-- } while (at >= 0 && rows[at].isBlank())
+            return rows.getOrNull(at)?.trim()
+        }
+        if (previous()?.let(FILE_NAV_HINT::matches) != true) continue
+        val last = previous() ?: continue
+        val dialog = FILE_DIALOGS.firstOrNull { fileChoice(last) == "3. ${it.choices[2]}" } ?: continue
+        if (fileChoice(previous() ?: continue) == "2. ${dialog.choices[1]}" &&
+            fileChoice(previous() ?: continue) == "1. ${dialog.choices[0]}" &&
+            previous() == dialog.question) return footer + 1
+    }
+    return null
+}
+
+/**
+ * The file access and file create pickers have their own digit shortcuts and an Esc cancel. The create
+ * dialog (2.2.13) also shows the new path and a short diff, and its hint row can end in "f full diff".
+ */
 internal fun agyFileAccess(screen: String): Prompt? {
     val raw = stripAnsi(screen).lines().takeLast(80)
     val rows = raw.withIndex().filter { it.value.isNotBlank() }
+    // Anchor recognition to the last numbered run, not to a title left in the transcript.
+    // The question and distinctive labels can identify a file dialog even if its chrome changed.
+    val lastChoice = rows.indexOfLast { MENU_OPTION_ROW.matches(it.value) }
+    if (lastChoice < 0) return null
+    var choiceStart = lastChoice
+    while (choiceStart > 0 && MENU_OPTION_ROW.matches(rows[choiceStart - 1].value)) choiceStart--
+    val labels = (choiceStart..lastChoice).mapNotNull { at ->
+        MENU_OPTION_ROW.matchEntire(rows[at].value)?.groups?.get(6)?.value?.trimEnd()
+    }
     val footer = rows.lastIndex
-    if (footer < 6 || !AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) ||
-        rows[footer - 1].value.trim() != "↑/↓ Navigate") return null
-    val choiceStart = footer - 4
+    val below = rows.subList(lastChoice + 1, rows.size)
+    if (below.count { row -> FILE_DIALOGS.none { it.question == row.value.trim() } } > 2 ||
+        below.any { it.value.trim().startsWith("? for shortcuts") } ||
+        agentWentOn(raw.subList(rows[lastChoice].index + 1, raw.size))) return null
     val question = choiceStart - 1
-    if (rows[question].value.trim() != FILE_ACCESS_QUESTION) return null
-    val title = (question - 1 downTo maxOf(0, question - 16)).firstOrNull {
-        rows[it].value.trim() == "File access"
-    } ?: return null
-    if (title + 3 >= question || !RULE.matches(rows[title + 1].value.trim())) return null
+    val nearby = maxOf(0, choiceStart - 2) until rows.size
+    // Exact native chrome (title, question directly above the numbered run, hint row, cancel footer) also
+    // identifies the dialog when every choice label is clipped; such a capture must stay in Terminal review
+    // and never fall through to the generic numbered menu.
+    fun nativeChrome(candidate: AgyFileDialog) =
+        question >= 0 && footer >= 2 && rows[question].value.trim() == candidate.question &&
+            AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) &&
+            FILE_NAV_HINT.matches(rows[footer - 1].value.trim()) &&
+            rows.subList(0, question).any { it.value.trim() == candidate.title }
+    val dialog = FILE_DIALOGS.firstOrNull { candidate ->
+        val distinctive = candidate.choices.first() in labels || candidate.choices.last() in labels
+        (distinctive && candidate.choices.count { it in labels } >= 2) ||
+            (candidate.choices.any { it in labels } && nearby.any { rows[it].value.trim() == candidate.question })
+    } ?: FILE_DIALOGS.firstOrNull(::nativeChrome) ?: return null
+
+    fun review(frame: List<String>, parts: QuestionParts? = null) =
+        Prompt(dialog.question, emptyList(), region = frame, parts = parts,
+            terminalReview = true, agyFileAccess = true)
+    fun reviewTail() = review(raw.takeLast(16))
+    if (lastChoice != choiceStart + 2 || lastChoice != footer - 2 ||
+        !AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) ||
+        !FILE_NAV_HINT.matches(rows[footer - 1].value.trim()) ||
+        rows.getOrNull(question)?.value?.trim() != dialog.question) return reviewTail()
+
+    val create = dialog === FILE_CREATE_DIALOG
+    val rule = (question - 1 downTo maxOf(1, question - if (create) 39 else 15)).firstOrNull {
+        val row = rows[it].value.trim()
+        RULE.matches(row) || AGY_APPROVAL_FOOTER.matches(row) || FILE_DIALOGS.any { it.question == row }
+    } ?: return reviewTail()
+    val title = rule - 1
+    if (rows[title].value.trim() != dialog.title || !RULE.matches(rows[rule].value.trim()) ||
+        title + 3 >= question) return reviewTail()
     val frame = raw.subList(rows[title].index, rows[footer].index + 1)
     val reason = rows.subList(title + 2, question - 1).map { it.value.trim() }
     val access = rows[question - 1].value.trim()
-    val parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, FILE_ACCESS_QUESTION)) +
-        reason.map { QBlock(QKind.TEXT, it) } + QBlock(QKind.TEXT, access))
-    fun review() = Prompt(FILE_ACCESS_QUESTION, emptyList(), region = frame, parts = parts,
-        terminalReview = true, agyFileAccess = true)
-    if (!reason.first().startsWith("Reason: ") || FILE_ACCESS_PATH.matchEntire(access) == null ||
-        frame.any { row -> row.any { c -> c.isISOControl() && c != '\t' || c == '\uFFFD' } } ||
-        access.endsWith("…") || access.endsWith("...")) return review()
+    val detail = if (create) rows.subList(title + 3, question).map { it.value.trim() } else listOf(access)
+    val parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, dialog.question)) +
+        (if (create) listOf(rows[title + 2].value.trim()) + detail else reason + access).map { QBlock(QKind.TEXT, it) })
+    val path = if (create && rows[title + 2].value.trim().startsWith("Reason: "))
+        FILE_CREATE_PATH.matchEntire(detail.first())?.groupValues?.get(1)
+    else if (!create && reason.first().startsWith("Reason: "))
+        FILE_ACCESS_PATH.matchEntire(access)?.groupValues?.get(2)
+    else null
+    if (path == null || "…" in path || "..." in path ||
+        frame.any { row -> row.any { c -> c.isISOControl() && c != '\t' || c == '\uFFFD' } }) return review(frame, parts)
     val focused = mutableListOf<String>()
-    for ((index, label) in FILE_ACCESS_CHOICES.withIndex()) {
+    for ((index, label) in dialog.choices.withIndex()) {
         val choice = rows[choiceStart + index].value.trim()
         val digit = (index + 1).toString()
-        if (choice.removePrefix("> ").removePrefix("❯ ") != "$digit. $label") return review()
+        if (fileChoice(choice) != "$digit. $label") return review(frame, parts)
         if (choice.startsWith("> ") || choice.startsWith("❯ ")) focused += digit
     }
-    return Prompt(FILE_ACCESS_QUESTION,
-        FILE_ACCESS_CHOICES.mapIndexed { index, label -> Choice(label, (index + 1).toString(), false) } +
+    // Live evidence: the native footer carries the right-aligned status chip and exactly one choice has focus.
+    // A trimmed or quoted copy of the dialog may lack either, so it gets Terminal review, not answer buttons.
+    if (!AGY_LIVE_FOOTER.matches(rows[footer].value.trim()) || focused.size != 1) return review(frame, parts)
+    return Prompt(dialog.question,
+        dialog.choices.mapIndexed { index, label -> Choice(label, (index + 1).toString(), false) } +
             Choice("Cancel", "esc", false),
         selected = focused.singleOrNull(), parts = parts, letterKeys = true,
         approvalIdentity = frame.joinToString("\n"), agyFileAccess = true)
