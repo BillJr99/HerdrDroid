@@ -1039,9 +1039,10 @@ class Herdr internal constructor(
         return if (terminalId != null) terminalId == now.terminalId else sessionId != null && cwd == now.cwd
     }
 
-    private fun exactViewportCheck(paneId: String, viewport: String, requireBottom: Boolean = false): String {
+    internal fun exactViewportCheck(paneId: String, viewport: String, requireBottom: Boolean = false, requireIdle: Boolean = false): String {
         val digest = sha256Hex(viewport.toByteArray(Charsets.UTF_8))
-        return "$PY -c ${shq(EXACT_VIEWPORT_CHECK)} $herdr ${shq(paneId)} ${shq(digest)}" + if (requireBottom) " bottom" else ""
+        return "$PY -c ${shq(EXACT_VIEWPORT_CHECK)} $herdr ${shq(paneId)} ${shq(digest)}" +
+            (if (requireBottom || requireIdle) " bottom" else "") + if (requireIdle) " idle" else ""
     }
 
     /** Draft keys only after the host compares the app's last ANSI viewport byte for byte. */
@@ -1068,7 +1069,7 @@ class Herdr internal constructor(
         val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
         val command = checkedWarningCommand(after, viewport, warning) ?: return false
-        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
         val send = cmd("pane", "run", pane.id, command)
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
         if (result.exit == 0) return true
@@ -7401,20 +7402,27 @@ internal const val UPLOAD_MARKER = "@@herdrdroid-upload@@"
 internal val EXACT_VIEWPORT_CHECK = """
     import hashlib, json, subprocess, sys
     herdr, pane, expected = sys.argv[1:4]
+    flags = sys.argv[4:]
     def at_bottom():
         data = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))
         record = data['result']['pane']
-        return record.get('pane_id') == pane and (record.get('scroll') or {}).get('offset_from_bottom') == 0
+        if record.get('pane_id') != pane:
+            return False
+        # 2.2.13 (codex REVIEW2213LW bd37b2fd BLOCK 2): with the 'idle' flag the pane's own status is read here too,
+        # right before the send, so a transition to Working after the app's read refuses the command.
+        if 'idle' in flags and record.get('agent_status') not in ('idle', 'done'):
+            return False
+        return (record.get('scroll') or {}).get('offset_from_bottom') == 0
 
     try:
-        if len(sys.argv) > 4 and not at_bottom():
+        if flags and not at_bottom():
             print('$CARD_REFUSED_MARK', flush=True)
             sys.exit($CARD_CHANGED_EXIT)
         screen = subprocess.check_output(
             [herdr, 'pane', 'read', pane, '--source', 'visible', '--format', 'ansi'],
             timeout=5,
         )
-        if len(sys.argv) > 4 and not at_bottom():
+        if flags and not at_bottom():
             print('$CARD_REFUSED_MARK', flush=True)
             sys.exit($CARD_CHANGED_EXIT)
     except Exception:

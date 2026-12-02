@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 private fun capture2212(name: String): String = checkNotNull(
@@ -105,6 +106,114 @@ class VisiblePaneWarnings2212Test {
             assertEquals(1, paneWarningCount("hermes", screen))
             assertTrue(paneWarningGuidance("hermes", message)?.instruction.orEmpty().contains("a separate shell"))
         }
+    }
+
+    @Test fun modelRetirementShowsOneWarningAtAllThreeSizes() {
+        val pane = Pane("p1", "tab", "workspace", "claude", Status.IDLE, "", "/work/fixture", scrollOffset = 0)
+        val expected = "⚠ Sonnet 4.5 retires on Feb 19. Use /model to switch."
+        for (size in listOf("134x47", "60x21", "60x47")) {
+            val screen = capture2212("claude-model-retirement-$size")
+            assertEquals(size, listOf(expected), visiblePaneWarnings("claude", screen))
+            assertEquals(size, 1, paneWarningCount("claude", screen))
+            assertEquals(size, "Choose model", paneWarningGuidance("claude", expected)?.label)
+            assertEquals(size, "/model", checkedWarningCommand(pane, screen, expected))
+            assertEquals(size, "/model", checkedWarningCommand(pane.copy(status = Status.DONE), screen, expected))
+        }
+        assertNull(paneWarningCount("claude", expected.removePrefix("⚠ ")))
+        assertNull(paneWarningCount("omp", expected))
+    }
+
+    @Test fun claudeRetirementWithAnImpossibleDateIsNotAWarningOrACommand() {
+        // codex REVIEW2213LW bd37b2fd BLOCK 2: a marked lookalike with a made-up month or day.
+        val pane = Pane("p1", "tab", "workspace", "claude", Status.IDLE, "", "/work/fixture", scrollOffset = 0)
+        val screen = capture2212("claude-model-retirement-60x21")
+        for (date in listOf("Zzz 19", "Foo 5", "Feb 30", "Feb 31", "Apr 31", "Nov 31", "Jan 0", "Jan 32", "Dec 99", "Feb 00", "Mar 05")) {
+            val warning = "⚠ Sonnet 4.5 retires on $date. Use /model to switch."
+            assertNull(date, paneWarningCommand("claude", warning))
+            assertNull(date, paneWarningGuidance("claude", warning))
+            assertNull(date, checkedWarningCommand(pane, screen.replace("Feb 19", date), warning))
+            assertTrue(date, visiblePaneWarnings("claude", screen.replace("Feb 19", date)).isEmpty())
+        }
+        for (date in listOf("Feb 19", "Feb 29", "Jan 31", "Apr 30", "Dec 1", "Sep 9")) {
+            assertEquals(date, "/model", paneWarningCommand("claude", "⚠ Sonnet 4.5 retires on $date. Use /model to switch."))
+        }
+    }
+
+    @Test fun chooseModelRejectsChangedWarningAndUnsafeComposer() {
+        val screen = capture2212("claude-model-retirement-60x21")
+        val warning = visiblePaneWarnings("claude", screen).single()
+        val pane = Pane("p1", "tab", "workspace", "claude", Status.IDLE, "", "/work/fixture", scrollOffset = 0)
+        val changed = screen.replace("Feb 19", "Feb 20")
+        assertEquals(1, paneWarningCount("claude", changed))
+        assertNull("changed warning", checkedWarningCommand(pane, changed, warning))
+        assertNull("missing warning", checkedWarningCommand(pane, screen.lines().drop(2).joinToString("\n"), warning))
+        assertNull("draft", checkedWarningCommand(pane, screen.replace("❯", "❯ keep this draft"), warning))
+        assertNull("scrollback", checkedWarningCommand(pane.copy(scrollOffset = 1), screen, warning))
+        for (status in listOf(Status.WORKING, Status.NEEDS_YOU, Status.UNKNOWN)) {
+            assertNull(status.name, checkedWarningCommand(pane.copy(status = status), screen, warning))
+        }
+
+        val working = screen.trimEnd() + "\n  esc to interrupt\n"
+        assertTrue(composerFooterSaysWorking(working))
+        assertEquals("", inputLineOf(working, "claude"))
+        assertNull("working footer", checkedWarningCommand(pane, working, warning))
+
+        val panel = """
+            ┌──────────────────────┐
+            │ Status               │
+            │ Model   sample       │
+            │ Esc to close         │
+            └──────────────────────┘
+        """.trimIndent()
+        val withPanel = screen.replace("\n\n", "\n\n$panel\n\n")
+        assertEquals("", inputLineOf(withPanel, "claude"))
+        assertNotNull(infoPanelOn("claude", withPanel))
+        assertNull("open panel", checkedWarningCommand(pane, withPanel, warning))
+
+        // A compact exit dialog leaves the empty composer inside the input reader's row window.
+        val question = """
+            |${"▔".repeat(56)}
+            |  Background work is running
+            |  The following will stop when you exit:
+            |  shell · Run the sample test service
+            |  ❯ 1. Exit and stop tasks
+            |    2. Move to background and exit
+            |    3. Stay
+            |  Enter to confirm · Esc to cancel
+        """.trimMargin()
+        val withQuestion = screen.trimEnd() + "\n\n" + question
+        assertEquals("", inputLineOf(withQuestion, "claude"))
+        assertEquals(listOf(warning), visiblePaneWarnings("claude", withQuestion))
+        assertNull(composerDraftOf(withQuestion, "claude"))
+        assertNull(infoPanelOn("claude", withQuestion))
+        assertTrue(!composerFooterSaysWorking(withQuestion))
+        assertNotNull(detectPrompt(withQuestion, blocked = false, agent = "claude"))
+        assertNull("open question", checkedWarningCommand(pane, withQuestion, warning))
+    }
+
+    @Test fun ompCancelledAskShowsOneCanonicalWarningAndManualRetryAtAllThreeSizes() {
+        val expected = "⚠ Ask Ask input was cancelled F5 to retry"
+        val guidance = WarningGuidance("Review retry", "Press F5 in Oh My Pi if the cancelled Ask is still on screen.")
+        for (size in listOf("134x47", "60x21", "60x47")) {
+            val screen = capture2212("omp-ask-cancelled-$size")
+            assertEquals(size, listOf(expected), visiblePaneWarnings("omp", screen))
+            assertEquals(size, 1, paneWarningCount("omp", screen))
+            assertEquals(size, guidance, paneWarningGuidance("omp", expected))
+            assertNull(size, paneWarningCommand("omp", expected))
+        }
+        val wrapped = "⚠ Ask\n\tAsk input was cancelled\n  F5 to retry"
+        assertEquals(guidance, paneWarningGuidance("omp", wrapped))
+        assertNull(paneWarningCommand("omp", wrapped))
+        assertEquals(listOf(expected), visiblePaneWarnings("omp", "$wrapped\n$expected"))
+        assertEquals(listOf(expected), visiblePaneWarnings("omp", expected))
+    }
+
+    @Test fun ompRejectsIncompleteOrUnrelatedRetryText() {
+        val screen = capture2212("omp-ask-cancelled-60x21")
+        assertNull("blank separator", paneWarningCount("omp", screen.replace("  F5", "\n  F5")))
+        assertNull("no retry line", paneWarningCount("omp", screen.replace("  F5 to retry", "")))
+        assertNull("unrelated text", paneWarningCount("omp", screen.replace("Ask input was cancelled", "New output")))
+        assertNull("wrong agent", paneWarningCount("claude", screen))
     }
 
     @Test fun reportsOnlyAgentSpecificUpdateAndRetrySignatures() {

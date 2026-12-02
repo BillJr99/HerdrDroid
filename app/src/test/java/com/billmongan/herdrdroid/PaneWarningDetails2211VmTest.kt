@@ -134,6 +134,33 @@ class PaneWarningDetails2211VmTest {
     }
 
     @Test
+    fun chooseModelSendsOnlyOnExplicitActionAndRechecksTheLiveWarning() = fixture {
+        useClaude()
+        val viewport = checkNotNull(javaClass.getResource("/warnings-2212/claude-model-retirement-60x21.txt")).readText()
+        refreshViewport(viewport)
+        assertEquals(1, vm.warningFor(pane))
+        vm.openPaneWarnings(pane.id)
+        val warning = checkNotNull(vm.paneWarningReview).warnings.single()
+        assertEquals("Choose model", warning.actionLabel)
+        assertTrue(warning.canSubmitAction)
+        assertTrue(writes.isEmpty())
+
+        setLiveViewport(viewport.replace("Feb 19", "Feb 20"))
+        var submitted = 0
+        vm.runPaneWarningAction(pane.id, warning.text) { submitted++ }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, submitted)
+        assertTrue(writes.isEmpty())
+
+        setLiveViewport(viewport)
+        vm.runPaneWarningAction(pane.id, warning.text) { submitted++ }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, submitted)
+        assertEquals("'pane' 'run' 'p1' '/model'", writes.single().substringAfter("'pane' 'run'", "")
+            .let { "'pane' 'run'$it" })
+    }
+
+    @Test
     fun diagnosticRestartGuidanceRequiresAConfirmationAndCurrentOccupant() = fixture {
         show(diagnostic, generic)
         assertFalse(vm.confirmWarningRestart())
@@ -213,6 +240,9 @@ class PaneWarningDetails2211VmTest {
         }
 
         private var viewport: String? = null
+        val writes = mutableListOf<String>()
+
+        fun setLiveViewport(text: String) { viewport = text }
 
         fun refreshViewport(text: String) {
             viewport = text
@@ -226,6 +256,10 @@ class PaneWarningDetails2211VmTest {
 
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("'pane' 'run'" in command) {
+                writes += command
+                return ExecResult(0, "", "")
+            }
             val text = checkNotNull(viewport) { "Unexpected command" }
             val data = when {
                 "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",

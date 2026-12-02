@@ -67,6 +67,10 @@ class PaneWarningCards2211UiTest {
         exerciseVisibleWarnings("claude", "claude-warnings-captured-134.txt",
             actions = mapOf("Renew login" to "/login", "Review hooks" to "/hooks"), guidance = emptyMap())
 
+    @Test fun claudeRetirementOffersChooseModelOnlyAfterOpeningWarnings() =
+        exerciseVisibleWarnings("claude", "claude-model-retirement-60x21.txt",
+            actions = mapOf("Choose model" to "/model"), guidance = emptyMap())
+
     @Test fun museTriangleShowsTheResetNoticeAndGuardedUsageAction() =
         exerciseVisibleWarnings("muse", "muse-usage-134.txt",
             actions = mapOf("Check usage" to "/usage"), guidance = emptyMap())
@@ -84,6 +88,10 @@ class PaneWarningCards2211UiTest {
 
     @Test fun ompTriangleShowsNativeRetryGuidanceWithoutSendingAKey() =
         exerciseVisibleWarnings("omp", "omp-retry-reconstructed.txt", actions = emptyMap(),
+            guidance = mapOf("Review retry" to "F5"))
+
+    @Test fun ompCancelledAskOffersManualRetryOnly() =
+        exerciseVisibleWarnings("omp", "omp-ask-cancelled-60x21.txt", actions = emptyMap(),
             guidance = mapOf("Review retry" to "F5"))
 
     private fun exerciseVisibleWarnings(
@@ -118,6 +126,7 @@ class PaneWarningCards2211UiTest {
         observed.forEach { rule.onNodeWithText(it).assertDoesNotExist() }
         rule.onNodeWithContentDescription(badge).performClick()
         observed.forEach { rule.onNodeWithText(it).assertExists() }
+        rule.runOnIdle { assertEquals(emptyList<String?>(), sent) }
         actions.keys.forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
         guidance.keys.forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
         if (actions.size == observed.size) rule.onNodeWithText("Show in terminal").assertDoesNotExist()
