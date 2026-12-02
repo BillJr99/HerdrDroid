@@ -158,14 +158,15 @@ class BackgroundVm228Test {
                 atCheck?.also { atCheck = null }?.invoke()
                 val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: [0-9a-f]{64}){0,2} && """).containsMatchIn(command) }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
-                // 2.2.13: Claude's check carries the running task's identity instead of the exact viewport.
-                val task = Regex("""'p1' 'claude' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
+                // 2.2.13: Claude's check carries the running task's identity (Send now (interrupt): the queued messages) instead of the exact viewport.
+                val task = Regex("""'p1' 'claude(?:-queued)?' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
                 if (task != null) {
                     fun refuse() = ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                     if (remoteScroll != 0) return refuse()
-                    // The computer's own rules: exactly one running task, the one the app saw, and the input box row the app saw.
-                    val tasks = com.billmongan.herdrdroid.herdr.claudeRunningTasks(frame)
-                    if (tasks.size != 1 || task.groupValues[1] != com.billmongan.herdrdroid.herdr.sha256Hex(tasks.single().toByteArray())) return refuse()
+                    // The computer's own rules: exactly one running task (or the same queued messages), the one the app saw, and the input box row the app saw.
+                    val identity = if (step == BackgroundStep.CLAUDE_QUEUED) com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(frame)
+                        else com.billmongan.herdrdroid.herdr.claudeRunningTasks(frame).singleOrNull()
+                    if (identity == null || task.groupValues[1] != com.billmongan.herdrdroid.herdr.sha256Hex(identity.toByteArray())) return refuse()
                     val region = com.billmongan.herdrdroid.herdr.claudeComposerRegion(frame)
                     if (task.groupValues[2].isNotEmpty() && (region == null || task.groupValues[2] != com.billmongan.herdrdroid.herdr.sha256Hex(region.toByteArray()))) return refuse()
                     // ... and herdr's own status for the pane: only idle or working, as the app requires.
@@ -560,6 +561,51 @@ class BackgroundVm228Test {
         vm.backgroundForeground("p1")
         drain(ms = 30, rounds = 200)
         assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    // -- 2.2.13: Send now (interrupt) when Background finds nothing but Claude holds queued messages (Bill, 2026-12-01) --
+
+    private val queuedWriting get() = res("/screens/claude/captured-2.1.334-queued/queued-while-writing.ansi")
+    private val queuedTaken get() = res("/screens/claude/captured-2.1.334-queued/after-ctrl-enter.ansi")
+
+    @Test fun backgroundWithOnlyAQueueAsksAndSendsNoKey() = fixture("claude", queuedWriting) {
+        vm.backgroundForeground("p1")
+        drain()
+        assertEquals(emptyList<String>(), keys)
+        assertEquals("p1", vm.claudeSendNowAsk)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Send now (interrupt)"))
+    }
+
+    @Test fun confirmedSendNowSendsOneCtrlEnterAndCancelSendsNone() {
+        fixture("claude", queuedWriting) {
+            vm.backgroundCheckMs = 10
+            afterCtrlB = queuedTaken
+            vm.backgroundForeground("p1")
+            drain()
+            vm.confirmClaudeSendNow("p1")
+            drain(ms = 30, rounds = 120)
+            assertEquals(listOf("ctrl+enter"), keys)
+            assertEquals(null, vm.claudeSendNowAsk)
+            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("no longer shows 1 of the queued messages"))
+        }
+        fixture("claude", queuedWriting) {
+            vm.backgroundForeground("p1")
+            drain()
+            vm.cancelClaudeSendNow()
+            vm.confirmClaudeSendNow("p1")
+            drain()
+            assertEquals(emptyList<String>(), keys)
+        }
+    }
+
+    @Test fun sendNowRefusedWhenTheQueueChangedBeforeTheComputersCheck() = fixture("claude", queuedWriting) {
+        vm.backgroundForeground("p1")
+        drain()
+        atCheck = { frame = frame.replace("queued: then summarize it in one line", "queued: another") }
+        vm.confirmClaudeSendNow("p1")
+        drain()
+        assertEquals(1, checks)
+        assertEquals(emptyList<String>(), keys)
     }
 
     @Test fun redrawsAfterTheKeyNeverSendASecondKey() = fixture("claude", tickA) {

@@ -1,0 +1,94 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * 2.2.13 (Bill, 2026-12-01: "force send"). Real captures from a throwaway Claude Code 2.1.334 pane:
+ * - queued-while-writing: Claude writes a long reply with no tool running, a message is queued under it
+ *   ("⎿  Queued · ctrl+enter to send now"), the footer says "esc to interrupt". Background has nothing to move.
+ * - queued-behind-foreground-task: the same queue behind a foreground Bash with its Ctrl+B hint.
+ * - after-ctrl-enter: Ctrl+Enter sent on queued-while-writing: the queued row is gone and Claude answers it.
+ * - after-esc: Esc on queued-behind-foreground-task: the task is interrupted and the queued message is taken.
+ */
+class ClaudeSendNow2213Test {
+    private fun cap(n: String) = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.334-queued/$n.ansi")).readText()
+    private val writing = cap("queued-while-writing")
+    private val behindTask = cap("queued-behind-foreground-task")
+    private val afterCtrlEnter = cap("after-ctrl-enter")
+    private val afterEsc = cap("after-esc")
+
+    @Test fun backgroundFindsNothingButTheQueueIsOffered() {
+        assertNull("no Ctrl+B hint: Background has nothing", claudeRunningTask(writing))
+        assertNull(backgroundStep("claude", writing))
+        assertEquals(listOf("❯ queued: then summarize it in one line"), claudeQueuedMessages(writing))
+        assertTrue(claudeTurnRunning(writing))
+        val offer = claudeKeyOffer(writing, draftHold = null, dialogOpen = false)
+        assertTrue(offer.toString(), offer is ClaudeOffer.QueuedOnly)
+        assertEquals(1, (offer as ClaudeOffer.QueuedOnly).queued.size)
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, writing))
+    }
+
+    @Test fun aMovableTaskKeepsTheBackgroundOfferNotTheInterrupt() {
+        assertEquals(1, claudeQueuedMessages(behindTask).size)
+        assertTrue(claudeKeyOffer(behindTask, null, false) is ClaudeOffer.Ready)
+        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, behindTask))
+    }
+
+    @Test fun afterTheKeyNothingIsQueuedAndNothingIsOffered() {
+        for (s in listOf(afterCtrlEnter, afterEsc)) {
+            assertEquals(emptyList<String>(), claudeQueuedMessages(s))
+            assertTrue(claudeKeyOffer(s, null, false) is ClaudeOffer.Refused)
+            assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+        }
+        assertFalse("idle footer: no turn running", claudeTurnRunning(afterEsc))
+    }
+
+    @Test fun aDraftADialogOrAnIdleClaudeGetsNoInterrupt() {
+        assertTrue(claudeKeyOffer(writing, "a draft", false) is ClaudeOffer.Refused)
+        assertTrue(claudeKeyOffer(writing, null, true) is ClaudeOffer.Refused)
+        val idle = writing.replace("esc to interrupt", "? for shortcuts")
+        assertFalse(claudeTurnRunning(idle))
+        assertTrue(claudeKeyOffer(idle, null, false) is ClaudeOffer.Refused)
+        // The words in the chat's own text are not Claude's queued row.
+        val quoted = writing.replace("  ⎿  Queued · ctrl+enter to send now", "  The docs say: Queued · ctrl+enter to send now")
+        assertTrue(claudeQueuedMessages(quoted).isEmpty())
+    }
+
+    @Test fun theTextsSayWhatTheKeyDoesAndClaimNothing() {
+        val ask = claudeSendNowConfirmText("Claude", 1)
+        assertTrue(ask, ask.contains("Ctrl+Enter") && ask.contains("interrupts") && ask.contains("a queued message"))
+        assertTrue(claudeSendNowConfirmText("Claude", 2).contains("2 queued messages"))
+        assertEquals("No change seen yet.", claudeSendNowAfterText(1, 1))
+        assertEquals("No change seen yet.", claudeSendNowAfterText(1, null))
+        assertEquals("Claude no longer shows 1 of the queued messages as queued.", claudeSendNowAfterText(1, 0))
+    }
+
+    /** Runs the generated guard for real (python3 and a stub herdr), as the computer would. */
+    private fun runGuard(screen: String, sawScreen: String = writing, status: String = "working"): Int? {
+        val py = runCatching { ProcessBuilder("python3", "--version").redirectErrorStream(true).start().waitFor() }.getOrNull()
+        if (py != 0) return null
+        val dir = java.nio.file.Files.createTempDirectory("guard-queued").toFile()
+        try {
+            java.io.File(dir, "screen.txt").writeText(screen)
+            val stub = java.io.File(dir, "herdr")
+            stub.writeText("#!/bin/sh\nif [ \"\$2\" = read ]; then cat '${dir}/screen.txt'; else echo '{\"result\":{\"pane\":{\"agent_status\":\"$status\",\"scroll\":{\"offset_from_bottom\":0}}}}'; fi\n")
+            stub.setExecutable(true)
+            val args = listOf("python3", "-c", BACKGROUND_CHECK, stub.path, "p1", BackgroundStep.CLAUDE_QUEUED.check,
+                sha256Hex(checkNotNull(claudeQueuedIdentity(sawScreen)).toByteArray()), sha256Hex(checkNotNull(claudeComposerRegion(sawScreen)).toByteArray()))
+            return ProcessBuilder(args).redirectErrorStream(true).start().let { it.inputStream.readBytes(); it.waitFor() }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theGuardOnTheComputerMirrorsTheAppOnTheCaptures() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(writing) != null)
+        assertEquals("the same queue", 0, runGuard(writing))
+        assertEquals("the queue went", BACKGROUND_REFUSED_EXIT, runGuard(afterCtrlEnter))
+        assertEquals("a task Ctrl+B can move appeared", BACKGROUND_REFUSED_EXIT, runGuard(behindTask))
+        assertEquals("another message queued", BACKGROUND_REFUSED_EXIT,
+            runGuard(writing.replace("queued: then summarize it in one line", "queued: something else")))
+        assertEquals("a draft typed", BACKGROUND_REFUSED_EXIT, runGuard(writing.replace("Press up to edit queued messages", "typed meanwhile")))
+        assertEquals("blocked", BACKGROUND_REFUSED_EXIT, runGuard(writing, status = "blocked"))
+        assertEquals("turn ended", BACKGROUND_REFUSED_EXIT, runGuard(writing.replace("esc to interrupt", "? for shortcuts")))
+    }
+}

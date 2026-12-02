@@ -937,8 +937,13 @@ class Herdr internal constructor(
     ): Boolean {
         if (core || viewport.isBlank()) return false
         // 2.2.13: Claude's running row and spinner tick every second, so a byte-exact viewport can never
-        // match a second read; its check compares the running task's identity instead.
-        val task = if (step == BackgroundStep.CLAUDE) claudeRunningTask(viewport) ?: return false else null
+        // match a second read; its check compares the running task's identity instead (Send now (interrupt):
+        // the queued messages Claude shows).
+        val task = when (step) {
+            BackgroundStep.CLAUDE -> claudeRunningTask(viewport) ?: return false
+            BackgroundStep.CLAUDE_QUEUED -> claudeQueuedIdentity(viewport) ?: return false
+            else -> null
+        }
         val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)}" +
             (task?.let { " " + sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "") +
             (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")

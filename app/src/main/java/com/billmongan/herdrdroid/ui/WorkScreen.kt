@@ -172,6 +172,11 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             // ---- Shells ----------------------------------------------------------------------
             val runningTasks = w.tasks.filter { it.running }
             val shellCount = w.shellCount(pane?.agent)
+            // 2.2.13 (Bill, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
+            if (shellCount == 0 && pane?.agent.equals("claude", true) &&
+                vm.claudeKeyOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) item {
+                ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude")
+            }
             if (shellCount > 0) {
                 item { SectionTitle("Shells", "$shellCount observed running") }
                 w.reportedBackgroundShells?.let { count ->
@@ -231,6 +236,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
         }
     }
     asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent)) { asking = null } }
+    ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
 }
 
 @Composable
@@ -304,10 +310,38 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
                     color = Palette.Muted, fontSize = 12.sp,
                 )
             }
+            is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly -> {
+                // 2.2.13 (Bill, 2026-12-01): nothing Claude can move, but it holds queued messages behind its turn.
+                OutlinedButton(onClick = { vm.askClaudeSendNow(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Sending…" else "Send now (interrupt)")
+                }
+                Text(
+                    "Nothing to move to the background. $agentName holds ${offer.queued.size} queued " +
+                        "${if (offer.queued.size == 1) "message" else "messages"} until its turn ends; Send now interrupts the turn to take them.",
+                    color = Palette.Muted, fontSize = 12.sp,
+                )
+            }
             is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused ->
                 Text("No key offered: ${offer.why}.", color = Palette.Muted, fontSize = 12.sp)
         }
     }
+}
+
+/**
+ * 2.2.13 (Bill, 2026-12-01): the confirmation for Send now (interrupt), asked when Background finds no task but
+ * Claude holds queued messages. Only Send now sends (one Ctrl+Enter, behind the computer's check).
+ */
+@Composable
+internal fun ClaudeSendNowDialog(vm: AppViewModel, paneId: String, agentName: String) {
+    if (vm.claudeSendNowAsk != paneId) return
+    val queued = (vm.claudeKeyOffer(paneId) as? com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly)?.queued?.size ?: 1
+    AlertDialog(
+        onDismissRequest = { vm.cancelClaudeSendNow() },
+        title = { Text("Send now (interrupt)?") },
+        text = { Text(com.billmongan.herdrdroid.herdr.claudeSendNowConfirmText(agentName, queued), color = Palette.Ink) },
+        confirmButton = { TextButton(onClick = { vm.confirmClaudeSendNow(paneId) }) { Text("Send now", color = Palette.OrangeInk) } },
+        dismissButton = { TextButton(onClick = { vm.cancelClaudeSendNow() }) { Text("Cancel") } },
+    )
 }
 
 /** A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. */
