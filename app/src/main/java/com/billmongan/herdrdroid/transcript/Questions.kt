@@ -335,16 +335,20 @@ object QuestionLog {
      * set of step titles; the same options only where one side has no question text.
      *
      * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
-     * only part of the text, so the chat showed the same question twice. It has the first line of a long
-     * question, and in a multi-question dialog only the current step has text (other steps only a title).
-     * So a text also matches the whole first line of the other side, and the same step titles match when
-     * every step that has text on both sides agrees.
+     * only part of the text, so the chat showed the same question twice. Its question is the heading
+     * [questionParts] picked (the first paragraph with a question, which may be the last one) or the first
+     * line, and in a multi-question dialog only the current step has text (other steps only a title). So a
+     * text also matches the first line of the other side, or a long run of it ([MIN_CONTAINED] letters and
+     * digits, so a short "Are you sure?" never joins different questions), and the same step titles match
+     * when every step that has text on both sides agrees.
      */
     internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean {
         fun lead(s: String) = norm(s.lines().firstOrNull { it.isNotBlank() }.orEmpty())
         fun agree(x: String, y: String): Boolean {
             val nx = norm(x); val ny = norm(y)
-            return nx == ny || (nx.isNotEmpty() && nx == lead(y)) || (ny.isNotEmpty() && ny == lead(x))
+            if (nx == ny || (nx.isNotEmpty() && nx == lead(y)) || (ny.isNotEmpty() && ny == lead(x))) return true
+            val (short, long) = if (nx.length <= ny.length) nx to ny else ny to nx
+            return short.length >= MIN_CONTAINED && short in long
         }
         val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
@@ -363,6 +367,9 @@ object QuestionLog {
         fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
         return opts(a).any { x -> opts(b).any { y -> x == y } }
     }
+
+    /** Letters and digits a card's text needs before it may match as a run inside the log's text. */
+    private const val MIN_CONTAINED = 40
 
     /** A log question merged with the recorded one: the log's text, and each answer from whichever has it. */
     private fun merge(log: QuestionItem, mine: QuestionItem): QuestionItem {
