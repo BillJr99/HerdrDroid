@@ -353,19 +353,13 @@ class ClaudeTallAskScanVm2212Test {
         dynamicScreen = { dialog.render() }
         onKeySent = { key -> dialog.sendKey(key) }
 
+        // 2.2.13: the Read the whole question button is gone, so the Questions list runs the guarded scan itself.
         runBlocking { vm.questionsFeed.refreshNow() }
-        assertTrue("automatic Questions refresh must send zero arrows: $sent", sent.isEmpty())
-        val reviewEntry = vm.questionsFeed.entries.single()
-        val reviewPrompt = checkNotNull(reviewEntry.prompt)
-        assertTrue(reviewPrompt.terminalReview)
-        assertTrue(reviewPrompt.topOffScreen)
-        assertNull(reviewEntry.target)
-
-        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
         val countAfterScan = sent.size
-        assertTrue(countAfterScan > 0)
+        assertTrue("the Questions list scans a clipped Ask by itself: $sent", countAfterScan > 0)
+        assertTrue("scan used only up/down arrows: $sent", sent.all { it.split(' ').all { k -> k == "up" || k == "down" } })
         runBlocking { vm.questionsFeed.refreshNow() }
-        assertEquals(countAfterScan, sent.size)
+        assertEquals("a recovered question is not scanned again", countAfterScan, sent.size)
 
         val entry = vm.questionsFeed.entries.single()
         assertEquals(EntryState.READY, entry.state)
@@ -393,6 +387,82 @@ class ClaudeTallAskScanVm2212Test {
         runBlocking { vm.questionsFeed.refreshNow() }
         val changedEntry = vm.questionsFeed.entries.singleOrNull()
         assertTrue("occupant change mid-scan must not expose an answerable target", changedEntry == null || changedEntry.target == null || changedEntry.prompt?.terminalReview == true)
+    }
+
+    @Test fun leavingQuestionsAfterTheFirstArrowStillRestoresTheOriginalFocus() = fixture {
+        // codex REREVIEW2213TQ 853c1e9d BLOCK 1: back out (or open the terminal) after the first Up, same live Ask.
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        var left = false
+        onKeySent = { key ->
+            dialog.sendKey(key)
+            if (!left) {
+                left = true
+                vm.questionsHidden()
+                vm.screen = Screen.Agent("p1")
+            }
+        }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("the scan started and the user left mid-scan", left)
+        assertTrue("only up/down arrows: $sent", sent.all { it.split(' ').all { k -> k == "up" || k == "down" } })
+        assertEquals("the original focus is restored after leaving Questions", 4, dialog.focusPos)
+    }
+
+    @Test fun terminalFramesFromAroundTheScanNeverCarryAnEnterToADifferentChoice() = fixture {
+        // codex REREVIEW2213TQ 05454395 BLOCK 1: open the terminal after the first arrow and try Enter from the transient frame.
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readTerminalPane("p1") }
+        val before = vm.terminalFrame("p1")
+        assertNotNull("a frame read before the scan exists", before)
+        vm.screen = Screen.Questions
+        var transient: Any? = "unset"
+        var midScan = false
+        onKeySent = { key ->
+            dialog.sendKey(key)
+            if (!midScan) {
+                midScan = true
+                runBlocking { vm.readTerminalPane("p1") }
+                transient = vm.terminalFrame("p1")
+            }
+        }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("the scan started", midScan)
+        assertNull("a frame read while the scan holds the lease is never published", transient)
+        assertEquals("the original focus is restored", 4, dialog.focusPos)
+        val enterBefore = sent.size
+        vm.screen = Screen.Agent("p1")
+        vm.sendTerminalKeys("p1", before, "enter")
+        runBlocking { vm.readTerminalPane("p1") }
+        assertTrue("an Enter from a frame read before or during the scan is refused: ${sent.drop(enterBefore)}",
+            sent.drop(enterBefore).none { it.contains("enter") })
+        val fresh = vm.terminalFrame("p1")
+        assertNotNull("a fresh read after the scan is published: ${vm.terminalReadProblem}", fresh)
+        vm.sendTerminalKeys("p1", fresh, "enter")
+        assertTrue("a fresh frame may send Enter", sent.drop(enterBefore).any { it.contains("enter") })
+    }
+
+    @Test fun questionsListWithADraftInTheMessageBoxSendsZeroArrowsAndKeepsTheReview() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { key -> dialog.sendKey(key) }
+        vm.setComposerDraft("p1", "half a message")
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("a draft blocks the automatic scan: $sent", sent.isEmpty())
+        assertTrue(checkNotNull(vm.questionsFeed.entries.single().prompt).topOffScreen)
+    }
+
+    @Test fun questionsListFailedAutomaticScanIsNotRepeated() = fixture {
+        val dialog = SlidingDialog(corpus("q3-longdesc/t3-60.visible.ansi"), corpus("q3-longdesc/t3-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        onKeySent = { }   // the dialog never moves: the scan finds no scroll
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val after = sent.size
+        assertTrue(after > 0)
+        runBlocking { vm.questionsFeed.refreshNow(); vm.questionsFeed.refreshNow() }
+        assertEquals("a failed scan is not repeated for the same occupant", after, sent.size)
+        assertTrue(checkNotNull(vm.questionsFeed.entries.single().prompt).topOffScreen)
     }
 
     @Test fun presentAppDraftRefusesAutoScanWithZeroSends() = fixture {
