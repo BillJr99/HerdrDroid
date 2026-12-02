@@ -16,7 +16,7 @@ class UpdatePrompts2213Test {
     @Test fun codexUpdateIsACardWithItsThreeOptions() {
         val p = checkNotNull(detectPrompt(stripAnsi(codex), blocked = true, agent = "codex"))
         assertTrue(p.question, p.question.startsWith("Update available · 0.172.0 to 0.173.0"))
-        assertEquals(listOf("1", "2", "3"), p.choices.map { it.key })
+        assertEquals(listOf("1", "2", "3"), p.choices.map { it.keys })
         assertTrue(p.choices[0].label.startsWith("Update now (runs `sh -c"))
         assertEquals(listOf("Skip", "Skip until next version"), p.choices.drop(1).map { it.label })
         assertEquals("1", p.selected)
