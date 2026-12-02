@@ -31,8 +31,8 @@ class Release146Test {
         assertEquals("", inputLineOf(boxed(codexRow("Find and fix a bug in @filename")), "codex"))
         assertEquals("", inputLineOf("$rule\nwork_profile · auto · ◔ 2%   ~/agents/kiro\n$kiroHint", "kiro"))
         assertEquals("", inputLineOf(boxed(hermesHint), "hermes"))
-        // With no agent known, a faint placeholder is still a placeholder.
-        assertEquals("", inputLineOf(boxed(codexRow("Explain this codebase")), null))
+        // 2.2.13: with no agent known there is no phrase set, so faint text is typing.
+        assertEquals("Explain this codebase", inputLineOf(boxed(codexRow("Explain this codebase")), null))
     }
 
     @Test fun typedTextStillHolds() {
