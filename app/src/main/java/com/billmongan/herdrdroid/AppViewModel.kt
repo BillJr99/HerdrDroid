@@ -5704,7 +5704,11 @@ class AppViewModel internal constructor(
     internal suspend fun readTerminalPane(paneId: String, chatView: Boolean = false) {
         val target = cardTarget(paneId) ?: return
         val attempt = ++terminalReadSequence
-        fun isCurrent() = attempt > lastTerminalRead && target.isCurrent(target.client)
+        // 2.2.13 (codex rereview3 BLOCK 1): a frame read while (or across) a tall-Ask arrow scan shows a
+        // transient focus. It is never published, and a frame from before the scan is refused for keys after it.
+        val epochAtStart = tallScanEpoch
+        fun isCurrent() = attempt > lastTerminalRead && target.isCurrent(target.client) &&
+            tallScanEpoch == epochAtStart && !scanningTallAsk.contains("${target.server}|${target.pane.id}")
         var problem: String? = null
         val result = quietly { h ->
             if (h !== target.client || !isCurrent()) return@quietly null
@@ -5723,6 +5727,7 @@ class AppViewModel internal constructor(
                 null
             }
         }
+        result?.let { tallScanEpochOfFrame[it] = epochAtStart }
         if (!isCurrent()) return
         lastTerminalRead = attempt
         paintedTerminal = result
@@ -5881,6 +5886,8 @@ class AppViewModel internal constructor(
 
     private fun terminalFrameMatches(paneId: String, frame: TerminalFrame?, client: Herdr) =
         frame != null && frame.source.isCurrent(client) &&
+            tallScanEpochOfFrame[frame] == tallScanEpoch &&
+            !scanningTallAsk.contains("${frame.source.server}|$paneId") &&
             terminalFrame(paneId)?.let { com.billmongan.herdrdroid.herdr.sameOccupant(frame.live, it.live) } == true
 
     /** Keys use the same verified terminal that supplied the displayed screen. */
@@ -7371,8 +7378,9 @@ class AppViewModel internal constructor(
                         shownText = plain,
                         blocked = blocked,
                         version = version,
-                        allowArrowScan = false,
-                        stillCurrent = ::stillCurrent,
+                        allowArrowScan = questionsArrowScanAllowed(target, session.current, blocked),
+                        stillCurrent = { stillCurrent() && screen == Screen.Questions },
+                        navStillCurrent = { stillCurrent() },
                     )
                     if (!stillCurrent()) return null
                     raw = recovered.liveRaw
@@ -7519,6 +7527,9 @@ class AppViewModel internal constructor(
      */
     private val tallAskScanReadFailed = java.util.concurrent.ConcurrentHashMap<String, com.billmongan.herdrdroid.herdr.Occupant>()
     private val scanningTallAsk: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Bumped when any tall-Ask arrow scan starts and again when it ends, so terminal frames from around a scan are stale. */
+    @Volatile private var tallScanEpoch = 0L
+    private val tallScanEpochOfFrame = java.util.Collections.synchronizedMap(java.util.WeakHashMap<TerminalFrame, Long>())
     private var scanningTallAskKey by mutableStateOf<String?>(null)
     private var questionRescanNotes by mutableStateOf<Map<String, String>>(emptyMap())
 
@@ -7533,6 +7544,16 @@ class AppViewModel internal constructor(
         if (toQuestions) questionsFeed.note(key, msg)
         if (toFlash) flash(msg)
     }
+
+    /**
+     * 2.2.13: the Questions list runs the guarded arrow scan by itself (the Read the whole question button is
+     * gone) for a clipped Claude Ask, only when it is safe: the list is on screen, the entry is bound to the
+     * open server's pane with the same occupant, and the pane waits on you. [recoverTallClaudeAsk] adds the
+     * rest (idle, no draft or answer in flight, the exclusive Ask screen, no earlier failed scan for this
+     * occupant, no other scan or write on the pane), so a failed scan is never repeated.
+     */
+    internal fun questionsArrowScanAllowed(target: CardTarget?, currentServer: Boolean, blocked: Boolean): Boolean =
+        target != null && currentServer && blocked && foreground && !locked && screen == Screen.Questions
 
     internal suspend fun scanTallClaudeAskNow(serverId: String, paneId: String, target: CardTarget? = null): Boolean {
         val key = "$serverId|$paneId"
@@ -7724,6 +7745,7 @@ class AppViewModel internal constructor(
         allowArrowScan: Boolean,
         forceRetry: Boolean = false,
         stillCurrent: () -> Boolean,
+        navStillCurrent: () -> Boolean = stillCurrent,
     ): RecoveredTallAsk {
         val cacheKey = "$serverId|${pane.id}"
         val occ = com.billmongan.herdrdroid.herdr.Occupant.of(pane)
@@ -7795,9 +7817,15 @@ class AppViewModel internal constructor(
             return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
         }
         scanningTallAskKey = cacheKey
+        tallScanEpoch++
         return try {
+            // 2.2.13 (codex rereview2 BLOCK 1): once the first arrow is out, the Ask's focus is no longer the
+            // user's. Leaving Questions or opening the terminal must not strand it, so from then on the scan
+            // (and its bounded restore, max 12 steps) is judged by navStillCurrent, which ignores the screen,
+            // and runs NonCancellable. Pane, occupant, lock, write-gate and connection guards still apply.
+            var arrowSent = false
             fun scanStillAllowed(): Boolean =
-                stillCurrent() &&
+                (if (arrowSent) navStillCurrent() else stillCurrent()) &&
                     foreground && !locked &&
                     h.backend == Backend.TUI &&
                     h.connectionIdentity === connection &&
@@ -7815,7 +7843,7 @@ class AppViewModel internal constructor(
             }
             var scanReadFailed = false
             val failed = { scanReadFailed = true }
-            val result = com.billmongan.herdrdroid.herdr.scanTallClaudeAsk(
+            val result = withContext(kotlinx.coroutines.NonCancellable) { com.billmongan.herdrdroid.herdr.scanTallClaudeAsk(
                 initialRaw = liveViewport,
                 blocked = blocked,
                 version = version,
@@ -7845,6 +7873,7 @@ class AppViewModel internal constructor(
                         com.billmongan.herdrdroid.herdr.WritePermit { canSendArrow(expectedRaw) },
                     ) ?: return@send false
                     try {
+                        arrowSent = true
                         h.sendCardInput(
                             pane.id,
                             com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf(arrow.key)),
@@ -7861,7 +7890,7 @@ class AppViewModel internal constructor(
                         writeGate.finish(dispatchKey, permit)
                     }
                 },
-            )
+            ) }
             com.billmongan.herdrdroid.diag.DiagLog.log(
                 "tall-scan",
                 "${pane.id}: source=${result.record.source} steps=${result.record.steps.joinToString(",")} " +
@@ -7884,6 +7913,8 @@ class AppViewModel internal constructor(
         } finally {
             if (scanningTallAskKey == cacheKey) scanningTallAskKey = null
             scanningTallAsk.remove(cacheKey)
+            tallScanEpoch++
+            if (paintedTerminal?.source?.pane?.id == pane.id) paintedTerminal = null
             releaseDispatch()
         }
     }
