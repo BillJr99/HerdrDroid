@@ -1,0 +1,6 @@
+Sign in with Google to continue.
+
+Please visit the following URL to authorize the application:
+https://accounts.google.com/o/oauth2/v2/auth?q=PLACEHOLDER
+
+Enter the authorization code:

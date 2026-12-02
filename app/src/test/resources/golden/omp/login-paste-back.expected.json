@@ -1,0 +1,10 @@
+{
+  "harness": "omp",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (probe: omp /login, Anthropic (link query replaced, boxed and wrapped as captured)); parsed by LoginScreen2213Test, not by the question corpus"
+}

@@ -1,0 +1,19 @@
+● Login reached its time limit · Please run /login
+
+❯ /login
+  ⎿  Login interrupted
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Login
+
+  Browser didn't open? Use the URL below to sign in (c to copy)
+
+https://claude.ai/oauth/authorize?q=PLACEHOLDER
+
+  Hold Shift while selecting to use your terminal's native copy
+
+  Paste code here if prompted
+  ╭────────────────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                        │
+  ╰────────────────────────────────────────────────────────────────────────────────────────╯
+
+  Esc to cancel

@@ -1,0 +1,10 @@
+{
+  "harness": "codex",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (synthetic: strings in the installed codex 0.172.0 binary); parsed by LoginScreen2213Test, not by the question corpus"
+}
