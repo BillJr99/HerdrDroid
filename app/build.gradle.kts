@@ -23,8 +23,8 @@ android {
         applicationId = "com.billmongan.herdrdroid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 131
-        versionName = "2.2.12"
+        versionCode = 132
+        versionName = "2.2.13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
