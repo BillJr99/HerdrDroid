@@ -4041,7 +4041,7 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
     for (raw in all) {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
         if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; continue }
-        val l = raw.trim().trim('│', '┃', '|', ' ').trim()
+        val l = stripResultGutter(raw.trim().trim('│', '┃', '|', ' ').trim())
         val mine = YOUR_LINE.containsMatchIn(l)
         val marked = !mine && (ERROR_MARK.containsMatchIn(l) || AGENT_OWN_ERROR.containsMatchIn(l) || ERROR_LEAD.containsMatchIn(l))
         var added = false
@@ -4178,7 +4178,24 @@ private val ERROR_LEAD = Regex("""^\W{0,3}(Rate limit (exceeded|reached)|429 Too
 
 /** Your own lines: the echo of what you typed, or the input box. */
 private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
-private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|⎿|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|\b[Ee]rror:|\((HTTP|status) [45]\d\d\)|\bstatus [45]\d\d\b""")
+/**
+ * A line that is an error itself. 2.2.13 (Bill, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
+ * Code's "⎿" is the gutter of every tool result, not an error mark, so a result row is judged by what follows it
+ * ([stripResultGutter]); and "Error:" counts only near the start of the line ("Error: …", "API Error: …",
+ * "stream error: …"), never inside quoted text such as "'reason': 'quota or rate-limit error: │ 402│…'".
+ */
+private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|^\W{0,3}(?:[\w.-]+ ){0,2}[Ee]rror:|\((HTTP|status) [45]\d\d\)|\bstatus [45]\d\d\b""")
+/** Claude Code's tool-result gutter ("  ⎿  …"), dropped before a row is judged. */
+private val RESULT_GUTTER = Regex("""^⎿\s*""")
+private fun stripResultGutter(line: String) = line.replace(RESULT_GUTTER, "")
+
+/**
+ * 2.2.13: an HTTP status [codes] as an error states it: after "HTTP", "status", "code" or "error" ("Error: 402",
+ * "API Error: 429"), at the start of the line ("429 Too Many Requests"), or in parentheses ("Rate limited (429)");
+ * never a bare number such as a line number ("│ 402│", "Read 402 lines").
+ */
+private fun httpStatus(codes: String) =
+    """(?:(?:\bHTTP|\bstatus|\bcode|[Ee]rror)\W{0,3}|^\W{0,3}|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
 /** Messages the agents print on their own line (from their programs' strings, 2026-11-14). */
 private val AGENT_OWN_ERROR = Regex("""^\W{0,3}(You are not logged in|You're not logged in|Not logged in|Please (log|sign) in|Your credit balance is too low|Quota exceeded|Grok is temporarily overloaded|prompt is too long:|Context window exceeded|Compaction failed|Rate limited|Too Many Requests|Service Unavailable|Internal Server Error|Bad Gateway|Token refresh failed|Invalid .{0,40}credentials|Billing error|You've hit your usage limit|Claude usage limit reached|A network error occurred|No model currently qualifies|No '[^']{1,80}' models? (?:is|are) currently available)""", RegexOption.IGNORE_CASE)
 
@@ -4188,14 +4205,14 @@ private val AGENT_ERRORS = listOf(
     Regex("""\bAll \d+ .{0,80}candidate\(?s?\)? failed""") to "every model candidate failed",
     // omp and pi on the llmproxy stack: "Error: Retry budget exhausted after 10 retries: 502 ...".
     Regex("""Retry budget exhausted|Retry failed after \d+ attempts""", RegexOption.IGNORE_CASE) to "retries exhausted",
-    Regex("""Rate limit(ed| exceeded| reached| error)?\b|rate[-_ ]limited|rate_limit_error|\b429\b|Too Many Requests|resource.?exhausted|MODEL_CAPACITY_(EXHAUSTED|EXCEEDED)""", RegexOption.IGNORE_CASE) to "model rate-limited",
+    Regex("""Rate limit(ed| exceeded| reached| error)?\b|rate[-_ ]limited|rate_limit_error|${httpStatus("429")}|Too Many Requests|resource.?exhausted|MODEL_CAPACITY_(EXHAUSTED|EXCEEDED)""", RegexOption.IGNORE_CASE) to "model rate-limited",
     Regex("""usage limit|hit your (usage )?limit|quota (exceeded|exhausted)|QuotaExceeded|limit reached.{0,40}reset|insufficient_quota|exceeded your current quota|message quota exceeded""", RegexOption.IGNORE_CASE) to "usage limit reached",
-    Regex("""credit balance is too low|out of credits|insufficient (credits?|balance|funds)|\b402\b|Payment Required|Billing error|billing_block""", RegexOption.IGNORE_CASE) to "out of credits",
+    Regex("""credit balance is too low|out of credits|insufficient (credits?|balance|funds)|${httpStatus("402")}|Payment Required|Billing error|billing_block""", RegexOption.IGNORE_CASE) to "out of credits",
     Regex("""API Error:?\s*(\d{3}|Overloaded|Request rejected|Connection)""") to "API error",
     Regex("""\b(Provider|Upstream) error|upstream_error|provider returned an? error|Last upstream error|\b5\d\d\b.{0,30}(error|server|gateway|unavailable)|\b(status|HTTP) 5\d\d\b|Internal Server Error|Service Unavailable|Bad Gateway|temporarily unavailable""", RegexOption.IGNORE_CASE) to "provider error",
     Regex("""\b[Oo]verloaded\b|overloaded_error|serverOverloaded""") to "model overloaded",
     Regex("""network error|connection (lost|reset|refused|closed|timed out)|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|could not resolve host""", RegexOption.IGNORE_CASE) to "connection lost",
-    Regex("""not logged in|please (log|sign) ?in|/login\b|re-?authenticate|log ?in again|token (has )?expired|token_expired|invalid (api[_ ]?key|credentials)|\bunauthori[sz]ed\b|\b401\b|\b403\b|\bforbidden\b|authentication failed""", RegexOption.IGNORE_CASE) to "signed out or not allowed",
+    Regex("""not logged in|please (log|sign) ?in|/login\b|re-?authenticate|log ?in again|token (has )?expired|token_expired|invalid (api[_ ]?key|credentials)|\bunauthori[sz]ed\b|${httpStatus("401|403")}|\bforbidden\b|authentication failed""", RegexOption.IGNORE_CASE) to "signed out or not allowed",
     Regex("""context (window|length) (exceeded|exceeds|is full|limit)|exceeds the context window|prompt is too long|maximum context length|context_length_exceeded|too many tokens""", RegexOption.IGNORE_CASE) to "context window full",
 )
 
