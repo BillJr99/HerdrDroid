@@ -576,21 +576,24 @@ class BackgroundVm228Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Send now (interrupt)"))
     }
 
+    // The confirmation is raised with askClaudeSendNow (the page's button) on a fresh screen read: after a first key the
+    // view model refreshes the work list over the fixture's real SSH, which takes the link down for a second key here.
     @Test fun confirmedSendNowSendsOneCtrlEnterAndCancelSendsNone() {
         fixture("claude", queuedWriting) {
             vm.backgroundCheckMs = 10
             afterCtrlB = queuedTaken
-            vm.backgroundForeground("p1")
-            drain()
+            refreshWorkScreen()
+            vm.askClaudeSendNow("p1")
+            assertEquals("p1", vm.claudeSendNowAsk)
             vm.confirmClaudeSendNow("p1")
             drain(ms = 30, rounds = 120)
-            assertEquals(listOf("ctrl+enter"), keys)
+            assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
             assertEquals(null, vm.claudeSendNowAsk)
             assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("no longer shows 1 of the queued messages"))
         }
         fixture("claude", queuedWriting) {
-            vm.backgroundForeground("p1")
-            drain()
+            refreshWorkScreen()
+            vm.askClaudeSendNow("p1")
             vm.cancelClaudeSendNow()
             vm.confirmClaudeSendNow("p1")
             drain()
@@ -599,12 +602,12 @@ class BackgroundVm228Test {
     }
 
     @Test fun sendNowRefusedWhenTheQueueChangedBeforeTheComputersCheck() = fixture("claude", queuedWriting) {
-        vm.backgroundForeground("p1")
-        drain()
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
         atCheck = { frame = frame.replace("queued: then summarize it in one line", "queued: another") }
         vm.confirmClaudeSendNow("p1")
         drain()
-        assertEquals(1, checks)
+        assertEquals(vm.notice.orEmpty(), 1, checks)
         assertEquals(emptyList<String>(), keys)
     }
 
