@@ -1,9 +1,13 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.transcript.QPart
+import com.billmongan.herdrdroid.transcript.QuestionItem
 import com.billmongan.herdrdroid.transcript.QuestionLog
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import org.json.JSONArray
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,7 +64,7 @@ class QuestionParseMore2213Test {
             val tool = ToolItem(key = "k$i", id = "ask-$i", name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
                 input = inputs.getJSONObject(i).toString(), diff = null, patch = null, out = null, state = ToolState.RUNNING)
             val chat = QuestionLog.withQuestions(listOf(tool), seen)
-            val qs = chat.filterIsInstance<com.billmongan.herdrdroid.transcript.QuestionItem>()
+            val qs = chat.filterIsInstance<QuestionItem>()
             val tools = chat.count { it is ToolItem }
             when {
                 qs.size != 1 -> bad += "q$i: ${qs.size} question items in the chat (seen card not merged with the log question)"
@@ -69,6 +73,22 @@ class QuestionParseMore2213Test {
             if (tools != 0) bad += "q$i: the raw tool call is shown too"
         }
         if (bad.isNotEmpty()) fail(bad.joinToString("\n"))
+    }
+
+    /** The looser 2.2.13 match still keeps different questions apart. */
+    @Test fun differentQuestionsStayApart() {
+        fun item(vararg parts: QPart) = QuestionItem(key = "x", parts = parts.toList())
+        // Same step titles, a step whose text differs on both sides.
+        assertFalse(QuestionLog.sameQuestion(
+            item(QPart("Backup", "Copy the backup to the share?"), QPart("Guide", "")),
+            item(QPart("Backup", "Delete the backup now?"), QPart("Guide", "Keep the guide?"))))
+        // A short text that is only the start of the other's first line is not the same question.
+        assertFalse(QuestionLog.sameQuestion(item(QPart(question = "Deploy")), item(QPart(question = "Deploy the site now?\n\nDetails."))))
+        // Same first line, both sides whole and different: two questions.
+        assertFalse(QuestionLog.sameQuestion(
+            item(QPart(question = "Run it?\n\nCommand A.")), item(QPart(question = "Run it?\n\nCommand B."))))
+        // The card's first line against the log's whole text: one question.
+        assertTrue(QuestionLog.sameQuestion(item(QPart(question = "Run it?")), item(QPart(question = "Run it?\n\nCommand A."))))
     }
 
     @Test fun liveCardKeepsTheWholeFirstQuestion() {
