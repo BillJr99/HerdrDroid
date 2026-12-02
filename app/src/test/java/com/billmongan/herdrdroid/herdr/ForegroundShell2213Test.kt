@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-12-01: the chat view showed a `git ...` command running in the foreground, but the shell list
- * didn't mark it, so it couldn't be backgrounded). Real captures from a throwaway Claude Code 2.1.334 pane, where
+ * 2.2.13 (the chat view showed a `git ...` command running in the foreground, but the shell list didn't mark it, so
+ * it couldn't be backgrounded). Real captures from a throwaway Claude Code 2.1.334 pane, where
  * the command sits on the running row itself ("  ⎿  $ git … (24s · 16 lines)") under Claude's title for it:
  * - git-foreground: a short command, one row.
  * - wrapped-foreground: a long command wrapped over three rows, the timer on its last row.
@@ -73,5 +73,43 @@ class ForegroundShell2213Test {
         // A hint whose rows the app can't read gives no list at all (never a guess).
         val unknown = "● Something odd\n  ⎿  Running… (4s)\n     (ctrl+b to run in background)\n────────────────────\n❯ \n"
         assertEquals(emptyList<String>(), claudeForegroundCommands(unknown))
+    }
+
+    // -- Review round 2 (codex) ------------------------------------------------------------------------------------
+
+    /** The git capture with its command replaced by [cmd] (one row). */
+    private fun showing(cmd: String) = git.replace(gitCmd, cmd)
+
+    @Test fun spacesInsideAQuotedArgumentAreNotDropped() {
+        val screen = showing("echo \"a b\"; ./check.sh")
+        assertEquals(listOf("echo \"a b\"; ./check.sh"), claudeForegroundCommands(screen))
+        // The process list lags: the only listed wrapper is a different job whose quoted value has no space.
+        val lagging = listOf(wrapper(10, "echo \"ab\"; ./check.sh"), child(11, 10, "sh"))
+        assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, lagging)[10])
+        assertEquals(listOf("echo \"a b\"; ./check.sh"), screenOnlyForegroundCommands("claude", screen, lagging))
+        // A run of spaces on screen is still the same single space as the shell's.
+        assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", showing("echo \"a  b\";  ./check.sh"), listOf(wrapper(12, "echo \"a b\"; ./check.sh")))[12])
+    }
+
+    @Test fun aMaskedValueStandsForOneWordAndTwoMatchesAreNotCertain() {
+        val screen = showing("curl -H token-abcdef0123456789 https://example.invalid/x")
+        val masked = wrapper(20, "curl -H ••• https://example.invalid/x")
+        assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", screen, listOf(masked))[20])
+        // The mask never spans words: a different URL is a different command.
+        assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, listOf(wrapper(21, "curl -H ••• https://example.invalid/y")))[21])
+        // Two listed wrappers fit the same masked screen: neither is marked, and the command is listed from the screen.
+        val twins = listOf(masked, wrapper(22, "curl -H ••• https://example.invalid/x"))
+        assertTrue(shellPlaces("claude", screen, twins).values.all { it == RunPlace.UNKNOWN })
+        assertEquals(1, screenOnlyForegroundCommands("claude", screen, twins).size)
+    }
+
+    @Test fun aRowIsBoundToItsOwnTask() {
+        val task = claudeTaskForCommand(git, gitCmd)
+        assertNotNull(task)
+        assertEquals(claudeRunningTask(git), task)
+        assertNull(claudeTaskForCommand(git, "some other command"))
+        // Another command in its place has another task identity, so a bound row refuses it.
+        assertNotEquals(task, claudeRunningTask(showing("git status")))
+        assertEquals("the shell's command maps to the screen's", gitCmd, foregroundCommandForShell(git, gitCmd))
     }
 }

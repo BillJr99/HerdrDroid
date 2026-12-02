@@ -715,4 +715,30 @@ class BackgroundVm228Test {
         assertTrue(keys.isEmpty())
         assertTrue(vm.sendImmediatelyBlock("p1") != null)
     }
+
+    // -- 2.2.13 review round 2 (codex): a row's Background moves only the command that row named --
+
+    private val gitFg get() = res("/screens/claude/captured-2.1.334-foreground/git-foreground.ansi")
+    private val gitCmd = "git -c core.pager=cat log --oneline -1 2>&1; ./check.sh"
+
+    @Test fun aRowBoundToCommandAGetsNoKeyWhenBReplacesIt() = fixture("claude", gitFg) {
+        refreshWorkScreen()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
+        // A finished and B started in the foreground before the post-confirmation read.
+        frame = frame.replace(gitCmd, "git -c core.pager=cat log --oneline -5 2>&1; ./other.sh")
+        vm.backgroundCommand("p1", occupant, task)
+        drain()
+        assertEquals(emptyList<String>(), keys)
+        assertEquals(0, checks)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("different command"))
+    }
+
+    @Test fun aRowBoundToCommandASendsOneCtrlBWhileAStillRuns() = fixture("claude", gitFg) {
+        vm.backgroundCheckMs = 10
+        refreshWorkScreen()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
+        vm.backgroundCommand("p1", occupant, task)
+        drain(ms = 30, rounds = 120)
+        assertEquals(listOf("ctrl+b"), keys)
+    }
 }
