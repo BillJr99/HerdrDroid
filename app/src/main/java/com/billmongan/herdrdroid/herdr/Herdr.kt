@@ -4183,8 +4183,12 @@ private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
  * Code's "⎿" is the gutter of every tool result, not an error mark, so a result row is judged by what follows it
  * ([stripResultGutter]); and "Error:" counts only near the start of the line ("Error: …", "API Error: …",
  * "stream error: …"), never inside quoted text such as "'reason': 'quota or rate-limit error: │ 402│…'".
+ * Round 2 (codex review): a protocol status that opens the row is still an error ("HTTP 429", "HTTP/2 429",
+ * "status 429", after the gutter too), while "status 4xx" inside a sentence ("expected status 429, got 200") is not.
  */
-private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|^\W{0,3}(?:[\w.-]+ ){0,2}[Ee]rror:|\((HTTP|status) [45]\d\d\)|\bstatus [45]\d\d\b""")
+private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|^\W{0,3}(?:[\w.-]+ ){0,2}[Ee]rror:|\((HTTP|status) [45]\d\d\)|$PROTOCOL_STATUS_ROW""")
+/** A row that opens with an HTTP status: "HTTP 429", "HTTP/2 429 Too Many Requests", "HTTP/1.1 402", "status 429". */
+private const val PROTOCOL_STATUS_ROW = """^\W{0,3}(?:HTTP(?:/\d(?:\.\d)?)?|status)\s+[45]\d\d\b"""
 /** Claude Code's tool-result gutter ("  ⎿  …"), dropped before a row is judged. */
 private val RESULT_GUTTER = Regex("""^⎿\s*""")
 private fun stripResultGutter(line: String) = line.replace(RESULT_GUTTER, "")
@@ -4195,7 +4199,7 @@ private fun stripResultGutter(line: String) = line.replace(RESULT_GUTTER, "")
  * never a bare number such as a line number ("│ 402│", "Read 402 lines").
  */
 private fun httpStatus(codes: String) =
-    """(?:(?:\bHTTP|\bstatus|\bcode|[Ee]rror)\W{0,3}|^\W{0,3}|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
+    """(?:(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus|\bcode|[Ee]rror)\W{0,3}|^\W{0,3}|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
 /** Messages the agents print on their own line (from their programs' strings, 2026-11-14). */
 private val AGENT_OWN_ERROR = Regex("""^\W{0,3}(You are not logged in|You're not logged in|Not logged in|Please (log|sign) in|Your credit balance is too low|Quota exceeded|Grok is temporarily overloaded|prompt is too long:|Context window exceeded|Compaction failed|Rate limited|Too Many Requests|Service Unavailable|Internal Server Error|Bad Gateway|Token refresh failed|Invalid .{0,40}credentials|Billing error|You've hit your usage limit|Claude usage limit reached|A network error occurred|No model currently qualifies|No '[^']{1,80}' models? (?:is|are) currently available)""", RegexOption.IGNORE_CASE)
 
