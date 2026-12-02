@@ -1,0 +1,47 @@
+[0m[38;2;153;153;153m  ⎿  · rpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's [0m
+     [0m[38;2;153;153;153mexact rules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists[0m
+     [0m[38;2;153;153;153mlocally in the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read? [0m
+     [0m[38;2;153;153;153m(Local repo copy only (Recommended) / Also the rpi5 copies)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q09.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · rpi5 SD backup (card rpi5-duedate-retire). Exact command, run from server2 in ONE xrun session (it brings server's Mongan [0m
+     [0m[38;2;153;153;153mWi-Fi up for rpi5 and mounts X): BILL_OK_SUDO=1 bill-server 'bash ~/bin/xrun.sh "ssh -o BatchMode=yes pi@host.example.org    [0m
+     [0m[38;2;153;153;153m\"sudo dd if=/dev/mmcblk0 bs=1M | gzip -\" > ~/scratch/rpi5-20261202.gz && gzip -t ~/scratch/rpi5-20261202.gz && ls -l [0m
+     [0m[38;2;153;153;153m~/scratch/rpi5-20261202.gz && cp ~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new && [0m
+     [0m[38;2;153;153;153msha256sum ~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new"' The only sudo is 'sudo dd [0m
+     [0m[38;2;153;153;153mif=/dev/mmcblk0 bs=1M' on rpi5 (read-only of the SD card; gzip runs as pi). The image lands on server's disk (~/scratch, 56 GB [0m
+     [0m[38;2;153;153;153mfree), is integrity-tested, then copied to X as rpi5.gz.new. Only if both checksums match do I replace the old rpi5.gz with it [0m
+     [0m[38;2;153;153;153m(mv), then move the server copy into server's scratch stash with a PROVENANCE line. Note: imaging a running card can catch files[0m
+     [0m[38;2;153;153;153mmid-write (same as your original command). OK to run? (Yes, run it (Recommended) / Change it / Not now)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q10.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Ferrite 0.9.9 [0m
+     
+[0m[2m│[0m [0m[1m[38;2;255;255;255mFerrite 0.9.9 review (agy, card lodestone-ferrite-099): of 37 upstream changes, 28 are recommended to port and 9 to skip. Top ports[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mare safety and bug fixes with 0 bytes of RAM: mute the DTMF/pager/SAME decoders before transmit key-up, blank the keypad backlight[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mduring TX (it couples about 70 Hz onto TX audio), fix the KISS 'sent' report that is still broken in Lodestone, refuse remote PTT [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mon satellite screens, plus several crash and watch-mode fixes. Recommended skips: the large chip-owner rewrite (upstream says not [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mready until tested on hardware; conflicts with RAD950) and a POCSAG repeat cache that costs 104 bytes of RAM. How should we [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mproceed?[0m
+     
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mPort the 28 after CAT/RAD950 (Recommended)[0m
+     [0m[38;2;153;153;153magy ports them in the recommended order (safety fixes first) once CAT and RAD950 land, each batch reviewed by codex; skip the 9;[0m
+     [0m[38;2;153;153;153mcredit Ferrite per the attribution rules.[0m
+  [0m[38;2;153;153;153m2.[0m Safety fixes only now
+     [0m[38;2;153;153;153mPort just the 0-byte safety/bug fixes first (TX-49, backlight, KISS sent, satellite PTT, crash fixes); decide the rest later.[0m
+  [0m[38;2;153;153;153m3.[0m Hold
+     [0m[38;2;153;153;153mKeep the review on file; port nothing yet.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

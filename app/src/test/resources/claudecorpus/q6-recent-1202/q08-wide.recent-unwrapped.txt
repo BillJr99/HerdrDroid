@@ -1,0 +1,47 @@
+
+
+● Declined to answer Claude's questions:
+  ⎿  · Lodestone CAT (FT-817 CAT over cable and Bluetooth, card lodestone-cat-ft817): codex's third re-review says SHIP. agy's patch
+     applies cleanly on master eb41bf2; workspace tests 2,494 passed, 0 failed; RAM within budget. Commits to Lodestone need your OK.
+     Commit it to master and push? (Commit and push (Recommended) / Wait for RAD950)
+     · HerdrDroid leak audit (grok, all 73 branches + history): 121 real findings (course codes in test paths such as
+     /srv/xxxxxxxxxxx, institution and host names, home paths) and 11 synthetic (fake tokens in redaction tests). How should we clean
+     it up? (Fix main now; menu for old branches (Recommended) / Fix main and scrub all old branches / Fix main only)
+
+❯ Read q07.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · rpi5 plan (card rpi5-duedate-retire); codex does the work except the sudo/dd step and the Asana edit, which need your prompt
+     or the Asana connector. Steps: (1) inside an xrun session (Wi-Fi on Mongan), back up pi's crontab to ~/scratch, then remove ONLY
+     the line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/duedatechecker-all.sh ...' and read the crontab back; (2) first copy
+     duedatechecker-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on rpi5
+     (note: rpi5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'bill-daily-teaching-brief' cron (its
+     prerun script): assignments due or handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your
+     Telegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the rpi5-websites task from the Term Prep task in Asana;
+     (6) vault, push, X pull. One problem with step 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too
+     small for a ~12 GB image. Where should the image go? (Stream straight to X (Recommended) / Via server's disk / Change the plan)
+
+❯ Read q08.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Checker src
+
+│ rpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact
+│ rules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists locally
+│ in the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read?
+
+❯ 1. Local repo copy only (Recommended)
+     codex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/duedatechecker.py (already on server2); nothing more is
+     read on rpi5.
+  2. Also the rpi5 copies
+     codex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/duedatechecker.py on rpi5 to compare (and nothing else there).
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

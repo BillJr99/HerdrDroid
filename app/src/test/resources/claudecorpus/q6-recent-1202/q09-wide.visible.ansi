@@ -1,0 +1,47 @@
+     [0m[38;2;153;153;153mprerun script): assignments due or handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your [0m
+     [0m[38;2;153;153;153mTelegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the rpi5-websites task from the Term Prep task in Asana;[0m
+     [0m[38;2;153;153;153m(6) vault, push, X pull. One problem with step 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too [0m
+     [0m[38;2;153;153;153msmall for a ~12 GB image. Where should the image go? (Stream straight to X (Recommended) / Via server's disk / Change the plan)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q08.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · rpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's [0m
+     [0m[38;2;153;153;153mexact rules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists[0m
+     [0m[38;2;153;153;153mlocally in the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read? [0m
+     [0m[38;2;153;153;153m(Local repo copy only (Recommended) / Also the rpi5 copies)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q09.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ SD backup [0m
+     
+[0m[2m│[0m [0m[1m[38;2;255;255;255mrpi5 SD backup (card rpi5-duedate-retire). Exact command, run from server2 in ONE xrun session (it brings server's Mongan Wi-Fi up [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mfor rpi5 and mounts X):[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mBILL_OK_SUDO=1 bill-server 'bash ~/bin/xrun.sh "ssh -o BatchMode=yes pi@host.example.org    \"sudo dd if=/dev/mmcblk0 bs=1M | gzip [0m
+[0m[2m│ [0m[1m[38;2;255;255;255m-\" > ~/scratch/rpi5-20261202.gz && gzip -t ~/scratch/rpi5-20261202.gz && ls -l ~/scratch/rpi5-20261202.gz && cp [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255m~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new && sha256sum ~/scratch/rpi5-20261202.gz [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255m/mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new"'[0m
+[0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mThe only sudo is 'sudo dd if=/dev/mmcblk0 bs=1M' on rpi5 (read-only of the SD card; gzip runs as pi). The image lands on server's [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mdisk (~/scratch, 56 GB free), is integrity-tested, then copied to X as rpi5.gz.new. Only if both checksums match do I replace the [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mold rpi5.gz with it (mv), then move the server copy into server's scratch stash with a PROVENANCE line. Note: imaging a running [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mcard can catch files mid-write (same as your original command). OK to run?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mYes, run it (Recommended)[0m
+     [0m[38;2;153;153;153mRun exactly this; report size, gzip test and matching checksums on the card, then replace rpi5.gz on X.[0m
+  [0m[38;2;153;153;153m2.[0m Change it
+     [0m[38;2;153;153;153mTell me what to adjust first.[0m
+  [0m[38;2;153;153;153m3.[0m Not now
+     [0m[38;2;153;153;153mHold the backup.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m
