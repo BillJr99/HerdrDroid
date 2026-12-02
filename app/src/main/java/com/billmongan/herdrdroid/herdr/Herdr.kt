@@ -1460,9 +1460,21 @@ class Herdr internal constructor(
         return parseBoardInventory(JSONObject(result.out))
     }
 
-    internal suspend fun installBoardPlugin(connection: Any, script: String, bundle: ByteArray): JSONObject {
+    /** 2.2.13: the read-only `board_setup.py probe` (plugin registration and any Board store on disk). */
+    internal suspend fun probeBoardSetup(connection: Any, script: String): JSONObject {
         check(!core)
-        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}"
+        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)} probe"
+        val result = commands?.input(command, ByteArray(0), connection) ?: ssh.execInputNow(command, ByteArray(0), 30, connection)
+        if (result.exit != 0) throw HerdrError("The Board state could not be read. Check Python 3.12 on the server.", result.exit)
+        return JSONObject(result.out)
+    }
+
+    internal suspend fun installBoardPlugin(
+        connection: Any, script: String, bundle: ByteArray,
+        mode: com.billmongan.herdrdroid.board.BoardSetupMode = com.billmongan.herdrdroid.board.BoardSetupMode.CREATE,
+    ): JSONObject {
+        check(!core)
+        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}" + (mode.wire?.let { " $it" } ?: "")
         val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
         if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)

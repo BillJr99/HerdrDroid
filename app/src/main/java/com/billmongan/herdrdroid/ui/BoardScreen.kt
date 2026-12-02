@@ -48,6 +48,9 @@ import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardDetail
 import com.billmongan.herdrdroid.board.BoardEdit
 import com.billmongan.herdrdroid.board.BoardServer
+import com.billmongan.herdrdroid.board.BoardSetupKind
+import com.billmongan.herdrdroid.board.BoardSetupStatus
+import com.billmongan.herdrdroid.board.boardSetupConfirmation
 import com.billmongan.herdrdroid.board.boardStatuses
 import com.billmongan.herdrdroid.board.string
 import com.billmongan.herdrdroid.board.stringArray
@@ -59,6 +62,14 @@ import org.json.JSONObject
 internal data class BoardSource(
     val id: String, val label: String, val online: Boolean = false, val refreshing: Boolean = false,
     val lastSync: Long? = null, val error: String? = null,
+)
+
+/** 2.2.13: a saved server with no ready board, its state ([kind]) and the setup it offers. */
+internal data class BoardSetupRow(
+    val id: String, val label: String, val user: String, val kind: BoardSetupKind,
+    val status: BoardSetupStatus? = null, val actionable: Boolean = kind.mode != null,
+    /** The connection this offer was made over; a confirmation runs only while it is still the current one. */
+    val connection: Any? = null,
 )
 
 private data class BoardSelection(val server: String, val id: String)
@@ -88,7 +99,11 @@ internal fun BoardScreen(
     onNote: (String, BoardCard, String) -> Unit,
     onResolve: (String, String, Boolean) -> Unit,
     handleBack: Boolean = true,
+    setupRows: List<BoardSetupRow> = emptyList(),
+    onSetup: (BoardSetupRow) -> Unit = {},
+    onDismissSetup: (String) -> Unit = {},
 ) {
+    var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
@@ -98,6 +113,10 @@ internal fun BoardScreen(
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
     val ids = sources.map { it.id }
+    // Keep an existing board visible while the server's setup probe catches up.
+    val boardIds = servers.mapTo(mutableSetOf()) { it.id }
+    val visibleSetupRows = setupRows.filter { it.id !in boardIds || it.status != null }
+    val refreshIds = (ids + visibleSetupRows.map { it.id }).distinct()
     val destinations = sources.filter { state[it.id]?.replaced != true }
     val index = (servers.indexOfFirst { it.id == tab } + 1)
     val selectedBoard = active?.let { state[it.server] }
@@ -140,7 +159,7 @@ internal fun BoardScreen(
                         }
                     }
                 }
-                IconButton(onClick = { onRefresh(ids) }, enabled = ids.isNotEmpty(), modifier = Modifier.testTag("board-refresh")) {
+                IconButton(onClick = { onRefresh(refreshIds) }, enabled = refreshIds.isNotEmpty(), modifier = Modifier.testTag("board-refresh")) {
                     Icon(Icons.Filled.Refresh, "Refresh boards", tint = Palette.Muted)
                 }
             }
@@ -178,11 +197,11 @@ internal fun BoardScreen(
             }
             PullToRefreshBox(
                 isRefreshing = sources.any { it.refreshing },
-                onRefresh = { if (ids.isNotEmpty()) onRefresh(ids) },
+                onRefresh = { if (refreshIds.isNotEmpty()) onRefresh(refreshIds) },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(Modifier.fillMaxSize().testTag("board-list")) {
-                    if (sources.isEmpty()) item { BoardText("No servers have the Board plugin.") }
+                    if (sources.isEmpty() && visibleSetupRows.isEmpty()) item { BoardText("No servers have the Board plugin.") }
                     sources.forEach { source ->
                         val board = state[source.id]
                         item(key = source.id + ":heading") {
@@ -212,9 +231,30 @@ internal fun BoardScreen(
                             }
                         }
                     }
+                    if (tab == null || servers.isEmpty()) {
+                        if (visibleSetupRows.isNotEmpty()) item(key = "setup:heading") {
+                            BoardText("Servers without a board", bold = true)
+                        }
+                        items(visibleSetupRows, key = { "setup:" + it.id }) { row ->
+                            BoardSetupItem(row, onAction = { confirmingSetup = row }, onDismiss = { onDismissSetup(row.id) })
+                        }
+                    }
                 }
             }
         }
+    }
+    confirmingSetup?.let { row ->
+        AlertDialog(
+            onDismissRequest = { confirmingSetup = null },
+            title = { Text((row.kind.action ?: "Set up a board") + "?") },
+            text = { Text(boardSetupConfirmation(row.kind, row.label, row.user)) },
+            confirmButton = {
+                TextButton(onClick = { confirmingSetup = null; onSetup(row) }, modifier = Modifier.testTag("board-setup-confirm")) {
+                    Text(row.kind.action ?: "Set up board")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmingSetup = null }) { Text("Cancel") } },
+        )
     }
     editor?.takeIf { state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
         BoardCardEditor(target.card, onDismiss = { editor = null }) { fields ->
@@ -390,6 +430,25 @@ private fun statusColor(status: String) = when (status) {
     "blocked" -> Palette.Red
     "done" -> Palette.Green
     else -> Palette.Muted
+}
+
+@Composable
+private fun BoardSetupItem(row: BoardSetupRow, onAction: () -> Unit, onDismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("board-setup-row-${row.id}")) {
+        BoardText(row.label, bold = true)
+        Text(row.kind.label, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            .testTag("board-setup-state-${row.id}"))
+        val status = row.status
+        if (status != null) {
+            BoardText(status.message)
+            if (!status.running) TextButton(onClick = onDismiss, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Dismiss") }
+        } else if (row.actionable && row.kind.action != null) {
+            TextButton(onClick = onAction, modifier = Modifier.padding(horizontal = 8.dp).testTag("board-setup-${row.id}")) {
+                Text(row.kind.action)
+            }
+        }
+        HorizontalDivider()
+    }
 }
 
 @Composable

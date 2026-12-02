@@ -141,7 +141,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
             item(key = "server-settings") { DrawerLink("Servers…") { vm.drawerOpen = false; vm.openServers() } }
             // 2.2.12 (Bill): Board and Questions above Settings, which is last.
-            if (vm.hasBoard) item(key = "board") {
+            if (vm.boardPageAvailable) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
             item(key = "questions") {

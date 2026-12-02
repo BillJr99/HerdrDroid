@@ -35,5 +35,8 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
         onNote = { server, card, text -> edit(server) { store.queueNote(server, card, text) } },
         onResolve = { server, token, keep -> edit(server) { store.resolve(server, token, keep) } },
         handleBack = !vm.drawerOpen,
+        setupRows = vm.boardSetupRows(),
+        onSetup = vm::confirmBoardSetup,
+        onDismissSetup = vm::dismissBoardSetupStatus,
     )
 }

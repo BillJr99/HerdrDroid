@@ -204,11 +204,23 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 ### Board
 
 HerdrDroid checks each connected server for the [Herdr Board plugin](herdr-plugin/board/README.md).
-When it finds the plugin, that server has its own Board view and appears in **All**. A server
-without the plugin has no board in the app. The drawer shows **Board** only when at least
-one server provides a board.
+When it finds the plugin, that server has its own Board view and appears in **All**. The drawer
+shows **Board** when at least one server provides a board or offers to set one up.
 
-On a connected server, choose **Set up a board on this server** from the server menu.
+- **Set up a board from the Board page (2.2.13).** Under **Servers without a board**, the Board page
+  lists every saved server that has no board, with its state and the matching action. **No Board
+  plugin** offers **Install plugin and create board**. **Plugin installed, no board** offers **Create
+  board**, which enables the installed plugin if it is disabled and asks Herdr to create the board.
+  **Existing board found** means a Board store is already on the server without the plugin. It offers
+  **Use existing board**, which installs the plugin and keeps that store's cards and history as they are.
+  The app checks the store's identity and Git history first, and nothing is overwritten or
+  reinitialized. A store with an unfinished checkout is refused until its own plugin has finished it,
+  because adopting it would write to the store. An adopted store is never written by the plugin's startup or its
+  reads (no lock file is created and no checkout is repaired); the first card change you make there does that, as usual. Every action asks for confirmation first. A server that uses the herdr-core backend, or
+  is not connected, shows why there is no action. The setup now links the plugin in the form every
+  Herdr 0.9.5 build accepts.
+
+On a connected server, you can also choose the setup action from the server menu.
 See [Board setup](docs/board-setup.md) for the installation checks and what to do if setup stops.
 You can also follow the plugin's manual installation instructions. Version 2.2.12 removes
 the Board agent setting and the phone-only board. Cards from the previous phone-only board

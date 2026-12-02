@@ -26,3 +26,26 @@ Herdr settings and board data are preserved. A newly confirmed retry can resume
 initialization if the saved setup files match the app's bundle and the Board can verify
 ownership of any data it finds. If setup could not finish cleanup or verify the data,
 review the server before retrying.
+
+## From the Board page (2.2.13)
+
+The Board page lists each saved server without a board. Before it offers an action, the app runs a
+read-only check (`board_setup.py probe`). The check reads `herdr plugin list --json` and the Board
+state folder at `$XDG_STATE_HOME/herdr/plugins/herdrdroid.board` (by default under
+`~/.local/state`). It never calls `herdr plugin config-dir`.
+
+- **Install plugin and create board** runs the setup above. It stops early if a Board store already
+  exists, so an existing board is never replaced.
+- **Use existing board** (adopt) needs a store whose `.board-id` is a valid identity and whose Git
+  repository passes `git fsck --connectivity-only`. Setup installs the plugin without the setup marker,
+  so the plugin runs on that store as a hand-linked plugin would. It never writes, moves or
+  reinitializes the store. After linking, setup checks that Herdr assigned the plugin this same store
+  and that the store kept its identity. If a step fails, setup unlinks its own registration, moves its
+  own plugin files into the archive and leaves the store as it was.
+- **Create board** (initialize) is for a plugin that is already registered. It enables the plugin if
+  it is disabled and runs the plugin's `initialize` action. If that fails, setup disables the plugin
+  again, but only when setup enabled it.
+
+Setup links the plugin with `herdr plugin link PATH`, with no option before the path. Some Herdr
+0.9.5 builds reject an option in that position with "unknown option". Linking enables the plugin by
+default, and setup enables it explicitly if Herdr left it disabled.

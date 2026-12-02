@@ -5,7 +5,9 @@ import com.billmongan.herdrdroid.board.BoardFailure
 import com.billmongan.herdrdroid.board.BoardProbeRetry
 import com.billmongan.herdrdroid.board.BoardStore
 import com.billmongan.herdrdroid.board.BoardSetup
+import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
+import com.billmongan.herdrdroid.board.boardSetupStillOffered
 import com.billmongan.herdrdroid.board.boardSetupBundle
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.board.BoardDetail
@@ -5978,8 +5980,11 @@ class AppViewModel internal constructor(
     private data class BoardConnection(
         val client: Herdr, val identity: Any, val root: String?, val endpoint: BoardEndpoint?,
         val present: Boolean = root != null,
-        val setupOffered: Boolean = false,
-    )
+        /** 2.2.13: what the Board page offers when this server has no ready board. */
+        val offer: BoardSetupKind? = null,
+    ) {
+        val setupOffered: Boolean get() = offer?.mode != null
+    }
     private val boardConnections = mutableStateMapOf<String, BoardConnection>()
     private val boardProbeJobs = mutableMapOf<String, Job>()
     private val boardProbeRetry = mutableMapOf<String, BoardProbeRetry>()
@@ -5988,13 +5993,59 @@ class AppViewModel internal constructor(
     internal val boardRefreshing = mutableStateMapOf<String, Boolean>()
     internal val boardSetupStatus = mutableStateMapOf<String, BoardSetupStatus>()
     private val boardDisabledRetry = mutableMapOf<String, Any>()
-    internal data class BoardSetupTarget(val server: Server, val client: Herdr, val identity: Any)
+    internal data class BoardSetupTarget(
+        val server: Server, val client: Herdr, val identity: Any,
+        val kind: BoardSetupKind = BoardSetupKind.NO_PLUGIN,
+    )
 
     internal fun boardSetupTarget(server: Server): BoardSetupTarget? {
         if (boardSetupStatus[server.id]?.running == true || server !in servers) return null
         val source = boardConnections[server.id]?.takeIf { it.setupOffered } ?: return null
-        return BoardSetupTarget(server, source.client, source.identity).takeIf(::boardSetupConnectionCurrent)
+        return BoardSetupTarget(server, source.client, source.identity, source.offer!!).takeIf(::boardSetupConnectionCurrent)
     }
+
+    /** 2.2.13: one Board page row for a saved server that has no ready board. */
+    internal fun boardSetupRow(server: Server): com.billmongan.herdrdroid.ui.BoardSetupRow {
+        val source = boardConnections[server.id]
+        val raw = rawBoardClient(server.id)
+        val kind = when {
+            raw?.backend == Backend.CORE -> BoardSetupKind.CORE
+            raw == null -> BoardSetupKind.OFFLINE
+            source != null && source.client === raw && raw.connectionIdentity === source.identity ->
+                source.offer ?: BoardSetupKind.CHECKING
+            else -> BoardSetupKind.CHECKING
+        }
+        return com.billmongan.herdrdroid.ui.BoardSetupRow(
+            server.id, server.label, server.user, kind, boardSetupStatus[server.id],
+            actionable = boardSetupTarget(server) != null,
+            connection = boardSetupTarget(server)?.identity,
+        )
+    }
+
+    internal fun boardSetupRows(): List<com.billmongan.herdrdroid.ui.BoardSetupRow> =
+        servers.filter { !boardAvailable(it.id) || boardConnections[it.id]?.offer != null || boardSetupStatus[it.id] != null }
+            .map(::boardSetupRow)
+
+    /** Runs the setup a person confirmed on the Board page, only if the server still makes that same offer
+     *  over the same connection. Otherwise nothing runs: the page says so and rechecks the server. */
+    internal fun confirmBoardSetup(row: com.billmongan.herdrdroid.ui.BoardSetupRow) {
+        val server = servers.firstOrNull { it.id == row.id } ?: return
+        val target = boardSetupTarget(server)
+        if (boardSetupStillOffered(row.kind, row.connection, target?.kind, target?.identity)) {
+            setUpBoard(target!!)
+            return
+        }
+        if (boardSetupStatus[server.id]?.running != true) {
+            boardSetupStatus[server.id] = BoardSetupStatus("The server's Board offer changed. Nothing was set up. Review the new offer.")
+        }
+        boardConnections[server.id]?.let { boardProbeRetry[server.id]?.invalidate(it.identity) }
+        discoverBoard(server.id, manual = true)
+    }
+
+    private var boardSetupScriptText: String? = null
+    private suspend fun boardSetupScript(): String = boardSetupScriptText ?: withContext(Dispatchers.IO) {
+        getApplication<Application>().assets.open("board_setup.py").bufferedReader().use { it.readText() }
+    }.also { boardSetupScriptText = it }
 
     private fun boardSetupConnectionCurrent(target: BoardSetupTarget): Boolean =
         target.server in servers && boardClient(target.server.id) === target.client &&
@@ -6009,21 +6060,24 @@ class AppViewModel internal constructor(
             return
         }
         boardSetupStatus[server] = BoardSetupStatus("Checking Herdr and its plugin inventory", running = true)
+        val mode = checkNotNull(target.kind.mode)
         viewModelScope.launch {
             val client = target.client
             val identity = target.identity
             val status = BoardSetup(
                 current = { boardSetupConnectionCurrent(target) },
-                allowDisabledRetry = boardDisabledRetry[server] === identity,
+                allowDisabledRetry = boardDisabledRetry[server] === identity ||
+                    target.kind == BoardSetupKind.RETRY,
+                mode = mode,
                 inventory = { client.boardInventory(identity) },
                 install = {
-                    val (script, bundle) = withContext(Dispatchers.IO) {
+                    val script = boardSetupScript()
+                    val bundle = withContext(Dispatchers.IO) {
                         val assets = getApplication<Application>().assets
-                        assets.open("board_setup.py").bufferedReader().use { it.readText() } to
-                            boardSetupBundle { name -> assets.open("board-plugin/$name").use { it.readBytes() } }
+                        boardSetupBundle { name -> assets.open("board-plugin/$name").use { it.readBytes() } }
                     }
                     check(boardSetupConnectionCurrent(target))
-                    client.installBoardPlugin(identity, script, bundle)
+                    client.installBoardPlugin(identity, script, bundle, mode)
                 },
                 verify = { root ->
                     val endpoint = client.boardEndpoint(root, identity)
@@ -6043,7 +6097,7 @@ class AppViewModel internal constructor(
             else boardDisabledRetry.remove(server)
             // A partially completed install can now be registered. Refresh the menu's proof.
             if (boardSetupConnectionCurrent(target) && boardConnections[server]?.setupOffered == true) {
-                boardConnections[server] = boardConnections.getValue(server).copy(setupOffered = false)
+                boardConnections[server] = boardConnections.getValue(server).copy(offer = null)
                 boardProbeRetry[server]?.invalidate(identity)
                 discoverBoard(server)
             }
@@ -6056,13 +6110,16 @@ class AppViewModel internal constructor(
 
     internal val hasBoard: Boolean get() = servers.any { boardAvailable(it.id) }
 
+    /** 2.2.13: the Board page also opens when a server only offers to set one up. */
+    internal val boardPageAvailable: Boolean get() = hasBoard || servers.any { boardConnections[it.id]?.offer?.mode != null }
+
     internal fun boardAvailable(server: String): Boolean {
         val cached = boardStore.state.value[server]?.available == true
         return boardConnections[server]?.present ?: cached
     }
 
     internal fun openBoard() {
-        if (!hasBoard) return
+        if (!boardPageAvailable) return
         if (screen != Screen.Board) boardBack = screen
         drawerOpen = false
         screen = Screen.Board
@@ -6070,13 +6127,16 @@ class AppViewModel internal constructor(
 
     internal fun leaveBoard() { screen = boardBack }
 
-    private fun boardClient(server: String): Herdr? {
+    private fun boardClient(server: String): Herdr? = rawBoardClient(server)?.takeIf { it.backend != Backend.CORE }
+
+    /** The connected client for [server], whatever its backend (2.2.13: the Board page explains herdr-core). */
+    private fun rawBoardClient(server: String): Herdr? {
         if (locked || !foreground) return null
-        if (server == current?.id) return herdr?.takeIf { link == Link.CONNECTED && it.backend != Backend.CORE }
+        if (server == current?.id) return herdr?.takeIf { link == Link.CONNECTED }
         val saved = servers.firstOrNull { it.id == server } ?: return null
         val watched = fleetStates[server] ?: return null
         if (watched.error != null || watched.server != saved) return null
-        return clientFor(server)?.takeIf { it.backend != Backend.CORE }
+        return clientFor(server)
     }
 
     internal fun readyBoardEndpoint(server: String): BoardEndpoint? {
@@ -6105,11 +6165,22 @@ class AppViewModel internal constructor(
                 val root = inventory.root
                 if (!currentConnection()) return@launch
                 if (root == null) {
+                    val ownRetry = boardDisabledRetry[server] === identity
+                    // 2.2.13: a read-only probe tells a fresh server from one with a store already on disk.
+                    val offer = try {
+                        com.billmongan.herdrdroid.board.boardSetupKind(
+                            com.billmongan.herdrdroid.board.parseBoardProbe(client.probeBoardSetup(identity, boardSetupScript())),
+                            ownRetry,
+                        )
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (_: Exception) {
+                        if (ownRetry) BoardSetupKind.RETRY
+                        else if (!inventory.installed) BoardSetupKind.NO_PLUGIN else null
+                    }
+                    if (!currentConnection()) return@launch
                     boardStore.markUnavailable(server)
-                    boardConnections[server] = BoardConnection(
-                        client, identity, null, null,
-                        setupOffered = !inventory.installed || boardDisabledRetry[server] === identity,
-                    )
+                    boardConnections[server] = BoardConnection(client, identity, null, null, offer = offer)
                     retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = true)
                     boardErrors.remove(server)
                     return@launch
@@ -6135,11 +6206,17 @@ class AppViewModel internal constructor(
                     refreshBoard(server, read = screen == Screen.Board)
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (currentConnection()) {
                     retry.record(identity, android.os.SystemClock.elapsedRealtime(), success = false)
-                    boardErrors[server] = "Could not connect to the Board plugin. Showing the saved board."
-                    boardConnections[server] = BoardConnection(client, identity, null, null, present = boardAvailable(server))
+                    // 2.2.13: an enabled plugin whose board was never initialized offers "Create board".
+                    val unready = failure is com.billmongan.herdrdroid.board.BoardFailure && failure.code == "unavailable"
+                    if (unready) boardErrors.remove(server)
+                    else boardErrors[server] = "Could not connect to the Board plugin. Showing the saved board."
+                    boardConnections[server] = BoardConnection(
+                        client, identity, null, null, present = boardAvailable(server),
+                        offer = BoardSetupKind.PLUGIN_NO_BOARD.takeIf { unready },
+                    )
                 }
             } finally {
                 if (boardProbeJobs[server] === coroutineContext[Job]) boardProbeJobs.remove(server)
