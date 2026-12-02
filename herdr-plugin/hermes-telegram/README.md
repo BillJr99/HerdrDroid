@@ -119,18 +119,23 @@ prompt of that kind.
   transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
   lost is resent with the same `submission_id` when a command's reconnect (or `/reconnect`) does the
   resubscribe. Only the creator of a socket announces it and resubscribes, so a foreground command
-  and a background retry can never both attach.
+  and a background retry can never both attach. An automatic refresh (a replay gap) never resends:
+  it keeps the reply and reports it the same way a background reconnect does.
 - **Background reconnect.** When the gateway closes the socket the pane says so once and retries in
   the background with bounded backoff (2, 5, 10, 30, then every 60 seconds), printing one line when
   it is back, so the prompt keeps working without typing a command first. A background reconnect
   sends nothing on its own: no message, approval, answer, mark or unmark, and an approve or answer
   that was waiting on the dropped socket refuses (see the rule above) instead of reconnecting and
   replaying. A reply whose receipt was lost is kept, never resubmitted, and shown as
-  `not sent, resend by hand: ...` so you can send it again yourself. If the replacement drops
-  during its resume request, the worker waits its backoff and tries again instead of leaving the
-  pane offline. An unmark that could not be delivered stays queued for the next foreground action,
-  which delivers it. Shutdown owns the worker: the thread is created and started under the lock,
-  and a connect that was in flight when shutdown began is closed instead of published.
+  `not sent, resend by hand: ...` so you can send it again yourself. A replay gap reported while
+  that resume is in flight keeps the reply too, because its refresh is automatic as well. If the
+  replacement drops during its resume request, the worker waits its backoff and tries again instead
+  of leaving the pane offline. A close that lands between the worker's last liveness check and its
+  exit is not lost either: the worker clears its flag and re-checks the socket in one critical
+  section, so a socket that is already gone starts a fresh attempt there. An unmark that could not
+  be delivered stays queued for the next foreground action, which delivers it. Shutdown owns the
+  worker: the thread is created and started under the lock, and a connect that was in flight when
+  shutdown began is closed instead of published.
 - **Messages typed in Telegram.** The event stream carries no user text for a turn someone else
   started, so on `message.start` of such a turn the pane reads the newest user row with
   `session.transcript` and shows it. The result is used only if it names exactly that session and
