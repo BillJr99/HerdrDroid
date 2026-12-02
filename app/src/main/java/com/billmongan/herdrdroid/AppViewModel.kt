@@ -76,6 +76,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import android.os.Build
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -630,6 +631,9 @@ class AppViewModel internal constructor(
     }
     var paneText by mutableStateOf("")
         private set
+    /** When the successful read that produced [paneText] happened (epoch millis); 0 when none. */
+    var paneTextAt by mutableLongStateOf(0L)
+        private set
     /** The pane [paneText] was read from: a read still on its way when you switch agents is dropped. */
     var paneTextPane by mutableStateOf<String?>(null)
         private set
@@ -753,10 +757,24 @@ class AppViewModel internal constructor(
     var contextUse by mutableStateOf<Map<String, com.billmongan.herdrdroid.herdr.ContextReading>>(emptyMap())
         private set
     private var lastContextTry = 0L
-    /** The shown context reading for a pane: recent, and only while connected; null reads as unknown. */
-    fun contextFor(pane: Pane?): com.billmongan.herdrdroid.herdr.ContextReading? =
-        if (link != Link.CONNECTED || pane == null || pane.tabLabel.isBlank()) null
-        else com.billmongan.herdrdroid.herdr.contextFresh(contextUse[pane.tabLabel], System.currentTimeMillis())
+    /** Title context, using the timestamp of the same read as the selected footer text. */
+    internal fun contextFor(pane: Pane?, frame: TerminalFrame?, now: Long = System.currentTimeMillis()): com.billmongan.herdrdroid.herdr.ContextReading? {
+        if (link != Link.CONNECTED || pane == null) return null
+        // 2.2.13 (codex REREVIEW2213T 2a4346ab BLOCK 1): each source is judged with its own text, read time and read status
+        // (the ordinary read's error never suppresses a good terminal frame), and the newest valid reading wins; the snapshot
+        // is the fallback. Retained ordinary text is no longer preferred just because it is non-blank, and an old footer
+        // from either source ages out like the snapshot does.
+        val liveText = paneText.takeIf { paneTextPane == pane.id && it.isNotBlank() }
+        val ordinary = liveText?.let {
+            com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, com.billmongan.herdrdroid.herdr.contextScreenEvidence(paneReadProblem, it), now, paneTextAt)
+        }
+        val terminal = frame?.takeIf { it.live.id == pane.id && it.text.isNotBlank() }?.let {
+            com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, it.text, now, it.capturedAt)
+        }
+        val snapshot = com.billmongan.herdrdroid.herdr.resolveContext(pane, contextUse, "", now, 0L)
+        return listOfNotNull(ordinary, terminal, snapshot).maxByOrNull { it.at }
+            ?.let { com.billmongan.herdrdroid.herdr.contextFresh(it, now) }
+    }
 
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
@@ -3323,6 +3341,7 @@ class AppViewModel internal constructor(
                 else -> null
             }
             paneText = text
+            paneTextAt = System.currentTimeMillis()
             paneTextPane = paneId
             paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
             // Keep the native placeholder proof separate from the plain screen used by every renderer.
@@ -3503,6 +3522,7 @@ class AppViewModel internal constructor(
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()
         saveSeen()
         paneText = ""
+        paneTextAt = 0L
         clippedCardRead = null
         styledCardRead = null
         current?.id?.let { questionRescanNotes = questionRescanNotes - "$it|$paneId" }
@@ -5740,8 +5760,13 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal data class TerminalFrame(val source: CardTarget, val live: Pane, val text: String,
-                                      val unwrappedChatText: String? = null)
+    internal data class TerminalFrame(
+        val source: CardTarget,
+        val live: Pane,
+        val text: String,
+        val unwrappedChatText: String?,
+        val capturedAt: Long,
+    )
     private var paintedTerminal by mutableStateOf<TerminalFrame?>(null)
     internal var terminalReadProblem by mutableStateOf<String?>(null)
         private set
@@ -5769,15 +5794,16 @@ class AppViewModel internal constructor(
         val result = quietly { h ->
             if (h !== target.client || !isCurrent()) return@quietly null
             try {
-                val (live, text) = h.readTerminalFrame(target.pane, target.connection) { live ->
+                val (_, frame) = h.readTerminalFrame(target.pane, target.connection) { live ->
                     val raw = readPaneScreen(h, live.id, 200, live.scrollOffset, target.connection)
+                    val capturedAt = System.currentTimeMillis()
                     val hermesChat = live.agent.equals("hermes", true) ||
                         com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(live)
                     val unwrapped = if (chatView && hermesChat && isCurrent())
                         h.readUnwrappedChat(live.id, 200, target.connection) else null
-                    raw to unwrapped
+                    TerminalFrame(target, live, raw, unwrapped, capturedAt)
                 }
-                TerminalFrame(target, live, text.first, text.second)
+                frame
             } catch (e: HerdrError) {
                 problem = e.message?.take(120)
                 null
@@ -8826,6 +8852,19 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** Loads ~/.local/state/herdrdroid/context-use.json when opening an agent pane if stale or unset. */
+    fun refreshContextIfNeeded() {
+        val client = herdr ?: return
+        val serverId = current?.id ?: return
+        val now = System.currentTimeMillis()
+        if (link != Link.CONNECTED || now - lastContextTry < 30 * 60_000L) return
+        viewModelScope.launch {
+            lastContextTry = now
+            val read = quietly { it.contextUse() }
+            if (herdr === client && current?.id == serverId && read != null) contextUse = read
+        }
+    }
+
     /** The refresh button: check again now, but not more than once every two minutes per agent. */
     fun refreshQuotasSoon(force: Boolean = true) {
         if (!showQuotas || herdr == null) return
@@ -10787,18 +10826,19 @@ class AppViewModel internal constructor(
         val client = herdr ?: return
         val connection = client.connectionIdentity
         quietly { it.work(p, transcriptScript) }?.let { inventory ->
-            val reported = if (connection != null && p.agent.equals("claude", true) && hasStableOccupant(p)) quietly { h ->
+            val reported = if (connection != null && com.billmongan.herdrdroid.herdr.hasVisibleWorkFooter(p.agent) && hasStableOccupant(p)) quietly { h ->
                 if (h !== client) return@quietly null
                 val before = h.relayPane(paneId, connection)
                     ?.takeIf { it.scrollOffset == 0 && sameOccupant(p, it) } ?: return@quietly null
                 val visible = h.readStyledViewport(paneId, connection, timeoutSeconds = 2)
                 val after = h.relayPane(paneId, connection)
                 if (after == null || after.scrollOffset != 0 || !sameOccupant(before, after)) return@quietly null
-                com.billmongan.herdrdroid.herdr.visibleBackgroundShellCount(p.agent, visible)
+                com.billmongan.herdrdroid.herdr.visibleBackgroundShellCount(p.agent, visible) to
+                    com.billmongan.herdrdroid.herdr.visibleSubagentCount(p.agent, visible)
             } else null
             if (herdr !== client || client.connectionIdentity !== connection ||
                 pane(paneId)?.let { !it.isProbe && it.sameWorkIdentity(p) } != true) return
-            val fresh = inventory.copy(reportedBackgroundShells = reported)
+            val fresh = inventory.copy(reportedBackgroundShells = reported?.first, reportedSubagents = reported?.second)
             // Processes that were active and are gone now are kept as finished (the last 30).
             val before = work[paneId]?.activeProcs(p.agent).orEmpty()
             val now = fresh.procs.map { it.pid }.toSet()

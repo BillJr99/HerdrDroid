@@ -1660,7 +1660,7 @@ def mask_args(args):
 
 
 def proc_table():
-    """Own processes: pid -> (ppid, start ticks, CPU ticks, session ID, controlling tty)."""
+    """Own processes: pid -> (ppid, start ticks, CPU ticks, session ID, controlling tty, PGID)."""
     uid = os.getuid()
     procs = {}
     for d in os.listdir("/proc"):
@@ -1674,7 +1674,7 @@ def proc_table():
             rest = st[st.rindex(")") + 2:].split()
             if rest[0] in ("Z", "X"):
                 continue
-            procs[int(d)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]), int(rest[3]), int(rest[4]))
+            procs[int(d)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]), int(rest[3]), int(rest[4]), int(rest[2]))
         except Exception:
             continue
     return procs
@@ -1727,7 +1727,7 @@ def pane_procs(pane, table=None, pids=None):
     out = []
 
     def walk(pid, depth):
-        ppid, start, cpu, sid, tty = mine[pid]
+        ppid, start, cpu, sid, tty, *more = mine[pid]
         age = max(0.0, up - start / hz)
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
@@ -1739,8 +1739,10 @@ def pane_procs(pane, table=None, pids=None):
                 rss_kb = int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
         except Exception:
             rss_kb = 0
+        parent = table.get(ppid)
         row = {"pid": pid, "ppid": ppid, "depth": depth, "cmd": mask_args(args) or "?",
-                    "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty,
+                    "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty, "pgid": more[0] if more else 0,
+                    "parent_pgid": parent[5] if parent and len(parent) > 5 else 0,
                     "age": int(age), "cpu": round(100.0 * (cpu / hz) / age, 1) if age > 1 else 0.0, "rss": rss_kb}
         shell = claude_shell_command(args)
         if shell is not None:
@@ -1933,7 +1935,7 @@ def pane_work(pane, agent, cwd, session=""):
 # HELPER in Work.kt.
 HELPER_RE = re.compile(
     r"language[-_ ]?server|langserver|\blsp\b|pyright|pylsp|gopls|rust-analyzer|clangd|jdtls|tsserver|"
-    r"eslint_d|biome|\bmcp\b|mcp[-_]|[-_]mcp\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|daemon",
+    r"eslint_d|biome|\bmcp\b|mcp[-_]|[-_]mcp\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|codex-code-mode-host|daemon",
     re.I)
 
 
@@ -1968,6 +1970,10 @@ def active_shells(procs, agent):
         for p in procs:
             if p["ppid"] in bun and detached(p, "kiro-cli"):
                 runtime.update((p["ppid"], p["pid"]))
+            elif p["pid"] in bun and "/kiro-cli/bun" in p.get("cmd", ""):
+                runtime.add(p["pid"])
+            elif p["ppid"] in bun and p["name"] == "node" and "/kiro-cli/node" in p.get("cmd", ""):
+                runtime.update((p["ppid"], p["pid"]))
     out = []
     for p in procs:  # tree order: a parent comes before its children
         if p["pid"] in runtime and p["ppid"] in parents:
@@ -1976,6 +1982,24 @@ def active_shells(procs, agent):
             parents.add(p["pid"])
             out.append(p)
     return out
+
+
+def count_jobs(rows):
+    """Count top-level jobs, using a distinct PGID even after its leader exits.
+
+    Siblings inheriting their parent's PGID are separate jobs. If the parent group
+    is unknown, keep the conservative live-leader rule for older rows.
+    """
+    pids = {p["pid"] for p in rows}
+    keys = set()
+    for p in rows:
+        if p["ppid"] in pids:
+            continue
+        g = p.get("pgid")
+        parent_g = p.get("parent_pgid")
+        dedicated = g and (g != parent_g if parent_g else g in pids)
+        keys.add(("g", g) if dedicated else ("p", p["pid"]))
+    return len(keys)
 
 
 def work_counts(panes):
@@ -2001,7 +2025,7 @@ def work_counts(panes):
         pids = by_pane.get(pane, set())
         try:
             procs, _ = pane_procs(pane, table, pids)
-            shells[pane] = len(active_shells(procs, agent))
+            shells[pane] = count_jobs(active_shells(procs, agent))
         except Exception:
             shells[pane] = 0
         if agent == "claude" and cwd:
