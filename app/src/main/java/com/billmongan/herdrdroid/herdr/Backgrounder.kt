@@ -254,6 +254,7 @@ internal val BACKGROUND_CHECK = """
         running = re.compile(r'Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
         tail = re.compile(r'\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
         ttail = re.compile(r'\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$')
+        dollar = re.compile(r'^⎿\s+\$ .+$')
         idents = []
         for i in range(max(0, len(above) - 40), len(above)):
             r = above[i]
@@ -262,6 +263,15 @@ internal val BACKGROUND_CHECK = """
             at = next((j for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()), None)
             if at is None or not running.search(above[at]):
                 continue
+            first = at
+            while (not dollar.fullmatch(above[first].strip()) and first > 0 and at - first < 8
+                   and above[first].startswith('     ') and above[first - 1].strip()):
+                first -= 1
+            if first < at and dollar.fullmatch(above[first].strip()):
+                idents.append('\n'.join(above[first:at] + [tail.sub('', above[at])]))
+                continue
+            if above[at].startswith('     ') and tail.search(above[at]) and 'Running…' not in above[at] and not dollar.fullmatch(above[at].strip()):
+                return False
             title = next((above[j] for j in range(at - 1, -1, -1) if above[j].strip()), '')
             idents.append(tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ ')))
         # 2.2.13 (best effort, honest): exactly one running task, the one the app saw (its identity, not the whole
@@ -363,26 +373,31 @@ private val CLAUDE_DOLLAR_ROW = Regex("""^⎿\s+\$ (.+)$""")
  *    title for it, not the command (Bill, 2026-12-01: the chat showed a `git` command the shell list didn't mark).
  * A cut command ends in "…". Every hint must give a command, or none is returned (the screen isn't understood).
  */
-internal fun claudeForegroundCommands(screen: String): List<String> {
+internal fun claudeForegroundCommands(screen: String): List<String> = foregroundRows(screen).map { it.command }
+
+private data class ForegroundRow(val command: String, val wrapped: Boolean = false)
+
+private fun foregroundRows(screen: String): List<ForegroundRow> {
     val all = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
     val box = all.indexOfLast { it.trimStart().startsWith("❯") }
     val rows = if (box >= 0) all.take(box) else all
-    val out = mutableListOf<String>()
+    val out = mutableListOf<ForegroundRow>()
     for (i in rows.indices) {
         if (!CLAUDE_HINT_ROW.matches(rows[i].trim()) || !rows[i].startsWith(" ")) continue
         val running = (i - 1 downTo maxOf(0, i - 2)).firstOrNull { rows[it].isNotBlank() } ?: continue
         if (!rows[running].contains("Running…") && !CLAUDE_RUN_TIMER.containsMatchIn(rows[running])) continue
-        out += (dollarCommand(rows, running) ?: run {
+        out += dollarCommand(rows, running) ?: run {
             val head = (running - 1 downTo maxOf(0, running - 2)).firstOrNull { rows[it].isNotBlank() } ?: return emptyList()
             val r = rows[head].trim()
-            CLAUDE_BANG_ROW.matchEntire(r)?.groupValues?.get(1) ?: CLAUDE_TOOL_ROW.matchEntire(r)?.groupValues?.get(1)
-        })?.trim() ?: return emptyList()
+            val command = CLAUDE_BANG_ROW.matchEntire(r)?.groupValues?.get(1) ?: CLAUDE_TOOL_ROW.matchEntire(r)?.groupValues?.get(1)
+            ForegroundRow(command?.trim() ?: return emptyList())
+        }
     }
     return out
 }
 
-/** The "⎿  $ " command ending on row [last] (with its timer), joined across its wrapped rows; null for another shape. */
-private fun dollarCommand(rows: List<String>, last: Int): String? {
+/** Parse the display text without treating a visual wrap as an exact shell argument boundary. */
+private fun dollarCommand(rows: List<String>, last: Int): ForegroundRow? {
     // A wrapped command: rows indented deeper than its "⎿" (the timer on the last one), up to 8, under the "⎿  $" row.
     for (start in last downTo maxOf(0, last - 8)) {
         val m = CLAUDE_DOLLAR_ROW.matchEntire(rows[start].trim()) ?: run {
@@ -390,7 +405,8 @@ private fun dollarCommand(rows: List<String>, last: Int): String? {
             null
         } ?: continue
         val parts = listOf(m.groupValues[1]) + rows.subList(start + 1, last + 1).map { it.trim() }
-        return parts.joinToString(" ").replace(CLAUDE_RUN_TIMER, "").trim().takeIf { it.isNotEmpty() }
+        val command = parts.joinToString(" ").replace(CLAUDE_RUN_TIMER, "").trim()
+        return command.takeIf { it.isNotEmpty() }?.let { ForegroundRow(it, wrapped = start != last) }
     }
     return null
 }
@@ -407,21 +423,9 @@ internal fun claudeBackgroundShellCountShown(screen: String): Int? {
     return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull()
 }
 
-/**
- * [shell] (Claude's eval'd command, masked on the computer) is the command the screen shows as [shown] ("…" at its
- * end: cut). 2.2.13, review round 2 (codex): whitespace runs are compared as one space (Claude joins a wrapped
- * command's rows with a space, and a run of spaces in a quoted argument is still a space), never dropped, so
- * `echo "a b"` and `echo "ab"` differ. A value the computer masked as "•••" stands for one word of text there.
- * A cut on either side ("…") is not enough to tell two commands apart, so it never matches: the shell is then
- * unknown, never a guess.
- */
-private fun sameCommand(shown: String, shell: String): Boolean {
-    if (shown.endsWith("…") || shell.trim().endsWith("…")) return false
-    fun norm(x: String) = x.trim().replace(Regex("""\s+"""), " ")
-    val parts = norm(shell).split("•••")
-    val pattern = parts.joinToString("""\S+""") { Regex.escape(it) }
-    return Regex("^$pattern$").matches(norm(shown))
-}
+/** Masked, cut or visually joined text cannot prove a process identity, even with only one wrapper. */
+private fun sameCommand(shown: ForegroundRow, shell: String): Boolean =
+    !shown.wrapped && shown.command == shell && "•••" !in shell && '…' !in shell
 
 /**
  * Where each running shell [procs] runs, by pid, only where it is certain (Bill, 2026-11-25: "figure
@@ -447,7 +451,7 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
     val shells = procs.filter { it.shell != null && (byPid[it.ppid]?.let { parent -> root(parent) } == null) }
     if (shells.isEmpty()) return unknown
     val place = mutableMapOf<Int, RunPlace>()
-    val shown = claudeForegroundCommands(screen)
+    val shown = foregroundRows(screen)
     val fg = mutableSetOf<Int>()
     var certain = true
     for (c in shown) {
@@ -471,7 +475,7 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
 internal fun screenOnlyForegroundCommands(agent: String?, screen: String?, procs: List<ProcInfo>): List<String> {
     if (!agent.equals("claude", true) || screen.isNullOrBlank()) return emptyList()
     val shells = procs.mapNotNull { it.shell }
-    return claudeForegroundCommands(screen).filter { c -> shells.count { sameCommand(c, it) } != 1 }
+    return foregroundRows(screen).filter { c -> shells.count { sameCommand(c, it) } != 1 }.map { it.command }
 }
 
 /**
@@ -488,4 +492,4 @@ internal fun claudeTaskForCommand(screen: String, command: String): String? {
 
 /** The one foreground command on [screen] that a listed shell's [shell] command matches exactly, or null. */
 internal fun foregroundCommandForShell(screen: String, shell: String): String? =
-    claudeForegroundCommands(screen).filter { sameCommand(it, shell) }.singleOrNull()
+    foregroundRows(screen).filter { sameCommand(it, shell) }.singleOrNull()?.command

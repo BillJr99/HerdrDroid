@@ -741,4 +741,18 @@ class BackgroundVm228Test {
         drain(ms = 30, rounds = 120)
         assertEquals(listOf("ctrl+b"), keys)
     }
+
+    private val wrappedFg get() = res("/screens/claude/captured-2.1.334-foreground/wrapped-foreground.ansi")
+
+    @Test fun aWrappedRowCannotSendWhenOnlyItsFirstCommandRowChanges() = fixture("claude", wrappedFg) {
+        refreshWorkScreen()
+        val command = com.billmongan.herdrdroid.herdr.claudeForegroundCommands(wrappedFg).single()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", command))
+        frame = frame.replace("⎿  $ git -c core.pager=cat log --oneline -1", "⎿  $ git -c core.pager=cat log --oneline -2")
+        vm.backgroundCommand("p1", occupant, task)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(0, checks)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("different command"))
+    }
 }
