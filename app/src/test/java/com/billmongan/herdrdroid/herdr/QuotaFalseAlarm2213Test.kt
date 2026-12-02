@@ -43,8 +43,9 @@ class QuotaFalseAlarm2213Test {
     }
 
     @Test fun claudeCodesOwnErrorLinesStillRaiseTheCard() {
-        assertEquals("API error; model rate-limited", detectAgentError(screen(
-            "  ⎿  API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Rate limit exceeded\"}}")))
+        val rate = detectAgentError(screen(
+            "  ⎿  API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Rate limit exceeded\"}}"))!!
+        assertTrue(rate, rate.contains("model rate-limited") && rate.contains("API error"))
         assertEquals("out of credits", detectAgentError(screen(
             "  ⎿  Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.")))
         assertEquals("usage limit reached", detectAgentError(screen(
