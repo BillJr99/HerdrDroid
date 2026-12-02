@@ -26,7 +26,8 @@ class SendNow227Test {
 
     @Test fun theRouteFollowsStatusScreenAndAgent() {
         assertEquals(SendNowRoute.NORMAL, sendNowRoute("claude", Status.IDLE, idle))
-        assertEquals(SendNowRoute.BACKGROUND_THEN_SEND, sendNowRoute("claude", Status.WORKING, withHint))
+        // 2.2.13: Send now never presses Ctrl+B for Claude, with or without the hint.
+        assertEquals(SendNowRoute.FORCE_CONFIRM, sendNowRoute("claude", Status.WORKING, withHint))
         assertEquals(SendNowRoute.FORCE_CONFIRM, sendNowRoute("claude", Status.WORKING, working))
         // The footer's "esc to interrupt" counts as working even when herdr's status lags.
         assertEquals(SendNowRoute.FORCE_CONFIRM, sendNowRoute("claude", Status.IDLE, working))

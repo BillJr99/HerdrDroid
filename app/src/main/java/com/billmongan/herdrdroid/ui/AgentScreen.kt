@@ -314,7 +314,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Terminal text and its key target come from the same occupant-checked read.
     val screenView = !structured && !live
     val backgroundAvailable = pane?.let {
-        com.billmongan.herdrdroid.herdr.backgroundSupport(it.agent, it.agentName) == null
+        com.billmongan.herdrdroid.herdr.backgroundSupport(it.agent, it.agentName, manual = true) == null
     } == true
     val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
         commandScreen != null || menu && backgroundAvailable || paneId in vm.backgroundingPanes
@@ -778,6 +778,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         text = { Text("Background task (Ctrl+B)") },
                         enabled = terminalFrame?.live?.id == paneId,
                         onClick = { menu = false; vm.backgroundTerminalTask(paneId, terminalFrame) },
+                    )
+                    // 2.2.13: Claude Code's Ctrl+Enter (send now: moves a running task to the background); same checks, one key.
+                    if (!live && backgroundAvailable && pane?.agent.equals("claude", true)) DropdownMenuItem(
+                        text = { Text("Ctrl+Enter (Claude send now)") },
+                        enabled = terminalFrame?.live?.id == paneId,
+                        onClick = { menu = false; vm.ctrlEnterTerminalTask(paneId, terminalFrame) },
                     )
                     if (!live && pane?.agent != null) DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; closingSession = true })
                     if (structured && vm.transcriptItems.isNotEmpty()) {

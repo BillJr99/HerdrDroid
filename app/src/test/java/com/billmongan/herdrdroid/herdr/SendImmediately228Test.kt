@@ -88,7 +88,10 @@ class SendImmediately228Test {
 
     @Test fun `which agents send immediately, and why the others don't`() {
         // 2.2.8 (Bill: "capture screens first"): Claude, Grok and Agy show the move; OpenCode and Muse don't.
-        for (a in listOf("claude", "grok", "agy")) assertNull(a, backgroundSupport(a, a))
+        for (a in listOf("grok", "agy")) assertNull(a, backgroundSupport(a, a))
+        // 2.2.13: Claude's Background button only; Send now and Send immediately never press a key for it.
+        assertNotNull(backgroundSupport("claude", "Claude"))
+        assertNull(backgroundSupport("claude", "Claude", manual = true))
         for (a in listOf("opencode", "OpenCode-custom")) {
             assertEquals("The app can’t verify a shortcut that moves a running OpenCode task to the background. Use Terminal.",
                 backgroundSupport(a, "OpenCode"))
