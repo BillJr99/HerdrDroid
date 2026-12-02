@@ -196,37 +196,86 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
 /**
  * Run on the computer just before the background key, in the same command (2.2.8, from Muse's review):
  * reads the pane's visible screen and exits 0 only when it still shows the step's hint ([backgroundCheckPasses]),
- * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step.
+ * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] and of the whole input box [claudeComposerRegion] (2.2.13).
  */
 internal val BACKGROUND_CHECK = """
-    import re, subprocess, sys
+    import hashlib, re, subprocess, sys
     herdr, pane, step = sys.argv[1:4]
+    want = sys.argv[4] if len(sys.argv) > 4 else None
+    want_box = sys.argv[5] if len(sys.argv) > 5 else None
     try:
-        out = subprocess.check_output([herdr, 'pane', 'read', pane, '--source', 'visible'], timeout=8).decode('utf-8', 'replace')
+        # 2.2.13: the input box is compared with its styles (a muted suggestion and typed text differ only there).
+        args = [herdr, 'pane', 'read', pane, '--source', 'visible'] + (['--format', 'ansi'] if want_box is not None else [])
+        out = subprocess.check_output(args, timeout=8).decode('utf-8', 'replace')
     except Exception:
         sys.exit(4)
-    rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in out.replace('\r', '').split('\n')]
+    if len(sys.argv) > 4:
+        # 2.2.13: the task-identity form still needs the live bottom of the pane, not a scrolled-back view.
+        try:
+            import json
+            rec = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))['result']['pane']
+            # The app refuses a pane that herdr reports as blocked (a pending question) or in any state it can't name.
+            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0 or rec.get('agent_status') not in ('idle', 'working'):
+                print('$BACKGROUND_REFUSED_MARK')
+                sys.exit(6)
+        except SystemExit:
+            raise
+        except Exception:
+            sys.exit(4)
+    raw_rows = out.replace('\r', '').split('\n')
+    rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in raw_rows]
     while rows and not rows[-1].strip():
         rows.pop()
     def tail(n):
         return rows[-n:]
     DIALOG = re.compile(r'Do you want to|Enter to confirm|Esc to cancel|❯\s*\d+\.|Yes, proceed|Allow once|allow tool', re.I)
     RULE = re.compile(r'^[─━]{20,}')
+    BOX_RULE = re.compile(r'[─━]{4,}')
+    TRAIL = re.compile(r'(?:[ \t\u00a0]|\x1b\[0?m)+\Z')
+    # Close and confirm hints of a panel or a question that the one-line DIALOG phrases miss.
+    PANEL = re.compile(r'\b(?:esc|enter|tab)\b[^a-z]{0,6}to (?:close|exit|dismiss|go back|select|amend|confirm|cancel|navigate)|to navigate', re.I)
     def dialog():
         return any(DIALOG.search(r) for r in tail(14))
     def claude():
         box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
+        # The whole input box (2.2.13, Codex review 2), with its styles, as the app saw it: from the prompt row to
+        # the next rule. Kept in step with claudeComposerRegion in ClaudeKeyOffer.kt.
+        end = None
+        if box >= 1 and BOX_RULE.match(rows[box - 1].lstrip()):
+            end = next((j for j in range(box + 1, len(rows)) if BOX_RULE.match(rows[j].lstrip())), None)
+        if end is None:
+            return False
+        region = '\n'.join(TRAIL.sub('', raw_rows[k]) for k in range(box, end))
+        # The app's refusal rules again: no recognized dialog or panel in the last rows, and a short footer under the box.
+        if any(PANEL.search(r) for r in rows[-14:]) or len([r for r in rows[end + 1:] if r.strip()]) > 3:
+            return False
         above = rows[:box] if box >= 0 else rows
         hint = re.compile(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', re.I)
-        running = re.compile(r'Running…|\(\d+(\.\d+)?m?s\)\s*$|\(\d+m \d+s\)\s*$')
+        running = re.compile(r'Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
+        tail = re.compile(r'\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
+        ttail = re.compile(r'\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$')
+        idents = []
         for i in range(max(0, len(above) - 40), len(above)):
             r = above[i]
             if not hint.match(r.strip()) or not r.startswith(' '):
                 continue
-            prev = [above[j] for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()]
-            if prev and running.search(prev[0]):
-                return True
-        return False
+            at = next((j for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()), None)
+            if at is None or not running.search(above[at]):
+                continue
+            title = next((above[j] for j in range(at - 1, -1, -1) if above[j].strip()), '')
+            idents.append(tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ ')))
+        # 2.2.13 (best effort, honest): exactly one running task, the one the app saw (its identity, not the whole
+        # screen: the timer and output tick every second), and the whole input box exactly as the app saw it empty
+        # (rows and styles; a muted suggestion included), so any draft typed since the app's read refuses the key. The key is still sent
+        # in a later command: the race between this read and that key is not closed.
+        if len(idents) != 1:
+            return False
+        if want is not None and hashlib.sha256(idents[0].encode('utf-8')).hexdigest() != want:
+            return False
+        if want_box is not None:
+            if hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
+                return False
+        return True
     def grok():
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
     def muse():
@@ -263,7 +312,9 @@ internal const val BACKGROUND_REFUSED_EXIT = 6
  * not, why (2.2.8). Null: it can.
  */
 internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolean = false): String? = when (ruleAgent(agent)) {
-    "claude", "grok", "agy" -> null
+    // 2.2.13: Send now and Send immediately never press Ctrl+B for Claude; only the Background button does, once per tap.
+    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send now doesn't press a key for it."
+    "grok", "agy" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
@@ -325,6 +376,12 @@ internal fun claudeForegroundCommands(screen: String): List<String> {
 internal fun claudeBackgroundShellCount(screen: String): Int? {
     val row = stripAnsi(screen).lines().lastOrNull { CLAUDE_MODE_LINE.matches(it.trimEnd()) } ?: return null
     return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+}
+
+/** The footer's explicit background count ("2 shells"), null when the footer shows none: a hidden count is not read as zero (2.2.13). */
+internal fun claudeBackgroundShellCountShown(screen: String): Int? {
+    val row = stripAnsi(screen).lines().lastOrNull { CLAUDE_MODE_LINE.matches(it.trimEnd()) } ?: return null
+    return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull()
 }
 
 /** [shell] (Claude's eval'd command) is the command the screen shows as [shown] ("…" at its end: cut). */

@@ -177,7 +177,8 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                 w.reportedBackgroundShells?.let { count ->
                     item { Text("$count background reported by Claude Code", color = Palette.Muted, fontSize = 13.sp) }
                 }
-                if (activeProcs.isNotEmpty() && com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent)) item {
+                if (pane?.agent.equals("claude", true)) item { ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude") }
+                else if (activeProcs.isNotEmpty() && com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent)) item {
                     // 2.2.8: only where the screen shows the move; elsewhere, why not.
                     val off = com.billmongan.herdrdroid.herdr.backgroundSupport(pane?.agent, pane?.agentName ?: "The agent", manual = true)
                     if (off == null) BackgroundButton(vm, paneId, pane?.agentName ?: "The agent")
@@ -272,6 +273,36 @@ private fun BackgroundButton(vm: AppViewModel, paneId: String, agentName: String
                 "only while its screen shows one and nothing is open over it.",
             color = Palette.Muted, fontSize = 12.sp,
         )
+    }
+}
+
+/**
+ * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) and Ctrl+Enter are offered only while Claude's
+ * latest screen shows exactly one running task, an empty input box and no dialog; otherwise the reason is shown.
+ * One key per tap. The result is never called a move: the pane says what it shows.
+ */
+@Composable
+private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String) {
+    val busy = paneId in vm.backgroundingPanes
+    val offer = vm.claudeKeyOffer(paneId)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when (offer) {
+            is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> {
+                OutlinedButton(onClick = { vm.backgroundForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Sending…" else "Background it (Ctrl+B)")
+                }
+                OutlinedButton(onClick = { vm.ctrlEnterForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Sending…" else "Send now (Ctrl+Enter)")
+                }
+                Text(
+                    "Sends one key to $agentName, which should move the task it is running to the background. The app can't tell " +
+                        "which task a key reaches if the screen changes at that moment, so it says what the pane shows afterwards, never that the task moved.",
+                    color = Palette.Muted, fontSize = 12.sp,
+                )
+            }
+            is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused ->
+                Text("No key offered: ${offer.why}.", color = Palette.Muted, fontSize = 12.sp)
+        }
     }
 }
 
