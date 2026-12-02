@@ -429,7 +429,9 @@ class SecretDestination2213Test {
         override var open = false
         override var connectionIdentity: Any? = null
         override val frames = MutableSharedFlow<JSONObject>()
-        val requests = java.util.Collections.synchronizedList(mutableListOf<Pair<String, JSONObject>>())
+        private val recordedRequests = mutableListOf<Pair<String, JSONObject>>()
+        val requests: List<Pair<String, JSONObject>>
+            get() = synchronized(recordedRequests) { recordedRequests.toList() }
         var failConnect = false
         var running = mutableSetOf<String>()
         var resumeRunning = false
@@ -452,7 +454,7 @@ class SecretDestination2213Test {
         override fun respond(id: Any, result: JSONObject) = error("Send a secret must not resolve anything")
         override fun decline(id: Any, method: String) = Unit
         override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
-            requests += method to params
+            synchronized(recordedRequests) { recordedRequests += method to params }
             val id = params.optString("session_id")
             return when (method) {
                 "session.resume" -> {

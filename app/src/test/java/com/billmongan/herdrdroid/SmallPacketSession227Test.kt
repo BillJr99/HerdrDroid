@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.FirstByteStall
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.LinkDown
@@ -150,7 +151,8 @@ class SmallPacketSession227Test {
         DiagLog.clear()
         val ssh = signedIn()
         now += 9_000
-        vm.onFirstByteStall(ssh)
+        // Drive sign-in explicitly below. A real reconnect here could rearm on its own.
+        assertTrue(vm.maybeSmallPacketFallback(FirstByteStall(), ssh))
         assertEquals(1200, ssh.activeMss)
         // Back on Wi-Fi: the next connect starts with normal packets again.
         vm.onNetworkChanged("wifi")
