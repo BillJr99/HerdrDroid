@@ -46,6 +46,31 @@ class QuestionParseMore2213Test {
         if (bad.isNotEmpty()) fail(bad.joinToString("\n"))
     }
 
+    /**
+     * The chat view: the card the app saw on screen ([QuestionLog.seen]) and the log's tool call must become one
+     * question item ([QuestionLog.withQuestions]), not two, and keep the log's whole text.
+     */
+    @Test fun chatViewMergesTheSeenCardWithTheLogQuestion() {
+        val bad = mutableListOf<String>()
+        for (i in 0 until inputs.length()) {
+            val base = File(root, "q6-recent-1202/q%02d-wide".format(i)).path
+            val card = detectPrompt(File("$base.visible.ansi").readText(), true, "claude")?.forCard()
+            if (card == null) { bad += "q$i: no card"; continue }
+            val seen = QuestionLog.seen(emptyList(), card, "claude", null, now = 1_000L)
+            val tool = ToolItem(key = "k$i", id = "ask-$i", name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
+                input = inputs.getJSONObject(i).toString(), diff = null, patch = null, out = null, state = ToolState.RUNNING)
+            val chat = QuestionLog.withQuestions(listOf(tool), seen)
+            val qs = chat.filterIsInstance<com.billmongan.herdrdroid.transcript.QuestionItem>()
+            val tools = chat.count { it is ToolItem }
+            when {
+                qs.size != 1 -> bad += "q$i: ${qs.size} question items in the chat (seen card not merged with the log question)"
+                qs.single().parts.size != inputs.getJSONObject(i).getJSONArray("questions").length() -> bad += "q$i: ${qs.single().parts.size} parts"
+            }
+            if (tools != 0) bad += "q$i: the raw tool call is shown too"
+        }
+        if (bad.isNotEmpty()) fail(bad.joinToString("\n"))
+    }
+
     @Test fun liveCardKeepsTheWholeFirstQuestion() {
         val bad = mutableListOf<String>()
         for (i in 0 until inputs.length()) {
