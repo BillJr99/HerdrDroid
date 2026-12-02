@@ -39,12 +39,12 @@ class ForegroundShell2213Test {
         val one = listOf(wrapper(10, gitCmd), child(11, 10, "sh"), child(12, 11, "sleep"))
         val p = shellPlaces("claude", git, one)
         assertEquals(RunPlace.FOREGROUND, p[10]); assertEquals(RunPlace.FOREGROUND, p[12])
-        // wrapped-foreground: the earlier shell was moved with Ctrl+B ("1 shell" in the footer); the masked long one is on screen.
+        // Joining visual wraps and masking a value both lose information needed for PID attribution.
         val two = listOf(wrapper(10, gitCmd), child(11, 10, "sh"), wrapper(20, longCmd), child(21, 20, "sh"))
         val q = shellPlaces("claude", wrapped, two)
-        assertEquals(RunPlace.FOREGROUND, q[20]); assertEquals(RunPlace.FOREGROUND, q[21])
-        assertEquals(RunPlace.BACKGROUND, q[10]); assertEquals(RunPlace.BACKGROUND, q[11])
-        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("claude", wrapped, two))
+        assertTrue(q.values.all { it == RunPlace.UNKNOWN })
+        assertEquals(claudeForegroundCommands(wrapped), screenOnlyForegroundCommands("claude", wrapped, two))
+        assertNull(foregroundCommandForShell(wrapped, longCmd))
     }
 
     @Test fun aCommandTheProcessListDoesNotHaveYetIsListedFromTheScreen() {
@@ -87,17 +87,17 @@ class ForegroundShell2213Test {
         val lagging = listOf(wrapper(10, "echo \"ab\"; ./check.sh"), child(11, 10, "sh"))
         assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, lagging)[10])
         assertEquals(listOf("echo \"a b\"; ./check.sh"), screenOnlyForegroundCommands("claude", screen, lagging))
-        // A run of spaces on screen is still the same single space as the shell's.
-        assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", showing("echo \"a  b\";  ./check.sh"), listOf(wrapper(12, "echo \"a b\"; ./check.sh")))[12])
+        val doubled = showing("echo \"a  b\"; ./check.sh")
+        assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", doubled, listOf(wrapper(12, "echo \"a b\"; ./check.sh")))[12])
+        assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", doubled, listOf(wrapper(12, "echo \"a  b\"; ./check.sh")))[12])
     }
 
-    @Test fun aMaskedValueStandsForOneWordAndTwoMatchesAreNotCertain() {
+    @Test fun aMaskedWrapperCannotProveForegroundEvenWhenItIsTheOnlyWrapper() {
         val screen = showing("curl -H token-abcdef0123456789 https://example.invalid/x")
         val masked = wrapper(20, "curl -H ••• https://example.invalid/x")
-        assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", screen, listOf(masked))[20])
-        // The mask never spans words: a different URL is a different command.
-        assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, listOf(wrapper(21, "curl -H ••• https://example.invalid/y")))[21])
-        // Two listed wrappers fit the same masked screen: neither is marked, and the command is listed from the screen.
+        assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, listOf(masked))[20])
+        assertEquals(claudeForegroundCommands(screen), screenOnlyForegroundCommands("claude", screen, listOf(masked)))
+        assertNull(foregroundCommandForShell(screen, checkNotNull(masked.shell)))
         val twins = listOf(masked, wrapper(22, "curl -H ••• https://example.invalid/x"))
         assertTrue(shellPlaces("claude", screen, twins).values.all { it == RunPlace.UNKNOWN })
         assertEquals(1, screenOnlyForegroundCommands("claude", screen, twins).size)
@@ -111,5 +111,13 @@ class ForegroundShell2213Test {
         // Another command in its place has another task identity, so a bound row refuses it.
         assertNotEquals(task, claudeRunningTask(showing("git status")))
         assertEquals("the shell's command maps to the screen's", gitCmd, foregroundCommandForShell(git, gitCmd))
+    }
+
+    @Test fun wrappedRowsKeepTheirBoundariesAndDoNotFallBackToPartialIdentity() {
+        val identity = checkNotNull(claudeRunningTask(wrapped))
+        assertEquals(identity, claudeRunningTask(wrapped.replace("(15s · 13 lines)", "(19s · 17 lines)")))
+        assertNotEquals(identity, claudeRunningTask(wrapped.replace("⎿  $ git -c core.pager=cat log --oneline -1", "⎿  $ git -c core.pager=cat log --oneline -2")))
+        val clipped = stripAnsi(wrapped).lines().filterNot { it.trimStart().startsWith("⎿  $ git") }.joinToString("\n")
+        assertNull(claudeRunningTask(clipped))
     }
 }
