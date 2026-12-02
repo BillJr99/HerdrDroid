@@ -7912,6 +7912,8 @@ class AppViewModel internal constructor(
      */
     private suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
         /** Whether the fresh card is still the one shown; the dialog's own rule for Oh My Pi's Submit steps. */
+        /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
+        onGone: () -> Unit = {},
         fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
     ): Pair<Prompt, com.billmongan.herdrdroid.herdr.CardGuard?>? {
         if (shown.terminalReview || shown.historyReviewOnly || !isCurrent(h) ||
@@ -7951,6 +7953,7 @@ class AppViewModel internal constructor(
             if (recovered == raw || !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
             detectPrompt(recovered, blocked, currentPane.agent, versionOf(pane.id))?.takeIf { it.recoveredClippedApproval }
         } else detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionOf(pane.id))
+        if (live == null) onGone()
         // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it,
             if (shown.recoveredClippedApproval || shown.openCodeForm)
@@ -8017,7 +8020,7 @@ class AppViewModel internal constructor(
             }
             sendCheckedCardInput(h, t.server, t.pane.id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("down")), guard, t.connection, remembered = false)
             delay(250)
-            val next = t.freshAnswerGuarded(h, shown, ::same) ?: run { readPane(t.pane.id); return false }
+            val next = t.freshAnswerGuarded(h, shown, fits = ::same) ?: run { readPane(t.pane.id); return false }
             live = next.first
             guard = next.second
         }
@@ -8145,9 +8148,15 @@ class AppViewModel internal constructor(
             (shown.openCodeQuestionFrame != null && !guarded)) { flash(refused); feedback?.invoke(refused); return }
         val id = target.pane.id
         answerOnce(id, feedback) { h ->
-            val checked = target.freshAnswerGuarded(h, shown)
+            var gone = false
+            val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true })
             val fresh = checked?.first
             onGuard(checked?.second)
+            // 2.2.13 (Bill: Approve did nothing after the question was answered at the computer): Oh My Pi's
+            // approval is gone from a fresh read, so say so, and the card goes with it.
+            if (fresh == null && gone && shown.ompApproval) {
+                flash(OMP_ANSWERED_NOTE); feedback?.invoke(OMP_ANSWERED_NOTE); readPane(id); return@answerOnce
+            }
             // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
             if (fresh == null) { feedback?.invoke(CARD_UPDATED_NOTE); cardUpdated(target.server, id); return@answerOnce }
             if (!send(h, target, fresh)) { flash(refused); feedback?.invoke(refused); return@answerOnce }
@@ -8303,13 +8312,18 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: tapped \"${choice.label.take(60)}\" (option ${choice.keys}, highlighted ${prompt.selected})")
         answerOnce(paneId, feedback) { h ->
             // Match the displayed card, but calculate its keys from the current highlight.
-            val checked = target?.freshAnswerGuarded(h, prompt)
+            var gone = false
+            val checked = target?.freshAnswerGuarded(h, prompt, onGone = { gone = true })
             val fresh = checked?.first
             val guard = checked?.second
             if (target == null) {
                 report("Not sent. Refresh the question or open the terminal to answer.")
                 readPane(paneId)
                 return@answerOnce
+            }
+            // 2.2.13: the ordinary Approve and Deny buttons get the same already-answered refusal as answerCardInput.
+            if (fresh == null && gone && prompt.ompApproval) {
+                report(OMP_ANSWERED_NOTE); readPane(paneId); return@answerOnce
             }
             if (fresh == null || (choice !in fresh.choices && choice != fresh.claudeCheckboxAction) ||
                 fresh.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(choice) != null) {
@@ -8599,7 +8613,7 @@ class AppViewModel internal constructor(
             sendCheckedCardInput(h, t.server, id, fresh, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("esc")), guard, t.connection, remembered = false)
             delay(300)
             // The Ask is gone (or the screen is no longer it): the first Esc cancelled it.
-            val next = t.freshAnswerGuarded(h, prompt, ::same) ?: return@answerCardInput true
+            val next = t.freshAnswerGuarded(h, prompt, fits = ::same) ?: return@answerCardInput true
             val live = next.first
             // A second Esc only on a successful read of the same occupant that shows the pane not working.
             val quiet = h.cardPaneGuarded(id, t.connection)?.first?.let { p2 ->
@@ -8641,7 +8655,7 @@ class AppViewModel internal constructor(
             suspend fun step(keys: List<String>, ok: (Prompt) -> Boolean): Boolean {
                 sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(keys), guard, t.connection, remembered = false)
                 delay(300)
-                val next = t.freshAnswerGuarded(h, prompt, ::same) ?: return false
+                val next = t.freshAnswerGuarded(h, prompt, fits = ::same) ?: return false
                 if (!ok(next.first)) return false
                 live = next.first; guard = next.second
                 return true
@@ -11871,6 +11885,7 @@ internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer 
 
 /** 2.2.8: what the app says when the card was brought up to date at a tap instead of sending. */
 internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
+internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
 
 /** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */
 internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: tap Show the whole command first."

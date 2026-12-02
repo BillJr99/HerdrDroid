@@ -6608,7 +6608,18 @@ private val CARD_NO_MATCH = "0".repeat(64)
  * isn't proven (two box tops, a row inside it that isn't the box's, no bottom edge), no row is left out.
  * [CARD_SEND_CHECK] and card-check.sh apply exactly these rules.
  */
-private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ ▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+/**
+ * 2.2.13 (Codex review): only the status row's two changing cells (the spinner and the running time) are left
+ * out; the model, folder, Git segment (branch and dirty counts) and the gauge stay in the digest, so a changed
+ * branch or dirty count refuses the send. The second cell is present only while the agent is working. The
+ * same steps in [CARD_SEND_CHECK] and card-check.sh.
+ */
+internal fun cardOmpStatusRow(row: String): String {
+    var rest = row.substringAfter(' ')
+    if (!rest.startsWith("> ")) rest = rest.substringAfter(' ')
+    return "<status> $rest"
+}
 private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
 private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$""")
 private val CARD_ELAPSED_ROW = Regex("""^╰─+ elapsed [0-9hms.]+ ─+╯$""")
@@ -6761,7 +6772,7 @@ internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<St
             r == null -> cardTimerLine(line)
             i in r.top..r.bottom -> line
             i == r.elapsed -> CARD_ELAPSED.replaceFirst(line, "elapsed N")
-            i == r.bottom + 1 && CARD_OMP_STATUS.matches(shown[i]) -> "<status>"
+            i == r.bottom + 1 && CARD_OMP_STATUS.matches(shown[i]) -> cardOmpStatusRow(shown[i])
             else -> cardTimerLine(line)
         }
     }
@@ -7013,7 +7024,7 @@ internal val CARD_SEND_CHECK = """
                               b')(?:' + '\ufe0f'.encode('utf-8') + b')?[ \t]*(?:' + '\u276f'.encode('utf-8') + b'|' + '\u203a'.encode('utf-8') + b')(?:[ \t].*)?$')
     HERMES_BOTTOM = re.compile(b'^(?:' + RULE + b')+$')
     HERMES_FOOTER = re.compile('^\u2624 [^ ]+ \u00b7 ~?[0-9][0-9.,]*[km]?/[0-9][0-9.,]*[km]?(?: \u00b7 .*)?$'.encode('utf-8'))
-    OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ ' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
+    OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ (> .* )?' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
     OMP_ASK_TOP = re.compile(r'^╭(?:─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(?:─)*╮$'.encode('utf-8'))
     OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$'.encode('utf-8'))
     ELAPSED_ROW = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + rb')+ elapsed [0-9hms.]+ (?:' +
@@ -7166,7 +7177,10 @@ internal val CARD_SEND_CHECK = """
             elif i == r[2]:
                 out.append(re.sub(rb'elapsed [0-9hms.]+', b'elapsed N', line, count=1))
             elif i == r[1] + 1 and OMP_STATUS.match(t[i]):
-                out.append(b'<status>')
+                rest = t[i].partition(b' ')[2]
+                if not rest.startswith(b'> '):
+                    rest = rest.partition(b' ')[2]
+                out.append(b'<status> ' + rest)
             else:
                 out.append(timer(line, t[i]))
         return out

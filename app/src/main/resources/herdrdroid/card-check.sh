@@ -389,7 +389,7 @@ END {
     else if (!bottom) x = timer(x, row[i])
     else if (i >= top && i <= bottom) x = x
     else if (i == elapsed) sub(/elapsed [0-9hms.]+/, "elapsed N", x)
-    else if (i == bottom + 1 && row[i] ~ /^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ ▶─/) x = "<status>"
+    else if (i == bottom + 1 && row[i] ~ /^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─/) { y = row[i]; sub(/^[^ ]+ /, "", y); if (y !~ /^> /) sub(/^[^ ]+ /, "", y); x = "<status> " y }
     else x = timer(x, row[i])
     print x
   }

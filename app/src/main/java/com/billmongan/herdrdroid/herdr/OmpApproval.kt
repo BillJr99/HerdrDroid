@@ -60,13 +60,14 @@ internal fun ompToolApproval(plain: String): Prompt? {
     while (first > 0 && content[first - 1].let { OMP_APPROVAL_OPTION.matchEntire(it)?.groupValues?.get(2)?.trim()?.let(OMP_APPROVAL_LABEL::matches) == true }) first--
     val options = content.drop(first)
     val asked = content.take(first).filter { it.isNotBlank() }
-    if (options.size < 2 || asked.isEmpty()) return null
+    // A tool with nothing to show (commit) has only a blank row above its options: the title is the question.
+    if (options.size < 2) return null
     val highlighted = options.indices.filter { options[it].startsWith("❯ ") }
     if (highlighted.size > 1) return null
     val labels = options.map { it.drop(2).trim() }
     val choices = labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) } +
         (if (footer.any { it.contains("type to deny and steer") }) listOf(Choice(OMP_STEER_LABEL, OMP_STEER, false)) else emptyList())
-    val question = asked.joinToString(" ") { it.trim() }
+    val question = asked.joinToString(" ") { it.trim() }.ifEmpty { "Allow tool: $tool" }
     val parts = questionParts(listOf(QLine("Allow tool: $tool")) + asked.map { QLine(it.trim()) })
     return Prompt(question, choices, selected = highlighted.singleOrNull()?.let { (it + 1).toString() }, parts = parts,
         ompApproval = true).also { p ->
