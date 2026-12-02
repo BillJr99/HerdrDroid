@@ -333,14 +333,33 @@ object QuestionLog {
      * The same question (1.3.2, from a code review: any shared step title, a contained string or
      * equal Yes/No options merged different questions): the same full set of question texts, or the same full
      * set of step titles; the same options only where one side has no question text.
+     *
+     * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
+     * only part of the text, so the chat showed the same question twice. It has the first line of a long
+     * question, and in a multi-question dialog only the current step has text (other steps only a title).
+     * So a text also matches the whole first line of the other side, and the same step titles match when
+     * every step that has text on both sides agrees.
      */
     internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean {
-        val qa = a.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
-        val qb = b.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
-        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet()
+        fun lead(s: String) = norm(s.lines().firstOrNull { it.isNotBlank() }.orEmpty())
+        fun agree(x: String, y: String): Boolean {
+            val nx = norm(x); val ny = norm(y)
+            return nx == ny || (nx.isNotEmpty() && nx == lead(y)) || (ny.isNotEmpty() && ny == lead(x))
+        }
         val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
-        if (ta.size >= 2 && ta == tb) return true
+        if (ta.size >= 2 && ta == tb) {
+            return a.parts.all { p ->
+                val title = p.title ?: return@all true
+                val other = b.parts.firstOrNull { it.title != null && norm(it.title) == norm(title) }?.question.orEmpty()
+                norm(p.question).isEmpty() || norm(other).isEmpty() || agree(p.question, other)
+            }
+        }
+        val qa = a.parts.map { it.question }.filter { norm(it).isNotEmpty() }
+        val qb = b.parts.map { it.question }.filter { norm(it).isNotEmpty() }
+        if (qa.isNotEmpty() && qb.isNotEmpty()) {
+            return qa.size == qb.size && qa.all { x -> qb.any { agree(x, it) } } && qb.all { y -> qa.any { agree(it, y) } }
+        }
         fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
         return opts(a).any { x -> opts(b).any { y -> x == y } }
     }
