@@ -40,6 +40,7 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
+import com.billmongan.herdrdroid.hermes.deliverTo
 import com.billmongan.herdrdroid.hermes.HermesGateway
 import com.billmongan.herdrdroid.hermes.HermesGatewayPromptObserver
 import com.billmongan.herdrdroid.hermes.answerGatewayPromptFromCard
@@ -4608,7 +4609,54 @@ class AppViewModel internal constructor(
         val here = if (link == Link.CONNECTED && conn != null) panes.map { secretTarget(cur, it, conn) } else emptyList()
         val others = servers.filter { it.id != cur.id && fleet?.herdr(it.id)?.connectionIdentity != null }
             .flatMap { s -> val c = fleet?.herdr(s.id)?.connectionIdentity; secretPanes(s.id).orEmpty().map { secretTarget(s, it, c) } }
-        return here + others
+        return here + others + hermesSecretTargets(cur, conn)
+    }
+
+    /**
+     * 2.2.13: Hermes (Telegram) conversations as Send a secret destinations, newest first. Only on
+     * the open server, whose Hermes gateway the chat already reaches; empty (with [secretHermesNote]
+     * saying why) when there is no Hermes pane, it is offline or it lists nothing.
+     */
+    private fun hermesSecretTargets(cur: Server, conn: Any?): List<com.billmongan.herdrdroid.herdr.SecretTarget> {
+        val chat = secretHermesChat() ?: return emptyList()
+        if (chat.phase == com.billmongan.herdrdroid.hermes.HermesPhase.OFFLINE || conn == null) return emptyList()
+        val now = System.currentTimeMillis() / 1000.0
+        return chat.sessions.sortedByDescending { it.lastActive }.take(30).map { s ->
+            com.billmongan.herdrdroid.herdr.SecretTarget(
+                cur.id, "hermes:" + s.id, cur.label,
+                com.billmongan.herdrdroid.herdr.hermesSessionLine(s.title, s.preview, hermesSessionSourceLabel(s.source), s.lastActive, now),
+                null, conn, hermesId = s.id, hermesGateway = chat.gatewayConnection,
+            )
+        }
+    }
+
+    /** The Hermes chat for the secret dialog: only when the open server has a Hermes pane and is connected. */
+    private fun secretHermesChat(): HermesChat? {
+        if (link != Link.CONNECTED || hermesPaneId() == null) return null
+        return hermesChat()?.also { if (it.phase != com.billmongan.herdrdroid.hermes.HermesPhase.OFFLINE) it.refreshSessions() }
+    }
+
+    /** 2.2.13: why "Hermes (Telegram)" is not in the Agent list, or null when it is (or will be once it loads). */
+    fun secretHermesNote(): String? {
+        if (link != Link.CONNECTED) return "Hermes (Telegram) is unavailable: not connected."
+        if (hermesPaneId() == null) return "Hermes (Telegram) is unavailable: no Hermes on this server."
+        val chat = existingHermesChat() ?: return "Hermes (Telegram) is connecting."
+        return when {
+            chat.phase == com.billmongan.herdrdroid.hermes.HermesPhase.OFFLINE -> "Hermes (Telegram) is unavailable: its gateway is offline."
+            chat.sessions.isEmpty() && chat.loadingSessions -> "Hermes (Telegram) is loading its conversations."
+            chat.sessions.isEmpty() -> "Hermes (Telegram) has no conversations to send to."
+            else -> null
+        }
+    }
+
+    /** The open server's Hermes chat when [t] (a Hermes conversation) is still listed on the gateway connection it was chosen from. */
+    private fun hermesStillTheChoice(t: com.billmongan.herdrdroid.herdr.SecretTarget): HermesChat? {
+        val chat = existingHermesChat() ?: return null
+        val id = t.hermesId ?: return null
+        return chat.takeIf {
+            t.serverId == current?.id && it.phase != com.billmongan.herdrdroid.hermes.HermesPhase.OFFLINE &&
+                t.hermesGateway != null && it.gatewayConnection === t.hermesGateway && it.sessions.any { s -> s.id == id }
+        }
     }
 
     internal val secretSender = com.billmongan.herdrdroid.herdr.SecretSender(object : com.billmongan.herdrdroid.herdr.SecretSender.Port {
@@ -4628,6 +4676,14 @@ class AppViewModel internal constructor(
             t.serverId == current?.id && (screen as? Screen.Agent)?.paneId == t.paneId
         override fun insertLive(t: com.billmongan.herdrdroid.herdr.SecretTarget, path: String) {
             secretInsert = SecretInsert(t.serverId, t.paneId, path, System.nanoTime(), t.connection, t.pane)
+        }
+        override fun hermesPresent(t: com.billmongan.herdrdroid.herdr.SecretTarget) = hermesStillTheChoice(t) != null
+        override suspend fun sendHermes(t: com.billmongan.herdrdroid.herdr.SecretTarget, text: String): com.billmongan.herdrdroid.herdr.HermesSent {
+            // 2.2.13: bound to the conversation id and gateway captured with the choice; the delivery has its own
+            // attachment and leaves the app's open Hermes chat exactly as it was.
+            val chat = hermesStillTheChoice(t) ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "that conversation is no longer the one you chose")
+            val r = chat.deliverTo(t.hermesId!!, t.hermesGateway ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "Hermes is not connected"), text)
+            return com.billmongan.herdrdroid.herdr.HermesSent(r.delivered, r.why ?: r.state.name.lowercase())
         }
         override fun appendDraft(t: com.billmongan.herdrdroid.herdr.SecretTarget, path: String) {
             val key = draftKey(t.serverId, t.paneId)
