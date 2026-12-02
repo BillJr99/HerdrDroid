@@ -22,6 +22,11 @@ internal enum class ClaudeTaskKey(val key: String, val label: String) {
 internal sealed interface ClaudeOffer {
     /** The key may be sent: [shellsBefore] is the footer's background count on this read, null when it shows none. */
     data class Ready(val task: String, val composerRegion: String, val shellsBefore: Int?) : ClaudeOffer
+    /**
+     * 2.2.13 (Bill, 2026-12-01: force send): no task Claude can move, but Claude is working and holds [queued]
+     * messages under its own "Queued · ctrl+enter to send now" rows. Only "Send now (interrupt)", after a confirmation.
+     */
+    data class QueuedOnly(val queued: List<String>, val composerRegion: String) : ClaudeOffer
     data class Refused(val why: String) : ClaudeOffer
 }
 
@@ -44,6 +49,36 @@ internal fun claudeComposerRegion(screen: String): String? {
     return (at until end).joinToString("\n") { raw[it].replace(COMPOSER_TRAIL, "") }
 }
 
+/** Claude Code's row under a message it holds until the turn ends (captured 2.1.334: "  ⎿  Queued · ctrl+enter to send now"). */
+private val CLAUDE_QUEUED_ROW = Regex("""^⎿\s+Queued · ctrl\+enter to send now$""")
+/** Claude Code's footer while a turn runs ("⏵⏵ auto mode on · 1 shell · esc to interrupt · ↓ to manage"). */
+private val CLAUDE_INTERRUPT_FOOTER = Regex("""(^|·)\s*esc to interrupt(\s|·|$)""")
+
+/**
+ * The messages Claude Code holds until its turn ends, each named by the nearest row above its "Queued" row (a wrapped
+ * message: its last row). Kept in step with `queued()` in [BACKGROUND_CHECK].
+ */
+internal fun claudeQueuedMessages(screen: String): List<String> {
+    val all = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
+    val box = all.indexOfLast { it.trimStart().startsWith("❯") }
+    val rows = if (box >= 0) all.take(box) else all
+    return rows.indices.filter { CLAUDE_QUEUED_ROW.matches(rows[it].trim()) }.mapNotNull { i ->
+        (i - 1 downTo maxOf(0, i - 3)).firstOrNull { rows[it].isNotBlank() }?.let { rows[it].trim() }
+    }
+}
+
+/** What the check on the computer compares for Send now (interrupt): every queued message, in order. */
+internal fun claudeQueuedIdentity(screen: String): String? = claudeQueuedMessages(screen).takeIf { it.isNotEmpty() }?.joinToString("\n")
+
+/** Claude's footer, under its input box, says a turn is running ("esc to interrupt"). Kept in step with `turn()` in [BACKGROUND_CHECK]. */
+internal fun claudeTurnRunning(screen: String): Boolean {
+    val plain = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
+    val at = plain.indexOfLast { it.trimStart().startsWith("❯") }
+    if (at < 1) return false
+    val end = (at + 1 until plain.size).firstOrNull { COMPOSER_RULE.containsMatchIn(plain[it].trimStart()) } ?: return false
+    return plain.drop(end + 1).any { CLAUDE_INTERRUPT_FOOTER.containsMatchIn(it.trim()) }
+}
+
 /**
  * Whether Background / Ctrl+Enter is offered on [screen] (a fresh read). [draftHold] is the pane's draft check on
  * the same read ([AppViewModel] holdReason: null for an empty box, muted suggestions included); [dialogOpen]
@@ -53,7 +88,13 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     if (dialogOpen) return ClaudeOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
     if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
     val tasks = claudeRunningTasks(screen)
-    if (tasks.isEmpty()) return ClaudeOffer.Refused("no running task that Claude can move is on its screen right now")
+    if (tasks.isEmpty()) {
+        // 2.2.13 (Bill, 2026-12-01): nothing to background, but Claude works with messages queued: offer its own send-now key.
+        val queued = claudeQueuedMessages(screen)
+        if (queued.isNotEmpty() && claudeTurnRunning(screen))
+            return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"))
+        return ClaudeOffer.Refused("no running task that Claude can move is on its screen right now")
+    }
     if (tasks.size > 1) return ClaudeOffer.Refused("Claude shows ${tasks.size} running tasks and the app can't tell which one a key would move. Use Terminal")
     val row = claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen")
     return ClaudeOffer.Ready(tasks.single(), row, claudeBackgroundShellCountShown(screen))
@@ -70,3 +111,17 @@ internal fun claudeKeySentText(key: ClaudeTaskKey) = "Sent ${key.label}; check t
 internal fun claudeKeyAfterText(before: Int?, after: Int?): String =
     if (before != null && after != null && after > before) "Claude now shows $after background ${if (after == 1) "task" else "tasks"} (it showed $before)."
     else "No change seen yet."
+
+/**
+ * After Send now (interrupt), said neutrally: only that Claude shows fewer queued rows now. Nothing here says what
+ * Claude did with them.
+ */
+internal fun claudeSendNowAfterText(before: Int, after: Int?): String =
+    if (after != null && after < before) "Claude no longer shows ${if (before - after == 1) "1 of the queued messages" else "${before - after} of the queued messages"} as queued."
+    else "No change seen yet."
+
+/** The confirmation's text: what the key does (captured on Claude Code 2.1.334) and what it costs. */
+internal fun claudeSendNowConfirmText(agentName: String, queued: Int) =
+    "$agentName shows no task the app can move to the background, but holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
+        "Send now sends Ctrl+Enter, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
+        "${if (queued == 1) "message" else "messages"} at once. Work in progress in this turn may be cut short."
