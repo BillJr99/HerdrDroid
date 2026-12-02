@@ -90,7 +90,7 @@ internal fun hermesSessionFromRow(row: JSONObject): HermesSession? {
     ) else session
 }
 
-private fun parseHermesSessionFeed(result: JSONObject): List<HermesSession>? {
+internal fun parseHermesSessionFeed(result: JSONObject): List<HermesSession>? {
     val rows = result.optJSONArray("sessions") ?: return null
     return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::hermesSessionFromRow) }
 }
@@ -321,6 +321,9 @@ class HermesChat internal constructor(
     private val attachmentLane = Mutex()
     private val submissions = mutableStateMapOf<String, HermesSubmission>()
     val externalSourceLabel: String? get() = external?.let { hermesSessionSourceLabel(it.source) }
+    /** 2.2.13 Send a secret: the gateway the chat talks to now. A delivery binds to it and never changes the chat's own state. */
+    internal val gatewayPort: HermesGatewayPort get() = gw
+    internal val gatewayConnection: Any? get() = gw.connectionIdentity
     /** 2.2.12: the messaging conversation this chat shows now; its prompts are [externalPrompts]. */
     internal val externalSession: HermesSession? get() = external
     /** Only an authoritative snapshot, including an empty one, may replace a feed summary. */
