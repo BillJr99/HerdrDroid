@@ -60,6 +60,8 @@ internal object QuestionPills {
         /** The dialog already shows that question: nothing to send. */
         object Already : Plan
         data class Refuse(val why: String) : Plan
+        /** 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the screen shows another question now; nothing is sent and the card shows it. */
+        object Changed : Plan
     }
 
     /**
@@ -74,7 +76,7 @@ internal object QuestionPills {
         if (to !in shownTabs.indices || shownTabs[to].title != title) return Plan.Refuse("that step is not on this card")
         if (text == null || fresh == null) return Plan.Refuse("the question is no longer on screen")
         if (isOpenCode(agent)) {
-            if (!cardAnswerStillFits(shown, fresh) || !fresh.openCodeForm) return Plan.Refuse("the question changed")
+            if (!cardAnswerStillFits(shown, fresh) || !fresh.openCodeForm) return Plan.Changed
             val tabs = fresh.shownParts().tabs
             val from = tabs.withIndex().singleOrNull { it.value.current }?.index
                 ?: return Plan.Refuse("the app couldn't see which question is shown")
@@ -83,9 +85,9 @@ internal object QuestionPills {
         }
         if (claudeUsageOpen(text)) return Plan.Refuse("a usage screen is open")
         if (claudeQuestionBehindDraft(text)) return Plan.Refuse("text is typed in the input box")
-        if (!cardAnswerStillFits(shown, fresh)) return Plan.Refuse("the question changed")
+        if (!cardAnswerStillFits(shown, fresh)) return Plan.Changed
         val bar = bar(text) ?: return Plan.Refuse("the question steps are no longer on screen")
-        if (bar.titles != shownTabs.map { it.title }) return Plan.Refuse("the question changed")
+        if (bar.titles != shownTabs.map { it.title }) return Plan.Changed
         if (!bar.marked) return Plan.Refuse("the app couldn't see which question is shown")
         val from = bar.current
         if (from == to) return Plan.Already
@@ -133,6 +135,8 @@ internal object QuestionPills {
         data class Moved(val to: Int, val keys: List<String>) : Outcome
         object Already : Outcome
         data class Refused(val why: String) : Outcome
+        /** Nothing was sent: the screen shows another question; the card is brought up to it. */
+        object Changed : Outcome
         /** Keys went, but the screen did not show the tapped question; no more keys were sent. */
         data class Missed(val to: Int, val keys: List<String>) : Outcome
     }
@@ -157,6 +161,7 @@ internal object QuestionPills {
         val fresh = text?.let(detect)
         when (val p = plan(agent, shown, to, title, text, fresh)) {
             is Plan.Refuse -> return Outcome.Refused(p.why)
+            Plan.Changed -> return Outcome.Changed
             Plan.Already -> return Outcome.Already
             is Plan.Send -> {
                 val origin = checkNotNull(fresh).shownParts().heading?.trim()
