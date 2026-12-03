@@ -8777,8 +8777,8 @@ class AppViewModel internal constructor(
                 delay(300)
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
                     candidate.claudeWriteIn == value && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
-                        cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false),
-                            candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false))
+                        cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0),
+                            candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0))
                 }) ?: return false
                 if (checked == null || checked.occupant != occupant) return false
                 live = next
