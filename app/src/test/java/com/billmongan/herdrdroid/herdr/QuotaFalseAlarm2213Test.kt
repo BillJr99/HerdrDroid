@@ -71,4 +71,31 @@ class QuotaFalseAlarm2213Test {
         for (row in listOf("  ⎿  429", "  ⎿  Upstream test expected status 429, got 200", "  ⎿  checked 402 HTTP routes"))
             assertNull(row, detectAgentError(screen("● Running the tests", row)))
     }
+
+    // 2.2.13 (Bill, 2026-12-03): his own typed "out of credits" raised a red card.
+    @Test fun yourOwnMessageAboutCreditsIsNotAnError() {
+        for (user in listOf("> Openai says out of credits for api", "› Openai says out of credits for api", "❯ Openai says out of credits for api")) {
+            val s = screen(user, "", "● Understood, checking the balance.")
+            assertNull(user, detectAgentError(s))
+            assertNull(user, agentErrorNotice(s, "claude", "Claude"))
+        }
+    }
+
+    @Test fun yourWrappedMessageIsNotAnErrorOnItsSecondRow() {
+        // The user turn wraps; the second row opens with "out of credits" and used to match the error lead.
+        for (mark in listOf(">", "›", "❯")) {
+            val s = screen("$mark Openai says that the key is", "  out of credits for api and rate limit exceeded", "  (429 Too Many Requests)", "", "● On it.")
+            assertNull(mark, detectAgentError(s))
+            assertNull(mark, agentErrorNotice(s, "claude", "Claude"))
+        }
+    }
+
+    @Test fun aRealErrorAfterYourMessageStillRaisesTheCard() {
+        val s = screen("> Openai says out of credits for api", "  please check", "  ⎿  API Error: 402 {\"error\":{\"message\":\"Your credit balance is too low\"}}")
+        assertEquals("out of credits", detectAgentError(s)?.substringBefore(";")?.takeIf { it == "out of credits" } ?: detectAgentError(s))
+        val b = screen("> hello", "", "Out of credits", "")
+        assertNotNull(detectAgentError(b))
+        val c = screen("> hello", "● Trying", "  HTTP 429 Too Many Requests")
+        assertNotNull(detectAgentError(c))
+    }
 }
