@@ -4070,6 +4070,8 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
     val lines = mutableListOf<String>()
     var carry = false
     var inYourTurn = false
+    var prevLen = 0
+    val screenWidth = text.lines().maxOfOrNull { it.trimEnd().length } ?: 0
     for (raw in all) {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
         if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; inYourTurn = false; continue }
@@ -4077,9 +4079,15 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
         // 2.2.13 (Bill, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
         // continues on indented rows with no marker of their own; those rows are still yours, so "out of credits"
         // opening a wrapped row is not an error.
-        val continuesYours = inYourTurn && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw.trimStart()) && !AGENT_GLYPH.containsMatchIn(raw.trimStart())
+        // Only a row that is provably a wrap continuation counts: the row above reaches the screen's right edge
+        // (the widest row on screen is the width) and the next word would not have fitted on it. A banner right
+        // after a short user line ("> hello" then "  HTTP 429 Too Many Requests") is the agent's, not yours.
+        val firstWord = l.substringBefore(' ').length
+        val continuesYours = inYourTurn && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw.trimStart()) &&
+            !AGENT_GLYPH.containsMatchIn(raw.trimStart()) && prevLen + 1 + firstWord > screenWidth
         val mine = YOUR_LINE.containsMatchIn(l) || continuesYours
         inYourTurn = mine
+        prevLen = raw.trimEnd().length
         val marked = !mine && (ERROR_MARK.containsMatchIn(l) || AGENT_OWN_ERROR.containsMatchIn(l) || ERROR_LEAD.containsMatchIn(l))
         var added = false
         if (marked || (carry && !mine)) for ((pattern, summary) in AGENT_ERRORS) if (pattern.containsMatchIn(l)) {
