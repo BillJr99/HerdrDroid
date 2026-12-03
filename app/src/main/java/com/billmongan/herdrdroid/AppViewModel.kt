@@ -2371,11 +2371,11 @@ class AppViewModel internal constructor(
         return PaneWarningReview(target.pane.id, details, issue = "No new warnings.".takeIf { details.isEmpty() })
     }
 
-    fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId) { target, allowed ->
-        target.client.readPaneWarnings(target.pane, target.connection, allowed)
+    fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId) { target, allowed, canOpen ->
+        target.client.readPaneWarnings(target.pane, target.connection, allowed, canOpen)
     }
 
-    internal fun openPaneWarnings(paneId: String, read: suspend (CardTarget, () -> Boolean) -> PaneWarningResult) {
+    internal fun openPaneWarnings(paneId: String, read: suspend (CardTarget, () -> Boolean, () -> Boolean) -> PaneWarningResult) {
         if (warningPanelRead?.isActive == true) return
         val target = cardTarget(paneId) ?: return
         val key = target.server to paneId
@@ -2412,7 +2412,7 @@ class AppViewModel internal constructor(
                 }
                 val result = try {
                     warningReview = loading
-                    read(target, ::allowed)
+                    read(target, ::allowed, ::current)
                 } catch (c: CancellationException) {
                     throw c
                 } catch (_: Exception) {
@@ -2569,7 +2569,7 @@ class AppViewModel internal constructor(
         val reviewed = warningReview ?: return
         val target = reviewed.target
         val current = paneWarningReview?.takeIf { it.paneId == paneId } ?: return
-        if (current.dispatchingAction) return
+        if (current.dispatchingAction || current.queuedAction != null) return
         if (current.warnings.none { it.text == text }) return
         val key = target.server to paneId
         val previous = warningDismissals[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()

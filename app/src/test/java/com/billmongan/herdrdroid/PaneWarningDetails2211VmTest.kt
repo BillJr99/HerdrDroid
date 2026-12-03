@@ -58,7 +58,7 @@ class PaneWarningDetails2211VmTest {
         val first = "⚠ Your login expires in 2 days · run /login to renew"
         val next = "⚠ Your login expires in 1 day · run /login to renew"
         seedCount(1, listOf(first))
-        vm.openPaneWarnings(pane.id) { _, _ -> error("A visible warning does not open a panel") }
+        vm.openPaneWarnings(pane.id) { _, _, _ -> error("A visible warning does not open a panel") }
         val warning = vm.paneWarningReview!!.warnings.single()
         assertEquals("Renew login", warning.actionLabel)
         assertTrue(warning.actionGuidance.orEmpty().contains("/login"))
@@ -179,7 +179,7 @@ class PaneWarningDetails2211VmTest {
 
     @Test
     fun lateWarningReadDoesNotPaintAReplacedPane() = fixture {
-        vm.openPaneWarnings(pane.id) { _, allowed ->
+        vm.openPaneWarnings(pane.id) { _, allowed, _ ->
             assertTrue(allowed())
             replaceOccupant()
             assertFalse(allowed())
@@ -190,7 +190,7 @@ class PaneWarningDetails2211VmTest {
 
     @Test
     fun unsuccessfulPanelReadShowsItsReason() = fixture {
-        vm.openPaneWarnings(pane.id) { _, _ ->
+        vm.openPaneWarnings(pane.id) { _, _, _ ->
             PaneWarningResult.Unavailable("The warning footer changed. Open in terminal to read.")
         }
         assertEquals("The warning footer changed. Open in terminal to read.", vm.paneWarningReview?.issue)
@@ -203,7 +203,7 @@ class PaneWarningDetails2211VmTest {
         val modal = "  Warnings · 1 of 1 · Warning\n\n  $diagnostic\n\n  k keep & next · esc dismiss & close"
         var viewport = initial
         val keys = mutableListOf<String>()
-        vm.openPaneWarnings(pane.id) { target, allowed ->
+        vm.openPaneWarnings(pane.id) { target, allowed, canOpen ->
             com.billmongan.herdrdroid.herdr.readCodexWarningPages(target.pane, allowed,
                 { com.billmongan.herdrdroid.herdr.WarningPaneFrame(pane, "occupant", viewport) },
                 { _, key ->
@@ -213,9 +213,29 @@ class PaneWarningDetails2211VmTest {
                         vm.closePaneWarnings()
                     } else viewport = initial
                     true
-                }, {})
+                }, {}, canOpen = canOpen)
         }
         assertEquals(listOf("f2", "k"), keys)
+        assertNull(vm.paneWarningReview)
+    }
+
+    @Test
+    fun closingDuringInitialReadDoesNotOpenNativePanel() = fixture {
+        val initial = "›\n  GPT default · /project\n  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view"
+        val keys = mutableListOf<String>()
+        val frameReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+        vm.openPaneWarnings(pane.id) { target, allowed, canOpen ->
+            com.billmongan.herdrdroid.herdr.readCodexWarningPages(target.pane, allowed,
+                {
+                    frameReady.await()
+                    com.billmongan.herdrdroid.herdr.WarningPaneFrame(pane, "occupant", initial)
+                }, { _, key -> keys += key; true }, {}, canOpen = canOpen)
+        }
+        assertNotNull(vm.paneWarningReview)
+        vm.closePaneWarnings()
+        frameReady.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(keys.isEmpty())
         assertNull(vm.paneWarningReview)
     }
 
@@ -228,7 +248,7 @@ class PaneWarningDetails2211VmTest {
         seedCount(1)
         var busy = true
         var reads = 0
-        vm.openPaneWarnings(pane.id) { _, _ ->
+        vm.openPaneWarnings(pane.id) { _, _, _ ->
             reads++
             if (busy) PaneWarningResult.Busy else PaneWarningResult.Ready(listOf(diagnostic))
         }
@@ -262,6 +282,24 @@ class PaneWarningDetails2211VmTest {
         idle()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
         assertEquals(0, submitted)
+    }
+
+    @Test
+    fun dismissWhileQueuedDoesNotDropTheDispatch() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        busy()
+        var submitted = 0
+        vm.runPaneWarningAction(pane.id, warning) { _, _ -> submitted++; true }
+        vm.dismissPaneWarning(pane.id, warning)
+        assertEquals(warning, vm.paneWarningReview?.queuedAction)
+        assertEquals(warning, vm.paneWarningReview?.warnings?.single()?.text)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(1, submitted)
+        assertNull(vm.paneWarningReview)
     }
 
     /** A queued action goes once the pane is idle. */
@@ -326,7 +364,7 @@ class PaneWarningDetails2211VmTest {
         }
 
         fun show(vararg texts: String) {
-            vm.openPaneWarnings(pane.id) { _, allowed ->
+            vm.openPaneWarnings(pane.id) { _, allowed, _ ->
                 assertTrue(allowed())
                 PaneWarningResult.Ready(texts.toList())
             }
