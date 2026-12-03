@@ -340,6 +340,24 @@ class CardSendCheck227Test {
         }
     }
 
+    @Test fun ompRadioAskWithMillionTokenGaugeAcceptsOnlyTheVerifiedDialog() {
+        val shown = checkNotNull(javaClass.getResource("/screens/omp/captured-19.3-ask/radio.txt")).readText()
+        val live = shown.replace("❓ 9s", "❓ 10s")
+        assertNotEquals(shown, live)
+        val host = getJson.replace("hermes", "omp")
+        val p = checkNotNull(detectPrompt(shown, true, "omp"))
+        assertNotNull(p.ompAsk)
+        val keys = checkNotNull(menuKeys(p, p.choices.single { it.label == "Blue" }))
+        assertEquals(listOf("up", "enter"), keys)
+        val g = CardGuard(guard(host).occupant, cardGuardScreen(shown, p, "omp"))
+        bothChecks { mode ->
+            assertEquals("send-keys p1 up enter\n", runReal(g, host, live, input = CardInput.Keys(keys), mode = mode).sent)
+            val changed = runReal(g, host, live.replace("Sample color?", "Sample shape?"), input = CardInput.Keys(keys), mode = mode)
+            assertEquals(CARD_CHANGED_EXIT, changed.exit)
+            assertTrue(changed.sent.isEmpty())
+        }
+    }
+
     /**
      * 2.2.12 (Bill: tapping a button on an OpenCode card said the question changed and sent nothing): the
      * spinner row, the background hint, the status footer and the sidebar counters redraw while the dialog
