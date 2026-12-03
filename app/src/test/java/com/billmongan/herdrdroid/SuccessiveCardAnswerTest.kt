@@ -614,20 +614,92 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("down down", "ctrl+u"), sent)
     }
 
-    @Test fun claudeWriteInPutsThePreviousAnswerBackWhenThePasteIsNotConfirmed() = fixture("claude", claudeWriteIn("back")) {
-        val card = shown()
-        val edit = card.choices.single { it.label == "Type something." }
+    private fun Fixture.writeInFrames(): String {
         val focused = claudeWriteIn("typed").replace("\u2610 Color", "\u2612 Color")
         afterKeys = { keys -> when (keys) {
             "down down" -> focused
             "ctrl+u" -> focused.replace("Violet sample", "Type something.")
             else -> null
         } }
-        afterText = focused.replace("Violet sample", "Orangx sample")
-        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { fail("Edit submitted") }
+        return focused
+    }
+
+    private fun Fixture.runEdit(text: String, messages: MutableList<String>, delivered: () -> Unit = { fail("Edit submitted") }) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, text, { messages += it }, delivered)
         drainWithTime { !vm.answerInFlight("p1") }
+    }
+
+    @Test fun claudeWriteInVerifiedRestoreWhenThePasteIsNotConfirmed() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        val cleared = focused.replace("Violet sample", "Type something.")
+        afterTextFn = { t -> if (t == "Violet sample") focused.replace("Violet sample", t) else cleared }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
         assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "ctrl+u", "text:Violet sample"), sent)
         assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    @Test fun claudeWriteInSaysTheFieldMayHaveChangedWhenRestoreFails() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterText = focused.replace("Violet sample", "Type something.")
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The answer field may have changed; check the terminal before answering."), messages)
+    }
+
+    @Test fun claudeWriteInLeavesSomeoneElsesTextAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterText = focused.replace("Violet sample", "Typed elsewhere")
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample"), sent)
+        assertEquals(1, messages.size)
+        assertTrue(messages.single().contains("other text"))
+    }
+
+    @Test fun claudeWriteInRefusedEnterReportsTheRestore() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var checks = 0
+        beforeCheck = { checks++; ansiOverride = if (checks == 4) frame + "\nA new line under the question" else null }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertFalse("enter" in sent)
+        assertEquals(1, messages.size)
+        assertFalse(messages.single().contains("updated"))
+        assertTrue(messages.single().startsWith("Not sent. The "))
+    }
+
+    @Test fun claudeWriteInRefusedPasteReportsTheFieldState() = fixture("claude", claudeWriteIn("back")) {
+        writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; ansiOverride = if (checks >= 3) frame + "\nA new line under the question" else null }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(1, messages.size)
+        assertEquals("Not sent. The answer field may have changed; check the terminal before answering.", messages.single())
+    }
+
+    @Test fun claudeWriteInDecomposedTextIsMeasuredAndVerifiedAsComposed() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val decomposed = "e\u0301".repeat(card.claudeWriteInMax)
+        val messages = mutableListOf<String>()
+        runEdit(decomposed, messages)
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(1, messages.size)
+    }
+
+    @Test fun claudeWriteInShortDecomposedTextIsSentComposed() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var delivered = false
+        runEdit("cafe\u0301", mutableListOf()) { delivered = true }
+        assertEquals(listOf("down down", "ctrl+u", "text:caf\u00e9", "enter"), sent)
+        assertTrue(delivered)
     }
 
     /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
@@ -2829,6 +2901,7 @@ class SuccessiveCardAnswerTest {
         var afterSend: String? = null
         /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
         var afterText: String? = null
+        var afterTextFn: ((String) -> String?)? = null
         var ansiRows = false
         var terminal = "t1"
         var liveScrollOffset = 0
@@ -3088,8 +3161,9 @@ class SuccessiveCardAnswerTest {
                     else ok("@@herdrdroid-text-pasted@@")
                 }
                 command.contains("'pane' 'send-text' 'p1' ") -> {
-                    sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
-                    afterText?.let { frame = it }
+                    val pasted = command.substringAfter("'p1' ").removeSurrounding("'")
+                    sent += "text:" + pasted
+                    (afterTextFn?.invoke(pasted) ?: afterText)?.let { frame = it }
                     ok("")
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {

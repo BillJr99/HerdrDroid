@@ -1334,3 +1334,15 @@ internal fun terminalColumns(text: String): Int {
     }
     return cols
 }
+
+/**
+ * The row budget a Claude write-in edit spends: the larger of the UTF-16 units the parser counts and the
+ * terminal columns (marks and format characters, which some renderers widen, charged one more each).
+ */
+internal fun claudeWriteInUnits(text: String): Int {
+    val marks = text.codePoints().filter {
+        val t = Character.getType(it)
+        t == Character.NON_SPACING_MARK.toInt() || t == Character.ENCLOSING_MARK.toInt() || t == Character.FORMAT.toInt()
+    }.count().toInt()
+    return maxOf(text.length, terminalColumns(text) + marks)
+}

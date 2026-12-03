@@ -8752,8 +8752,11 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun editClaudeWriteIn(target: CardTarget?, prompt: Prompt, choice: Choice?, text: String,
+    private fun editClaudeWriteIn(target: CardTarget?, prompt: Prompt, choice: Choice?, rawText: String,
         feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        // Compare and send one canonical form, so the preflight and the readback agree.
+        val text = java.text.Normalizer.normalize(rawText, java.text.Normalizer.Form.NFC)
+        fun nfc(v: String?) = v?.let { java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFC) }
         if (choice == null || choice !in prompt.choices || choice.label != "Type something." ||
             text.isBlank() || text.any(Char::isISOControl)) {
             val message = "Not sent. Choose Type your answer and enter one line."
@@ -8761,9 +8764,10 @@ class AppViewModel internal constructor(
             return
         }
         // Refuse before any key is sent: a value the parser cannot read back (it equals the empty-field
-        // placeholder, or is too long for one row) would clear the old answer and then fail the final check.
+        // placeholder, or is too long for one row in UTF-16 units or terminal columns) would clear the
+        // old answer and then fail the final check.
         if (text.trim() == "Type something." || text != text.trim() ||
-            prompt.claudeWriteInMax <= 0 || com.billmongan.herdrdroid.herdr.terminalColumns(text) > prompt.claudeWriteInMax) {
+            prompt.claudeWriteInMax <= 0 || com.billmongan.herdrdroid.herdr.claudeWriteInUnits(text) > prompt.claudeWriteInMax) {
             val message = "Not sent. That answer cannot be verified here; the previous answer is unchanged. Use the terminal."
             flash(message); feedback?.invoke(message)
             return
@@ -8782,7 +8786,7 @@ class AppViewModel internal constructor(
             suspend fun verify(value: String?): Boolean {
                 delay(300)
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
-                    candidate.claudeWriteIn == value && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
+                    nfc(candidate.claudeWriteIn) == nfc(value) && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
                         cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0),
                             candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0))
                 }) ?: return false
@@ -8793,36 +8797,35 @@ class AppViewModel internal constructor(
             }
             val previous = prompt.claudeWriteIn
             var touched = false
-            var note: String? = null
-            // Restore or refuse: once the field was touched, any failure puts the previous answer back
-            // (verified by readback, never submitted) or says plainly that the field now differs.
-            suspend fun restore(): Boolean {
-                if (!foreground || !t.isCurrent(h)) return false
+            val differs = "Not sent. The answer field may have changed; check the terminal before answering."
+            // Restore or refuse. Only states our own writes can account for are touched (the previous
+            // answer, our replacement, or an emptied field); anything else is somebody else's text.
+            suspend fun restore(): String {
+                if (!foreground || !t.isCurrent(h)) return differs
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
                     candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
                         cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0),
                             candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0))
-                }) ?: return false
-                if (checked == null || checked.occupant != occupant) return false
+                }) ?: return differs
+                if (checked == null || checked.occupant != occupant) return differs
                 live = next
                 proof = checked
-                if (live.claudeWriteIn == previous) return true
-                if (live.claudeWriteIn != null) {
+                val now = nfc(live.claudeWriteIn)
+                if (now == nfc(previous)) return "Not sent. The previous answer is unchanged."
+                if (now == text) {
                     send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u")))
-                    if (!verify(null)) return false
+                    if (!verify(null)) return differs
+                } else if (now != null) {
+                    return "Not sent. The field holds other text now, so it was left as it is; check the terminal."
                 }
                 send(com.billmongan.herdrdroid.herdr.CardInput.Text(previous.orEmpty(), enter = false))
-                return verify(previous)
+                return if (verify(previous)) "Not sent. The previous answer was put back unchanged." else differs
             }
             suspend fun fail(): Boolean {
-                if (touched) {
-                    val ok = try { restore() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-                    note = if (ok) "Not sent. The previous answer was put back unchanged."
-                    else "Not sent. The answer field may have changed; check the terminal before answering."
-                    noteOut = note
-                }
+                noteOut = try { restore() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { differs }
                 return false
             }
+            var enterSent = false
             try {
                 if (live.selected != choice.keys || !live.claudeWriteInFocused) {
                     val keys = moveKeys(live, choice)?.takeIf { it.isNotEmpty() } ?: return@answerCardInput false
@@ -8834,14 +8837,19 @@ class AppViewModel internal constructor(
                 if (!verify(null)) return@answerCardInput fail()
                 send(com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false))
                 if (!verify(text)) return@answerCardInput fail()
-                touched = false
+                enterSent = true
                 send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")))
+                touched = false
                 true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
+                // Enter may have gone through; do not touch the field. Earlier uncertain writes are reported.
+                if (touched && !enterSent) fail() else throw e
+                false
             } catch (e: Exception) {
-                if (touched) fail()
-                throw e
+                if (!touched) throw e
+                fail()
             }
         }
     }
