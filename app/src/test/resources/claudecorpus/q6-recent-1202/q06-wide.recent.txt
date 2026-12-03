@@ -9,8 +9,8 @@
   Read 1 file
 
 ● Declined to answer Claude's questions:
-  ⎿  · Moen Flo guide (Hermes card ha-moen-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxmoen-flo.txt to
-     X:\Installs\System\Home Assistant\moen-flo.txt, replacing the existing moen-flo.txt there (you authorized overwriting only this
+  ⎿  · Leak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxleak-flo.txt to
+     X:\Archives\System\Home Assistant\leak-flo.txt, replacing the existing leak-flo.txt there (you authorized overwriting only this
      named text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other
      files or TARs. OK? (Yes, replace it (Recommended) / Not now)
 

@@ -9,8 +9,8 @@
   [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
 
 [0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
-[0m[38;2;153;153;153m  ⎿  · Moen Flo guide (Hermes card ha-moen-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxmoen-flo.txt to [0m
-     [0m[38;2;153;153;153mX:\Installs\System\Home Assistant\moen-flo.txt, replacing the existing moen-flo.txt there (you authorized overwriting only this [0m
+[0m[38;2;153;153;153m  ⎿  · Leak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxleak-flo.txt to [0m
+     [0m[38;2;153;153;153mX:\Archives\System\Home Assistant\leak-flo.txt, replacing the existing leak-flo.txt there (you authorized overwriting only this [0m
      [0m[38;2;153;153;153mnamed text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other [0m
      [0m[38;2;153;153;153mfiles or TARs. OK? (Yes, replace it (Recommended) / Not now)[0m
 

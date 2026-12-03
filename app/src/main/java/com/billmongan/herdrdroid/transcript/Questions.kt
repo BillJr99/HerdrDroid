@@ -332,43 +332,67 @@ object QuestionLog {
     /**
      * The same question (1.3.2, from a code review: any shared step title, a contained string or
      * equal Yes/No options merged different questions): the same full set of question texts, or the same full
-     * set of step titles; the same options only where one side has no question text.
-     *
+     * set of step titles; the same options only where one side has no question text. Either an [exactQuestion]
+     * or a [partialQuestion]; [withQuestions] merges a partial one only when it is the only candidate.
+     */
+    internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean = exactQuestion(a, b) || partialQuestion(a, b)
+
+    /** The rule before 2.2.13: the same full set of texts, the same step titles with no text on one side, or the same options there. */
+    internal fun exactQuestion(a: QuestionItem, b: QuestionItem): Boolean {
+        val qa = a.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
+        val qb = b.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
+        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet()
+        val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
+        val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
+        if (ta.size >= 2 && ta == tb) return true
+        return opts(a).any { x -> opts(b).any { y -> x == y } }
+    }
+
+    /**
      * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
      * only part of the text, so the chat showed the same question twice. Its question is the heading
      * [questionParts] picked (the first paragraph with a question, which may be the last one) or the first
-     * line, and in a multi-question dialog only the current step has text (other steps only a title). So a
-     * text also matches the first line of the other side, or a long run of it ([MIN_CONTAINED] letters and
-     * digits, so a short "Are you sure?" never joins different questions), and the same step titles match
-     * when every step that has text on both sides agrees.
+     * line, and in a multi-question dialog only the current step has text and options (the others only a title).
+     *
+     * Codex review 7e0d3ba9 (a short shared heading joined different questions): a part matches only when its
+     * options agree wherever both sides list them, and its text is the other's whole first line or a run inside
+     * it. Without options on both sides to confirm it, the shorter text needs [MIN_CONTAINED] letters and digits.
+     * The same step titles (two or more) match when every step with text on both sides matches so.
      */
-    internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean {
+    internal fun partialQuestion(a: QuestionItem, b: QuestionItem): Boolean {
         fun lead(s: String) = norm(s.lines().firstOrNull { it.isNotBlank() }.orEmpty())
-        fun agree(x: String, y: String): Boolean {
-            val nx = norm(x); val ny = norm(y)
-            if (nx == ny || (nx.isNotEmpty() && nx == lead(y)) || (ny.isNotEmpty() && ny == lead(x))) return true
+        fun partMatches(x: QPart, y: QPart): Boolean {
+            val ox = partOpts(x); val oy = partOpts(y)
+            val confirmed = ox.size >= 2 && oy.size >= 2
+            if (confirmed && ox != oy) return false
+            val nx = norm(x.question); val ny = norm(y.question)
+            if (nx.isEmpty() || ny.isEmpty()) return confirmed || nx == ny
+            if (nx == ny) return true
             val (short, long) = if (nx.length <= ny.length) nx to ny else ny to nx
-            return short.length >= MIN_CONTAINED && short in long
+            val textAgrees = nx == lead(y.question) || ny == lead(x.question) || short in long
+            return textAgrees && (confirmed || short.length >= MIN_CONTAINED)
         }
         val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         if (ta.size >= 2 && ta == tb) {
             return a.parts.all { p ->
                 val title = p.title ?: return@all true
-                val other = b.parts.firstOrNull { it.title != null && norm(it.title) == norm(title) }?.question.orEmpty()
-                norm(p.question).isEmpty() || norm(other).isEmpty() || agree(p.question, other)
+                val other = b.parts.firstOrNull { it.title != null && norm(it.title) == norm(title) } ?: return@all false
+                (norm(p.question).isEmpty() && partOpts(p).isEmpty()) || (norm(other.question).isEmpty() && partOpts(other).isEmpty()) ||
+                    partMatches(p, other)
             }
         }
-        val qa = a.parts.map { it.question }.filter { norm(it).isNotEmpty() }
-        val qb = b.parts.map { it.question }.filter { norm(it).isNotEmpty() }
-        if (qa.isNotEmpty() && qb.isNotEmpty()) {
-            return qa.size == qb.size && qa.all { x -> qb.any { agree(x, it) } } && qb.all { y -> qa.any { agree(it, y) } }
-        }
-        fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
-        return opts(a).any { x -> opts(b).any { y -> x == y } }
+        val pa = a.parts.filter { norm(it.question).isNotEmpty() }
+        val pb = b.parts.filter { norm(it.question).isNotEmpty() }
+        if (pa.isEmpty() || pb.isEmpty() || pa.size != pb.size) return false
+        return pa.all { x -> pb.any { partMatches(x, it) } } && pb.all { y -> pa.any { partMatches(it, y) } }
     }
 
-    /** Letters and digits a card's text needs before it may match as a run inside the log's text. */
+    /** A part's own options, without the rows an agent adds ("Type something.", "Chat about this"). */
+    private fun partOpts(p: QPart) = p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" && it != "chataboutthis" }.toSet()
+    private fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
+
+    /** Letters and digits a card's text needs to match as part of the log's text when no options confirm it. */
     private const val MIN_CONTAINED = 40
 
     /** A log question merged with the recorded one: the log's text, and each answer from whichever has it. */
@@ -412,13 +436,25 @@ object QuestionLog {
         val left = questions.toMutableList()
         // Pair each AskUserQuestion in the log with its recorded question first, so a recorded one
         // is never also placed after its anchor (which comes before the tool call in the chat).
-        val asks = HashMap<String, QuestionItem>()
-        for (it in items) {
-            val asked = (it as? ToolItem)?.let(::fromTool) ?: continue
-            val m = left.firstOrNull { q -> sameQuestion(asked, q) }
-            if (m != null) left.remove(m)
-            asks[it.key] = if (m != null) merge(asked, m) else asked
+        // 2.2.13 (codex review 7e0d3ba9): an exact match first, for every call; then a partial one only when it
+        // is unambiguous both ways: the call's single candidate, and a record no other call could take. Otherwise
+        // the record stays apart, so an answer is never carried to a different call.
+        val calls = items.mapNotNull { item -> (item as? ToolItem)?.let(::fromTool)?.let { item.key to it } }
+        val paired = HashMap<String, QuestionItem>()
+        for ((key, asked) in calls) {
+            val m = left.firstOrNull { q -> exactQuestion(asked, q) } ?: continue
+            left.remove(m)
+            paired[key] = m
         }
+        val open = calls.filter { it.first !in paired }
+        for ((key, asked) in open) {
+            val m = left.filter { q -> partialQuestion(asked, q) }.singleOrNull() ?: continue
+            if (open.count { (_, other) -> partialQuestion(other, m) } != 1) continue
+            left.remove(m)
+            paired[key] = m
+        }
+        val asks = HashMap<String, QuestionItem>()
+        for ((key, asked) in calls) asks[key] = paired[key]?.let { merge(asked, it) } ?: asked
         // Each item's time, carried forward over items that have none. Items before the first known
         // time (history read in bulk from a log without times) count as older than any question.
         val eff = LongArray(items.size)

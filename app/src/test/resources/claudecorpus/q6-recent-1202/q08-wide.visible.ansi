@@ -14,13 +14,13 @@
   [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
 
 [0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
-[0m[38;2;153;153;153m  ⎿  · rpi5 plan (card rpi5-duedate-retire); codex does the work except the sudo/dd step and the Asana edit, which need your prompt [0m
-     [0m[38;2;153;153;153mor the Asana connector. Steps: (1) inside an xrun session (Wi-Fi on Mongan), back up pi's crontab to ~/scratch, then remove ONLY[0m
-     [0m[38;2;153;153;153mthe line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/duedatechecker-all.sh ...' and read the crontab back; (2) first copy [0m
-     [0m[38;2;153;153;153mduedatechecker-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on rpi5 [0m
-     [0m[38;2;153;153;153m(note: rpi5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'bill-daily-teaching-brief' cron (its [0m
+[0m[38;2;153;153;153m  ⎿  · sbc5 plan (card sbc5-dueline-retire); codex does the work except the elev/dd step and the Asana edit, which need your prompt [0m
+     [0m[38;2;153;153;153mor the Asana connector. Steps: (1) inside an wrap session (Wi-Fi on HomeAP), back up pi's crontab to ~/scratch, then remove ONLY[0m
+     [0m[38;2;153;153;153mthe line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/deadlinechecks-all.sh ...' and read the crontab back; (2) first copy [0m
+     [0m[38;2;153;153;153mdeadlinechecks-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on sbc5 [0m
+     [0m[38;2;153;153;153m(note: sbc5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its [0m
      [0m[38;2;153;153;153mprerun script): assignments due or handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your [0m
-     [0m[38;2;153;153;153mTelegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the rpi5-websites task from the Term Prep task in Asana;[0m
+     [0m[38;2;153;153;153mTelegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the sbc5-websites task from the Term Prep task in Asana;[0m
      [0m[38;2;153;153;153m(6) vault, push, X pull. One problem with step 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too [0m
      [0m[38;2;153;153;153msmall for a ~12 GB image. Where should the image go? (Stream straight to X (Recommended) / Via server's disk / Change the plan)[0m
 
@@ -31,15 +31,15 @@
 [0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
 [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Checker src [0m
      
-[0m[2m│[0m [0m[1m[38;2;255;255;255mrpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact[0m
-[0m[2m│ [0m[1m[38;2;255;255;255mrules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists locally[0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255min the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read?[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255msbc5 due-date job (card sbc5-dueline-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mrules. The sbc5 wrapper runs code/course/deadlinechecks.py inside each course folder there. The same script already exists locally[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255min the Fall 2026 course repos (code/course/deadlinechecks.py, from the shared course code). Which may codex read?[0m
 
 [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mLocal repo copy only (Recommended)[0m
-     [0m[38;2;153;153;153mcodex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/duedatechecker.py (already on server2); nothing more is [0m
-     [0m[38;2;153;153;153mread on rpi5.[0m
-  [0m[38;2;153;153;153m2.[0m Also the rpi5 copies
-     [0m[38;2;153;153;153mcodex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/duedatechecker.py on rpi5 to compare (and nothing else there).[0m
+     [0m[38;2;153;153;153mcodex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/deadlinechecks.py (already on server2); nothing more is [0m
+     [0m[38;2;153;153;153mread on sbc5.[0m
+  [0m[38;2;153;153;153m2.[0m Also the sbc5 copies
+     [0m[38;2;153;153;153mcodex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/deadlinechecks.py on sbc5 to compare (and nothing else there).[0m
   [0m[38;2;153;153;153m3. Type something.[0m
 [0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
   4. Chat about this

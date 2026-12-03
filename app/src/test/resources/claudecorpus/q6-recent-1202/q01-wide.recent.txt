@@ -10,7 +10,7 @@
   Read 1 file
 
 ● Declined to answer Claude's questions:
-  ⎿  · MENTIR docs/rounds/ move: MENTIR Claude replied that it accepted the move but has NOT started it, because it is paused for
+  ⎿  · REMOTE docs/rounds/ move: REMOTE Claude replied that it accepted the move but has NOT started it, because it is paused for
      quota until Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now
      despite the pause' exception had already reached its relay folder, but it didn't act on it. What do you want? (Wait until
      Thursday (Recommended) / Re-send: do it now)

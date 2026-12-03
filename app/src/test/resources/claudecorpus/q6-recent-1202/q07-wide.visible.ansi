@@ -21,22 +21,22 @@
 
   [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
 [0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
-[0m[38;2;0;0;0m[48;2;177;185;249m ☐ rpi5 plan [0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ sbc5 plan [0m
 
-[0m[2m│ [0m[1m[38;2;255;255;255mrpi5 plan (card rpi5-duedate-retire); codex does the work except the sudo/dd step and the Asana edit, which need your prompt or the[0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255mAsana connector. Steps: (1) inside an xrun session (Wi-Fi on Mongan), back up pi's crontab to ~/scratch, then remove ONLY the line[0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255m'0 2 * * * /srv/xxxxxxxxxxxxxxxx/duedatechecker-all.sh ...' and read the crontab back; (2) first copy duedatechecker-all.sh (and [0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255mwhat it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on rpi5 (note: rpi5's /tmp may be cleared [0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255mon reboot); (3) add the same check to Hermes's daily 'bill-daily-teaching-brief' cron (its prerun script): assignments due or [0m
+[0m[2m│ [0m[1m[38;2;255;255;255msbc5 plan (card sbc5-dueline-retire); codex does the work except the elev/dd step and the Asana edit, which need your prompt or the[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mAsana connector. Steps: (1) inside an wrap session (Wi-Fi on HomeAP), back up pi's crontab to ~/scratch, then remove ONLY the line[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255m'0 2 * * * /srv/xxxxxxxxxxxxxxxx/deadlinechecks-all.sh ...' and read the crontab back; (2) first copy deadlinechecks-all.sh (and [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mwhat it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on sbc5 (note: sbc5's /tmp may be cleared [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mon reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its prerun script): assignments due or [0m
 [0m[2m│[0m [0m[1m[38;2;255;255;255mhanded out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your Telegram, tested with a dry run, Hermes told;[0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255m(4) SD backup; (5) remove the rpi5-websites task from the Term Prep task in Asana; (6) vault, push, X pull. One problem with step [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255m(4) SD backup; (5) remove the sbc5-websites task from the Term Prep task in Asana; (6) vault, push, X pull. One problem with step [0m
 [0m[2m│[0m [0m[1m[38;2;255;255;255m4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too small for a ~12 GB image. Where should the image go?[0m
   
 [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mStream straight to X (Recommended)[0m
-     [0m[38;2;153;153;153mInside one xrun session: ssh pi@rpi5 "sudo dd if=/dev/mmcblk0 bs=1M | gzip -" written directly to X as rpi5.gz.new, then gzip -t[0m
-     [0m[38;2;153;153;153mcheck and size, then replace the old rpi5.gz. Needs your sudo approval once (BILL_OK_SUDO). Nothing touches a RAM disk.[0m
+     [0m[38;2;153;153;153mInside one wrap session: ssh op@sbc5 "elev dd if=/dev/sample0 bs=1M | gzip -" written directly to X as sbc5.gz.new, then gzip -t[0m
+     [0m[38;2;153;153;153mcheck and size, then replace the old sbc5.gz. Needs your elev approval once (APPROVAL_SET). Nothing touches a RAM disk.[0m
   [0m[38;2;153;153;153m2. [0mVia server's disk
-     [0m[38;2;153;153;153mWrite to ~/scratch on server (56 GB free), verify, then copy to X replacing rpi5.gz, then move the local copy into scratch's [0m
+     [0m[38;2;153;153;153mWrite to ~/scratch on server (56 GB free), verify, then copy to X replacing sbc5.gz, then move the local copy into scratch's [0m
      [0m[38;2;153;153;153mstash. Slower, two copies.[0m
   [0m[38;2;153;153;153m3.[0m Change the plan
      [0m[38;2;153;153;153mTell me what to adjust before anything runs.[0m

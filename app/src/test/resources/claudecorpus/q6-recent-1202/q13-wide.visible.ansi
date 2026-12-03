@@ -37,7 +37,7 @@
 [0m[2m│[0m [0m[1m[38;2;255;255;255mlists) and then restart codex so it comes back on 0.173.0?[0m
 
 [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mYes, Esc then restart (Recommended)[0m
-     [0m[38;2;153;153;153mOne Esc keystroke in the codex pane, then bill-restart-pane codex; I confirm the version and re-send its queue.[0m
+     [0m[38;2;153;153;153mOne Esc keystroke in the codex pane, then tool-restart-pane codex; I confirm the version and re-send its queue.[0m
   [0m[38;2;153;153;153m2.[0m I'll do it myself
      [0m[38;2;153;153;153mYou press Esc in the codex pane; I restart it after.[0m
   [0m[38;2;153;153;153m3. Type something.[0m
