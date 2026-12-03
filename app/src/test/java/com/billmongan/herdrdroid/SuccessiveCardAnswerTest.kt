@@ -577,6 +577,23 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("ctrl+u"), sent)
     }
 
+    @Test fun claudeWriteInPlaceholderLiteralSendsNothing() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Type something.") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun claudeWriteInTooLongForTheRowSendsNothing() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        assertTrue(card.claudeWriteInMax in 1..200)
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "x".repeat(card.claudeWriteInMax + 1)) { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+    }
+
     /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
     @Test fun ompFormSkipGoesToTheComposer() = fixture("omp", ompFormScreen()) {
         readSelectedPane()

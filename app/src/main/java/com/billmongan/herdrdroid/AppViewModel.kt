@@ -8755,6 +8755,14 @@ class AppViewModel internal constructor(
             flash(message); feedback?.invoke(message)
             return
         }
+        // Refuse before any key is sent: a value the parser cannot read back (it equals the empty-field
+        // placeholder, or is too long for one row) would clear the old answer and then fail the final check.
+        if (text.trim() == "Type something." || text != text.trim() ||
+            prompt.claudeWriteInMax <= 0 || text.length > prompt.claudeWriteInMax) {
+            val message = "Not sent. That answer cannot be verified here; the previous answer is unchanged. Use the terminal."
+            flash(message); feedback?.invoke(message)
+            return
+        }
         var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
         answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
             var live = fresh
