@@ -1892,7 +1892,31 @@ class StartupAttachTests(StateDirHarness):
         app.attach_last()
         self.assertIsNone(app.session_id)
         self.assertIn("could not reattach (unavailable)", self.text())
+        self.assertIn(" 1. [telegram]", self.text())  # the picker, not a hint to type /list
         self.assertEqual(self.sends(), set())
+
+    def test_a_chat_that_vanishes_between_listing_and_resume_shows_the_picker(self):
+        self.remember()
+        app = self.start()
+        gone = GatewayError("not_found", "session sess-tg-1 no longer exists")
+        self.conn.responses["session.resume"] = gone
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn("could not reattach", self.text())
+        self.assertIn(" 1. [telegram]", self.text())
+        self.assertNotIn("reattached", self.text())
+
+    def test_back_in_a_detached_pane_forgets_the_chat(self):
+        self.remember()
+        app = self.start()
+        app.attach_last(enabled=False)  # the --no-attach start: the id is on disk, nothing is open
+        self.assertIsNone(app.session_id)
+        app.back()
+        self.assertIn("Not attached.", self.text())
+        self.assertIsNone(ht.LastChat(self.tmp).load())
+        self.start().attach_last()
+        self.assertNotIn("reattached", self.text())
+        self.assertIn(" 1. [telegram]", self.text())
 
 
 class StartupTests(unittest.TestCase):

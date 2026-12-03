@@ -692,8 +692,11 @@ class App:
                         try:
                             self.open(i)
                         except GatewayError as exc:
-                            self.out(f"! could not reattach ({clean(exc.reason)}); /list to choose")
-                            return rows
+                            # The chat went away between the listing and the resume (or its snapshot
+                            # would not load): show the picker rather than a hint to type /list.
+                            self.out(f"! could not reattach ({clean(exc.reason)})")
+                            self.list_sessions()
+                            return self.listing
                         if self.session_id == sid:
                             self.out(f"reattached to {name}; /list to switch")
                         return rows
@@ -937,12 +940,17 @@ class App:
 
     def back(self, forget=True):
         """Detach. ``forget`` also drops the remembered chat: leaving with /back means "do not come
-        back here"; the detach on exit keeps it so the next start reattaches."""
+        back here"; the detach on exit keeps it so the next start reattaches.
+
+        The forget comes first, before the "not attached" guard: a pane started with --no-attach, or
+        one whose last attach failed, still holds a remembered chat, and /back there must drop it or
+        the next ordinary start would reopen the chat the user just left.
+        """
+        if forget:
+            self.last_chat.clear()
         if not self.session_id:
             self.out("Not attached.")
             return
-        if forget:
-            self.last_chat.clear()
         sid, sub = self.session_id, self.subscription_id
         self._drop_unsent(sid, "you left the session")
         self._clear_attachment()
