@@ -1926,6 +1926,8 @@ data class Prompt(
     internal val ompApproval: Boolean = false,
     /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
     internal val ompForm: OmpAsk.FormState? = null,
+    val claudeWriteIn: String? = null,
+    internal val claudeWriteInFocused: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog

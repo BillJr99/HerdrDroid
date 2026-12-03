@@ -8069,7 +8069,7 @@ class AppViewModel internal constructor(
         if (live == null) onGone()
         // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { com.billmongan.herdrdroid.herdr.CardGuard(it,
-            if (shown.recoveredClippedApproval || shown.openCodeForm)
+            if (shown.recoveredClippedApproval || shown.openCodeForm || shown.claudeWriteIn != null)
                 com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, currentPane.agent)
             else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let { it to guard }
@@ -8608,6 +8608,10 @@ class AppViewModel internal constructor(
             return
         }
         if (prompt.guardedShortcutApproval) return
+        if (prompt.claudeWriteIn != null) {
+            editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
+            return
+        }
         if (prompt.hermesTypedClarify) {
             if (choice != null || text.isBlank() || text.any(Char::isISOControl)) return
             var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
@@ -8739,6 +8743,50 @@ class AppViewModel internal constructor(
                 return@answerCardInput true
             }
             sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("esc")), next.second, t.connection, remembered = false)
+            true
+        }
+    }
+
+    private fun editClaudeWriteIn(target: CardTarget?, prompt: Prompt, choice: Choice?, text: String,
+        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        if (choice == null || choice !in prompt.choices || choice.label != "Type something." ||
+            text.isBlank() || text.any(Char::isISOControl)) {
+            val message = "Not sent. Choose Type your answer and enter one line."
+            flash(message); feedback?.invoke(message)
+            return
+        }
+        var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+            var live = fresh
+            var proof = guard ?: return@answerCardInput false
+            val occupant = proof.occupant
+            val id = t.pane.id
+            suspend fun send(input: com.billmongan.herdrdroid.herdr.CardInput) {
+                sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection,
+                    com.billmongan.herdrdroid.herdr.WritePermit { foreground && t.isCurrent(h) }, remembered = false)
+            }
+            suspend fun verify(value: String?): Boolean {
+                delay(300)
+                val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
+                    candidate.claudeWriteIn == value && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
+                        cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false),
+                            candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false))
+                }) ?: return false
+                if (checked == null || checked.occupant != occupant) return false
+                live = next
+                proof = checked
+                return true
+            }
+            if (live.selected != choice.keys || !live.claudeWriteInFocused) {
+                val keys = moveKeys(live, choice)?.takeIf { it.isNotEmpty() } ?: return@answerCardInput false
+                send(com.billmongan.herdrdroid.herdr.CardInput.Keys(keys))
+                if (!verify(prompt.claudeWriteIn)) return@answerCardInput false
+            }
+            send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u")))
+            if (!verify(null)) return@answerCardInput false
+            send(com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false))
+            if (!verify(text)) return@answerCardInput false
+            send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")))
             true
         }
     }

@@ -536,7 +536,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onTypeAnswer = { answerDraft = CardAnswerDraft(shownTarget, p, null) },
                 // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
                 onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c,
-                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else "") },
+                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty()) },
                 // The terminal is always one tap away from a card, on every agent (1.4.2).
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )

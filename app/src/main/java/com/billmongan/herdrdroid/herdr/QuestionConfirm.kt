@@ -515,6 +515,8 @@ private fun buildClaudeAskPrompt(
     val previewMode = preview != null || "n to add notes" in footerText
     if ("n to add notes" in footerText && preview == null) return review()
     val focused: ParsedAskOption
+    var writeIn: String? = null
+    var writeInFocused = false
     val combined = if (previewMode) {
         if (parsedBefore.size !in 2..5) return review()
         val nums = parsedBefore.mapNotNull { it.key.toIntOrNull() }
@@ -555,8 +557,19 @@ private fun buildClaudeAskPrompt(
             label = afterMatch.groupValues[3].trimEnd(),
         )
         val nums = all.mapNotNull { it.key.toIntOrNull() }
-        if (all.size !in 4..6 || nums != (1..all.size).toList() ||
-            all.takeLast(2).map { it.label } != listOf("Type something.", "Chat about this")) return review()
+        if (all.size !in 4..6 || nums != (1..all.size).toList() || all.last().label != "Chat about this") return review()
+        val custom = parsedBefore.last()
+        val nativeEditor = custom.focused && "ctrl+g to edit" in footerText
+        writeInFocused = nativeEditor
+        if (custom.label != "Type something.") {
+            val checked = parts.tabs.any { it.current && it.done } && custom.label.endsWith(" ✔")
+            if ((!checked && !nativeEditor) || custom.descParts.isNotEmpty() ||
+                beforeRule.last().index != custom.rowIndex) return review()
+            val value = if (checked) custom.label.removeSuffix(" ✔").trimEnd() else custom.label
+            if (value.isBlank() || value.any(Char::isISOControl) || custom.lastLabelRowLen >= claudeAskWrapWidth(window) - 1) return review()
+            writeIn = value
+            custom.label = "Type something."
+        }
         focused = all.filter { it.focused }.singleOrNull() ?: return review()
         all
     }
@@ -572,6 +585,8 @@ private fun buildClaudeAskPrompt(
         parts = parts,
         claudeAsk = true,
         preview = preview,
+        claudeWriteIn = writeIn,
+        claudeWriteInFocused = writeInFocused,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), combined.map { opt -> opt.rowIndex + optionRowOffset })
     }
