@@ -1842,9 +1842,11 @@ internal fun PromptCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
+                // 2.2.13 (Bill: show agents' update prompts as their own card type): an update prompt says so.
                 Text(if (readOnlyPreview) "Preview" else if (sending) "Checking and sending…"
+                    else if (p.updateAvailable) "Update available"
                     else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer", color = Palette.OrangeInk,
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("card-title"))
                 // 2.2.8: a quiet mark that the card now shows what is on screen, with fresh buttons.
                 if (updated) Text("Updated", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.testTag("card-updated"))
