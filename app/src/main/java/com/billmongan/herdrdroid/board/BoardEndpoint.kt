@@ -27,6 +27,14 @@ internal fun JSONObject.strings(key: String): List<String> =
 
 internal val boardStatuses = listOf("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
 
+/** The text a person sees for a status key. The key itself stays the stored and API value. */
+internal fun boardStatusLabel(key: String): String = when (if (key == LEGACY_WAITING_STATUS) "waiting-on-user" else key) {
+    "waiting-on-user" -> "Needs User"
+    "waiting" -> "Waiting"
+    "blocked" -> "Blocked"
+    else -> key.replace('-', ' ').replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
 /** The status a 2.2.12 app and a pre-1.1.0 plugin called "waiting-on-user". */
 internal const val LEGACY_WAITING_STATUS = "waiting-on-bill"
 
