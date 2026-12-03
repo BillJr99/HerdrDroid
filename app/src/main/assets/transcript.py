@@ -1248,6 +1248,187 @@ def muse_live(path):
         return False
 
 
+# ---- Antigravity CLI (agy) ------------------------------------------------------------------------
+# 2.2.13 (Bill approved reading agy's chat history for its chat view; card hd2213-agy-question). ONLY these
+# files are read: ~/.gemini/antigravity-cli/conversation_summaries.db (which conversation belongs to the folder),
+# conversations/<id>.db (its steps) and history.jsonl. Never the sign-in token, settings or ~/.gemini/config.
+AGY_DIR = (".gemini", "antigravity-cli")
+AGY_USER, AGY_MODEL, AGY_RESULT = 14, 15, 132
+
+
+def pb_varint(b, i):
+    shift = out = 0
+    while True:
+        c = b[i]
+        i += 1
+        out |= (c & 0x7f) << shift
+        shift += 7
+        if c < 0x80:
+            return out, i
+
+
+def pb_fields(b):
+    """A protobuf message's fields as (number, wire type, value): varints as ints, the rest as bytes. [] if malformed."""
+    out, i = [], 0
+    try:
+        while i < len(b):
+            key, i = pb_varint(b, i)
+            num, wire = key >> 3, key & 7
+            if wire == 0:
+                v, i = pb_varint(b, i)
+            elif wire == 1:
+                v, i = b[i:i + 8], i + 8
+            elif wire == 5:
+                v, i = b[i:i + 4], i + 4
+            elif wire == 2:
+                n, i = pb_varint(b, i)
+                v, i = b[i:i + n], i + n
+            else:
+                return []
+            out.append((num, wire, v))
+    except IndexError:
+        return []
+    return out
+
+
+def pb_get(b, path):
+    """Every value at [path] (a list of field numbers) under message [b]."""
+    cur = [b]
+    for num in path:
+        cur = [v for m in cur if isinstance(m, (bytes, bytearray)) for (n, _, v) in pb_fields(m) if n == num]
+    return cur
+
+
+def pb_text(b, path):
+    """The first text at [path], or None."""
+    for v in pb_get(b, path):
+        if isinstance(v, (bytes, bytearray)):
+            try:
+                return v.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+    return None
+
+
+def agy_conversation(cwd):
+    """The agy conversation for [cwd]: herdr's session id ([LIVE]) when it names a conversation, else the newest
+    conversation whose workspace is [cwd] in conversation_summaries.db; the pinned one in the history view."""
+    d = os.path.join(HOME, *AGY_DIR, "conversations")
+    if PIN.get("pin") and os.path.isfile(PIN["pin"]):
+        return PIN["pin"]
+    sid = LIVE.get("sid")
+    if sid and SAFE_ID.fullmatch(sid) and os.path.isfile(os.path.join(d, sid + ".db")):
+        return os.path.join(d, sid + ".db")
+    try:
+        c = ro(os.path.join(HOME, *AGY_DIR, "conversation_summaries.db"))
+        rows = c.execute("select conversation_id, workspace_uris from conversation_summaries "
+                         "order by last_modified_time desc limit 200").fetchall()
+        c.close()
+    except Exception:
+        return None
+    want = "file://" + urllib.parse.quote(cwd)
+    for cid, uris in rows:
+        try:
+            folders = json.loads(uris or "[]")
+        except Exception:
+            continue
+        if (want in folders or ("file://" + cwd) in folders) and SAFE_ID.fullmatch(cid or ""):
+            f = os.path.join(d, cid + ".db")
+            if os.path.isfile(f):
+                return f
+    return None
+
+
+def agy(cwd, cur):
+    """Antigravity CLI 1.5 (2.2.13): conversations/<id>.db, table steps (idx, step_type, metadata, step_payload),
+    protobuf. Your message: step 14, text at 19.2. The model's turn: step 15, its text at 20.1, its thinking at 20.3
+    and each tool call at 20.7 (1 id, 2 name, 3 arguments JSON). A tool's result: step 132, the call at 5.4.1 and its
+    output at 140.2.1. Each step's time is metadata 1 (seconds, nanoseconds). ask_question's arguments carry
+    {"questions":[{"question", "options":[...], "is_multi_select"}]} and its output the answers ("A1: ...")."""
+    db = agy_conversation(cwd)
+    if not db:
+        return None
+    reset = cur.get("db") != db
+    start = 0 if reset else int(cur.get("idx", 0))
+    c = ro(db)
+    more = False
+    if reset:
+        top = c.execute("select max(idx) from steps").fetchone()[0] or 0
+        start = max(0, top - FIRST_ROWS)
+        more = start > 0
+    rows = c.execute("select idx, step_type, metadata, step_payload from steps where idx >= ? order by idx", (start,)).fetchall()
+    c.close()
+    items, last = [], start
+    for idx, typ, meta, pl in rows:
+        last = max(last, idx)
+        pl = bytes(pl or b"")
+        k = "ag%d" % idx
+        n = len(items)
+        if typ == AGY_USER:
+            user_items(k, pb_text(pl, [19, 2]) or pb_text(pl, [19, 3, 1]) or "", items)
+        elif typ == AGY_MODEL:
+            think = pb_text(pl, [20, 3])
+            if think and think.strip():
+                items.append({"k": k + ".t", "t": "think", "text": think})
+            text = pb_text(pl, [20, 1])
+            if text and text.strip():
+                items.append({"k": k + ".x", "t": "text", "text": text})
+            for i, call in enumerate(pb_get(pl, [20, 7])):
+                name = pb_text(call, [2]) or "tool"
+                args = pb_text(call, [3])
+                try:
+                    args = json.loads(args) if args else {}
+                except Exception:
+                    args = {"input": args}
+                if name == "ask_question":
+                    name = "AskUserQuestion"
+                    args = agy_question_args(args)
+                items.append(tool_item("%s.c%d" % (k, i), pb_text(call, [1]), name, args))
+        elif typ == AGY_RESULT:
+            out = pb_text(pl, [140, 2, 1])
+            ref = pb_text(pl, [5, 4, 1])
+            if out is not None and ref:
+                if pb_text(pl, [5, 4, 2]) == "ask_question":
+                    out = agy_answers(pb_text(pl, [5, 4, 3]), out)
+                items.append(result_item(k + ".r", ref, out, False))
+        t = pb_get(bytes(meta or b""), [1])
+        secs = [v for (num, _, v) in pb_fields(t[0]) if num == 1] if t else []
+        if secs and isinstance(secs[0], int):
+            for it in items[n:]:
+                it.setdefault("ts", secs[0] * 1000)
+    return {"cur": {"db": db, "idx": last}, "reset": reset, "more": more, "items": items, "title": None}
+
+
+def agy_question_args(args):
+    """agy's ask_question arguments as AskUserQuestion's: each option "Label — description" split into both."""
+    out = []
+    for q in (args.get("questions") or []) if isinstance(args, dict) else []:
+        if not isinstance(q, dict):
+            continue
+        opts = []
+        for o in q.get("options") or []:
+            label, _, desc = str(o).partition(" — ")
+            opts.append({"label": label.strip(), "description": desc.strip()})
+        out.append({"question": q.get("question") or "", "header": "", "options": opts,
+                    "multiSelect": bool(q.get("is_multi_select"))})
+    return {"questions": out}
+
+
+def agy_answers(args, out):
+    """agy's answer lines ("A1: Label — description") in AskUserQuestion's form: "question"="label", one per question."""
+    try:
+        qs = [q.get("question") or "" for q in json.loads(args or "{}").get("questions") or []]
+    except Exception:
+        return out
+    pairs = []
+    for line in (out or "").splitlines():
+        m = re.match(r"^A(\d+):\s*(.*)$", line)
+        if m and 0 < int(m.group(1)) <= len(qs):
+            label = m.group(2).partition(" — ")[0].strip()
+            pairs.append('"%s"="%s"' % (qs[int(m.group(1)) - 1].replace('"', "'"), label.replace('"', "'")))
+    return "User has answered your questions: " + ", ".join(pairs) if pairs else out
+
+
 def muse(cwd, cur):
     """Muse Code 1.4.20 (1.4.5): ~/.local/share/muse/sessions/<y>/<m>/<d>/<id>/session.jsonl, one
     event per line: {"payload_type", "payload", "recorded_at" (microseconds), ...}. The chat is in
@@ -1439,6 +1620,10 @@ def live_session(agent, cwd, pane, hsid):
         except Exception:
             row = None
         return {"sid": hsid, "db": db, "how": "herdr"} if row else None
+    elif agent == "agy":
+        # 2.2.13: herdr's agy session id is the conversation's id (conversations/<id>.db); agy() reads it.
+        ref = os.path.join(HOME, *AGY_DIR, "conversations", hsid + ".db")
+        return {"sid": hsid, "how": "herdr"} if os.path.isfile(ref) else None
     if ref and os.path.isfile(ref):
         return {"ref": ref, "sid": hsid, "how": "herdr"}
     return None
@@ -1470,7 +1655,7 @@ def reader_kind(agent):
 
 
 READERS = {"claude": claude, "codex": codex, "pi": pi, "omp": omp, "grok": grok, "copilot": copilot,
-           "opencode": opencode, "hermes": hermes, "vibe": vibe, "kiro": kiro, "muse": muse}
+           "opencode": opencode, "hermes": hermes, "vibe": vibe, "kiro": kiro, "muse": muse, "agy": agy}
 
 
 def fetch_image(path, off, idx):
