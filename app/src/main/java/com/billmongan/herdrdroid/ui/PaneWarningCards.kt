@@ -36,6 +36,7 @@ internal fun PaneWarningCards(
     onRestart: (String) -> Unit,
     onGuidance: (String) -> Unit = {},
     onAction: (String) -> Unit = {},
+    onCancelQueued: () -> Unit = {},
 ) {
     val height = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = height * 0.42f)) {
@@ -45,7 +46,16 @@ internal fun PaneWarningCards(
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (review.loading) Text("Reading warnings…", color = Palette.Muted)
+            // 2.2.13: what the footer says shows at once, even while the full text waits for the pane to be idle.
+            review.summary?.takeIf { review.loading }?.let { Text(it, fontSize = 14.sp, color = Palette.Ink, modifier = Modifier.testTag("warning-summary")) }
+            if (review.loading) Text(if (review.waitingForIdle) "The pane is working. The warning details open when it is idle."
+                else "Reading warnings…", color = Palette.Muted, modifier = Modifier.testTag("warning-loading"))
+            review.queuedAction?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Queued: sends when the pane is idle.", Modifier.weight(1f).testTag("warning-queued"), color = Palette.Muted)
+                    TextButton(onClick = onCancelQueued) { Text("Cancel") }
+                }
+            }
             review.issue?.let { issue ->
                 Text(issue, color = Palette.OrangeInk)
                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
