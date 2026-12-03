@@ -190,7 +190,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                     WorkRow(Palette.Blue, t.title, "Background task · running · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
                 items(activeProcs, key = { "ap:" + it.pid }) { p -> ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN) { asking = p } }
-                items(screenOnly, key = { "fg:$it" }) { c -> ScreenForegroundRow(vm, paneId, c) }
+                items(screenOnly, key = { "fg:" + it.shown }) { c -> ScreenForegroundRow(vm, paneId, c) }
             }
             // ---- Subagents -------------------------------------------------------------------
             val runningSubs = w.subagents.filter { it.active }
@@ -244,11 +244,12 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
  * Background: the same checked Ctrl+B, sent only while a fresh read still shows that task.
  */
 @Composable
-private fun ScreenForegroundRow(vm: AppViewModel, paneId: String, command: String) {
+/** Codex review e662bb31: shows [shown] (masked like the process list); only the task match uses its raw text. */
+private fun ScreenForegroundRow(vm: AppViewModel, paneId: String, row: com.billmongan.herdrdroid.herdr.ScreenCommand) {
     var target by remember { mutableStateOf<Pair<com.billmongan.herdrdroid.herdr.Pane, String>?>(null) }
     var ask by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { target = vm.commandTarget(paneId, command); ask = true }.padding(vertical = 6.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().clickable { target = vm.commandTarget(paneId, row.command); ask = true }.padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -256,13 +257,13 @@ private fun ScreenForegroundRow(vm: AppViewModel, paneId: String, command: Strin
                 Text("Shown on screen", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                 PlaceBadge(RunPlace.FOREGROUND)
             }
-            Text(command, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(row.shown, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
     if (ask) AlertDialog(
         onDismissRequest = { ask = false },
         title = { Text("Running in the foreground") },
-        text = { Text("$command\n\n" + if (target != null) "Claude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, only while the screen still shows this same command."
+        text = { Text("${row.shown}\n\n" + if (target != null) "Claude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, only while the screen still shows this same command."
             else "The app can't tie this row to one running task on Claude's screen right now, so it offers no key. Use Terminal.",
             color = Palette.Ink, fontSize = 13.sp) },
         confirmButton = {

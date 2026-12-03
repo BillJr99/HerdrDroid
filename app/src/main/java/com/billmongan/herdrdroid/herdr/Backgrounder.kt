@@ -471,11 +471,49 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
  * foreground commands Claude's screen shows ([claudeForegroundCommands], the same rows the chat view shows) that no
  * listed shell is certain to run (none, or more than one, matches exactly), so the Running under page lists them from
  * the screen. Empty for other agents, an unread screen, or when each matches exactly one shell.
+ *
+ * Codex review e662bb31: [ScreenCommand.command] is the screen's own text, kept only to match the running task;
+ * the page shows [ScreenCommand.shown], masked by the same rules the computer applies to process command lines
+ * ([maskCommandForPhone]), so a value the process list hides is not shown from the screen instead.
  */
-internal fun screenOnlyForegroundCommands(agent: String?, screen: String?, procs: List<ProcInfo>): List<String> {
+internal fun screenOnlyForegroundCommands(agent: String?, screen: String?, procs: List<ProcInfo>): List<ScreenCommand> {
     if (!agent.equals("claude", true) || screen.isNullOrBlank()) return emptyList()
     val shells = procs.mapNotNull { it.shell }
-    return foregroundRows(screen).filter { c -> shells.count { sameCommand(c, it) } != 1 }.map { it.command }
+    return foregroundRows(screen).filter { c -> shells.count { sameCommand(c, it) } != 1 }
+        .map { ScreenCommand(it.command, maskCommandForPhone(it.command)) }
+}
+
+/** A foreground command read from the screen: [command] to match its task, [shown] to display (masked). */
+internal data class ScreenCommand(val command: String, val shown: String) {
+    override fun toString() = shown
+}
+
+private val SECRET_ARG = Regex("""(?i)(token|secret|passw(or)?d|passwd|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)""")
+private val LONG_RANDOM = Regex("""(?<![/\w.-])[A-Za-z0-9_\-+=]{32,}""")
+private val FLAG_ONLY = Regex("""^-{1,2}[\w.-]+$""")
+private val FLAG_VALUE = Regex("""^(-{0,2}[\w.-]+)[=:](.+)$""")
+private val URL_CREDENTIALS = Regex("""://[^/\s:@]+:[^/\s@]+@""")
+private val AUTH_HEADER = Regex("""(?i)(authorization:\s*\S+\s+)\S+""")
+
+/**
+ * [command] as the phone may show it: the computer's mask_args rules (transcript.py) on its words. A value after
+ * a secret-looking flag, a secret-looking key's value, URL credentials, an Authorization value and any long
+ * random-looking run become "•••". Words are split on spaces, as the screen shows them.
+ */
+internal fun maskCommandForPhone(command: String): String {
+    val out = mutableListOf<String>()
+    var hideNext = false
+    for (word in command.split(' ')) {
+        if (hideNext) { out += if (word.isEmpty()) word else "•••"; hideNext = word.isEmpty(); continue }
+        if (FLAG_ONLY.matches(word) && SECRET_ARG.containsMatchIn(word)) { out += word; hideNext = true; continue }
+        val kv = FLAG_VALUE.matchEntire(word)
+        if (kv != null && SECRET_ARG.containsMatchIn(kv.groupValues[1])) { out += kv.groupValues[1] + "=•••"; continue }
+        var a = URL_CREDENTIALS.replace(word, "://•••@")
+        a = AUTH_HEADER.replace(a) { it.groupValues[1] + "•••" }
+        a = LONG_RANDOM.replace(a, "•••")
+        out += a
+    }
+    return out.joinToString(" ")
 }
 
 /**
