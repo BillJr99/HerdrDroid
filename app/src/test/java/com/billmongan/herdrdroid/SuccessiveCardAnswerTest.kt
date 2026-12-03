@@ -205,10 +205,66 @@ class SuccessiveCardAnswerTest {
         assertEquals(CARD_UPDATED_NOTE, vm.notice)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertTrue("the card shows the new command", displayed().question.contains("ls -la build/other"))
+        assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
         // Its fresh buttons answer it.
         beforeCheck = null
         answer(displayed(), index = 0)
         assertEquals(listOf("enter"), sent)
+    }
+
+    /**
+     * 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the question changed before the tap's read. Nothing goes to
+     * the new question by itself; the card shows it, the tapped answer carried over (same label there), and one tap sends it.
+     */
+    @Test fun aChangedQuestionCarriesTheTappedAnswerForOneTap() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val tapped = card.choices[1].label
+        frame = frame.replace("ls -la build/cache", "ls -la build/other")
+        answer(card, index = 1)
+        assertTrue(sent.isEmpty())
+        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertNull(vm.carriedAnswerFor("p1", card))
+        val fresh = displayed()
+        assertTrue(fresh.question.contains("ls -la build/other"))
+        assertEquals(tapped, vm.carriedAnswerFor("p1", fresh))
+        answer(fresh, index = fresh.choices.indexOfFirst { it.label == tapped })
+        assertEquals(1, sent.size)
+        assertNull(vm.carriedAnswerFor("p1", fresh))
+    }
+
+    @Test fun aLaterQuestionWithTheSameLabelsDoesNotInheritCarry() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = frame.replace("ls -la build/cache", "ls -la build/other")
+        answer(card, index = 1)
+        assertEquals(card.choices[1].label, vm.carriedAnswerFor("p1", displayed()))
+        val replacement = frame
+        frame = frame.replace("ls -la build/other", "ls -la build/later")
+        readSelectedPane()
+        readSelectedPane()
+        val later = displayed()
+        assertEquals(card.choices.map { it.label }, later.choices.map { it.label })
+        assertNull(vm.carriedAnswerFor("p1", later))
+        frame = replacement
+        readSelectedPane()
+        assertNull("an identical later approval is a new question", vm.carriedAnswerFor("p1", displayed()))
+        assertTrue(sent.isEmpty())
+    }
+
+    /** 2.2.13: the voice path never says "The question changed. No answer was sent."; it updates the card and sends nothing. */
+    @Test fun aVoiceAnswerThatNoLongerFitsUpdatesTheCardNotARefusal() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val heard = mutableListOf<String>()
+        vm.answerChoice("p1", card, card.choices[0], voiceAllowed = { false }, target = checkNotNull(vm.cardTarget("p1")),
+            feedback = { heard += it })
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue(sent.isEmpty())
+        assertTrue(heard.toString(), heard.none { it.contains("The question changed") })
+        assertEquals(listOf(CARD_UPDATED_NOTE), heard)
+        assertEquals("fixture" to "p1", vm.cardUpdatedAt)
+        assertNull("no replacement was verified", vm.carriedAnswerFor("p1", displayed()))
     }
 
     @Test fun agyLongCommandReplacedAtTheSendIsRefused() = fixture(
