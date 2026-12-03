@@ -509,6 +509,18 @@ class SuccessiveCardAnswerTest {
         assertTrue(delivered)
     }
 
+    @Test fun ompAskWithMillionTokenGaugeCanTypeIntoOther() = fixture("omp", res("/screens/omp/captured-19.3-ask/radio.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { it.label == "Other: type your own" }
+        val focused = frame.replace("│ ❯ ◉ Green", "│   ◉ Green").replace("│   ○ Other:", "│ ❯ ○ Other:")
+        afterSend = focused
+        afterText = focused.replace("❯ ○ Other: type your own", "❯ ◉ Other: Violet sample").replace("◉ Green", "○ Green")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "Violet sample") {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down", "text:Violet sample", "enter"), sent)
+    }
+
     /** 2.2.12 (Codex's review of omp-ask2): blank text for Other is refused: nothing is moved or typed. */
     @Test fun ompAskOtherRefusesBlankText() = fixture("omp", ompForm("probe-start.txt")) {
         readSelectedPane()
