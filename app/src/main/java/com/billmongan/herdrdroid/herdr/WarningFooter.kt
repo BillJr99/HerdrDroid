@@ -18,7 +18,12 @@ internal fun codexFooterWarningText(count: Int): String =
 internal sealed interface PaneWarningResult {
     data class Ready(val warnings: List<String>) : PaneWarningResult
     data class Unavailable(val reason: String) : PaneWarningResult
+    /** 2.2.13 (Bill: a warning tap said "The pane is busy"): the pane is working; read again once it is idle, never a refusal. */
+    data object Busy : PaneWarningResult
 }
+
+/** Codex's own footer or queue shows it working: its warning panel opens only once it is idle. */
+internal fun codexWarningPaneBusy(viewport: String): Boolean = composerFooterSaysWorking(viewport) || hasCodexInputActivity(viewport)
 
 private val CODEX_WARNING_TITLE = Regex("""Warnings · ([1-9][0-9]*) of ([1-9][0-9]*) · \S.*""")
 private val CODEX_WARNING_CONTROLS = Regex(
@@ -49,7 +54,6 @@ private fun warningComposerProblem(viewport: String): String? = when {
     infoPanelOn("codex", viewport) != null || dismissibleUsageFrame("codex", viewport) != null ||
         detectPrompt(forPhone(viewport), false, "codex") != null || showsQuestionDialog(stripAnsi(viewport)) ->
         "The pane has an open question or panel."
-    composerFooterSaysWorking(viewport) || hasCodexInputActivity(viewport) -> "The pane is busy. Try again when it is idle."
     inputLineOf(viewport, "codex") != "" || composerDraftOf(viewport, "codex") != null ->
         "The pane needs a verified empty composer."
     else -> null
@@ -74,8 +78,7 @@ internal suspend fun readCodexWarningPages(
     val initial = read() ?: return unavailable("The pane screen could not be verified.")
     if (!allowed() || !sameOccupant(expected, initial.pane) || initial.pane.scrollOffset != 0)
         return unavailable("The pane changed or is scrolled back.")
-    if (initial.pane.status !in setOf(Status.IDLE, Status.DONE))
-        return unavailable("The pane is busy. Try again when it is idle.")
+    if (initial.pane.status !in setOf(Status.IDLE, Status.DONE) || codexWarningPaneBusy(initial.viewport)) return PaneWarningResult.Busy
     warningComposerProblem(initial.viewport)?.let { return unavailable(it) }
     val count = paneWarningCount("codex", initial.viewport)
         ?: return unavailable("The warning footer changed. Open in terminal to read.")
