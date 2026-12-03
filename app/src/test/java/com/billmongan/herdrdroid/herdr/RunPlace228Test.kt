@@ -72,6 +72,6 @@ class RunPlace228Test {
         // 2.2.13 review round 2: a start can't tell "sleep 122" from "sleep 120"; the shell stays unknown and the
         // command is listed from the screen instead.
         assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", cut, procs)[3])
-        assertEquals(listOf("sleep 12…"), screenOnlyForegroundCommands("claude", cut, procs))
+        assertEquals(listOf("sleep 12…"), screenOnlyForegroundCommands("claude", cut, procs).map { it.command })
     }
 }

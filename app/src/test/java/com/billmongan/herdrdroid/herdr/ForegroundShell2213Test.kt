@@ -43,16 +43,16 @@ class ForegroundShell2213Test {
         val two = listOf(wrapper(10, gitCmd), child(11, 10, "sh"), wrapper(20, longCmd), child(21, 20, "sh"))
         val q = shellPlaces("claude", wrapped, two)
         assertTrue(q.values.all { it == RunPlace.UNKNOWN })
-        assertEquals(claudeForegroundCommands(wrapped), screenOnlyForegroundCommands("claude", wrapped, two))
+        assertEquals(claudeForegroundCommands(wrapped), screenOnlyForegroundCommands("claude", wrapped, two).map { it.command })
         assertNull(foregroundCommandForShell(wrapped, longCmd))
     }
 
     @Test fun aCommandTheProcessListDoesNotHaveYetIsListedFromTheScreen() {
-        assertEquals(listOf(gitCmd), screenOnlyForegroundCommands("claude", git, emptyList()))
-        assertEquals(listOf(gitCmd), screenOnlyForegroundCommands("claude", git, listOf(wrapper(5, "sleep 150 && git status"))))
-        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("claude", git, listOf(wrapper(10, gitCmd))))
-        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("grok", git, emptyList()))
-        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("claude", null, emptyList()))
+        assertEquals(listOf(gitCmd), screenOnlyForegroundCommands("claude", git, emptyList()).map { it.command })
+        assertEquals(listOf(gitCmd), screenOnlyForegroundCommands("claude", git, listOf(wrapper(5, "sleep 150 && git status"))).map { it.command })
+        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("claude", git, listOf(wrapper(10, gitCmd))).map { it.command })
+        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("grok", git, emptyList()).map { it.command })
+        assertEquals(emptyList<String>(), screenOnlyForegroundCommands("claude", null, emptyList()).map { it.command })
     }
 
     @Test fun theSameScreenStillOffersBackgroundForThatTask() {
@@ -64,7 +64,7 @@ class ForegroundShell2213Test {
     @Test fun aDifferentCommandIsNotMatched() {
         val other = listOf(wrapper(10, "git -c core.pager=cat log --oneline -2 2>&1; ./check.sh"))
         assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", git, other)[10])
-        assertEquals(listOf(gitCmd), screenOnlyForegroundCommands("claude", git, other))
+        assertEquals(listOf(gitCmd), screenOnlyForegroundCommands("claude", git, other).map { it.command })
     }
 
     @Test fun theOlderShapesStillParse() {
@@ -86,7 +86,7 @@ class ForegroundShell2213Test {
         // The process list lags: the only listed wrapper is a different job whose quoted value has no space.
         val lagging = listOf(wrapper(10, "echo \"ab\"; ./check.sh"), child(11, 10, "sh"))
         assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, lagging)[10])
-        assertEquals(listOf("echo \"a b\"; ./check.sh"), screenOnlyForegroundCommands("claude", screen, lagging))
+        assertEquals(listOf("echo \"a b\"; ./check.sh"), screenOnlyForegroundCommands("claude", screen, lagging).map { it.command })
         val doubled = showing("echo \"a  b\"; ./check.sh")
         assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", doubled, listOf(wrapper(12, "echo \"a b\"; ./check.sh")))[12])
         assertEquals(RunPlace.FOREGROUND, shellPlaces("claude", doubled, listOf(wrapper(12, "echo \"a  b\"; ./check.sh")))[12])
@@ -96,11 +96,32 @@ class ForegroundShell2213Test {
         val screen = showing("curl -H token-abcdef0123456789 https://example.invalid/x")
         val masked = wrapper(20, "curl -H ••• https://example.invalid/x")
         assertEquals(RunPlace.UNKNOWN, shellPlaces("claude", screen, listOf(masked))[20])
-        assertEquals(claudeForegroundCommands(screen), screenOnlyForegroundCommands("claude", screen, listOf(masked)))
+        assertEquals(claudeForegroundCommands(screen), screenOnlyForegroundCommands("claude", screen, listOf(masked)).map { it.command })
         assertNull(foregroundCommandForShell(screen, checkNotNull(masked.shell)))
         val twins = listOf(masked, wrapper(22, "curl -H ••• https://example.invalid/x"))
         assertTrue(shellPlaces("claude", screen, twins).values.all { it == RunPlace.UNKNOWN })
-        assertEquals(1, screenOnlyForegroundCommands("claude", screen, twins).size)
+        assertEquals(1, screenOnlyForegroundCommands("claude", screen, twins).map { it.command }.size)
+    }
+
+    /**
+     * Codex review e662bb31: the screen-only row keeps the raw text only to match its task; what the phone shows (the
+     * list, the dialog, the item key) is masked like the process list, so a secret the wrapper hides stays hidden.
+     */
+    @Test fun aScreenOnlyRowShowsTheCommandMaskedLikeTheProcessList() {
+        val secret = "Zq7Lp2Rk9Xv4Tn8Bw1Mc6Hd3Fs5Gj0Ya"
+        val screen = showing("deploy --api-key $secret --host example.invalid")
+        val masked = wrapper(30, "deploy --api-key ••• --host example.invalid")
+        val row = screenOnlyForegroundCommands("claude", screen, listOf(masked)).single()
+        assertEquals("deploy --api-key $secret --host example.invalid", row.command)
+        assertEquals("deploy --api-key ••• --host example.invalid", row.shown)
+        assertFalse(secret in row.shown)
+        assertFalse(secret in row.toString())
+        // A long random-looking word alone, and a key=value, are masked as the computer masks them.
+        assertEquals("run ••• now", maskCommandForPhone("run $secret now"))
+        assertEquals("app --token=••• go", maskCommandForPhone("app --token=abc go"))
+        assertEquals("git clone https://•••@example.invalid/r", maskCommandForPhone("git clone https://u:p@example.invalid/r"))
+        // An ordinary command shows as it is.
+        assertEquals(gitCmd, maskCommandForPhone(gitCmd))
     }
 
     @Test fun aRowIsBoundToItsOwnTask() {

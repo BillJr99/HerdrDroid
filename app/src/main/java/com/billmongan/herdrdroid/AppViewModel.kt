@@ -10536,7 +10536,7 @@ class AppViewModel internal constructor(
      * 2.2.13 (Bill, 2026-12-01): the foreground commands Claude's latest screen shows that no listed shell runs (the
      * process read lags the screen, or its command was cut or masked differently), so the page lists them from the screen.
      */
-    internal fun screenOnlyForeground(paneId: String): List<String> {
+    internal fun screenOnlyForeground(paneId: String): List<com.billmongan.herdrdroid.herdr.ScreenCommand> {
         val p = pane(paneId)
         return com.billmongan.herdrdroid.herdr.screenOnlyForegroundCommands(p?.agent, workScreens[paneId], work[paneId]?.activeProcs(p?.agent).orEmpty())
     }
