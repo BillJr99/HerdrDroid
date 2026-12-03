@@ -115,6 +115,13 @@ prompt of that kind.
   into the session it was written for. Leaving or switching sessions drops it, with a notice.
 - **Log.** Every outside answer is appended to `answers.log` in `HERDR_PLUGIN_STATE_DIR` (mode
   0600). Each line holds the time, kind, choice and result only: no command, no answer text, no ids.
+- **Remembered chat.** A successful `/open` records that chat's session id in `last-chat.json` in
+  `HERDR_PLUGIN_STATE_DIR` (mode 0600, written atomically with a temp file and `os.replace`; the id
+  only, never message text, a title or a token). On the next start the pane opens it again and prints
+  `reattached to <name>; /list to switch`, or shows the list when the chat is gone, the file is
+  unreadable or corrupt, or you pass `--no-attach` / set `HERMES_TELEGRAM_NO_ATTACH=1`. `/back`
+  forgets it; the detach on exit keeps it. Reattaching only resumes as a viewer: it sends no message,
+  approval, answer, mark or unmark, and a reply whose receipt was lost stays kept.
 - **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
   transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
   lost is resent with the same `submission_id` when a command's reconnect (or `/reconnect`) does the
@@ -160,10 +167,13 @@ The `[[startup]]` hook reopens the tab after herdr restores its session. It skip
 tab titled "Hermes Telegram" is already open, or when you closed it with `/quit`. Set `HERMES_BIN` if
 `hermes` is not on the PATH herdr gives plugins.
 
+A reopened tab reattaches to the chat it was on last; add `--no-attach` to the pane command (or set
+`HERMES_TELEGRAM_NO_ATTACH=1` in herdr's environment) to open on `/list` instead.
+
 ## Uninstall
 
 Close the tab, then run `herdr plugin unlink herdrdroid.hermes-telegram` (or disable it). The plugin
-keeps only `answers.log` and a `closed-by-user` flag in its state directory.
+keeps only `answers.log`, `last-chat.json` and a `closed-by-user` flag in its state directory.
 
 ## Why a separate tab, not a switch inside the Hermes CLI pane
 
