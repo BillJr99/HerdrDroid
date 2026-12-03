@@ -383,20 +383,24 @@ object QuestionLog {
         }
         if (known == null) return partOpts(x) == partOpts(y)
         val shown = if (known === x) y else x
-        val forms = known.options.indices.filter { !isAgentRow(known.options[it]) }.map { i ->
-            val label = space(known.options[i])
-            setOfNotNull(label, known.descriptions.getOrNull(i)?.let { "$label ${space(it)}" })
+        val indices = known.options.indices.filter { !isAgentRow(known.options[it]) }
+        val labels = indices.associateBy { space(known.options[it]) }
+        if (labels.size != indices.size) return false
+        val aliases = indices.mapNotNull { i ->
+            val description = known.descriptions.getOrNull(i)?.let(::space)?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val alias = "${space(known.options[i])} $description"
+            if (alias in labels) null else alias to i
+        }.groupBy({ it.first }, { it.second })
+        val rows = shown.options.filter { !isAgentRow(it) }
+        if (rows.size != indices.size) return false
+        val used = HashSet<Int>()
+        for (row in rows) {
+            val text = space(row)
+            val hit = labels[text] ?: aliases[text]?.singleOrNull() ?: return false
+            if (!used.add(hit)) return false
         }
-        val rows = shown.options.filter { !isAgentRow(it) }.map(::space)
-        if (rows.size != forms.size || rows.toSet().size != rows.size) return false
-        // Each row is exactly one option's label or label + description, and every option is used once.
-        val used = BooleanArray(forms.size)
-        for (r in rows) {
-            val hit = forms.indices.filter { !used[it] && r in forms[it] }
-            if (hit.size != 1) return false
-            used[hit.single()] = true
-        }
-        return used.all { it }
+        return true
     }
 
     /** Text with case and runs of spaces ignored, for comparing option labels. */
@@ -497,15 +501,21 @@ object QuestionLog {
         // the record stays apart, so an answer is never carried to a different call.
         val calls = items.mapNotNull { item -> (item as? ToolItem)?.let(::fromTool)?.let { item.key to it } }
         val paired = HashMap<String, QuestionItem>()
-        for ((key, asked) in calls) {
-            val m = left.firstOrNull { q -> exactQuestion(asked, q) } ?: continue
+        val exact = calls.associate { (key, asked) -> key to questions.filter { exactQuestion(asked, it) } }
+        val exactCounts = exact.values.flatten().groupingBy { it }.eachCount()
+        for ((key, hits) in exact) {
+            val m = hits.singleOrNull()?.takeIf { exactCounts[it] == 1 } ?: continue
             left.remove(m)
             paired[key] = m
         }
-        val open = calls.filter { it.first !in paired }
-        for ((key, asked) in open) {
-            val m = left.filter { q -> partialQuestion(asked, q) }.singleOrNull() ?: continue
-            if (open.count { (_, other) -> partialQuestion(other, m) } != 1) continue
+        // An ambiguous exact candidate must not be reconsidered as a weaker match.
+        val open = calls.filter { exact.getValue(it.first).isEmpty() }
+        val partial = open.associate { (key, asked) ->
+            key to left.filter { it !in exactCounts && partialQuestion(asked, it) }
+        }
+        val partialCounts = partial.values.flatten().groupingBy { it }.eachCount()
+        for ((key, hits) in partial) {
+            val m = hits.singleOrNull()?.takeIf { partialCounts[it] == 1 } ?: continue
             left.remove(m)
             paired[key] = m
         }
