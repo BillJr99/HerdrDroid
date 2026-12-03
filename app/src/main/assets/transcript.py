@@ -901,6 +901,23 @@ def opencode(cwd, cur):
             blobs.setdefault(mid, []).append((h, mime, size))
     except Exception:
         pass
+    # 2.2.13 (Bill: OpenCode's question "doesn't render in chat view"): OpenCode 2.4.3 keeps an assistant
+    # message's text, reasoning and tool calls (the question tool among them) as rows of session_part, in
+    # order, and leaves the message's own "content" empty. Read them for the messages read here.
+    parts = {}
+    try:
+        ids = [r[0] for r in rows if r[1] == "assistant"]
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            for mid, part in c.execute(
+                    "select message_id, data from session_part where session_id = ? and message_id in (%s) "
+                    "order by message_id, ordinal" % ",".join("?" * len(chunk)), [sid] + chunk):
+                try:
+                    parts.setdefault(mid, []).append(json.loads(part))
+                except Exception:
+                    pass
+    except Exception:
+        pass
     c.close()
     items = []
     last = start
@@ -919,7 +936,7 @@ def opencode(cwd, cur):
                                   "mime": (f.get("mime") if isinstance(f, dict) else None) or "application/octet-stream",
                                   "name": os.path.basename(fp), "user": True})
         elif typ == "assistant":
-            for i, b in enumerate(d.get("content") or []):
+            for i, b in enumerate(d.get("content") or parts.get(mid) or []):
                 k = "oc%s.%d" % (mid, i)
                 bt = b.get("type")
                 if bt == "text" and (b.get("text") or "").strip():

@@ -1,0 +1,46 @@
+
+  ┃                                                                                          Question tool for stale branches
+  ┃  Use your question tool (the one that asks the user a multiple-choice question)
+  ┃  exactly once, with this question: "The release check found 3 stale branches on the
+  ┃  build server. What should I do next?" header "Next step", and options: label "Stop
+  ┃  and report (Recommended)" description "Leave everything as it is and write a short
+  ┃  report of what was found."; label "Clean them up" description "Delete the 3 stale
+  ┃  branches after making a backup tag for each one.". Allow a custom answer. Do
+  ┃  nothing else.
+  ┃
+
+     → Asked 1 question
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  The release check found 3 stale branches on the build server. What should I do
+  ┃  next?
+  ┃
+  ┃  1. Stop and report (Recommended)
+  ┃     Leave everything as it is and write a short report of what was found.
+  ┃  2. Clean them up
+  ┃     Delete the 3 stale branches after making a backup tag for each one.
+  ┃  3. Type your own answer
+  ┃
+  ┃  enter submit  esc close
+  ┃                                                                                          ~/xxxxxxxxxxxxxxxxxxx/oc
