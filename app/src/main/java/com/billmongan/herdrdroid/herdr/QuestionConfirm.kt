@@ -517,6 +517,7 @@ private fun buildClaudeAskPrompt(
     val focused: ParsedAskOption
     var writeIn: String? = null
     var writeInFocused = false
+    var writeInMax = 0
     val combined = if (previewMode) {
         if (parsedBefore.size !in 2..5) return review()
         val nums = parsedBefore.mapNotNull { it.key.toIntOrNull() }
@@ -568,6 +569,7 @@ private fun buildClaudeAskPrompt(
             val value = if (checked) custom.label.removeSuffix(" ✔").trimEnd() else custom.label
             if (value.isBlank() || value.any(Char::isISOControl) || custom.lastLabelRowLen >= claudeAskWrapWidth(window) - 1) return review()
             writeIn = value
+            writeInMax = (claudeAskWrapWidth(window) - 9).coerceAtLeast(1)
             custom.label = "Type something."
         }
         focused = all.filter { it.focused }.singleOrNull() ?: return review()
@@ -587,6 +589,7 @@ private fun buildClaudeAskPrompt(
         preview = preview,
         claudeWriteIn = writeIn,
         claudeWriteInFocused = writeInFocused,
+        claudeWriteInMax = writeInMax,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), combined.map { opt -> opt.rowIndex + optionRowOffset })
     }

@@ -1928,6 +1928,8 @@ data class Prompt(
     internal val ompForm: OmpAsk.FormState? = null,
     val claudeWriteIn: String? = null,
     internal val claudeWriteInFocused: Boolean = false,
+    /** Longest replacement the parser can read back on this screen width; 0 when unknown. */
+    internal val claudeWriteInMax: Int = 0,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
