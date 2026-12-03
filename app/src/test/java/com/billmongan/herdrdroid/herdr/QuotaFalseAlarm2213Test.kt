@@ -84,7 +84,7 @@ class QuotaFalseAlarm2213Test {
     @Test fun yourWrappedMessageIsNotAnErrorOnItsSecondRow() {
         // The user turn wraps; the second row opens with "out of credits" and used to match the error lead.
         for (mark in listOf(">", "›", "❯")) {
-            val s = screen("$mark Openai says that the key is", "  out of credits for api and rate limit exceeded", "  (429 Too Many Requests)", "", "● On it.")
+            val s = screen("$mark Openai says that the api key for the account I gave is", "  out of credits for api and rate limit exceeded", "  (429 Too Many Requests)", "", "● On it.")
             assertNull(mark, detectAgentError(s))
             assertNull(mark, agentErrorNotice(s, "claude", "Claude"))
         }
@@ -97,5 +97,12 @@ class QuotaFalseAlarm2213Test {
         assertNotNull(detectAgentError(b))
         val c = screen("> hello", "● Trying", "  HTTP 429 Too Many Requests")
         assertNotNull(detectAgentError(c))
+    }
+
+    @Test fun aBannerRightAfterAShortUserLineStillRaisesTheCard() {
+        for (banner in listOf("  HTTP 429 Too Many Requests", "  402 Payment Required", "  Out of credits")) {
+            assertNotNull(banner, detectAgentError(screen("> hello", banner)))
+            assertNotNull(banner, detectAgentError(screen("> hello", "", banner)))
+        }
     }
 }
