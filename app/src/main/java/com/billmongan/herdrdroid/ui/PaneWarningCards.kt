@@ -42,7 +42,7 @@ internal fun PaneWarningCards(
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = height * 0.42f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Warnings", Modifier.weight(1f), color = Palette.Ink, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = onClose) { Text("Close warnings") }
+            TextButton(onClick = onClose, enabled = !review.dispatchingAction) { Text("Close warnings") }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -56,6 +56,7 @@ internal fun PaneWarningCards(
                     TextButton(onClick = onCancelQueued) { Text("Cancel") }
                 }
             }
+            if (review.dispatchingAction) Text("Sending warning action…", color = Palette.Muted)
             review.issue?.let { issue ->
                 Text(issue, color = Palette.OrangeInk)
                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
@@ -72,10 +73,10 @@ internal fun PaneWarningCards(
                             TextButton(onClick = onTerminal) { Text("Show in terminal") }
                         Row {
                             TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
-                            TextButton(onClick = { onDismiss(warning.text) }) { Text("Dismiss") }
+                            TextButton(onClick = { onDismiss(warning.text) }, enabled = !review.dispatchingAction) { Text("Dismiss") }
                         }
                         if (warning.actionLabel != null && warning.actionGuidance != null) {
-                            TextButton(onClick = {
+                            TextButton(enabled = !review.dispatchingAction && review.queuedAction == null, onClick = {
                                 if (warning.canSubmitAction) onAction(warning.text) else onGuidance(warning.actionGuidance)
                             }) { Text(warning.actionLabel) }
                         }

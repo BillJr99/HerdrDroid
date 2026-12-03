@@ -197,6 +197,28 @@ class PaneWarningDetails2211VmTest {
         assertTrue(vm.paneWarningReview!!.warnings.isEmpty())
     }
 
+    @Test
+    fun closingAfterF2KeepsTheNativeWarningAndClosesThePanel() = fixture {
+        val initial = "›\n  GPT default · /project\n  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view"
+        val modal = "  Warnings · 1 of 1 · Warning\n\n  $diagnostic\n\n  k keep & next · esc dismiss & close"
+        var viewport = initial
+        val keys = mutableListOf<String>()
+        vm.openPaneWarnings(pane.id) { target, allowed ->
+            com.billmongan.herdrdroid.herdr.readCodexWarningPages(target.pane, allowed,
+                { com.billmongan.herdrdroid.herdr.WarningPaneFrame(pane, "occupant", viewport) },
+                { _, key ->
+                    keys += key
+                    if (key == "f2") {
+                        viewport = modal
+                        vm.closePaneWarnings()
+                    } else viewport = initial
+                    true
+                }, {})
+        }
+        assertEquals(listOf("f2", "k"), keys)
+        assertNull(vm.paneWarningReview)
+    }
+
     /**
      * 2.2.13 (Bill: a codex warning tap said "The pane is busy. Try again when it is idle."): a tap on a busy pane shows
      * the footer's warning at once and waits; it reads the full text once the pane is idle. Never the busy refusal.
@@ -256,6 +278,31 @@ class PaneWarningDetails2211VmTest {
         idle()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
         assertEquals(1, submitted)
+    }
+
+    @Test
+    fun aStaleCancelDuringDispatchDoesNotHideUncertainDelivery() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        busy()
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        vm.runPaneWarningAction(pane.id, warning) { _, _ ->
+            finish.await()
+            throw com.billmongan.herdrdroid.herdr.DeliveryUncertain("fixture")
+        }
+        assertEquals(warning, vm.paneWarningReview?.queuedAction)
+        idle()
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(2))
+        assertNull(vm.paneWarningReview?.queuedAction)
+        assertTrue(vm.paneWarningReview?.dispatchingAction == true)
+        vm.cancelQueuedWarningAction()
+        finish.complete(Unit)
+        looper.idle()
+        assertTrue(vm.paneWarningReview?.issue.orEmpty().contains("may have gone through"))
+        assertFalse(vm.paneWarningReview?.dispatchingAction == true)
     }
 
     private class Fixture : Herdr.Commands {
