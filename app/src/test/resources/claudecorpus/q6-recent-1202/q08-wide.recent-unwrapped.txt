@@ -14,13 +14,13 @@
   Read 1 file
 
 ● Declined to answer Claude's questions:
-  ⎿  · rpi5 plan (card rpi5-duedate-retire); codex does the work except the sudo/dd step and the Asana edit, which need your prompt
-     or the Asana connector. Steps: (1) inside an xrun session (Wi-Fi on Mongan), back up pi's crontab to ~/scratch, then remove ONLY
-     the line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/duedatechecker-all.sh ...' and read the crontab back; (2) first copy
-     duedatechecker-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on rpi5
-     (note: rpi5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its
+  ⎿  · sbc5 plan (card sbc5-dueline-retire); codex does the work except the elev/dd step and the Asana edit, which need your prompt
+     or the Asana connector. Steps: (1) inside an wrap session (Wi-Fi on HomeAP), back up pi's crontab to ~/scratch, then remove ONLY
+     the line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/deadlinechecks-all.sh ...' and read the crontab back; (2) first copy
+     deadlinechecks-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on sbc5
+     (note: sbc5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its
      prerun script): assignments due or handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your
-     Telegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the rpi5-websites task from the Term Prep task in Asana;
+     Telegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the sbc5-websites task from the Term Prep task in Asana;
      (6) vault, push, X pull. One problem with step 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too
      small for a ~12 GB image. Where should the image go? (Stream straight to X (Recommended) / Via server's disk / Change the plan)
 
@@ -31,15 +31,15 @@
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ☐ Checker src
 
-│ rpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact
-│ rules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists locally
-│ in the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read?
+│ sbc5 due-date job (card sbc5-dueline-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact
+│ rules. The sbc5 wrapper runs code/course/deadlinechecks.py inside each course folder there. The same script already exists locally
+│ in the Fall 2026 course repos (code/course/deadlinechecks.py, from the shared course code). Which may codex read?
 
 ❯ 1. Local repo copy only (Recommended)
-     codex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/duedatechecker.py (already on server2); nothing more is
-     read on rpi5.
-  2. Also the rpi5 copies
-     codex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/duedatechecker.py on rpi5 to compare (and nothing else there).
+     codex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/deadlinechecks.py (already on server2); nothing more is
+     read on sbc5.
+  2. Also the sbc5 copies
+     codex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/deadlinechecks.py on sbc5 to compare (and nothing else there).
   3. Type something.
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   4. Chat about this

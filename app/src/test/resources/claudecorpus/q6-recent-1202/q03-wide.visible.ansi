@@ -29,9 +29,9 @@
 [0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
 [0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Backup copy [0m ☐ Guide copy  ☐ Leaky branch  ✔ Submit  →
      
-[0m[2m│ [0m[1m[38;2;255;255;255mInkbird backup copy (Hermes card ha-inkbird-notification-mirror). Confirm: copy [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mSensor1 backup copy (Hermes card ha-sensor1-notification-mirror). Confirm: copy [0m
 [0m[2m│ [0m[1m[38;2;255;255;255m/srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to [0m
-[0m[2m│[0m [0m[1m[38;2;255;255;255mX:\Installs\System\RaspberryPi\rpi-backup\homeassistant\261201.tar. If 261201.tar already exists there I stop and report (no [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mX:\Archives\System\SingleBoard\sbc-backup\homeautomate1\261201.tar. If 261201.tar already exists there I stop and report (no [0m
 [0m[2m│[0m [0m[1m[38;2;255;255;255mreplace, no next letter without asking). Original stays in place until the X checksum matches. OK?[0m
 
 [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mYes, copy it (Recommended)[0m

@@ -30,16 +30,16 @@
 
 
 [0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
-[0m[38;2;0;0;0m[48;2;177;185;249m ☐ ServerAB move [0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ REMOTE move [0m
 
-[0m[2m│ [0m[1m[38;2;255;255;255mServerAB docs/rounds/ move: ServerAB Claude replied that it accepted the move but has NOT started it, because it is paused for quota [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mREMOTE docs/rounds/ move: REMOTE Claude replied that it accepted the move but has NOT started it, because it is paused for quota [0m
 [0m[2m│ [0m[1m[38;2;255;255;255muntil Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now despite the [0m
 [0m[2m│ [0m[1m[38;2;255;255;255mpause' exception had already reached its relay folder, but it didn't act on it. What do you want?[0m
 
 [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mWait until Thursday (Recommended)[0m
-     [0m[38;2;153;153;153mLet ServerAB do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths.[0m
+     [0m[38;2;153;153;153mLet REMOTE do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths.[0m
   [0m[38;2;153;153;153m2. [0mRe-send: do it now
-     [0m[38;2;153;153;153mSend a short, explicit relay repeating your exception so ServerAB does the move now despite the pause.[0m
+     [0m[38;2;153;153;153mSend a short, explicit relay repeating your exception so REMOTE does the move now despite the pause.[0m
   [0m[38;2;153;153;153m3. Type something.[0m
 [0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
   4. Chat about this

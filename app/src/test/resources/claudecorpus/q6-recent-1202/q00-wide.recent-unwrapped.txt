@@ -30,16 +30,16 @@
 
 
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- ☐ ServerAB move
+ ☐ REMOTE move
 
-│ ServerAB docs/rounds/ move: ServerAB Claude replied that it accepted the move but has NOT started it, because it is paused for quota
+│ REMOTE docs/rounds/ move: REMOTE Claude replied that it accepted the move but has NOT started it, because it is paused for quota
 │ until Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now despite the
 │ pause' exception had already reached its relay folder, but it didn't act on it. What do you want?
 
 ❯ 1. Wait until Thursday (Recommended)
-     Let ServerAB do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths.
+     Let REMOTE do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths.
   2. Re-send: do it now
-     Send a short, explicit relay repeating your exception so ServerAB does the move now despite the pause.
+     Send a short, explicit relay repeating your exception so REMOTE does the move now despite the pause.
   3. Type something.
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   4. Chat about this

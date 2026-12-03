@@ -2,17 +2,17 @@
  {
   "questions": [
    {
-    "question": "ServerAB docs/rounds/ move: ServerAB Claude replied that it accepted the move but has NOT started it, because it is paused for quota until Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now despite the pause' exception had already reached its relay folder, but it didn't act on it. What do you want?",
-    "header": "ServerAB move",
+    "question": "REMOTE docs/rounds/ move: REMOTE Claude replied that it accepted the move but has NOT started it, because it is paused for quota until Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now despite the pause' exception had already reached its relay folder, but it didn't act on it. What do you want?",
+    "header": "REMOTE move",
     "multiSelect": false,
     "options": [
      {
       "label": "Wait until Thursday (Recommended)",
-      "description": "Let ServerAB do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths."
+      "description": "Let REMOTE do it after its 3 AM reset; I check main afterwards and report the PR, merge and paths."
      },
      {
       "label": "Re-send: do it now",
-      "description": "Send a short, explicit relay repeating your exception so ServerAB does the move now despite the pause."
+      "description": "Send a short, explicit relay repeating your exception so REMOTE does the move now despite the pause."
      }
     ]
    }
@@ -89,7 +89,7 @@
  {
   "questions": [
    {
-    "question": "Inkbird backup copy (Hermes card ha-inkbird-notification-mirror). Confirm: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to X:\\Installs\\System\\RaspberryPi\\rpi-backup\\homeassistant\\261201.tar. If 261201.tar already exists there I stop and report (no replace, no next letter without asking). Original stays in place until the X checksum matches. OK?",
+    "question": "Sensor1 backup copy (Hermes card ha-sensor1-notification-mirror). Confirm: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to X:\\Archives\\System\\SingleBoard\\sbc-backup\\homeautomate1\\261201.tar. If 261201.tar already exists there I stop and report (no replace, no next letter without asking). Original stays in place until the X checksum matches. OK?",
     "header": "Backup copy",
     "multiSelect": false,
     "options": [
@@ -108,7 +108,7 @@
     ]
    },
    {
-    "question": "Inkbird guide: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnotifications.txt (8,265 bytes, sha256 7006f347... verified, secret-free) to X:\\Installs\\System\\Home Assistant\\notifications.txt, replacing the existing notifications.txt there (you authorized overwriting this one text). OK?",
+    "question": "Sensor1 guide: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnotifications.txt (8,265 bytes, sha256 7006f347... verified, secret-free) to X:\\Archives\\System\\Home Assistant\\notifications.txt, replacing the existing notifications.txt there (you authorized overwriting this one text). OK?",
     "header": "Guide copy",
     "multiSelect": false,
     "options": [
@@ -146,13 +146,13 @@
  {
   "questions": [
    {
-    "question": "Moen Flo guide (Hermes card ha-moen-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxmoen-flo.txt to X:\\Installs\\System\\Home Assistant\\moen-flo.txt, replacing the existing moen-flo.txt there (you authorized overwriting only this named text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other files or TARs. OK?",
-    "header": "Moen copy",
+    "question": "Leak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxleak-flo.txt to X:\\Archives\\System\\Home Assistant\\leak-flo.txt, replacing the existing leak-flo.txt there (you authorized overwriting only this named text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other files or TARs. OK?",
+    "header": "Leak copy",
     "multiSelect": false,
     "options": [
      {
       "label": "Yes, replace it (Recommended)",
-      "description": "Verify the local checksum, overwrite moen-flo.txt on X, read back the checksum and post it on ha-moen-flo-alerts."
+      "description": "Verify the local checksum, overwrite leak-flo.txt on X, read back the checksum and post it on ha-leak-flo-alerts."
      },
      {
       "label": "Not now",
@@ -222,17 +222,17 @@
  {
   "questions": [
    {
-    "question": "rpi5 plan (card rpi5-duedate-retire); codex does the work except the sudo/dd step and the Asana edit, which need your prompt or the Asana connector. Steps: (1) inside an xrun session (Wi-Fi on Mongan), back up pi's crontab to ~/scratch, then remove ONLY the line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/duedatechecker-all.sh ...' and read the crontab back; (2) first copy duedatechecker-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on rpi5 (note: rpi5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its prerun script): assignments due or handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your Telegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the rpi5-websites task from the Term Prep task in Asana; (6) vault, push, X pull. One problem with step 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too small for a ~12 GB image. Where should the image go?",
-    "header": "rpi5 plan",
+    "question": "sbc5 plan (card sbc5-dueline-retire); codex does the work except the elev/dd step and the Asana edit, which need your prompt or the Asana connector. Steps: (1) inside an wrap session (Wi-Fi on HomeAP), back up pi's crontab to ~/scratch, then remove ONLY the line '0 2 * * * /srv/xxxxxxxxxxxxxxxx/deadlinechecks-all.sh ...' and read the crontab back; (2) first copy deadlinechecks-all.sh (and what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on sbc5 (note: sbc5's /tmp may be cleared on reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its prerun script): assignments due or handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your Telegram, tested with a dry run, Hermes told; (4) SD backup; (5) remove the sbc5-websites task from the Term Prep task in Asana; (6) vault, push, X pull. One problem with step 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too small for a ~12 GB image. Where should the image go?",
+    "header": "sbc5 plan",
     "multiSelect": false,
     "options": [
      {
       "label": "Stream straight to X (Recommended)",
-      "description": "Inside one xrun session: ssh pi@rpi5 \"sudo dd if=/dev/mmcblk0 bs=1M | gzip -\" written directly to X as rpi5.gz.new, then gzip -t check and size, then replace the old rpi5.gz. Needs your sudo approval once (BILL_OK_SUDO). Nothing touches a RAM disk."
+      "description": "Inside one wrap session: ssh op@sbc5 \"elev dd if=/dev/sample0 bs=1M | gzip -\" written directly to X as sbc5.gz.new, then gzip -t check and size, then replace the old sbc5.gz. Needs your elev approval once (APPROVAL_SET). Nothing touches a RAM disk."
      },
      {
       "label": "Via server's disk",
-      "description": "Write to ~/scratch on server (56 GB free), verify, then copy to X replacing rpi5.gz, then move the local copy into scratch's stash. Slower, two copies."
+      "description": "Write to ~/scratch on server (56 GB free), verify, then copy to X replacing sbc5.gz, then move the local copy into scratch's stash. Slower, two copies."
      },
      {
       "label": "Change the plan",
@@ -245,17 +245,17 @@
  {
   "questions": [
    {
-    "question": "rpi5 due-date job (card rpi5-duedate-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact rules. The rpi5 wrapper runs code/course/duedatechecker.py inside each course folder there. The same script already exists locally in the Fall 2026 course repos (code/course/duedatechecker.py, from the shared course code). Which may codex read?",
+    "question": "sbc5 due-date job (card sbc5-dueline-retire): to port the alerts into Hermes's teaching-brief cron, codex needs the checker's exact rules. The sbc5 wrapper runs code/course/deadlinechecks.py inside each course folder there. The same script already exists locally in the Fall 2026 course repos (code/course/deadlinechecks.py, from the shared course code). Which may codex read?",
     "header": "Checker src",
     "multiSelect": false,
     "options": [
      {
       "label": "Local repo copy only (Recommended)",
-      "description": "codex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/duedatechecker.py (already on server2); nothing more is read on rpi5."
+      "description": "codex reads /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxcode/course/deadlinechecks.py (already on server2); nothing more is read on sbc5."
      },
      {
-      "label": "Also the rpi5 copies",
-      "description": "codex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/duedatechecker.py on rpi5 to compare (and nothing else there)."
+      "label": "Also the sbc5 copies",
+      "description": "codex may also read /srv/xxxxxxxxxxxxxxxx/*/code/course/deadlinechecks.py on sbc5 to compare (and nothing else there)."
      }
     ]
    }
@@ -264,13 +264,13 @@
  {
   "questions": [
    {
-    "question": "rpi5 SD backup (card rpi5-duedate-retire). Exact command, run from server2 in ONE xrun session (it brings server's Mongan Wi-Fi up for rpi5 and mounts X):\n\nBILL_OK_SUDO=1 tool-server 'bash ~/bin/xrun.sh \"ssh -o BatchMode=yes pi@host.example.org    \\\"sudo dd if=/dev/mmcblk0 bs=1M | gzip -\\\" > ~/scratch/rpi5-20261202.gz && gzip -t ~/scratch/rpi5-20261202.gz && ls -l ~/scratch/rpi5-20261202.gz && cp ~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new && sha256sum ~/scratch/rpi5-20261202.gz /mnt/x/Installs/System/RaspberryPi/rpi-backup/rpi5.gz.new\"'\n\nThe only sudo is 'sudo dd if=/dev/mmcblk0 bs=1M' on rpi5 (read-only of the SD card; gzip runs as pi). The image lands on server's disk (~/scratch, 56 GB free), is integrity-tested, then copied to X as rpi5.gz.new. Only if both checksums match do I replace the old rpi5.gz with it (mv), then move the server copy into server's scratch stash with a PROVENANCE line. Note: imaging a running card can catch files mid-write (same as your original command). OK to run?",
+    "question": "sbc5 SD backup (card sbc5-dueline-retire). Exact command, run from server2 in ONE wrap session (it brings server's HomeAP Wi-Fi up for sbc5 and mounts X):\n\nAPPROVAL_SET=1 tool-server 'bash ~/bin/wrap.sh \"ssh -o BatchMode=yes the-remote-host-box    \\\"elev dd if=/dev/sample0 bs=1M | gzip -\\\" > ~/scratch/sbc5-20261202.gz && gzip -t ~/scratch/sbc5-20261202.gz && ls -l ~/scratch/sbc5-20261202.gz && cp ~/scratch/sbc5-20261202.gz /srv/s/Archives/System/SingleBoard/sbc-backup/sbc5.gz.new && sha256sum ~/scratch/sbc5-20261202.gz /srv/s/Archives/System/SingleBoard/sbc-backup/sbc5.gz.new\"'\n\nThe only elev is 'elev dd if=/dev/sample0 bs=1M' on sbc5 (read-only of the SD card; gzip runs as pi). The image lands on server's disk (~/scratch, 56 GB free), is integrity-tested, then copied to X as sbc5.gz.new. Only if both checksums match do I replace the old sbc5.gz with it (mv), then move the server copy into server's scratch stash with a PROVENANCE line. Note: imaging a running card can catch files mid-write (same as your original command). OK to run?",
     "header": "SD backup",
     "multiSelect": false,
     "options": [
      {
       "label": "Yes, run it (Recommended)",
-      "description": "Run exactly this; report size, gzip test and matching checksums on the card, then replace rpi5.gz on X."
+      "description": "Run exactly this; report size, gzip test and matching checksums on the card, then replace sbc5.gz on X."
      },
      {
       "label": "Change it",

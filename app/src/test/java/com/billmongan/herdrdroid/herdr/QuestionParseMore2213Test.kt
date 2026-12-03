@@ -1,11 +1,13 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.transcript.QPart
+import com.billmongan.herdrdroid.transcript.QState
 import com.billmongan.herdrdroid.transcript.QuestionItem
 import com.billmongan.herdrdroid.transcript.QuestionLog
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import org.json.JSONArray
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -87,8 +89,51 @@ class QuestionParseMore2213Test {
         // Same first line, both sides whole and different: two questions.
         assertFalse(QuestionLog.sameQuestion(
             item(QPart(question = "Run it?\n\nCommand A.")), item(QPart(question = "Run it?\n\nCommand B."))))
-        // The card's first line against the log's whole text: one question.
-        assertTrue(QuestionLog.sameQuestion(item(QPart(question = "Run it?")), item(QPart(question = "Run it?\n\nCommand A."))))
+        // A short heading alone ("Run it?") is generic: without options on both sides it never joins (codex review 7e0d3ba9).
+        assertFalse(QuestionLog.sameQuestion(item(QPart(question = "Run it?")), item(QPart(question = "Run it?\n\nCommand A."))))
+        // The same short heading with the same options is the same question.
+        assertTrue(QuestionLog.sameQuestion(item(QPart(question = "Run it?", options = listOf("Yes", "No", "Type something."))),
+            item(QPart(question = "Run it?\n\nCommand A.", options = listOf("Yes", "No")))))
+        // The same short heading with different options is not.
+        assertFalse(QuestionLog.sameQuestion(item(QPart(question = "Run it?", options = listOf("Yes", "No"))),
+            item(QPart(question = "Run it?\n\nCommand A.", options = listOf("Run", "Skip")))))
+    }
+
+    /**
+     * Codex review 7e0d3ba9: two calls competing for one partial record. Two calls open with the same short heading
+     * and the same options; the app saw one card, answered. Neither call may take that answer, since the record could
+     * be either. Each call keeps its own text and no answer; the record stays as its own item.
+     */
+    @Test fun anAmbiguousSeenCardIsNotMergedIntoEitherCall() {
+        fun call(key: String, body: String) = ToolItem(key = key, id = key, name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
+            input = """{"questions":[{"question":"$body","header":"Run","options":[{"label":"Yes","description":""},{"label":"No","description":""}]}]}""",
+            diff = null, patch = null, out = null, state = ToolState.OK)
+        val a = call("a", "Run it?\\n\\nCommand A.")
+        val b = call("b", "Run it?\\n\\nCommand B.")
+        val seen = QuestionItem(key = "q:1", parts = listOf(QPart(question = "Run it?", options = listOf("Yes", "No", "Type something."), answer = "Yes")),
+            state = QState.ANSWERED, at = 1L)
+        val chat = QuestionLog.withQuestions(listOf(a, b), listOf(seen))
+        val asked = chat.filterIsInstance<QuestionItem>()
+        assertEquals(3, asked.size)
+        val fromCalls = asked.filter { it.key.startsWith("ask:") }
+        assertEquals(2, fromCalls.size)
+        assertTrue(fromCalls.all { it.parts.single().answer == null })
+        assertEquals("Yes", asked.single { it.key == "q:1" }.parts.single().answer)
+    }
+
+    /** The single matching call takes the seen card's answer (the regular case, still merged). */
+    @Test fun aUniqueSeenCardKeepsItsAnswerWithItsCall() {
+        fun call(key: String, body: String, labels: List<String>) = ToolItem(key = key, id = key, name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
+            input = """{"questions":[{"question":"$body","header":"Run","options":[${labels.joinToString(",") { """{"label":"$it","description":""}""" }}]}]}""",
+            diff = null, patch = null, out = null, state = ToolState.OK)
+        val a = call("a", "Run it?\\n\\nCommand A.", listOf("Yes", "No"))
+        val b = call("b", "Run it?\\n\\nCommand B.", listOf("Run", "Skip"))
+        val seen = QuestionItem(key = "q:1", parts = listOf(QPart(question = "Run it?", options = listOf("Run", "Skip", "Type something."), answer = "Skip")),
+            state = QState.ANSWERED, at = 1L)
+        val asked = QuestionLog.withQuestions(listOf(a, b), listOf(seen)).filterIsInstance<QuestionItem>()
+        assertEquals(2, asked.size)
+        assertEquals(null, asked.single { it.key == "ask:a" }.parts.single().answer)
+        assertEquals("Skip", asked.single { it.key == "ask:b" }.parts.single().answer)
     }
 
     @Test fun liveCardKeepsTheWholeFirstQuestion() {

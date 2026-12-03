@@ -1,12 +1,12 @@
 
 ● Declined to answer Claude's questions:
-  ⎿  · Inkbird backup copy (Hermes card ha-inkbird-notification-mirror). Confirm: copy
+  ⎿  · Sensor1 backup copy (Hermes card ha-sensor1-notification-mirror). Confirm: copy
      /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to
-     X:\Installs\System\RaspberryPi\rpi-backup\homeassistant\261201.tar. If 261201.tar already exists there I stop and report (no
+     X:\Archives\System\SingleBoard\sbc-backup\homeautomate1\261201.tar. If 261201.tar already exists there I stop and report (no
      replace, no next letter without asking). Original stays in place until the X checksum matches. OK? (Yes, copy it (Recommended) /
      Different name/place / Not now)
-     · Inkbird guide: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnotifications.txt (8,265 bytes, sha256 7006f347...
-     verified, secret-free) to X:\Installs\System\Home Assistant\notifications.txt, replacing the existing notifications.txt there
+     · Sensor1 guide: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnotifications.txt (8,265 bytes, sha256 7006f347...
+     verified, secret-free) to X:\Archives\System\Home Assistant\notifications.txt, replacing the existing notifications.txt there
      (you authorized overwriting this one text). OK? (Yes, replace it (Recommended) / Keep the old one too / Not now)
      · HerdrDroid 2.2.13: the public branch origin/feat/2213-question-render still holds a real Claude terminal capture with your
      institution, a program, a building, a course code and a /srv/xxxxx path (the release branch has a sanitized version). Agents are
@@ -18,8 +18,8 @@
   Read 1 file
 
 ● Declined to answer Claude's questions:
-  ⎿  · Moen Flo guide (Hermes card ha-moen-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxmoen-flo.txt to
-     X:\Installs\System\Home Assistant\moen-flo.txt, replacing the existing moen-flo.txt there (you authorized overwriting only this
+  ⎿  · Leak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxleak-flo.txt to
+     X:\Archives\System\Home Assistant\leak-flo.txt, replacing the existing leak-flo.txt there (you authorized overwriting only this
      named text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other
      files or TARs. OK? (Yes, replace it (Recommended) / Not now)
 
