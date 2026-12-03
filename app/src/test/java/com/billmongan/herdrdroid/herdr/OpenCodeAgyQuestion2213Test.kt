@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill: "College OpenCode has a question and it says wait for a verified read of the terminal when I try
+ * 2.2.13 (Bill: "[an] OpenCode [pane] has a question and it says wait for a verified read of the terminal when I try
  * to arrow key. It also doesn't render in chat view"; "antigravity doesn't show blocked in herdrdroid when it has a
  * question and the question doesn't render in chat view"). Real screens from throwaway probe tabs (vanilla
  * OpenCode 2.4.3 and Antigravity CLI 1.5.22, 133 x 47, sanitized with same-length replacements):
