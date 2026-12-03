@@ -4633,15 +4633,26 @@ private fun openCodeQuestionRows(rows: List<String>): List<String> {
 private fun openCodeFrame(text: String): OpenCodeFrame? {
     val lines = text.lines()
     val raw = openCodeQuestionRows(lines.takeLast(80))
-    val last = raw.indexOfLast { it.trim() != "┃" }
+    var last = raw.indexOfLast { it.trim() != "┃" }
     if (last < 0) return null
     val inset = raw[last].indexOf('┃')
     if (inset < 0 || raw[last].substring(0, inset).isNotBlank()) return null
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
     val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }
+    // 2.2.13 (Bill: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
+    // 2.4.3 draws the working folder at the right of the frame's last row, under the dialog's footer
+    // hint ("┃      ~/dir"). Without the getting-started column (whose folder row is stripped with it)
+    // that row was taken as the footer, so the question was never read. A row holding only a folder,
+    // right of the gutter, directly under a footer hint is not the dialog's.
+    val above = (last - 1 downTo 0).firstOrNull { rows[it].trim() != "┃" }
+    if (above != null && OPENCODE_FOLDER_ROW.matches(rows[last]) && rows[above].startsWith("┃  ") &&
+        rows[above].removePrefix("┃  ").let { OPENCODE_QUESTION_FOOTER.matches(it) || OPENCODE_QUESTION_EDIT_FOOTER.matches(it) }) last = above
     return OpenCodeFrame(rows, last, (lines.size - 80).coerceAtLeast(0))
 }
+
+/** OpenCode 2.4.3's folder row inside a dialog frame: the gutter, then only a folder far to the right. */
+private val OPENCODE_FOLDER_ROW = Regex("""^┃ {20,}(?:~|…|/)\S*$""")
 
 private fun openCodeFormTabs(row: String): List<String>? =
     row.removePrefix("┃  ").split(Regex("""\s{2,}""")).takeIf {

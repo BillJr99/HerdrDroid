@@ -30,6 +30,11 @@ internal fun agySubagentApproval(screen: String): Prompt? {
 
 private val QUESTION_ANSWER_HINT = Regex("""(?i:ctrl[+-]k|\^k|c-k) answer · alt\+j manage""")
 private val QUESTION_PICKER_HINT = "↑/↓ Navigate · enter Select · esc Skip"
+/** Antigravity 1.5.22's open Write-in answer box under its question picker (2.2.13). */
+private const val QUESTION_WRITE_IN_HINT = "enter Submit · esc Back"
+private const val QUESTION_WRITE_IN_LABEL = "Your answer:"
+/** agy's status row under a dialog: "esc to cancel", then its mode chip ("Orchestrator · <model> · <effort>"). */
+private val AGY_STATUS_ROW = Regex("""esc to cancel\s{2,}Orchestrator · .+""")
 private val QUESTION_PICKER_HEADER = Regex("""Question (\d+)/([1-9]\d*): (.+)""")
 private val QUESTION_PICKER_ROW = Regex("""(> )?([1-9]\d*)\. (.+)""")
 private val ORCHESTRATOR_FOOTER = Regex("""Orchestrator · .+ · \d+ subagent\(s\)""")
@@ -106,6 +111,33 @@ internal fun agySubagentQuestion(screen: String): Prompt? {
             }
         }
         return review("Review the AGY question", emptyList(), listOf(QUESTION_PICKER_HINT))
+    }
+
+    // 2.2.13 (Bill: "antigravity doesn't show blocked ... when it has a question"): with its Write-in row
+    // open ("Your answer:" over "enter Submit · esc Back") herdr calls agy done, though the question still
+    // waits. The same picker, its rows unchanged above the answer box, is a question to answer in Terminal.
+    // Its hint sits on the last row, or over agy's own status row ("esc to cancel   Orchestrator · …").
+    val writeIn = listOf(footerIndex, footerIndex - 1).firstOrNull { i ->
+        rows.getOrNull(i)?.trim() == QUESTION_WRITE_IN_HINT && (i == footerIndex || AGY_STATUS_ROW.matches(rows[footerIndex].trim()))
+    }
+    if (writeIn != null) {
+        val footerIndex = writeIn
+        val box = rows.take(footerIndex).indexOfLast { it.trim() == QUESTION_WRITE_IN_LABEL }
+        if (box >= 0 && footerIndex - box <= 6) {
+            val options = rows.take(box).asReversed()
+                .takeWhile { QUESTION_PICKER_ROW.matches(it.trim()) }.asReversed()
+                .map { QUESTION_PICKER_ROW.matchEntire(it.trim())!! }
+            val headerIndex = box - options.size - 1
+            val header = rows.getOrNull(headerIndex)?.trim()?.let(QUESTION_PICKER_HEADER::matchEntire)
+            if (header != null && options.size >= 2 &&
+                options.map { it.groupValues[2].toIntOrNull() } == (1..options.size).toList() &&
+                options.count { it.groupValues[1].isNotEmpty() } == 1 &&
+                rows.getOrNull(headerIndex - 1)?.trim()?.let(RULE::matches) == true) {
+                return review(header.groupValues[3], options.map { it.groupValues[3] },
+                    rows.subList(headerIndex - 1, footerIndex + 1))
+            }
+        }
+        return null
     }
 
     val row = GUTTER.matchEntire(last)?.groupValues?.get(2)
