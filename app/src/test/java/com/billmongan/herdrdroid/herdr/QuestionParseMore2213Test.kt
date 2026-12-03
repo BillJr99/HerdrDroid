@@ -121,6 +121,26 @@ class QuestionParseMore2213Test {
         assertEquals("Yes", asked.single { it.key == "q:1" }.parts.single().answer)
     }
 
+    /**
+     * Codex rereview 2f3312e9, its exact case: call A asks the whole text "Run it?" with Yes/No; call B asks "Run it?"
+     * then "Command B." with Run/Skip. The card seen for B has "Run it?", Run/Skip and the answer Skip. The same text is
+     * not enough: its options are B's, so B takes the answer and A gets none.
+     */
+    @Test fun aCardWithTheSameTextButAnotherCallsOptionsGoesToThatCall() {
+        fun call(key: String, body: String, labels: List<String>) = ToolItem(key = key, id = key, name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
+            input = """{"questions":[{"question":"$body","header":"Run","options":[${labels.joinToString(",") { """{"label":"$it","description":""}""" }}]}]}""",
+            diff = null, patch = null, out = null, state = ToolState.OK)
+        val a = call("a", "Run it?", listOf("Yes", "No"))
+        val b = call("b", "Run it?\\n\\nCommand B.", listOf("Run", "Skip"))
+        val seen = QuestionItem(key = "q:1", parts = listOf(QPart(question = "Run it?", options = listOf("Run", "Skip", "Type something."), answer = "Skip")),
+            state = QState.ANSWERED, at = 1L)
+        assertFalse(QuestionLog.exactQuestion(QuestionLog.fromTool(a)!!, seen))
+        val asked = QuestionLog.withQuestions(listOf(a, b), listOf(seen)).filterIsInstance<QuestionItem>()
+        assertEquals(2, asked.size)
+        assertEquals(null, asked.single { it.key == "ask:a" }.parts.single().answer)
+        assertEquals("Skip", asked.single { it.key == "ask:b" }.parts.single().answer)
+    }
+
     /** The single matching call takes the seen card's answer (the regular case, still merged). */
     @Test fun aUniqueSeenCardKeepsItsAnswerWithItsCall() {
         fun call(key: String, body: String, labels: List<String>) = ToolItem(key = key, id = key, name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",

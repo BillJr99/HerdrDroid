@@ -337,15 +337,39 @@ object QuestionLog {
      */
     internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean = exactQuestion(a, b) || partialQuestion(a, b)
 
-    /** The rule before 2.2.13: the same full set of texts, the same step titles with no text on one side, or the same options there. */
+    /**
+     * The rule before 2.2.13: the same full set of texts, the same step titles with no text on one side, or the same
+     * options there. Codex rereview 2f3312e9: with the same texts, every part whose options both sides list must list
+     * the same ones, so a card for one call is never given to another call that asks the same words with other options.
+     */
     internal fun exactQuestion(a: QuestionItem, b: QuestionItem): Boolean {
         val qa = a.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
         val qb = b.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
-        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet()
+        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet() && optionsAgree(a, b)
         val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
-        if (ta.size >= 2 && ta == tb) return true
+        if (ta.size >= 2 && ta == tb) return optionsAgree(a, b)
         return opts(a).any { x -> opts(b).any { y -> x == y } }
+    }
+
+    /** Each part of [a] and its counterpart in [b] (same title, else same text) list the same options wherever both list two or more. */
+    private fun optionsAgree(a: QuestionItem, b: QuestionItem): Boolean = a.parts.all { p ->
+        val other = b.parts.firstOrNull { p.title != null && it.title != null && norm(it.title) == norm(p.title) }
+            ?: b.parts.firstOrNull { norm(it.question).isNotEmpty() && norm(it.question) == norm(p.question) }
+            ?: return@all true
+        val x = partOpts(p); val y = partOpts(other)
+        x.size < 2 || y.size < 2 || sameOptions(x, y)
+    }
+
+    /**
+     * The same options, by label: a card read from the screen joins an option's description to its label ("SQLite file"),
+     * the log has the label alone ("SQLite"). Each option pairs with exactly one on the other side, equal or one the start
+     * of the other, so "Yes"/"No" never pass for "Run"/"Skip".
+     */
+    private fun sameOptions(x: Set<String>, y: Set<String>): Boolean {
+        if (x.size != y.size) return false
+        fun pairs(o: String, other: Set<String>) = other.count { it == o || it.startsWith(o) || o.startsWith(it) }
+        return x.all { pairs(it, y) == 1 } && y.all { pairs(it, x) == 1 }
     }
 
     /**
@@ -364,7 +388,7 @@ object QuestionLog {
         fun partMatches(x: QPart, y: QPart): Boolean {
             val ox = partOpts(x); val oy = partOpts(y)
             val confirmed = ox.size >= 2 && oy.size >= 2
-            if (confirmed && ox != oy) return false
+            if (confirmed && !sameOptions(ox, oy)) return false
             val nx = norm(x.question); val ny = norm(y.question)
             if (nx.isEmpty() || ny.isEmpty()) return confirmed || nx == ny
             if (nx == ny) return true
