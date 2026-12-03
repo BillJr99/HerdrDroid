@@ -190,6 +190,18 @@ class QuestionParseMore2213Test {
         }
     }
 
+    @Test fun exactAliasAndPartialLiteralLeaveTheAnswerUnassigned() {
+        val alias = askCall("a", "Run it?", listOf("Run" to "once", "Skip" to ""))
+        val literal = askCall("b", "Run it?\\n\\nCommand B.", listOf("Run once" to "", "Skip" to ""))
+        val seen = seenCard("Run it?", listOf("Run once", "Skip"), "Skip")
+        for (calls in listOf(listOf(alias, literal), listOf(literal, alias))) {
+            val result = QuestionLog.withQuestions(calls, listOf(seen)).filterIsInstance<QuestionItem>()
+            assertEquals(3, result.size)
+            assertEquals("Skip", result.single { it.key == seen.key }.parts.single().answer)
+            assertTrue(result.filter { it.key != seen.key }.all { it.parts.single().answer == null })
+        }
+    }
+
     /** A screen row is the label followed by its own description from the tool call: matched exactly, not by prefix. */
     @Test fun aScreenRowWithItsDescriptionMatchesItsOptionExactly() {
         val a = askCall("a", "Which database?", listOf("SQLite" to "file", "Postgres" to "server"))
