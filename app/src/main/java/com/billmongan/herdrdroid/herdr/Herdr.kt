@@ -6832,7 +6832,7 @@ internal fun cardOmpStatusRow(row: String): String {
     return "<status> $rest"
 }
 private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
-private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$""")
+private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$""")
 private val CARD_ELAPSED_ROW = Regex("""^╰─+ elapsed [0-9hms.]+ ─+╯$""")
 private val CARD_ELAPSED = Regex("""elapsed [0-9hms.]+""")
 private val CARD_OMP_BOX_TOP = Regex("""^╭─ allow tool: .*╮$""", RegexOption.DOT_MATCHES_ALL)
@@ -7237,7 +7237,7 @@ internal val CARD_SEND_CHECK = """
     HERMES_FOOTER = re.compile('^\u2624 [^ ]+ \u00b7 ~?[0-9][0-9.,]*[km]?/[0-9][0-9.,]*[km]?(?: \u00b7 .*)?$'.encode('utf-8'))
     OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ (> .* )?' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
     OMP_ASK_TOP = re.compile(r'^╭(?:─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(?:─)*╮$'.encode('utf-8'))
-    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$'.encode('utf-8'))
+    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$'.encode('utf-8'))
     ELAPSED_ROW = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + rb')+ elapsed [0-9hms.]+ (?:' +
                              '\u2500'.encode('utf-8') + b')+' + '\u256f'.encode('utf-8') + b'$')
     # Oh My Pi's approval box (cardScreenRows in Herdr.kt): its rows count as they are.

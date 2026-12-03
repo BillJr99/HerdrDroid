@@ -96,7 +96,7 @@ object OmpAsk {
      */
     private val DIALOG_ROW = Regex("""^⎋ \S.*$""")
     // 2.2.12: the gauge shows a decimal while the context is nearly empty ("▶─0.0%───").
-    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ (?:> .* )?▶─[─0-9.%K╎┃]*$""")
+    private val OMP_STATUS = Regex("""^\S{1,2}( \S+)? > (?:.* > )?📁 \S+ (?:> .* )?▶─[─0-9.%kKmM╎┃]*$""")
     private val OMP_CORNER = Regex("""^╰─$""")
     // pi's token row, with its optional ↑/↓/R/CH stats first: "↑2.5M ↓94k R10M CH0.0% 36.4%/128k (auto) …".
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
