@@ -516,13 +516,14 @@ object QuestionLog {
             left.remove(m)
             paired[key] = m
         }
-        // An ambiguous exact candidate must not be reconsidered as a weaker match.
-        val open = calls.filter { exact.getValue(it.first).isEmpty() }
+        // Unresolved calls with exact hits still count as competing partial claimants.
+        val open = calls.filter { it.first !in paired }
         val partial = open.associate { (key, asked) ->
             key to left.filter { it !in exactCounts && partialQuestion(asked, it) }
         }
         val partialCounts = partial.values.flatten().groupingBy { it }.eachCount()
         for ((key, hits) in partial) {
+            if (exact.getValue(key).isNotEmpty()) continue
             val m = hits.singleOrNull()?.takeIf { partialCounts[it] == 1 } ?: continue
             left.remove(m)
             paired[key] = m

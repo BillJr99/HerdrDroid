@@ -202,6 +202,19 @@ class QuestionParseMore2213Test {
         }
     }
 
+    @Test fun unresolvedExactCallStillCompetesForAnotherSavedAnswer() {
+        val a = askCall("a", "Prompt context.\\n\\nRun it?", listOf("Run" to "once", "Skip" to ""))
+        val b = askCall("b", "Prompt context. Run it?\\n\\nMore B.", listOf("Run once" to "", "Skip" to ""))
+        val c = askCall("c", "Run it? Command C.", listOf("Run" to "", "Skip" to ""))
+        val first = seenCard("Run it?", listOf("Run", "Skip"), "Run")
+        val second = seenCard("Prompt context. Run it?", listOf("Run once", "Skip"), "Skip").copy(key = "q:2")
+        for (records in listOf(listOf(first, second), listOf(second, first))) {
+            val result = QuestionLog.withQuestions(listOf(a, b, c), records).filterIsInstance<QuestionItem>()
+            assertEquals(mapOf("ask:a" to null, "ask:b" to null, "ask:c" to null, "q:1" to "Run", "q:2" to "Skip"),
+                result.associate { it.key to it.parts.single().answer })
+        }
+    }
+
     /** A screen row is the label followed by its own description from the tool call: matched exactly, not by prefix. */
     @Test fun aScreenRowWithItsDescriptionMatchesItsOptionExactly() {
         val a = askCall("a", "Which database?", listOf("SQLite" to "file", "Postgres" to "server"))
