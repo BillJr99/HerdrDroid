@@ -699,7 +699,12 @@ class App:
                             return self.listing
                         if self.session_id == sid:
                             self.out(f"reattached to {name}; /list to switch")
-                        return rows
+                            return rows
+                        # open() returned without attaching (a superseded snapshot, a gateway that
+                        # answered with another conversation, or a snapshot without a subscription):
+                        # it has already said why, so show the picker instead of a detached pane.
+                        self.list_sessions()
+                        return self.listing
                 if rows:  # an empty list means the gateway listed nothing, not that the chat is gone
                     self.out("(the chat the pane was on last is gone; /list to choose another)")
         self.list_sessions()
