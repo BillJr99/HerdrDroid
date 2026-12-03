@@ -1,0 +1,46 @@
+
+  ┃                                                                                          Question tool for stale branches
+  ┃  Use your question tool (the one that asks the user a multiple-choice question)
+  ┃  exactly once, with this question: "The release check found 3 stale branches on the      Context
+  ┃  build server. What should I do next?" header "Next step", and options: label "Stop      20,234 tokens
+  ┃  and report (Recommended)" description "Leave everything as it is and write a short      16% used
+  ┃  report of what was found."; label "Clean them up" description "Delete the 3 stale
+  ┃  branches after making a backup tag for each one.". Allow a custom answer. Do
+  ┃  nothing else.
+  ┃
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  The release check found 3 stale branches on the build server. What should I do
+  ┃  next?
+  ┃  Clean them up
+  ┃
+
+     + 1 thought
+
+     You chose Clean them up — delete the 3 stale branches, after tagging each one as a
+     backup first.
+
+     I haven't touched anything yet. To do it safely I need two things:
+
+     1. The build server and repo path (or remote) the release check ran against.
+     2. The three branch names — I have no record of them from this session.
+
+     Once you give me those, the order will be: create an annotated backup tag per branch
+     (git tag backup/<branch>-<date> <sha>), push those tags, then delete each branch (
+     local and remote) and re-run the release check to confirm it comes back clean.
+
+     Build · llmproxy flagship free (default) · 1m 13s · 62.1 tok/s
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · llmproxy flagship free (default) llmproxy (local)
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ~/xxxxxxxxxxxxxxxxxxx/oc                                   20.2K (16%)  ctrl+p commands    ~/xxxxxxxxxxxxxxxxxxx/oc

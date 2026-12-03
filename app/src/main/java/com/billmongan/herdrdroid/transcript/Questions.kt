@@ -304,9 +304,14 @@ object QuestionLog {
 
     private val ANSWER_PAIR = Regex(""""([^"]+)"\s*=\s*"([^"]*)"""")
 
-    /** Claude's AskUserQuestion tool call as a question item, with the answers its result recorded; null if it isn't one. */
+    /**
+     * Claude's AskUserQuestion tool call as a question item, with the answers its result recorded; null if it isn't one.
+     * 2.2.13 (Bill: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
+     * input ({"questions":[{question, header, options:[{label, description}]}]}) and records its answers the same
+     * way ("User has answered your questions: "Q"="A""), so it is the same kind of item, named for OpenCode.
+     */
     fun fromTool(t: ToolItem): QuestionItem? {
-        if (t.name != "AskUserQuestion") return null
+        val agent = when (t.name) { "AskUserQuestion" -> "Claude"; "question" -> "OpenCode"; else -> return null }
         val qs = runCatching { JSONObject(t.input ?: return null).optJSONArray("questions") }.getOrNull() ?: return null
         val answers = ANSWER_PAIR.findAll(t.out.orEmpty()).associate { norm(it.groupValues[1]) to it.groupValues[2] }
         val parts = (0 until qs.length()).mapNotNull { qs.optJSONObject(it) }.map { q ->
@@ -326,7 +331,7 @@ object QuestionLog {
             ToolState.ERROR -> QState.DISMISSED
             ToolState.OK -> if (parts.any { it.answer != null } || raw != null) QState.ANSWERED else QState.ELSEWHERE
         }
-        return QuestionItem(key = "ask:" + t.key, parts = parts, state = state, agent = "Claude", recorded = if (t.state == ToolState.OK) raw else null)
+        return QuestionItem(key = "ask:" + t.key, parts = parts, state = state, agent = agent, recorded = if (t.state == ToolState.OK) raw else null)
     }
 
     /**
@@ -382,7 +387,7 @@ object QuestionLog {
     fun withQuestions(items: List<Item>, questions: List<QuestionItem>, times: Map<String, Long> = emptyMap(), hostOffsetMs: Long = 0L,
                       /** When the app first saw each item (computer clock): one seen after a question was answered always goes below it. */
                       seen: Map<String, Long> = emptyMap()): List<Item> {
-        if (questions.isEmpty() && items.none { it is ToolItem && it.name == "AskUserQuestion" }) return items
+        if (questions.isEmpty() && items.none { it is ToolItem && (it.name == "AskUserQuestion" || it.name == "question") }) return items
         val left = questions.toMutableList()
         // Pair each AskUserQuestion in the log with its recorded question first, so a recorded one
         // is never also placed after its anchor (which comes before the tool call in the chat).
