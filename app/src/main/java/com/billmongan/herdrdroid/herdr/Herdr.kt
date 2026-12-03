@@ -4077,7 +4077,7 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
         // 2.2.13 (Bill, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
         // continues on indented rows with no marker of their own; those rows are still yours, so "out of credits"
         // opening a wrapped row is not an error.
-        val continuesYours = inYourTurn && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw) && !AGENT_GLYPH.containsMatchIn(raw.trimStart())
+        val continuesYours = inYourTurn && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw.trimStart()) && !AGENT_GLYPH.containsMatchIn(raw.trimStart())
         val mine = YOUR_LINE.containsMatchIn(l) || continuesYours
         inYourTurn = mine
         val marked = !mine && (ERROR_MARK.containsMatchIn(l) || AGENT_OWN_ERROR.containsMatchIn(l) || ERROR_LEAD.containsMatchIn(l))
