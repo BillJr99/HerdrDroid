@@ -102,4 +102,16 @@ class OpenCodeAgyQuestion2213Test {
         val chat = QuestionLog.withQuestions(listOf(tool(ToolState.OK, null)), emptyList())
         assertTrue(chat.none { it is ToolItem })
     }
+
+    /** 2.2.13: agy's ask_question, as the transcript reader hands it over (AskUserQuestion shape), is a chat question with its answer. */
+    @Test fun agyQuestionFromItsChatHistoryIsAQuestionInTheChat() {
+        val input = """{"questions":[{"question":"$question","header":"","options":[{"label":"Stop and report (Recommended)","description":"Leave it."},{"label":"Clean them up","description":"Tag, then delete."}],"multiSelect":false}]}"""
+        val call = ToolItem(key = "ag2.c0", id = "call_1", name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
+            input = input, diff = null, patch = null, out = "User has answered your questions: \"$question\"=\"Clean them up\"", state = ToolState.OK)
+        val q = checkNotNull(QuestionLog.fromTool(call))
+        assertEquals(QState.ANSWERED, q.state)
+        assertEquals(labels, q.parts.single().options)
+        assertEquals("Clean them up", q.parts.single().answer)
+        assertTrue(QuestionLog.withQuestions(listOf(call), emptyList()).none { it is ToolItem })
+    }
 }
