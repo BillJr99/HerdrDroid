@@ -4069,11 +4069,17 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
     val found = linkedSetOf<String>()
     val lines = mutableListOf<String>()
     var carry = false
+    var inYourTurn = false
     for (raw in all) {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
-        if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; continue }
+        if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; inYourTurn = false; continue }
         val l = stripResultGutter(raw.trim().trim('│', '┃', '|', ' ').trim())
-        val mine = YOUR_LINE.containsMatchIn(l)
+        // 2.2.13 (Bill, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
+        // continues on indented rows with no marker of their own; those rows are still yours, so "out of credits"
+        // opening a wrapped row is not an error.
+        val continuesYours = inYourTurn && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw) && !AGENT_GLYPH.containsMatchIn(raw.trimStart())
+        val mine = YOUR_LINE.containsMatchIn(l) || continuesYours
+        inYourTurn = mine
         val marked = !mine && (ERROR_MARK.containsMatchIn(l) || AGENT_OWN_ERROR.containsMatchIn(l) || ERROR_LEAD.containsMatchIn(l))
         var added = false
         if (marked || (carry && !mine)) for ((pattern, summary) in AGENT_ERRORS) if (pattern.containsMatchIn(l)) {
@@ -4208,6 +4214,9 @@ fun agentErrorNotice(screen: String, agent: String?, agentName: String): AgentEr
 private val ERROR_LEAD = Regex("""^\W{0,3}(Rate limit (exceeded|reached)|429 Too Many Requests|Too Many Requests|5\d\d (Internal Server Error|Service Unavailable|Bad Gateway|Gateway Time-?out)|402 Payment Required|Usage limit (reached|exceeded)|Out of credits|Insufficient (credits|balance)|Connection (lost|reset|refused|closed))\b""", RegexOption.IGNORE_CASE)
 
 /** Your own lines: the echo of what you typed, or the input box. */
+private val YOUR_CONTINUATION = Regex("""^\s{2,}\S""")
+/** A row that opens one of the agent's own items (Claude's "●", codex and omp's "•", an error mark): never a continuation of your message. */
+private val AGENT_GLYPH = Regex("""^(●|•|✗|⚠|×|✖|❌|■|‼|!|⏺|✻|✢)""")
 private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
 /**
  * A line that is an error itself. 2.2.13 (Bill, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
