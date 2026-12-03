@@ -1118,7 +1118,8 @@ class Herdr internal constructor(
     }
 
     /** Called only from a user tap while the caller holds the pane's dispatch lane. */
-    internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean): PaneWarningResult {
+    internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean,
+        canOpen: () -> Boolean): PaneWarningResult {
         if (core) return PaneWarningResult.Unavailable("Open in terminal to read.")
         fun current() = connectionIdentity === connection && allowed()
         return try {
@@ -1135,9 +1136,10 @@ class Herdr internal constructor(
                 },
                 send = { frame, key ->
                     sendCheckedDraftKeys(pane.id, listOf(key), frame.viewport, frame.occupant, connection,
-                        WritePermit(::current), requireBottom = true)
+                        WritePermit { current() && (key != "f2" || canOpen()) }, requireBottom = true)
                 },
                 pause = { delay(100) },
+                canOpen = canOpen,
             )
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c

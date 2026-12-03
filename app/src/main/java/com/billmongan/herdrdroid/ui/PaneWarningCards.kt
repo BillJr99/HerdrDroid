@@ -73,7 +73,8 @@ internal fun PaneWarningCards(
                             TextButton(onClick = onTerminal) { Text("Show in terminal") }
                         Row {
                             TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
-                            TextButton(onClick = { onDismiss(warning.text) }, enabled = !review.dispatchingAction) { Text("Dismiss") }
+                            TextButton(onClick = { onDismiss(warning.text) },
+                                enabled = !review.dispatchingAction && review.queuedAction == null) { Text("Dismiss") }
                         }
                         if (warning.actionLabel != null && warning.actionGuidance != null) {
                             TextButton(enabled = !review.dispatchingAction && review.queuedAction == null, onClick = {

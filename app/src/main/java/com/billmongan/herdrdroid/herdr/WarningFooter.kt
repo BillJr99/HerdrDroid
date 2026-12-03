@@ -71,10 +71,11 @@ internal suspend fun readCodexWarningPages(
     read: suspend () -> WarningPaneFrame?,
     send: suspend (WarningPaneFrame, String) -> Boolean,
     pause: suspend () -> Unit,
+    canOpen: () -> Boolean = { true },
 ): PaneWarningResult {
     fun unavailable(why: String) = PaneWarningResult.Unavailable(why)
     if (expected.agent != "codex") return unavailable("Open in terminal to read.")
-    if (!allowed() || !hasStableOccupant(expected)) return unavailable("The pane is no longer current.")
+    if (!canOpen() || !allowed() || !hasStableOccupant(expected)) return unavailable("The pane is no longer current.")
     val initial = read() ?: return unavailable("The pane screen could not be verified.")
     if (!allowed() || !sameOccupant(expected, initial.pane) || initial.pane.scrollOffset != 0)
         return unavailable("The pane changed or is scrolled back.")
@@ -83,7 +84,7 @@ internal suspend fun readCodexWarningPages(
     val count = paneWarningCount("codex", initial.viewport)
         ?: return unavailable("The warning footer changed. Open in terminal to read.")
     if (count > 8) return unavailable("Open in terminal to read all warnings.")
-    if (!allowed() || !send(initial, "f2")) return unavailable("The pane changed before the warning panel opened.")
+    if (!canOpen() || !allowed() || !send(initial, "f2")) return unavailable("The pane changed before the warning panel opened.")
 
     suspend fun nextFrame(accept: (WarningPaneFrame) -> Boolean): WarningPaneFrame? {
         repeat(4) {
