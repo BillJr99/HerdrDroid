@@ -348,22 +348,24 @@ object QuestionLog {
      * options there. Codex rereview 2f3312e9: with the same texts, every part whose options both sides list must list
      * the same ones, so a card for one call is never given to another call that asks the same words with other options.
      */
-    internal fun exactQuestion(a: QuestionItem, b: QuestionItem): Boolean {
+    internal fun exactQuestion(a: QuestionItem, b: QuestionItem): Boolean = exactQuestion(a, b, allowAliases = true)
+
+    private fun exactQuestion(a: QuestionItem, b: QuestionItem, allowAliases: Boolean): Boolean {
         val qa = a.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
         val qb = b.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
-        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet() && optionsAgree(a, b)
+        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet() && optionsAgree(a, b, allowAliases)
         val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
-        if (ta.size >= 2 && ta == tb) return optionsAgree(a, b)
+        if (ta.size >= 2 && ta == tb) return optionsAgree(a, b, allowAliases)
         return opts(a).any { x -> opts(b).any { y -> x == y } }
     }
 
     /** Each part of [a] and its counterpart in [b] (same title, else same text) list the same options wherever both list two or more. */
-    private fun optionsAgree(a: QuestionItem, b: QuestionItem): Boolean = a.parts.all { p ->
+    private fun optionsAgree(a: QuestionItem, b: QuestionItem, allowAliases: Boolean): Boolean = a.parts.all { p ->
         val other = b.parts.firstOrNull { p.title != null && it.title != null && norm(it.title) == norm(p.title) }
             ?: b.parts.firstOrNull { norm(it.question).isNotEmpty() && norm(it.question) == norm(p.question) }
             ?: return@all true
-        !confirmable(p, other) || sameOptions(p, other)
+        !confirmable(p, other) || sameOptions(p, other, allowAliases)
     }
 
     /** Both parts list two or more options of their own. */
@@ -375,7 +377,7 @@ object QuestionLog {
      * label ("SQLite file"); when one side came from the tool call, its labels and descriptions are known, so each screen
      * row must be one of its labels exactly or that label followed by its own description.
      */
-    private fun sameOptions(x: QPart, y: QPart): Boolean {
+    private fun sameOptions(x: QPart, y: QPart, allowAliases: Boolean = true): Boolean {
         val known = when {
             x.descriptions.isNotEmpty() -> x
             y.descriptions.isNotEmpty() -> y
@@ -386,7 +388,7 @@ object QuestionLog {
         val indices = known.options.indices.filter { !isAgentRow(known.options[it]) }
         val labels = indices.associateBy { space(known.options[it]) }
         if (labels.size != indices.size) return false
-        val aliases = indices.mapNotNull { i ->
+        val aliases = if (!allowAliases) emptyMap() else indices.mapNotNull { i ->
             val description = known.descriptions.getOrNull(i)?.let(::space)?.takeIf { it.isNotEmpty() }
                 ?: return@mapNotNull null
             val alias = "${space(known.options[i])} $description"
@@ -503,8 +505,14 @@ object QuestionLog {
         val paired = HashMap<String, QuestionItem>()
         val exact = calls.associate { (key, asked) -> key to questions.filter { exactQuestion(asked, it) } }
         val exactCounts = exact.values.flatten().groupingBy { it }.eachCount()
-        for ((key, hits) in exact) {
+        for ((key, asked) in calls) {
+            val hits = exact.getValue(key)
             val m = hits.singleOrNull()?.takeIf { exactCounts[it] == 1 } ?: continue
+            // Description aliases are weaker evidence than literal labels. A different call with a
+            // compatible partial match can own this record, even if only this call matches the full text.
+            if (!exactQuestion(asked, m, allowAliases = false) && calls.any { (otherKey, other) ->
+                otherKey != key && partialQuestion(other, m)
+            }) continue
             left.remove(m)
             paired[key] = m
         }
