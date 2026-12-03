@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 import time
 import urllib.parse
@@ -1251,7 +1252,8 @@ def muse_live(path):
 # ---- Antigravity CLI (agy) ------------------------------------------------------------------------
 # 2.2.13 (Bill approved reading agy's chat history for its chat view; card hd2213-agy-question). ONLY these
 # files are read: ~/.gemini/antigravity-cli/conversation_summaries.db (which conversation belongs to the folder),
-# conversations/<id>.db (its steps) and history.jsonl. Never the sign-in token, settings or ~/.gemini/config.
+# conversations/<id>.db (its steps). Never history.jsonl, the sign-in token, settings or ~/.gemini/config.
+# Every open goes through [AgyDb] (codex review 08b1cae6): no path pins, no links, no file outside the store.
 AGY_DIR = (".gemini", "antigravity-cli")
 AGY_USER, AGY_MODEL, AGY_RESULT = 14, 15, 132
 
@@ -1310,20 +1312,121 @@ def pb_text(b, path):
     return None
 
 
-def agy_conversation(cwd):
-    """The agy conversation for [cwd]: herdr's session id ([LIVE]) when it names a conversation, else the newest
-    conversation whose workspace is [cwd] in conversation_summaries.db; the pinned one in the history view."""
-    d = os.path.join(HOME, *AGY_DIR, "conversations")
-    if PIN.get("pin") and os.path.isfile(PIN["pin"]):
-        return PIN["pin"]
-    sid = LIVE.get("sid")
-    if sid and SAFE_ID.fullmatch(sid) and os.path.isfile(os.path.join(d, sid + ".db")):
-        return os.path.join(d, sid + ".db")
+def agy_root():
+    """The real ~/.gemini/antigravity-cli, or None when it is missing or reached through a link."""
+    root = os.path.join(HOME, *AGY_DIR)
     try:
-        c = ro(os.path.join(HOME, *AGY_DIR, "conversation_summaries.db"))
-        rows = c.execute("select conversation_id, workspace_uris from conversation_summaries "
-                         "order by last_modified_time desc limit 200").fetchall()
-        c.close()
+        real = os.path.realpath(root)
+    except OSError:
+        return None
+    # Every ancestor of the store is a real directory: no link anywhere on the way to it.
+    if real != os.path.abspath(root) or not os.path.isdir(real):
+        return None
+    return real
+
+
+def agy_path(name):
+    """The approved file [name] ("conversation_summaries.db" or "conversations/<id>.db"), checked before any open:
+    resolved without links, a regular file inside the real store. None otherwise (codex review 08b1cae6)."""
+    root = agy_root()
+    if not root:
+        return None
+    parts = name.split("/")
+    if parts == ["conversation_summaries.db"]:
+        pass
+    elif len(parts) == 2 and parts[0] == "conversations" and parts[1].endswith(".db") and SAFE_ID.fullmatch(parts[1][:-3]):
+        if os.path.islink(os.path.join(root, "conversations")):
+            return None
+    else:
+        return None
+    p = os.path.join(root, *parts)
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or os.path.realpath(p) != p:
+        return None
+    return p
+
+
+def agy_copy(src, dst):
+    """Copy the regular file [src] to [dst] through a no-follow descriptor whose identity matches the checked file.
+    False when it is gone, a link, or was replaced between the check and the open."""
+    try:
+        before = os.lstat(src)
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (before.st_dev, before.st_ino):
+            return False
+        with os.fdopen(os.dup(fd), "rb") as fin, open(dst, "wb") as fout:
+            while True:
+                chunk = fin.read(1 << 20)
+                if not chunk:
+                    break
+                fout.write(chunk)
+        return True
+    finally:
+        os.close(fd)
+
+
+class AgyDb:
+    """A read of one approved agy database: the file and its write-ahead log (when agy left one beside it, a regular
+    file in the same folder) are copied through checked descriptors into a private folder, and SQLite opens only that
+    copy, read-only. So SQLite never opens, creates or locks anything in agy's store (its -wal, -shm or -journal)."""
+
+    def __init__(self, name):
+        self.path = agy_path(name)
+        self.tmp = None
+        self.conn = None
+
+    def __enter__(self):
+        if not self.path:
+            return None
+        import tempfile
+        self.tmp = tempfile.mkdtemp(prefix="hd-agy-")
+        copy = os.path.join(self.tmp, "c.db")
+        if not agy_copy(self.path, copy):
+            return None
+        wal = self.path + "-wal"
+        try:
+            wst = os.lstat(wal)
+            if stat.S_ISREG(wst.st_mode) and wst.st_size > 0 and os.path.dirname(os.path.realpath(wal)) == os.path.dirname(self.path):
+                agy_copy(wal, copy + "-wal")
+        except OSError:
+            pass
+        # The copy (with its log) is applied once, read-write in the private folder, then read.
+        self.conn = sqlite3.connect(copy, timeout=3)
+        return self.conn
+
+    def __exit__(self, *exc):
+        if self.conn is not None:
+            self.conn.close()
+        if self.tmp:
+            import shutil
+            shutil.rmtree(self.tmp, ignore_errors=True)
+        return False
+
+
+def agy_conversation(cwd):
+    """The agy conversation id for [cwd]: the pinned id in the history view (an id only, never a path), herdr's
+    session id ([LIVE]) when it names a conversation, else the newest conversation whose workspace is [cwd] in
+    conversation_summaries.db."""
+    pin = PIN.get("pin_sid") or PIN.get("pin")
+    if pin:
+        # 2.2.13 (codex review 08b1cae6): a pin is a conversation id, checked like any other; a path is refused.
+        return pin if isinstance(pin, str) and SAFE_ID.fullmatch(pin) and agy_path("conversations/%s.db" % pin) else None
+    sid = LIVE.get("sid")
+    if sid and SAFE_ID.fullmatch(sid) and agy_path("conversations/%s.db" % sid):
+        return sid
+    try:
+        with AgyDb("conversation_summaries.db") as c:
+            if c is None:
+                return None
+            rows = c.execute("select conversation_id, workspace_uris from conversation_summaries "
+                             "order by last_modified_time desc limit 200").fetchall()
     except Exception:
         return None
     want = "file://" + urllib.parse.quote(cwd)
@@ -1332,10 +1435,8 @@ def agy_conversation(cwd):
             folders = json.loads(uris or "[]")
         except Exception:
             continue
-        if (want in folders or ("file://" + cwd) in folders) and SAFE_ID.fullmatch(cid or ""):
-            f = os.path.join(d, cid + ".db")
-            if os.path.isfile(f):
-                return f
+        if (want in folders or ("file://" + cwd) in folders) and SAFE_ID.fullmatch(cid or "") and agy_path("conversations/%s.db" % cid):
+            return cid
     return None
 
 
@@ -1344,20 +1445,22 @@ def agy(cwd, cur):
     protobuf. Your message: step 14, text at 19.2. The model's turn: step 15, its text at 20.1, its thinking at 20.3
     and each tool call at 20.7 (1 id, 2 name, 3 arguments JSON). A tool's result: step 132, the call at 5.4.1 and its
     output at 140.2.1. Each step's time is metadata 1 (seconds, nanoseconds). ask_question's arguments carry
-    {"questions":[{"question", "options":[...], "is_multi_select"}]} and its output the answers ("A1: ...")."""
-    db = agy_conversation(cwd)
-    if not db:
+    {"questions":[{"question", "options":[...], "is_multi_select"}]} and its output the answers ("A1: ...").
+    Only [AgyDb] opens agy's files; the cursor holds the conversation id ("agy"), not a path."""
+    cid = agy_conversation(cwd)
+    if not cid:
         return None
-    reset = cur.get("db") != db
+    reset = cur.get("agy") != cid
     start = 0 if reset else int(cur.get("idx", 0))
-    c = ro(db)
     more = False
-    if reset:
-        top = c.execute("select max(idx) from steps").fetchone()[0] or 0
-        start = max(0, top - FIRST_ROWS)
-        more = start > 0
-    rows = c.execute("select idx, step_type, metadata, step_payload from steps where idx >= ? order by idx", (start,)).fetchall()
-    c.close()
+    with AgyDb("conversations/%s.db" % cid) as c:
+        if c is None:
+            return None
+        if reset:
+            top = c.execute("select max(idx) from steps").fetchone()[0] or 0
+            start = max(0, top - FIRST_ROWS)
+            more = start > 0
+        rows = c.execute("select idx, step_type, metadata, step_payload from steps where idx >= ? order by idx", (start,)).fetchall()
     items, last = [], start
     for idx, typ, meta, pl in rows:
         last = max(last, idx)
@@ -1396,7 +1499,7 @@ def agy(cwd, cur):
         if secs and isinstance(secs[0], int):
             for it in items[n:]:
                 it.setdefault("ts", secs[0] * 1000)
-    return {"cur": {"db": db, "idx": last}, "reset": reset, "more": more, "items": items, "title": None}
+    return {"cur": {"agy": cid, "idx": last}, "reset": reset, "more": more, "items": items, "title": None}
 
 
 def agy_question_args(args):
@@ -1622,8 +1725,7 @@ def live_session(agent, cwd, pane, hsid):
         return {"sid": hsid, "db": db, "how": "herdr"} if row else None
     elif agent == "agy":
         # 2.2.13: herdr's agy session id is the conversation's id (conversations/<id>.db); agy() reads it.
-        ref = os.path.join(HOME, *AGY_DIR, "conversations", hsid + ".db")
-        return {"sid": hsid, "how": "herdr"} if os.path.isfile(ref) else None
+        return {"sid": hsid, "how": "herdr"} if agy_path("conversations/%s.db" % hsid) else None
     if ref and os.path.isfile(ref):
         return {"ref": ref, "sid": hsid, "how": "herdr"}
     return None
