@@ -35,6 +35,7 @@ private val RUNNING_ROW = Regex("""Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)
 
 /** The timer Claude Code 2.1.332 appends to a running command row: "(13s · 8 lines)" (2.2.13). */
 private val RUN_TIMER_TAIL = Regex("""\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$""")
+private val TASK_DOLLAR_ROW = Regex("""^⎿\s+\$ .+$""")
 /** The timer on the row above (its leading bullet blinks, so it is dropped too) ("● Printing 50 ticks, two seconds apart · 12s"). */
 private val TITLE_TIMER_TAIL = Regex("""\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$""")
 
@@ -66,6 +67,17 @@ internal fun claudeRunningTasks(screen: String): List<String> {
         val aboveAt = (i - 1 downTo maxOf(0, i - 2)).firstOrNull { rows[it].isNotBlank() } ?: continue
         val above = rows[aboveAt]
         if (!RUNNING_ROW.containsMatchIn(above)) continue
+        // Keep visual row boundaries in the identity; joining with spaces loses information.
+        var first = aboveAt
+        while (!TASK_DOLLAR_ROW.matches(rows[first].trim()) && first > 0 && aboveAt - first < 8 &&
+            rows[first].startsWith("     ") && rows[first - 1].isNotBlank()) first--
+        if (first < aboveAt && TASK_DOLLAR_ROW.matches(rows[first].trim())) {
+            found += rows.subList(first, aboveAt).joinToString("\n") { it.trimEnd() } +
+                "\n" + above.trimEnd().replace(RUN_TIMER_TAIL, "")
+            continue
+        }
+        if (above.startsWith("     ") && RUN_TIMER_TAIL.containsMatchIn(above) && !above.contains("Running…") &&
+            !TASK_DOLLAR_ROW.matches(above.trim())) return emptyList()
         val title = (aboveAt - 1 downTo 0).map { rows[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
         found += above.trim().replace(RUN_TIMER_TAIL, "") + "|" + title.trim().trimStart('●', '⏺', ' ').replace(TITLE_TIMER_TAIL, "")
     }

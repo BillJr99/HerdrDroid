@@ -10532,6 +10532,15 @@ class AppViewModel internal constructor(
         return com.billmongan.herdrdroid.herdr.shellPlaces(p?.agent, workScreens[paneId], procs, movedToBackground[paneId]?.first.orEmpty())
     }
 
+    /**
+     * 2.2.13 (Bill, 2026-12-01): the foreground commands Claude's latest screen shows that no listed shell runs (the
+     * process read lags the screen, or its command was cut or masked differently), so the page lists them from the screen.
+     */
+    internal fun screenOnlyForeground(paneId: String): List<com.billmongan.herdrdroid.herdr.ScreenCommand> {
+        val p = pane(paneId)
+        return com.billmongan.herdrdroid.herdr.screenOnlyForegroundCommands(p?.agent, workScreens[paneId], work[paneId]?.activeProcs(p?.agent).orEmpty())
+    }
+
     /** The page's Background buttons in flight, by pane. */
     var backgroundingPanes by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -10551,6 +10560,38 @@ class AppViewModel internal constructor(
             return
         }
         backgroundForeground(paneId) { terminalFrameMatches(paneId, frame, frame.source.client) }
+    }
+
+    /**
+     * Review round 2 (codex): Background from a row that names one command (a "Shown on screen" row or a Foreground
+     * shell's dialog). [task] is that command's task identity on the screen the row was drawn from
+     * ([com.billmongan.herdrdroid.herdr.claudeTaskForCommand]), [occupant] the pane as it was then. The key goes only
+     * while a fresh read shows that same task and occupant; a finished A replaced by B gets no key.
+     */
+    fun backgroundCommand(paneId: String, occupant: Pane, task: String) {
+        val p = pane(paneId)?.takeIf { it.sameCardOccupant(occupant) && it.agent.equals("claude", true) }
+            ?: return flash("Not sent: the pane changed since that row was shown.")
+        if (hasPendingQuestion(p)) return flash("Not sent: ${p.agentName} has a question open. Answer it first.")
+        claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_B, { true }, expectTask = task)
+    }
+
+    /** The task identity and occupant a row for [command] is bound to, from the latest screen; null when not exactly one. */
+    internal fun commandTarget(paneId: String, command: String): Pair<Pane, String>? {
+        val p = pane(paneId) ?: return null
+        val screen = workScreens[paneId] ?: return null
+        return com.billmongan.herdrdroid.herdr.claudeTaskForCommand(screen, command)?.let { p to it }
+    }
+
+    /** The latest screen read for the Running under page, or null. */
+    internal fun workScreen(paneId: String): String? = workScreens[paneId]
+
+    /** The command Claude's wrapper shell runs for [pid] (the process itself, or the wrapper above it), or null. */
+    internal fun shellCommandOf(paneId: String, pid: Int): String? {
+        val procs = work[paneId]?.procs.orEmpty().associateBy { it.pid }
+        var at = procs[pid]
+        var guard = 0
+        while (at != null && at.shell == null && guard++ < 16) at = procs[at.ppid]
+        return at?.shell
     }
 
     /** Whether Background and Ctrl+Enter are offered for Claude's pane now, from the latest page read (2.2.13). */
@@ -10575,13 +10616,53 @@ class AppViewModel internal constructor(
     }
 
     /**
+     * 2.2.13 (Bill, 2026-12-01: "force send"): a Send now (interrupt) confirmation, bound to what raised it (review
+     * round 2): the server, the connection, the pane's occupant and the exact queued messages ([queue], as
+     * [com.billmongan.herdrdroid.herdr.claudeQueuedIdentity] names them). Confirm sends only while all of those are the
+     * same on a fresh read; a finished turn with a new queue, a restarted Claude or another server refuses.
+     */
+    internal data class ClaudeSendNowAsk(val paneId: String, val serverId: String?, val connection: Any?, val occupant: Pane, val queue: String)
+
+    /** The open Send now (interrupt) confirmation, or null. */
+    internal var claudeSendNowAsk by mutableStateOf<ClaudeSendNowAsk?>(null)
+        private set
+
+    /** True when the open confirmation belongs to [paneId] on this server. */
+    fun claudeSendNowAskedFor(paneId: String): Boolean = claudeSendNowAsk?.let { it.paneId == paneId && it.serverId == current?.id } == true
+
+    /** Send now (interrupt), from its confirmation: Claude's own Ctrl+Enter, behind the same checks, one key. */
+    fun confirmClaudeSendNow(paneId: String) {
+        val ask = claudeSendNowAsk?.takeIf { it.paneId == paneId } ?: return
+        claudeSendNowAsk = null
+        if (ask.serverId != current?.id || ask.connection == null || herdr?.connectionIdentity !== ask.connection)
+            return flash("Not sent: the connection changed since you were asked. Nothing was sent.")
+        val p = pane(paneId)?.takeIf { it.sameCardOccupant(ask.occupant) }
+            ?: return flash("Not sent: Claude in that pane changed since you were asked. Nothing was sent.")
+        if (!p.agent.equals("claude", true)) return
+        claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER, { true }, queuedOnly = true, ask = ask)
+    }
+
+    fun cancelClaudeSendNow() { claudeSendNowAsk = null }
+
+    /** Asks to confirm Send now (interrupt) for [paneId] (the Running under page's button), bound to the screen shown. */
+    fun askClaudeSendNow(paneId: String) {
+        val p = pane(paneId)
+        val screen = workScreens[paneId]
+        val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
+        if (p == null || screen == null || queue == null || claudeKeyOffer(paneId) !is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly)
+            return flash("Not sent: Claude no longer shows queued messages behind a running turn.")
+        claudeSendNowAsk = ClaudeSendNowAsk(paneId, current?.id, herdr?.connectionIdentity, p, queue)
+    }
+
+    /**
      * 2.2.13, best effort and honest: one [key] to Claude, once per tap, never retried. A fresh read just before
      * must offer it ([claudeKeyOffer]: one running task, empty input box, no dialog), the computer repeats
      * those checks and the occupant check right before the key, and the result is never called a move: "Sent
      * Ctrl+B; check the pane", then what later reads show, neutrally. The residual race (Claude's screen
      * changing between the computer's check and the key) is not closed: herdr 0.9.5 has no compare-and-send.
      */
-    private fun claudeTaskKey(paneId: String, key: com.billmongan.herdrdroid.herdr.ClaudeTaskKey, permitted: () -> Boolean) {
+    private fun claudeTaskKey(paneId: String, key: com.billmongan.herdrdroid.herdr.ClaudeTaskKey, permitted: () -> Boolean,
+                              queuedOnly: Boolean = false, ask: ClaudeSendNowAsk? = null, expectTask: String? = null) {
         val p = pane(paneId) ?: return
         val client = herdr ?: return
         if (paneId in backgroundingPanes) return
@@ -10590,6 +10671,9 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             try {
                 val connection = client.connectionIdentity ?: return@launch flash("Not sent: not connected.")
+                // Review round 2: a confirmed Send now goes only on the connection and server that raised it.
+                if (ask != null && (ask.connection !== connection || ask.serverId != server))
+                    return@launch flash("Not sent: the connection changed since you were asked. Nothing was sent.")
                 fun same() = permitted() && !locked && foreground && herdr === client && client.connectionIdentity === connection &&
                     current?.id == server && link == Link.CONNECTED
                 if (!same()) return@launch flash("Not sent: the view changed. Try again.")
@@ -10600,18 +10684,43 @@ class AppViewModel internal constructor(
                 val before = read() ?: return@launch flash("Not sent: ${p.agentName}'s screen couldn't be read.")
                 workScreens = workScreens + (paneId to before)
                 val live = pane(paneId)?.takeIf { it.sameCardOccupant(p) } ?: return@launch flash("Not sent: the pane changed.")
-                val offer = when (val o = claudeOfferOn(live, before)) {
+                val step: com.billmongan.herdrdroid.herdr.BackgroundStep
+                val region: String
+                when (val o = claudeOfferOn(live, before)) {
                     is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused -> return@launch flash("Not sent: ${o.why}.")
-                    is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> o
+                    is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> {
+                        if (queuedOnly) return@launch flash("Not sent: Claude now shows a task it can move. Use Background instead.")
+                        // Review round 2 (foreground shell): a row's Background moves only the task that row named.
+                        if (expectTask != null && o.task != expectTask)
+                            return@launch flash("Not sent: Claude now runs a different command than the one you picked. Nothing was sent.")
+                        step = com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE
+                        region = o.composerRegion
+                    }
+                    is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly -> {
+                        // 2.2.13 (Bill, 2026-12-01): nothing to background, but messages are queued: offer the forced send.
+                        val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(before)
+                            ?: return@launch flash("Not sent: Claude's queued messages couldn't be read whole.")
+                        if (!queuedOnly) {
+                            claudeSendNowAsk = ClaudeSendNowAsk(paneId, server, connection, live, queue)
+                            return@launch flash("Nothing to move to the background; ${p.agentName} holds ${o.queued.size} queued. Confirm Send now (interrupt) to send them.")
+                        }
+                        // Review round 2: the queue on this fresh read must be the one the confirmation named.
+                        if (ask != null && (ask.queue != queue || !live.sameCardOccupant(ask.occupant)))
+                            return@launch flash("Not sent: Claude's queued messages changed since you were asked. Nothing was sent.")
+                        step = com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE_QUEUED
+                        region = o.composerRegion
+                    }
                 }
+                val queuedBefore = com.billmongan.herdrdroid.herdr.claudeQueuedMessages(before).size
+                val shellsBefore = com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(before)
                 val lane = (server ?: return@launch) to paneId
                 val release = paneDispatch.tryAcquire(lane) ?: return@launch flash("Not sent: another action is running on this pane.")
                 try {
                     val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same))
                         ?: return@launch flash("Not sent: the pane is busy. Try again.")
                     val went = try {
-                        client.sendBackgroundKey(paneId, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE, before, bound.second, connection, permit,
-                            key = key.key, composerRegion = offer.composerRegion)
+                        client.sendBackgroundKey(paneId, step, before, bound.second, connection, permit,
+                            key = key.key, composerRegion = region)
                     } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
                         return@launch flash("Not sent: the pane occupant changed. No key went to its new occupant.")
                     } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
@@ -10622,18 +10731,21 @@ class AppViewModel internal constructor(
                         writeGate.finish(lane, permit)
                     }
                     com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: ${key.label} for Claude ${if (went) "went" else "refused by the check"}")
-                    if (!went) return@launch flash("Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).")
+                    if (!went) return@launch flash(if (queuedOnly) "Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog)."
+                        else "Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).")
                 } finally {
                     release()
                 }
                 flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(key))
                 // Read-only follow-up: never a second key, never a claim that the task moved.
-                var text = com.billmongan.herdrdroid.herdr.claudeKeyAfterText(offer.shellsBefore, null)
+                fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueuedMessages(it).size })
+                    else com.billmongan.herdrdroid.herdr.claudeKeyAfterText(shellsBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(it) })
+                var text = after(null)
                 for (i in 0 until BACKGROUND_CHECKS) {
                     delay(backgroundCheckMs)
-                    val after = read() ?: continue
-                    workScreens = workScreens + (paneId to after)
-                    text = com.billmongan.herdrdroid.herdr.claudeKeyAfterText(offer.shellsBefore, com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(after))
+                    val now = read() ?: continue
+                    workScreens = workScreens + (paneId to now)
+                    text = after(now)
                     if (!text.startsWith("No change")) break
                 }
                 flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(key) + ". " + text)
