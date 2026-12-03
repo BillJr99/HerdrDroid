@@ -100,8 +100,23 @@ class ClaudeSendNow2213Test {
 
     @Test fun aWrappedMessageIsIdentifiedWhole() {
         val w = wrapped("queued: first row")
-        assertEquals(listOf("❯ queued: first row\nand a middle row of the message\n$queuedLine"), claudeQueuedMessages(w))
+        assertEquals(listOf("❯ queued: first row\n  and a middle row of the message\n  $queuedLine"), claudeQueuedMessages(w))
         assertNotEquals(claudeQueuedIdentity(w), claudeQueuedIdentity(wrapped("queued: a DIFFERENT first row")))
+    }
+
+    @Test fun continuationIndentationChangesTheQueueIdentity() {
+        val saw = wrapped("queued: first row")
+        val changed = saw.replace("  and a middle row", "    and a middle row")
+        assertNotEquals(claudeQueuedIdentity(saw), claudeQueuedIdentity(changed))
+        assertEquals(claudeQueuedIdentity(saw), claudeQueuedIdentity(saw.replace("message\n", "message   \n")))
+    }
+
+    @Test fun theHostGuardAlsoRefusesChangedIndentation() {
+        val saw = wrapped("queued: first row")
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(saw) != null)
+        assertEquals(0, runGuard(saw, sawScreen = saw))
+        assertEquals(BACKGROUND_REFUSED_EXIT,
+            runGuard(saw.replace("  and a middle row", "    and a middle row"), sawScreen = saw))
     }
 
     @Test fun aMarkerWithoutItsPromptRowIsRefused() {

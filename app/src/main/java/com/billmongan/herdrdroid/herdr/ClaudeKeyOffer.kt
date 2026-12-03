@@ -73,7 +73,7 @@ private fun claudeQueuedOrNull(screen: String): List<String>? {
         var j = i - 1
         while (j >= 0 && j > i - 13 && rows[j].startsWith("  ") && rows[j].isNotBlank() && !rows[j].trimStart().startsWith("❯")) j--
         if (j < 0 || j <= i - 13 || !rows[j].startsWith("❯ ")) return null
-        out += (j until i).joinToString("\n") { rows[it].trim() }
+        out += (j until i).joinToString("\n") { rows[it] }
     }
     return out
 }
