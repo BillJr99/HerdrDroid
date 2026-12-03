@@ -5,11 +5,16 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_kiro_reader import load
+
+# One audit hook for the whole run (hooks can't be removed); each test adds and removes its own listener.
+HOOKS = []
+sys.addaudithook(lambda event, args: [h(event, args) for h in list(HOOKS)])
 
 
 def varint(n):
@@ -60,9 +65,11 @@ class AgyReader(unittest.TestCase):
 
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
+        self.home = os.path.realpath(home)
         self.enterContext(patch.dict(os.environ))
-        self.reader = load(home)
-        root = Path(home, ".gemini", "antigravity-cli")
+        self.reader = load(self.home)
+        root = Path(self.home, ".gemini", "antigravity-cli")
+        self.root = root
         (root / "conversations").mkdir(parents=True)
         with closing(sqlite3.connect(root / "conversation_summaries.db")) as c:
             c.execute("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, last_modified_time TEXT)")
@@ -115,24 +122,130 @@ class AgyReader(unittest.TestCase):
     def test_herdr_session_id_names_the_conversation_and_a_foreign_folder_has_none(self):
         self.reader.LIVE.clear()
         self.reader.LIVE.update({"sid": CID, "how": "herdr"})
-        self.assertEqual(str(self.db), self.reader.agy_conversation("/not/this/folder"))
+        self.assertEqual(CID, self.reader.agy_conversation("/not/this/folder"))
         self.reader.LIVE.clear()
         self.assertIsNone(self.reader.agy_conversation("/not/this/folder"))
 
-    def test_only_the_approved_files_are_opened(self):
-        opened = []
-        real = self.reader.ro
+    def opens(self, run):
+        """Every file the read opens, as Python's audit events report it (open, sqlite3.connect), relative to home.
+        The private copies (outside home) are left out; their source opens are what must stay inside the store."""
+        seen = []
 
-        def spy(path):
-            opened.append(os.path.relpath(path, self.reader.HOME))
-            return real(path)
+        def hook(event, args):
+            if event in ("open", "sqlite3.connect", "os.open") and args and isinstance(args[0], (str, bytes, os.PathLike)):
+                p = os.fsdecode(args[0])
+                if p.startswith(self.home + os.sep):
+                    seen.append(os.path.relpath(p, self.home))
+        HOOKS.append(hook)
+        try:
+            result = run()
+        finally:
+            HOOKS.remove(hook)
+        return result, seen
 
-        with patch.object(self.reader, "ro", side_effect=spy):
-            self.read()
-        allowed = {os.path.join(".gemini", "antigravity-cli", "conversation_summaries.db"),
-                   os.path.join(".gemini", "antigravity-cli", "conversations", CID + ".db")}
-        self.assertTrue(opened)
-        self.assertTrue(set(opened) <= allowed, opened)
+    def test_exactly_the_approved_files_are_opened(self):
+        _, seen = self.opens(self.read)
+        self.assertEqual({os.path.join(".gemini", "antigravity-cli", "conversation_summaries.db"),
+                          os.path.join(".gemini", "antigravity-cli", "conversations", CID + ".db")}, set(seen))
+
+    def test_a_path_pin_is_refused_without_opening_it(self):
+        secret = Path(self.home, "elsewhere.db")
+        with closing(sqlite3.connect(secret)) as c:
+            c.execute("CREATE TABLE steps (idx INTEGER, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB)")
+            c.commit()
+        for pin in (str(secret), "../../elsewhere", "conversations/" + CID):
+            self.reader.PIN.clear()
+            self.reader.LIVE.clear()
+            self.reader.PIN["pin"] = pin
+            result, seen = self.opens(lambda: self.reader.agy(self.cwd, {}))
+            self.assertIsNone(result, pin)
+            self.assertEqual([], seen, pin)
+        # A pin that is a conversation id reads that conversation.
+        self.reader.PIN.clear()
+        self.reader.PIN["pin_sid"] = CID
+        self.assertEqual(7, len(self.reader.agy(self.cwd, {})["items"]))
+
+    def test_a_linked_conversation_or_store_is_refused_without_opening_its_target(self):
+        target = Path(self.home, "outside.db")
+        os.replace(self.db, target)
+        os.symlink(target, self.db)
+        self.reader.LIVE.clear()
+        self.reader.LIVE.update({"sid": CID, "how": "herdr"})
+        result, seen = self.opens(lambda: self.reader.agy(self.cwd, {}))
+        self.assertIsNone(result)
+        self.assertNotIn("outside.db", seen)
+        self.assertNotIn(os.path.join(".gemini", "antigravity-cli", "conversations", CID + ".db"), seen)
+        os.unlink(self.db)
+        os.replace(target, self.db)
+        # The conversations folder itself a link to a folder outside the store.
+        moved = Path(self.home, "convs")
+        os.replace(self.root / "conversations", moved)
+        os.symlink(moved, self.root / "conversations")
+        result, seen = self.opens(lambda: self.reader.agy(self.cwd, {}))
+        self.assertIsNone(result)
+        self.assertFalse(any(p.startswith("convs") for p in seen), seen)
+        # The whole store a link (an ancestor): nothing is opened.
+        os.unlink(self.root / "conversations")
+        os.replace(moved, self.root / "conversations")
+        real = Path(self.home, "real-store")
+        os.replace(self.root, real)
+        os.symlink(real, self.root)
+        result, seen = self.opens(lambda: self.reader.agy(self.cwd, {}))
+        self.assertIsNone(result)
+        self.assertEqual([], seen)
+
+    def test_a_file_replaced_between_check_and_open_is_not_read(self):
+        """The file passes every check, then is replaced (another inode) just before the copy opens it: not read."""
+        swapped = Path(self.home, "swapped.db")
+        with closing(sqlite3.connect(swapped)) as c:
+            c.execute("CREATE TABLE steps (idx INTEGER, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB)")
+            c.execute("INSERT INTO steps VALUES (0, 14, 3, ?, ?)", (meta(1), msg((1, 14), (19, msg((2, "NOT THIS"))))))
+            c.commit()
+        real_copy_lstat = self.reader.os.lstat
+        done = []
+
+        def lstat_then_swap(p, *a, **k):
+            st = real_copy_lstat(p, *a, **k)
+            if os.fspath(p) == str(self.db) and not done:
+                done.append(1)
+                os.replace(swapped, self.db)
+            return st
+        self.reader.LIVE.clear()
+        self.reader.LIVE.update({"sid": CID, "how": "herdr"})
+        db = self.reader.AgyDb("conversations/%s.db" % CID)
+        self.assertEqual(str(self.db), db.path)
+        # Only the copy's own look before its open sees the old file; the swap lands right after it.
+        with patch.object(self.reader.os, "lstat", side_effect=lstat_then_swap):
+            with db as c:
+                self.assertIsNone(c)
+        self.assertTrue(done)
+        # The replacement is now in place; an ordinary read takes it as the file it is, with its own text.
+        self.assertEqual(["NOT THIS"], [i["text"] for i in self.read()["items"] if i["t"] == "user"])
+
+    def test_a_write_ahead_log_beside_the_database_is_read_and_left_untouched(self):
+        wal_db = self.root / "conversations" / (CID + ".db")
+        os.unlink(wal_db)
+        w = sqlite3.connect(wal_db)
+        w.execute("PRAGMA journal_mode=WAL")
+        w.execute("PRAGMA wal_autocheckpoint=0")
+        w.execute("CREATE TABLE steps (idx INTEGER, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB)")
+        w.executemany("INSERT INTO steps VALUES (?, ?, 3, ?, ?)", STEPS)
+        w.commit()
+        # The steps live only in the log while agy (this connection) keeps it open.
+        self.assertGreater(os.path.getsize(str(wal_db) + "-wal"), 0)
+        before = {n: (os.stat(self.root / "conversations" / n).st_size, os.stat(self.root / "conversations" / n).st_mtime_ns)
+                  for n in os.listdir(self.root / "conversations")}
+        try:
+            result, seen = self.opens(self.read)
+            self.assertEqual(7, len(result["items"]))
+            self.assertEqual({os.path.join(".gemini", "antigravity-cli", "conversation_summaries.db"),
+                              os.path.join(".gemini", "antigravity-cli", "conversations", CID + ".db"),
+                              os.path.join(".gemini", "antigravity-cli", "conversations", CID + ".db-wal")}, set(seen))
+            after = {n: (os.stat(self.root / "conversations" / n).st_size, os.stat(self.root / "conversations" / n).st_mtime_ns)
+                     for n in os.listdir(self.root / "conversations")}
+            self.assertEqual(before, after)
+        finally:
+            w.close()
 
     def test_a_damaged_step_is_skipped_not_fatal(self):
         with closing(sqlite3.connect(self.db)) as c:
