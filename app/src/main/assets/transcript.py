@@ -1312,49 +1312,50 @@ def pb_text(b, path):
     return None
 
 
-def agy_root():
-    """The real ~/.gemini/antigravity-cli, or None when it is missing or reached through a link."""
-    root = os.path.join(HOME, *AGY_DIR)
-    try:
-        real = os.path.realpath(root)
-    except OSError:
-        return None
-    # Every ancestor of the store is a real directory: no link anywhere on the way to it.
-    if real != os.path.abspath(root) or not os.path.isdir(real):
-        return None
-    return real
-
-
-def agy_path(name):
-    """The approved file [name] ("conversation_summaries.db" or "conversations/<id>.db"), checked before any open:
-    resolved without links, a regular file inside the real store. None otherwise (codex review 08b1cae6)."""
-    root = agy_root()
-    if not root:
-        return None
+def agy_parent(name):
+    """Return an owned parent descriptor and basename for an approved database, or (None, None)."""
     parts = name.split("/")
-    if parts == ["conversation_summaries.db"]:
-        pass
-    elif len(parts) == 2 and parts[0] == "conversations" and parts[1].endswith(".db") and SAFE_ID.fullmatch(parts[1][:-3]):
-        if os.path.islink(os.path.join(root, "conversations")):
-            return None
-    else:
-        return None
-    p = os.path.join(root, *parts)
+    if parts != ["conversation_summaries.db"] and not (
+        len(parts) == 2 and parts[0] == "conversations" and parts[1].endswith(".db")
+        and SAFE_ID.fullmatch(parts[1][:-3])
+    ):
+        return None, None
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = None
     try:
-        st = os.lstat(p)
+        fd = os.open("/", flags)
+        root = os.path.abspath(os.path.join(HOME, *AGY_DIR))
+        for part in root.strip("/").split("/") + parts[:-1]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd, parts[-1]
     except OSError:
-        return None
-    if not stat.S_ISREG(st.st_mode) or os.path.realpath(p) != p:
-        return None
-    return p
+        if fd is not None:
+            os.close(fd)
+        return None, None
 
 
-def agy_copy(src, dst):
+def agy_exists(name):
+    parent, leaf = agy_parent(name)
+    if parent is None:
+        return False
+    try:
+        return stat.S_ISREG(os.stat(leaf, dir_fd=parent, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+    finally:
+        os.close(parent)
+
+
+def agy_copy(parent, src, dst, *, nonempty=False):
     """Copy the regular file [src] to [dst] through a no-follow descriptor whose identity matches the checked file.
     False when it is gone, a link, or was replaced between the check and the open."""
     try:
-        before = os.lstat(src)
-        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+        before = os.stat(src, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode) or (nonempty and not before.st_size):
+            return False
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     except OSError:
         return False
     try:
@@ -1373,41 +1374,43 @@ def agy_copy(src, dst):
 
 
 class AgyDb:
-    """A read of one approved agy database: the file and its write-ahead log (when agy left one beside it, a regular
-    file in the same folder) are copied through checked descriptors into a private folder, and SQLite opens only that
-    copy, read-only. So SQLite never opens, creates or locks anything in agy's store (its -wal, -shm or -journal)."""
+    """Snapshot an approved database and its WAL; SQLite opens only the private copy."""
 
     def __init__(self, name):
-        self.path = agy_path(name)
-        self.tmp = None
+        self.name = name
+        self.snapshot = None
         self.conn = None
 
     def __enter__(self):
-        if not self.path:
+        from tempfile import TemporaryDirectory
+        parent, leaf = agy_parent(self.name)
+        if parent is None:
             return None
-        import tempfile
-        self.tmp = tempfile.mkdtemp(prefix="hd-agy-")
-        copy = os.path.join(self.tmp, "c.db")
-        if not agy_copy(self.path, copy):
-            return None
-        wal = self.path + "-wal"
         try:
-            wst = os.lstat(wal)
-            if stat.S_ISREG(wst.st_mode) and wst.st_size > 0 and os.path.dirname(os.path.realpath(wal)) == os.path.dirname(self.path):
-                agy_copy(wal, copy + "-wal")
-        except OSError:
-            pass
-        # The copy (with its log) is applied once, read-write in the private folder, then read.
-        self.conn = sqlite3.connect(copy, timeout=3)
-        return self.conn
+            self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            copy = os.path.join(self.snapshot.name, "c.db")
+            if not agy_copy(parent, leaf, copy):
+                self.__exit__()
+                return None
+            # gemini-secret-narrow: read the approved database's WAL read-only, never create or write it.
+            agy_copy(parent, leaf + "-wal", copy + "-wal", nonempty=True)
+            self.conn = sqlite3.connect(copy, timeout=3)
+            return self.conn
+        except BaseException:
+            self.__exit__()
+            raise
+        finally:
+            os.close(parent)
 
     def __exit__(self, *exc):
-        if self.conn is not None:
-            self.conn.close()
-        if self.tmp:
-            import shutil
-            shutil.rmtree(self.tmp, ignore_errors=True)
-        return False
+        try:
+            if self.conn is not None:
+                self.conn.close()
+                self.conn = None
+        finally:
+            if self.snapshot is not None:
+                self.snapshot.cleanup()
+                self.snapshot = None
 
 
 def agy_conversation(cwd):
@@ -1417,9 +1420,9 @@ def agy_conversation(cwd):
     pin = PIN.get("pin_sid") or PIN.get("pin")
     if pin:
         # 2.2.13 (codex review 08b1cae6): a pin is a conversation id, checked like any other; a path is refused.
-        return pin if isinstance(pin, str) and SAFE_ID.fullmatch(pin) and agy_path("conversations/%s.db" % pin) else None
+        return pin if isinstance(pin, str) and SAFE_ID.fullmatch(pin) and agy_exists("conversations/%s.db" % pin) else None
     sid = LIVE.get("sid")
-    if sid and SAFE_ID.fullmatch(sid) and agy_path("conversations/%s.db" % sid):
+    if sid and SAFE_ID.fullmatch(sid) and agy_exists("conversations/%s.db" % sid):
         return sid
     try:
         with AgyDb("conversation_summaries.db") as c:
@@ -1435,7 +1438,7 @@ def agy_conversation(cwd):
             folders = json.loads(uris or "[]")
         except Exception:
             continue
-        if (want in folders or ("file://" + cwd) in folders) and SAFE_ID.fullmatch(cid or "") and agy_path("conversations/%s.db" % cid):
+        if (want in folders or ("file://" + cwd) in folders) and SAFE_ID.fullmatch(cid or "") and agy_exists("conversations/%s.db" % cid):
             return cid
     return None
 
@@ -1725,7 +1728,7 @@ def live_session(agent, cwd, pane, hsid):
         return {"sid": hsid, "db": db, "how": "herdr"} if row else None
     elif agent == "agy":
         # 2.2.13: herdr's agy session id is the conversation's id (conversations/<id>.db); agy() reads it.
-        return {"sid": hsid, "how": "herdr"} if agy_path("conversations/%s.db" % hsid) else None
+        return {"sid": hsid, "how": "herdr"} if agy_exists("conversations/%s.db" % hsid) else None
     if ref and os.path.isfile(ref):
         return {"ref": ref, "sid": hsid, "how": "herdr"}
     return None

@@ -127,9 +127,17 @@ class AgyReader(unittest.TestCase):
         self.assertIsNone(self.reader.agy_conversation("/not/this/folder"))
 
     def opens(self, run):
-        """Every file the read opens, as Python's audit events report it (open, sqlite3.connect), relative to home.
-        The private copies (outside home) are left out; their source opens are what must stay inside the store."""
+        """Record source file opens, resolving dir_fd separately because Python's audit event omits it."""
         seen = []
+        opened = os.open
+
+        def track(path, flags, *args, dir_fd=None):
+            if dir_fd is not None and not flags & os.O_DIRECTORY:
+                parent = os.readlink("/proc/self/fd/%d" % dir_fd)
+                self.assertEqual(os.O_RDONLY, flags & os.O_ACCMODE)
+                self.assertFalse(flags & os.O_CREAT)
+                seen.append(os.path.relpath(os.path.join(parent, path), self.home))
+            return opened(path, flags, *args, dir_fd=dir_fd)
 
         def hook(event, args):
             if event in ("open", "sqlite3.connect", "os.open") and args and isinstance(args[0], (str, bytes, os.PathLike)):
@@ -138,7 +146,8 @@ class AgyReader(unittest.TestCase):
                     seen.append(os.path.relpath(p, self.home))
         HOOKS.append(hook)
         try:
-            result = run()
+            with patch.object(os, "open", side_effect=track):
+                result = run()
         finally:
             HOOKS.remove(hook)
         return result, seen
@@ -201,26 +210,58 @@ class AgyReader(unittest.TestCase):
             c.execute("CREATE TABLE steps (idx INTEGER, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB)")
             c.execute("INSERT INTO steps VALUES (0, 14, 3, ?, ?)", (meta(1), msg((1, 14), (19, msg((2, "NOT THIS"))))))
             c.commit()
-        real_copy_lstat = self.reader.os.lstat
+        real_stat = os.stat
         done = []
 
-        def lstat_then_swap(p, *a, **k):
-            st = real_copy_lstat(p, *a, **k)
-            if os.fspath(p) == str(self.db) and not done:
+        def stat_then_swap(p, *a, **k):
+            st = real_stat(p, *a, **k)
+            if p == self.db.name and k.get("dir_fd") is not None and not done:
                 done.append(1)
                 os.replace(swapped, self.db)
             return st
         self.reader.LIVE.clear()
         self.reader.LIVE.update({"sid": CID, "how": "herdr"})
         db = self.reader.AgyDb("conversations/%s.db" % CID)
-        self.assertEqual(str(self.db), db.path)
-        # Only the copy's own look before its open sees the old file; the swap lands right after it.
-        with patch.object(self.reader.os, "lstat", side_effect=lstat_then_swap):
+        with patch.object(os, "stat", side_effect=stat_then_swap):
             with db as c:
                 self.assertIsNone(c)
         self.assertTrue(done)
         # The replacement is now in place; an ordinary read takes it as the file it is, with its own text.
         self.assertEqual(["NOT THIS"], [i["text"] for i in self.read()["items"] if i["t"] == "user"])
+
+    def test_replaced_store_ancestor_does_not_redirect_snapshot(self):
+        original = self.root.with_name("original-store")
+        outside = Path(self.home, "outside")
+        (outside / "conversations").mkdir(parents=True)
+        with closing(sqlite3.connect(outside / "conversations" / self.db.name)) as c:
+            c.execute("CREATE TABLE outside_marker (x)")
+        real_open = os.open
+        swapped = []
+
+        def swap_then_open(path, flags, *args, dir_fd=None):
+            if path == "conversations" and not swapped:
+                self.assertIsNotNone(dir_fd)
+                self.root.rename(original)
+                self.root.symlink_to(outside, target_is_directory=True)
+                swapped.append(True)
+            return real_open(path, flags, *args, dir_fd=dir_fd)
+
+        with patch.object(os, "open", side_effect=swap_then_open):
+            with self.reader.AgyDb("conversations/" + self.db.name) as c:
+                self.assertEqual(len(STEPS), c.execute("SELECT count(*) FROM steps").fetchone()[0])
+        self.assertTrue(swapped)
+
+    def test_failed_snapshot_does_not_leave_transcript_files(self):
+        scratch = Path(self.home, "snapshots")
+        scratch.mkdir()
+        for owner, name, error in ((self.reader, "agy_copy", OSError),
+                                   (sqlite3, "connect", sqlite3.OperationalError)):
+            with self.subTest(name=name), patch.object(tempfile, "tempdir", str(scratch)):
+                with patch.object(owner, name, side_effect=error("fixture failure")):
+                    with self.assertRaises(error):
+                        with self.reader.AgyDb("conversations/" + self.db.name):
+                            self.fail("snapshot should not open")
+                self.assertEqual([], list(scratch.iterdir()))
 
     def test_a_write_ahead_log_beside_the_database_is_read_and_left_untouched(self):
         wal_db = self.root / "conversations" / (CID + ".db")
