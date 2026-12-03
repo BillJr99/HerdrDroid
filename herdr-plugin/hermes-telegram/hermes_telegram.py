@@ -19,8 +19,13 @@ Approving and answering need the Hermes plugin ``herdr-bridge`` on that gateway 
 ``plugin.herdr-bridge.status`` RPC) and a real terminal on stdin and stdout. Without either the pane
 reads and replies only.
 
-Subcommands: ``tui`` (the pane), ``startup`` (herdr startup hook: reopen the pane unless the user
-closed it with /quit), ``open`` (herdr action).
+Subcommands: ``tui [--no-attach]`` (the pane), ``startup`` (herdr startup hook: reopen the pane
+unless the user closed it with /quit), ``open`` (herdr action).
+
+The pane remembers the chat it was attached to (its id only, in ``last-chat.json`` in the plugin's
+state directory) and reattaches to it on the next start, falls back to the list when it is gone, and
+forgets it on /back. ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH=1`` lists instead, and the
+reattach only resumes as a viewer: it never sends a message, approval or answer.
 """
 from __future__ import annotations
 
@@ -65,7 +70,8 @@ CONFIRM_ALWAYS = "always approve"
 HELP = """Commands
   /list                 messaging sessions, newest first
   /open N               attach to session N from the list (read, reply, answer)
-  /back                 leave the session (plain detach; the chat is not reset)
+  /back                 leave the session (plain detach; the chat is not reset, and the
+                        pane does not reopen it on the next start)
   /pending              pending approvals and questions in this session
   /approve [N] once     approve prompt N (default: the oldest) this one time
   /approve [N] session  approve for the rest of this session (typed confirmation)
@@ -275,6 +281,68 @@ class AnswerLog:
 
 
 # ---------------------------------------------------------------------------------------------
+# Last chat (state dir): which chat the pane was open on, so a restart reattaches to it
+# ---------------------------------------------------------------------------------------------
+class LastChat:
+    """The chat the pane was last attached to, remembered across restarts.
+
+    Only the session id is kept, never message text, a title, a token or a ticket; the name in the
+    reattach line comes from the live session list. The write is atomic (a temp file in the same
+    directory, then ``os.replace``), so a crash never leaves a half-written file to be read next
+    time, and a state directory that cannot be written only costs the convenience.
+    """
+
+    def __init__(self, state_dir):
+        self.path = os.path.join(state_dir, "last-chat.json") if state_dir else None
+
+    def load(self):
+        """The remembered session id, or None when there is none, it is unreadable or it is corrupt."""
+        if not self.path:
+            return None
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        sid = data.get("session_id") if isinstance(data, dict) else None
+        if isinstance(sid, str) and sid:
+            return sid
+        return None
+
+    def save(self, session_id):
+        if not self.path or not isinstance(session_id, str) or not session_id:
+            return False
+        directory = os.path.dirname(self.path)
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        try:
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"session_id": session_id}, sort_keys=True) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.path)
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return False
+        return True
+
+    def clear(self):
+        if not self.path:
+            return False
+        try:
+            os.unlink(self.path)
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return False
+        return True
+
+
+# ---------------------------------------------------------------------------------------------
 # The pane
 # ---------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
@@ -357,6 +425,7 @@ class App:
         self.isatty = isatty or (lambda: sys.stdin.isatty() and sys.stdout.isatty())
         self.state_dir = state_dir
         self.answers = AnswerLog(state_dir)
+        self.last_chat = LastChat(state_dir)
         self.conn = None
         self.bridge = None  # status dict from herdr-bridge, or None when it is absent
         self.listing: list = []
@@ -570,7 +639,9 @@ class App:
             self.start_background_reconnect()
 
     # ---- listing and attach -----------------------------------------------------------------
-    def list_sessions(self):
+    def list_sessions(self, verbose=True):
+        """Fetch the messaging sessions; ``verbose`` prints the numbered list (a startup lookup
+        needs the rows without printing them)."""
         conn = self.ensure()
         # The default (live) scope lists only sessions the gateway has mounted since it started; a
         # chat with no message since a gateway restart is only in the stored scope. Merge both.
@@ -588,15 +659,48 @@ class App:
         rows.sort(key=lambda r: float(r.get("last_active_at") or r.get("started_at") or 0), reverse=True)
         self.listing = rows
         if not rows:
-            self.out("No messaging sessions.")
+            if verbose:
+                self.out("No messaging sessions.")
             return rows
-        for i, r in enumerate(rows, 1):
-            name = clean(r.get("title") or r.get("preview") or "Untitled")[:50]
-            last = clean(r.get("last_reply") or r.get("preview") or "")[:60]
-            busy = " running" if r.get("running") else ""
-            self.out(f"{i:>2}. [{clean(r.get('source'))}] {when(r.get('last_active_at') or r.get('started_at'))}"
-                     f"{busy}  {name}" + (f"  - {last}" if last and last != name else ""))
+        if verbose:
+            for i, r in enumerate(rows, 1):
+                name = clean(r.get("title") or r.get("preview") or "Untitled")[:50]
+                last = clean(r.get("last_reply") or r.get("preview") or "")[:60]
+                busy = " running" if r.get("running") else ""
+                self.out(f"{i:>2}. [{clean(r.get('source'))}] {when(r.get('last_active_at') or r.get('started_at'))}"
+                         f"{busy}  {name}" + (f"  - {last}" if last and last != name else ""))
         return rows
+
+    def attach_last(self, enabled=True):
+        """Startup: reopen the chat the pane was on last, else show the list.
+
+        ``enabled`` is False for ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH``. Attaching here
+        only resumes as a viewer and shows the transcript: it sends no message, approval, answer,
+        mark or unmark, and a reply whose receipt was lost stays kept, exactly as before.
+        """
+        if enabled:
+            sid = self.last_chat.load()
+            if sid:
+                try:
+                    rows = self.list_sessions(verbose=False)
+                except GatewayError as exc:
+                    self.out(f"! {clean(exc.reason)}")
+                    return self.listing
+                for i, row in enumerate(rows, 1):
+                    if (row.get("session_id") or row.get("id")) == sid:
+                        name = clean(row.get("title") or row.get("preview") or "Untitled")[:50]
+                        try:
+                            self.open(i)
+                        except GatewayError as exc:
+                            self.out(f"! could not reattach ({clean(exc.reason)}); /list to choose")
+                            return rows
+                        if self.session_id == sid:
+                            self.out(f"reattached to {name}; /list to switch")
+                        return rows
+                if rows:  # an empty list means the gateway listed nothing, not that the chat is gone
+                    self.out("(the chat the pane was on last is gone; /list to choose another)")
+        self.list_sessions()
+        return self.listing
 
     def _begin_recovery(self, sid):
         """Start fetching a snapshot for ``sid``; returns the recovery generation that pins it. Any
@@ -650,7 +754,7 @@ class App:
             return
         row = self.listing[index - 1]
         if self.session_id:
-            self.back()
+            self.back(forget=False)  # keep the old chat remembered until the new attach succeeds
         sid = row.get("session_id") or row.get("id")
         conn = self.ensure()
         gen = self._begin_recovery(sid)
@@ -676,6 +780,7 @@ class App:
             self.session_id = sid
             self.title = clean(row.get("title") or row.get("preview") or "Untitled")[:50]
             self._adopt(snap)
+            self.last_chat.save(sid)  # restart reattaches here; state dir holds the id only
             self.out(f"--- attached: [{clean(row.get('source'))}] {self.title} ---")
             rows = snap.get("display_messages")
             if not isinstance(rows, list):
@@ -830,10 +935,14 @@ class App:
         self.out(f"--- reattached: {self.title} ---")
         self._finish_recovery()
 
-    def back(self):
+    def back(self, forget=True):
+        """Detach. ``forget`` also drops the remembered chat: leaving with /back means "do not come
+        back here"; the detach on exit keeps it so the next start reattaches."""
         if not self.session_id:
             self.out("Not attached.")
             return
+        if forget:
+            self.last_chat.clear()
         sid, sub = self.session_id, self.subscription_id
         self._drop_unsent(sid, "you left the session")
         self._clear_attachment()
@@ -1500,7 +1609,7 @@ class App:
             self.closing = True
         self.stop_background_reconnect()
         if self.session_id:
-            self.back()
+            self.back(forget=False)
         conn = self.conn
         if conn is not None:
             conn.close()
@@ -1515,7 +1624,16 @@ def _flag_path(name):
     return os.path.join(_state_dir(), name)
 
 
-def run_tui(stdin=sys.stdin) -> int:
+def attach_enabled(no_attach=False, environ=None) -> bool:
+    """--no-attach or HERMES_TELEGRAM_NO_ATTACH=1 skips the startup reattach (the pane lists instead)."""
+    if no_attach:
+        return False
+    env = os.environ if environ is None else environ
+    value = str(env.get("HERMES_TELEGRAM_NO_ATTACH", "")).strip().lower()
+    return value not in ("1", "true", "yes", "on")
+
+
+def run_tui(stdin=sys.stdin, no_attach=False) -> int:
     os.makedirs(_state_dir(), mode=0o700, exist_ok=True)
     try:
         os.unlink(_flag_path("closed-by-user"))
@@ -1537,7 +1655,7 @@ def run_tui(stdin=sys.stdin) -> int:
         out("(stdin is not a terminal: read and reply only)")
     try:
         app.reconnect()
-        app.list_sessions()
+        app.attach_last(enabled=attach_enabled(no_attach))
     except GatewayError as exc:
         out(f"! {clean(str(exc))}")
     try:
@@ -1594,7 +1712,13 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = argv[0] if argv else "tui"
     if cmd == "tui":
-        return run_tui()
+        rest = argv[1:]
+        no_attach = "--no-attach" in rest
+        unknown = [a for a in rest if a != "--no-attach"]
+        if unknown:
+            sys.stderr.write("usage: hermes_telegram.py tui [--no-attach]\n")
+            return 2
+        return run_tui(no_attach=no_attach)
     if cmd == "startup":
         return run_startup()
     if cmd == "open":
@@ -1603,7 +1727,7 @@ def main(argv=None) -> int:
         except OSError:
             pass
         return open_pane()
-    sys.stderr.write("usage: hermes_telegram.py [tui|startup|open]\n")
+    sys.stderr.write("usage: hermes_telegram.py [tui [--no-attach]|startup|open]\n")
     return 2
 
 

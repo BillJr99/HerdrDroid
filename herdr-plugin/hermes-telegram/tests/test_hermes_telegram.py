@@ -1718,6 +1718,183 @@ class LoopbackGatewayTests(unittest.TestCase):
             wsclient.parse_ws_url("wss://example.invalid/")
 
 
+class StateDirHarness(Harness):
+    """A pane process over one state directory (run_tui's reconnect, then attach_last or a command)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ht-startup-attach-")
+        self.lines = []
+
+    def start(self, conn=None):
+        self.conn = conn or FakeConn()
+        app = App(self._connect, out=lambda t="", end="\n": self.lines.append(t),
+                  ask=lambda prompt: "", isatty=lambda: True, state_dir=self.tmp,
+                  sleep=lambda s: None)
+        app.reconnect()
+        return app
+
+    def attached(self):
+        app = self.start()
+        app.list_sessions()
+        app.open(1)
+        return app
+
+    def sends(self):
+        return {m for m in self.conn.methods()
+                if m in ("prompt.submit", "approval.respond", "clarify.respond", ht.BRIDGE_MARK, ht.BRIDGE_UNMARK)}
+
+
+class LastChatStateTests(StateDirHarness):
+    """The remembered chat lives in the plugin's own state dir: the id only, written atomically."""
+
+    def path(self):
+        return os.path.join(self.tmp, "last-chat.json")
+
+    def test_open_saves_the_chat_id_only(self):
+        self.attached()
+        with open(self.path(), encoding="utf-8") as fh:
+            raw = fh.read()
+        self.assertEqual(json.loads(raw), {"session_id": SID})
+        self.assertNotIn("deploy it", raw)  # no message text
+        self.assertNotIn("pushing now", raw)
+        self.assertNotIn("tg-old", raw)
+        self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["last-chat.json"])
+
+    def test_save_is_atomic_and_leaves_no_temp_file(self):
+        app = self.make()
+        self.assertTrue(app.last_chat.save(SID))
+        self.assertTrue(app.last_chat.save("tg-old"))
+        self.assertEqual(app.last_chat.load(), "tg-old")
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["last-chat.json"])
+
+    def test_detach_command_clears_the_file(self):
+        app = self.attached()
+        self.assertTrue(os.path.exists(self.path()))
+        app.back()
+        self.assertFalse(os.path.exists(self.path()))
+
+    def test_shutdown_keeps_the_file_so_the_next_start_reattaches(self):
+        app = self.attached()
+        app.shutdown()
+        self.assertTrue(os.path.exists(self.path()))
+        with open(self.path(), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), {"session_id": SID})
+
+    def test_unreadable_and_corrupt_files_load_as_none(self):
+        chat = ht.LastChat(self.tmp)
+        with open(self.path(), "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        self.assertIsNone(chat.load())
+        self.attached()
+        self.assertEqual(chat.load(), SID)
+        os.chmod(self.path(), 0o000)
+        self.assertIsNone(chat.load())
+
+    def test_no_state_dir_only_costs_the_convenience(self):
+        chat = ht.LastChat(None)
+        self.assertFalse(chat.save(SID))
+        self.assertIsNone(chat.load())
+        self.assertFalse(chat.clear())
+
+    def test_save_never_raises_when_the_directory_is_unwritable(self):
+        blocked = os.path.join(self.tmp, "blocked")
+        os.makedirs(blocked)
+        os.chmod(blocked, 0o500)
+        try:
+            self.assertFalse(ht.LastChat(blocked).save(SID))
+        finally:
+            os.chmod(blocked, 0o700)
+
+
+class StartupAttachTests(StateDirHarness):
+    """A start reattaches to the last chat; a missing, corrupt or opted-out state lists instead."""
+
+    def remember(self, sid=SID):
+        self.assertTrue(ht.LastChat(self.tmp).save(sid))
+
+    def test_start_reattaches_to_the_last_chat_and_sends_nothing(self):
+        self.remember()
+        app = self.start()
+        app.attach_last()
+        self.assertEqual(app.session_id, SID)
+        self.assertIn(("session.resume", {"session_id": SID, "display_projection": True}), self.conn.calls)
+        self.assertIn("reattached to Phone chat; /list to switch", self.text())
+        self.assertNotIn(" 1. [telegram]", self.text())  # a quiet lookup, not the list
+        self.assertEqual(self.sends(), set())
+
+    def test_attach_after_a_successful_open_survives_a_restart(self):
+        first = self.attached()
+        first.shutdown()
+        self.assertNotIn("reattached", "\n".join(self.lines))  # a user open, not a reattach
+        restarted = self.start()
+        restarted.attach_last()
+        self.assertEqual(restarted.session_id, SID)
+        self.assertIn("reattached to Phone chat; /list to switch", "\n".join(self.lines))
+        self.assertEqual(self.sends(), set())
+
+    def test_a_failed_switch_keeps_the_previous_chat_remembered(self):
+        app = self.attached()
+        self.conn.responses["session.resume"] = GatewayError("unavailable", "gateway busy")
+        with self.assertRaises(GatewayError):
+            app.open(2)
+        self.assertEqual(ht.LastChat(self.tmp).load(), SID)
+
+    def test_missing_chat_falls_back_to_the_list(self):
+        self.remember("tg-gone")
+        app = self.start()
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn("the chat the pane was on last is gone; /list to choose another", self.text())
+        self.assertIn("[telegram]", self.text())
+        self.assertNotIn("session.resume", self.conn.methods())
+
+    def test_corrupt_file_falls_back_to_the_list(self):
+        with open(os.path.join(self.tmp, "last-chat.json"), "w", encoding="utf-8") as fh:
+            fh.write("\x00garbage")
+        app = self.start()
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn("[telegram]", self.text())
+        self.assertNotIn("session.resume", self.conn.methods())
+
+    def test_opt_out_skips_the_reattach(self):
+        self.remember()
+        app = self.start()
+        self.assertFalse(ht.attach_enabled(no_attach=True))
+        app.attach_last(enabled=False)
+        self.assertIsNone(app.session_id)
+        self.assertNotIn("session.resume", self.conn.methods())
+        self.assertIn("[telegram]", self.text())
+
+    def test_env_variable_opts_out(self):
+        self.assertFalse(ht.attach_enabled(environ={"HERMES_TELEGRAM_NO_ATTACH": "1"}))
+        for value in ("true", "YES", "on", " 1 "):
+            self.assertFalse(ht.attach_enabled(environ={"HERMES_TELEGRAM_NO_ATTACH": value}), value)
+        self.assertTrue(ht.attach_enabled(environ={}))
+        self.assertTrue(ht.attach_enabled(environ={"HERMES_TELEGRAM_NO_ATTACH": "0"}))
+        self.assertTrue(ht.attach_enabled(no_attach=True, environ={"HERMES_TELEGRAM_NO_ATTACH": "1"}) is False)
+
+    def test_a_gateway_that_cannot_list_at_start_reports_and_does_not_crash(self):
+        self.remember()
+        conn = FakeConn({"session.list": GatewayError("unavailable", "gateway busy")})
+        app = self.start(conn=conn)
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn("No messaging sessions.", self.text())
+        self.assertNotIn("is gone", self.text())  # nothing was listed, so nothing is known to be gone
+        self.assertEqual(self.sends(), set())
+
+    def test_reattach_that_cannot_resume_lists_instead_of_failing(self):
+        self.remember()
+        conn = FakeConn({"session.resume": GatewayError("unavailable", "gateway busy")})
+        app = self.start(conn=conn)
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn("could not reattach (unavailable)", self.text())
+        self.assertEqual(self.sends(), set())
+
+
 class StartupTests(unittest.TestCase):
     def test_startup_respects_quit_flag(self):
         tmp = tempfile.mkdtemp(prefix="ht-startup-")
