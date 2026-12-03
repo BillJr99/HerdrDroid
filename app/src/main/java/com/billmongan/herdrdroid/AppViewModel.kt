@@ -8237,6 +8237,11 @@ class AppViewModel internal constructor(
                     "$id: moved to question pill ${index + 1} with ${outcome.keys.joinToString(" ") { keyName(it) }}")
                 com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Already -> Unit
                 is com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Refused -> refuse(outcome.why)
+                // 2.2.13: no dead end: the card shows the question on screen now; a tap on it goes.
+                com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Changed -> {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: question pill ${index + 1}: another question on screen; card updated")
+                    cardUpdated(target.server, id)
+                }
                 is com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Missed -> {
                     com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: sent ${outcome.keys.joinToString(" ") { keyName(it) }} " +
                         "for question pill ${index + 1}, but the screen did not show it; no more keys sent")
@@ -8441,8 +8446,9 @@ class AppViewModel internal constructor(
             if (fresh == null || (choice !in fresh.choices && choice != fresh.claudeCheckboxAction) ||
                 fresh.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(choice) != null) {
                 // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
+                // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
                 feedback?.invoke(CARD_UPDATED_NOTE)
-                cardUpdated(target.server, paneId)
+                cardUpdated(target.server, paneId, carried = choice.label)
                 return@answerOnce
             }
             val keys = if (voiceAllowed == null) com.billmongan.herdrdroid.herdr.menuKeys(fresh, choice)
@@ -8485,7 +8491,10 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
-                report("The question changed. No answer was sent.")
+                // 2.2.13 (Bill: "it shouldn't be rejecting my commands"; 2.2.8: never "question changed, won't send"):
+                // the voice answer no longer fits this screen, so nothing goes; the card shows the question as it is now.
+                feedback?.invoke(CARD_UPDATED_NOTE)
+                cardUpdated(target.server, paneId, carried = choice.label)
                 return@answerOnce
             }
 
@@ -8531,6 +8540,7 @@ class AppViewModel internal constructor(
             if (choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
             // Say what went (1.4.3): a tap that answers shows it at once.
             // A sent answer is a note on the screen, not a reason on the Questions view's entry.
+            if (carriedAnswer?.second == paneId) carriedAnswer = null
             if (voiceAllowed != null) report("Sent $sent to $agentName: ${choice.label.take(40)}") else flash("Sent $sent to $agentName: ${choice.label.take(40)}")
             refreshAnsweredModel(target, fresh)
             if (onDelivered != null && target.isCurrent(h)) onDelivered()
@@ -8549,8 +8559,24 @@ class AppViewModel internal constructor(
     var cardUpdatedAt by mutableStateOf<Pair<String, String>?>(null)
         private set
 
-    private suspend fun cardUpdated(server: String, paneId: String) {
+    /**
+     * 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the answer a tap meant when the question changed under it,
+     * by server and pane. The updated card marks the option with the same label "Your choice", so one tap sends it to
+     * the question now on screen; nothing is ever sent to the changed question by itself.
+     */
+    var carriedAnswer by mutableStateOf<Triple<String, String, String>?>(null)
+        private set
+
+    /** The label to mark on [paneId]'s card, while it is that card's. */
+    fun carriedAnswerFor(paneId: String): String? = carriedAnswer?.takeIf { it.first == current?.id && it.second == paneId }?.third
+
+    private suspend fun cardUpdated(server: String, paneId: String, carried: String? = null) {
         val mark = server to paneId
+        if (carried != null) {
+            val carry = Triple(server, paneId, carried)
+            carriedAnswer = carry
+            viewModelScope.launch { delay(60_000); if (carriedAnswer === carry) carriedAnswer = null }
+        }
         cardUpdatedAt = mark
         flash(CARD_UPDATED_NOTE)
         viewModelScope.launch { delay(4_000); if (cardUpdatedAt == mark) cardUpdatedAt = null }
@@ -10605,10 +10631,18 @@ class AppViewModel internal constructor(
                     is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> o
                 }
                 val lane = (server ?: return@launch) to paneId
-                val release = paneDispatch.tryAcquire(lane) ?: return@launch flash("Not sent: another action is running on this pane.")
+                // 2.2.13 (Bill: "it shouldn't be rejecting my commands"): another action on this pane first; this one
+                // waits its turn (up to 30 s, while the view is the same) instead of being refused.
+                var acquired = paneDispatch.tryAcquire(lane)
+                val waitUntil = android.os.SystemClock.elapsedRealtime() + 30_000
+                while (acquired == null && same() && android.os.SystemClock.elapsedRealtime() < waitUntil) {
+                    delay(250)
+                    acquired = paneDispatch.tryAcquire(lane)
+                }
+                val release = acquired ?: return@launch flash("Not sent: another action on this pane is still running. Check the pane.")
                 try {
                     val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same))
-                        ?: return@launch flash("Not sent: the pane is busy. Try again.")
+                        ?: return@launch flash("Not sent: this pane is closing.")
                     val went = try {
                         client.sendBackgroundKey(paneId, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE, before, bound.second, connection, permit,
                             key = key.key, composerRegion = offer.composerRegion)
