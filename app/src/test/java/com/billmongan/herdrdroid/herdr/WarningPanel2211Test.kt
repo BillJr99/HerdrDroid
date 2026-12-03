@@ -55,7 +55,9 @@ class WarningPanel2211Test {
         for (unsafe in listOf(frame(current = pane.copy(status = Status.WORKING)),
                 frame(initial.replace("›", "› unfinished draft")), frame(question))) {
             val transport = Transport(unsafe)
-            assertTrue(transport.fetch(pane) is PaneWarningResult.Unavailable)
+            // 2.2.13: a working pane is Busy (read again when idle), a draft or question Unavailable; never a key.
+            val result = transport.fetch(pane)
+            assertTrue("$result", result is PaneWarningResult.Unavailable || result == PaneWarningResult.Busy)
             assertTrue(transport.keys.isEmpty())
         }
     }

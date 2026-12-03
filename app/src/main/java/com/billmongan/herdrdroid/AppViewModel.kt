@@ -2314,7 +2314,17 @@ class AppViewModel internal constructor(
         val warnings: List<PaneWarningDetail> = emptyList(),
         val issue: String? = null,
         val loading: Boolean = false,
+        /** 2.2.13: the pane is working; the warning text is read (or its action sent) once it is idle. */
+        val waitingForIdle: Boolean = false,
+        /** 2.2.13: what the footer already says ("Codex reported 1 warning."), shown while the full text waits. */
+        val summary: String? = null,
+        /** 2.2.13: the warning whose action waits for the pane to be idle (Cancel drops it). */
+        val queuedAction: String? = null,
+        val dispatchingAction: Boolean = false,
     )
+
+    /** How often a warning waiting for an idle pane checks again (2.2.13). */
+    private val warningIdlePollMs = 1_500L
 
     private data class ReviewedWarnings(val target: CardTarget, val review: PaneWarningReview)
     private data class WarningDismissal(val pane: Pane, val count: Int, val texts: Set<String>)
@@ -2364,11 +2374,11 @@ class AppViewModel internal constructor(
         return PaneWarningReview(target.pane.id, details, issue = "No new warnings.".takeIf { details.isEmpty() })
     }
 
-    fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId) { target, allowed ->
-        target.client.readPaneWarnings(target.pane, target.connection, allowed)
+    fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId) { target, allowed, canOpen ->
+        target.client.readPaneWarnings(target.pane, target.connection, allowed, canOpen)
     }
 
-    internal fun openPaneWarnings(paneId: String, read: suspend (CardTarget, () -> Boolean) -> PaneWarningResult) {
+    internal fun openPaneWarnings(paneId: String, read: suspend (CardTarget, () -> Boolean, () -> Boolean) -> PaneWarningResult) {
         if (warningPanelRead?.isActive == true) return
         val target = cardTarget(paneId) ?: return
         val key = target.server to paneId
@@ -2378,27 +2388,48 @@ class AppViewModel internal constructor(
             warningReview = ReviewedWarnings(target, visibleWarningReview(target, reading?.texts.orEmpty()))
             return
         }
-        val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true))
+        // 2.2.13 (Bill: tapping the codex warning said "The pane is busy. Try again when it is idle."): a tap always
+        // shows the warning. What the footer says shows at once; the full text is read once the pane is idle, and
+        // until then the card says so (Close cancels the wait). Nothing is refused.
+        val summary = warningFor(target.pane, target.server)?.let { count -> com.billmongan.herdrdroid.herdr.codexFooterWarningText(count) }
+        val waiting = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true, waitingForIdle = true, summary = summary))
+        val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true, summary = summary))
         warningReview = loading
         warningRestart = null
-        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId) &&
-            !writeGate.isClosing(key)
+        fun current() = warningReview === loading || warningReview === waiting
+        // Closing the card stops polling, but an F2 transaction still needs its verified keep keys.
+        fun allowed() = foreground && target.isCurrent(target.client) && !writeGate.isClosing(key) &&
+            terminalLaneClear(target.server, paneId)
         fun show(review: PaneWarningReview) {
-            if (warningReview === loading && target.isCurrent(target.client)) warningReview = ReviewedWarnings(target, review)
-        }
-        if (!allowed()) {
-            show(PaneWarningReview(paneId, issue = "The pane is busy or a draft is waiting. Try again when it is idle."))
-            return
-        }
-        val release = paneDispatch.tryAcquire(key)
-        if (release == null) {
-            show(PaneWarningReview(paneId, issue = "The pane is busy. Try again when it is idle."))
-            return
+            if ((warningReview === loading || warningReview === waiting) && target.isCurrent(target.client))
+                warningReview = ReviewedWarnings(target, review)
         }
         warningPanelRead = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            try {
-                when (val result = read(target, ::allowed)) {
-                    is PaneWarningResult.Unavailable -> show(PaneWarningReview(paneId, issue = result.reason))
+            while (true) {
+                if (!current() || !foreground || !target.isCurrent(target.client) || writeGate.isClosing(key)) return@launch
+                val release = if (allowed()) paneDispatch.tryAcquire(key) else null
+                if (release == null) {
+                    warningReview = waiting
+                    delay(warningIdlePollMs)
+                    continue
+                }
+                val result = try {
+                    warningReview = loading
+                    read(target, ::allowed, ::current)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    PaneWarningResult.Unavailable("The warning panel could not be read. Open it in Terminal.")
+                } finally {
+                    release()
+                }
+                when (result) {
+                    PaneWarningResult.Busy -> {
+                        if (!current()) return@launch
+                        warningReview = waiting
+                        delay(warningIdlePollMs)
+                    }
+                    is PaneWarningResult.Unavailable -> { show(PaneWarningReview(paneId, issue = result.reason, summary = summary)); return@launch }
                     is PaneWarningResult.Ready -> {
                         if (!allowed() || warningReview !== loading) return@launch
                         val texts = result.warnings.distinct()
@@ -2412,14 +2443,9 @@ class AppViewModel internal constructor(
                                 text.contains("local database", ignoreCase = true))
                         }
                         show(PaneWarningReview(paneId, details, issue = "No undismissed warnings.".takeIf { details.isEmpty() }))
+                        return@launch
                     }
                 }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                show(PaneWarningReview(paneId, issue = "The warning panel could not be read. Open it in Terminal."))
-            } finally {
-                release()
             }
         }
     }
@@ -2438,39 +2464,60 @@ class AppViewModel internal constructor(
         val target = reviewed.target
         if (target.pane.id != paneId || reviewed.review.warnings.none { it.text == warning && it.canSubmitAction }) return
         val key = target.server to paneId
-        fun allowed() = foreground && warningReview === reviewed && target.isCurrent(target.client) &&
-            terminalLaneClear(target.server, paneId) && !writeGate.isClosing(key)
+        // 2.2.13 (Bill: never refused): while the pane is busy, the action waits, shown as queued with Cancel, and
+        // goes once the pane is idle, through the same checks (the warning and an empty composer, read fresh).
+        val queued = reviewed.copy(review = reviewed.review.copy(queuedAction = warning, waitingForIdle = true, issue = null))
+        val dispatching = reviewed.copy(review = reviewed.review.copy(dispatchingAction = true, issue = null))
+        fun mine() = warningReview === reviewed || warningReview === queued || warningReview === dispatching
+        fun current() = foreground && mine() && target.isCurrent(target.client) && !writeGate.isClosing(key)
+        fun allowed() = current() && terminalLaneClear(target.server, paneId)
         fun report(issue: String) {
-            if (warningReview === reviewed && target.isCurrent(target.client))
+            if (mine() && target.isCurrent(target.client))
                 warningReview = reviewed.copy(review = reviewed.review.copy(issue = issue))
         }
-        if (!allowed()) return
-        val release = paneDispatch.tryAcquire(key)
-        if (release == null) {
-            report("The pane is busy. Try again when it is idle.")
-            return
-        }
+        if (!current()) return
         warningPanelRead = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            try {
-                if (submit(target, ::allowed)) {
-                    if (allowed()) {
-                        closePaneWarnings()
-                        onSubmitted()
-                    }
-                } else {
-                    val guidance = paneWarningGuidance(target.pane.agent, warning)?.instruction.orEmpty()
-                    report("The warning or composer could not be verified. $guidance".trimEnd())
+            while (true) {
+                if (!current()) return@launch
+                val idle = pane(paneId)?.let { shownStatus(it, target.server) in setOf(Status.IDLE, Status.DONE) } == true
+                val release = if (idle && allowed()) paneDispatch.tryAcquire(key) else null
+                if (release == null) {
+                    warningReview = queued
+                    delay(warningIdlePollMs)
+                    continue
                 }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: DeliveryUncertain) {
-                report("The warning command may have gone through. Check Terminal before trying again.")
-            } catch (_: Exception) {
-                report("The pane could not be checked. Open Terminal to review the warning.")
-            } finally {
-                release()
+                warningReview = dispatching
+                try {
+                    if (submit(target, ::allowed)) {
+                        if (current()) {
+                            warningReview = null
+                            warningRestart = null
+                            onSubmitted()
+                        }
+                    } else {
+                        val guidance = paneWarningGuidance(target.pane.agent, warning)?.instruction.orEmpty()
+                        report("The warning or composer could not be verified. $guidance".trimEnd())
+                    }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: DeliveryUncertain) {
+                    report("The warning command may have gone through. Check Terminal before trying again.")
+                } catch (_: Exception) {
+                    report("The pane could not be checked. Open Terminal to review the warning.")
+                } finally {
+                    release()
+                }
+                return@launch
             }
         }
+    }
+
+    /** 2.2.13: drops a warning action waiting for its pane to be idle; the warnings stay open. */
+    fun cancelQueuedWarningAction() {
+        val reviewed = warningReview ?: return
+        if (reviewed.review.queuedAction == null) return
+        warningPanelRead?.cancel()
+        warningReview = reviewed.copy(review = reviewed.review.copy(queuedAction = null, waitingForIdle = false))
     }
 
     /** How one sign-in step ended, for the card to show. It never carries the code. */
@@ -2515,6 +2562,7 @@ class AppViewModel internal constructor(
     }
 
     fun closePaneWarnings() {
+        if (warningReview?.review?.dispatchingAction == true) return
         // A read already opening the panel may finish its guarded cleanup while this chat is still current.
         warningReview = null
         warningRestart = null
@@ -2524,6 +2572,7 @@ class AppViewModel internal constructor(
         val reviewed = warningReview ?: return
         val target = reviewed.target
         val current = paneWarningReview?.takeIf { it.paneId == paneId } ?: return
+        if (current.dispatchingAction || current.queuedAction != null) return
         if (current.warnings.none { it.text == text }) return
         val key = target.server to paneId
         val previous = warningDismissals[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()

@@ -36,16 +36,27 @@ internal fun PaneWarningCards(
     onRestart: (String) -> Unit,
     onGuidance: (String) -> Unit = {},
     onAction: (String) -> Unit = {},
+    onCancelQueued: () -> Unit = {},
 ) {
     val height = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = height * 0.42f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Warnings", Modifier.weight(1f), color = Palette.Ink, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = onClose) { Text("Close warnings") }
+            TextButton(onClick = onClose, enabled = !review.dispatchingAction) { Text("Close warnings") }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (review.loading) Text("Reading warnings…", color = Palette.Muted)
+            // 2.2.13: what the footer says shows at once, even while the full text waits for the pane to be idle.
+            review.summary?.takeIf { review.loading }?.let { Text(it, fontSize = 14.sp, color = Palette.Ink, modifier = Modifier.testTag("warning-summary")) }
+            if (review.loading) Text(if (review.waitingForIdle) "The pane is working. The warning details open when it is idle."
+                else "Reading warnings…", color = Palette.Muted, modifier = Modifier.testTag("warning-loading"))
+            review.queuedAction?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Queued: sends when the pane is idle.", Modifier.weight(1f).testTag("warning-queued"), color = Palette.Muted)
+                    TextButton(onClick = onCancelQueued) { Text("Cancel") }
+                }
+            }
+            if (review.dispatchingAction) Text("Sending warning action…", color = Palette.Muted)
             review.issue?.let { issue ->
                 Text(issue, color = Palette.OrangeInk)
                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
@@ -62,10 +73,11 @@ internal fun PaneWarningCards(
                             TextButton(onClick = onTerminal) { Text("Show in terminal") }
                         Row {
                             TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
-                            TextButton(onClick = { onDismiss(warning.text) }) { Text("Dismiss") }
+                            TextButton(onClick = { onDismiss(warning.text) },
+                                enabled = !review.dispatchingAction && review.queuedAction == null) { Text("Dismiss") }
                         }
                         if (warning.actionLabel != null && warning.actionGuidance != null) {
-                            TextButton(onClick = {
+                            TextButton(enabled = !review.dispatchingAction && review.queuedAction == null, onClick = {
                                 if (warning.canSubmitAction) onAction(warning.text) else onGuidance(warning.actionGuidance)
                             }) { Text(warning.actionLabel) }
                         }
