@@ -1513,7 +1513,8 @@ class WorkerFailureTests(Harness):
         self.assertGreaterEqual(len(rows), 1)
         self.assertEqual(rows[0]["type"], "ValueError")
         self.assertEqual(rows[0]["where"], "replay-gap refresh")
-        raw = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as fh:
+            raw = fh.read()
         self.assertNotIn(SID, raw)
         self.assertNotIn("secret-ish", raw)
         self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
@@ -1894,6 +1895,27 @@ class StartupAttachTests(StateDirHarness):
         self.assertIn("could not reattach (unavailable)", self.text())
         self.assertIn(" 1. [telegram]", self.text())  # the picker, not a hint to type /list
         self.assertEqual(self.sends(), set())
+
+    def test_a_refused_snapshot_at_start_shows_the_picker_instead_of_a_detached_pane(self):
+        self.remember()
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], session_id="someone-else")
+        app = self.start(conn=conn)
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn("different conversation", self.text())
+        self.assertIn(" 1. [telegram]", self.text())
+        self.assertNotIn("reattached", self.text())
+        self.assertEqual(self.sends(), set())
+
+    def test_a_start_with_a_snapshot_missing_its_subscription_shows_the_picker(self):
+        self.remember()
+        conn = FakeConn()
+        conn.responses["session.resume"] = dict(conn.responses["session.resume"], subscription_id=None)
+        app = self.start(conn=conn)
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertIn(" 1. [telegram]", self.text())
 
     def test_a_chat_that_vanishes_between_listing_and_resume_shows_the_picker(self):
         self.remember()
