@@ -37,6 +37,8 @@ data class QPart(
     val command: String? = null,
     val options: List<String> = emptyList(),
     val answer: String? = null,
+    /** 2.2.13: each option's description as the tool call gave it, in step with [options]; empty when not known (a card seen on screen). */
+    val descriptions: List<String?> = emptyList(),
 )
 
 /** A saved screen in a screen-view pane's history (1.4.3). */
@@ -312,11 +314,15 @@ object QuestionLog {
         val parts = (0 until qs.length()).mapNotNull { qs.optJSONObject(it) }.map { q ->
             val opts = q.optJSONArray("options")
             val text = q.optString("question")
+            // Each option's label with its description (2.2.13, codex rereview 1e499d33: kept, to match screen rows exactly).
+            val rows = (0 until (opts?.length() ?: 0)).mapNotNull { opts?.optJSONObject(it) }
+                .mapNotNull { o -> o.optString("label").ifBlank { null }?.let { it to o.optString("description").ifBlank { null } } }
             QPart(
                 title = q.optString("header").ifBlank { null },
                 question = text,
-                options = (0 until (opts?.length() ?: 0)).mapNotNull { opts?.optJSONObject(it)?.optString("label")?.ifBlank { null } },
+                options = rows.map { it.first },
                 answer = answers[norm(text)]?.ifBlank { null },
+                descriptions = rows.map { it.second },
             )
         }
         if (parts.isEmpty()) return null
@@ -357,20 +363,47 @@ object QuestionLog {
         val other = b.parts.firstOrNull { p.title != null && it.title != null && norm(it.title) == norm(p.title) }
             ?: b.parts.firstOrNull { norm(it.question).isNotEmpty() && norm(it.question) == norm(p.question) }
             ?: return@all true
-        val x = partOpts(p); val y = partOpts(other)
-        x.size < 2 || y.size < 2 || sameOptions(x, y)
+        !confirmable(p, other) || sameOptions(p, other)
     }
 
+    /** Both parts list two or more options of their own. */
+    private fun confirmable(x: QPart, y: QPart) = partOpts(x).size >= 2 && partOpts(y).size >= 2
+
     /**
-     * The same options, by label: a card read from the screen joins an option's description to its label ("SQLite file"),
-     * the log has the label alone ("SQLite"). Each option pairs with exactly one on the other side, equal or one the start
-     * of the other, so "Yes"/"No" never pass for "Run"/"Skip".
+     * The same options, exactly (codex rereview 1e499d33: no prefix matching, "Run"/"Skip" is not "Runner"/"Skipper").
+     * Labels compare with case and spacing ignored. A card read from the screen joins an option's description to its
+     * label ("SQLite file"); when one side came from the tool call, its labels and descriptions are known, so each screen
+     * row must be one of its labels exactly or that label followed by its own description.
      */
-    private fun sameOptions(x: Set<String>, y: Set<String>): Boolean {
-        if (x.size != y.size) return false
-        fun pairs(o: String, other: Set<String>) = other.count { it == o || it.startsWith(o) || o.startsWith(it) }
-        return x.all { pairs(it, y) == 1 } && y.all { pairs(it, x) == 1 }
+    private fun sameOptions(x: QPart, y: QPart): Boolean {
+        val known = when {
+            x.descriptions.isNotEmpty() -> x
+            y.descriptions.isNotEmpty() -> y
+            else -> null
+        }
+        if (known == null) return partOpts(x) == partOpts(y)
+        val shown = if (known === x) y else x
+        val forms = known.options.indices.filter { !isAgentRow(known.options[it]) }.map { i ->
+            val label = space(known.options[i])
+            setOfNotNull(label, known.descriptions.getOrNull(i)?.let { "$label ${space(it)}" })
+        }
+        val rows = shown.options.filter { !isAgentRow(it) }.map(::space)
+        if (rows.size != forms.size || rows.toSet().size != rows.size) return false
+        // Each row is exactly one option's label or label + description, and every option is used once.
+        val used = BooleanArray(forms.size)
+        for (r in rows) {
+            val hit = forms.indices.filter { !used[it] && r in forms[it] }
+            if (hit.size != 1) return false
+            used[hit.single()] = true
+        }
+        return used.all { it }
     }
+
+    /** Text with case and runs of spaces ignored, for comparing option labels. */
+    private fun space(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    /** A row the agent adds below the options ("Type something.", "Chat about this"). */
+    private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it == "typesomething" || it == "chataboutthis" }
 
     /**
      * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
@@ -386,9 +419,8 @@ object QuestionLog {
     internal fun partialQuestion(a: QuestionItem, b: QuestionItem): Boolean {
         fun lead(s: String) = norm(s.lines().firstOrNull { it.isNotBlank() }.orEmpty())
         fun partMatches(x: QPart, y: QPart): Boolean {
-            val ox = partOpts(x); val oy = partOpts(y)
-            val confirmed = ox.size >= 2 && oy.size >= 2
-            if (confirmed && !sameOptions(ox, oy)) return false
+            val confirmed = confirmable(x, y)
+            if (confirmed && !sameOptions(x, y)) return false
             val nx = norm(x.question); val ny = norm(y.question)
             if (nx.isEmpty() || ny.isEmpty()) return confirmed || nx == ny
             if (nx == ny) return true
@@ -526,6 +558,7 @@ object QuestionLog {
         .put("parts", JSONArray(q.parts.map { p ->
             JSONObject().putOpt("title", p.title).put("q", p.question).put("details", JSONArray(p.details)).putOpt("cmd", p.command)
                 .put("options", JSONArray(p.options)).putOpt("answer", p.answer)
+                .apply { if (p.descriptions.isNotEmpty()) put("descs", JSONArray(p.descriptions.map { it ?: JSONObject.NULL })) }
         }))
 
     private fun JSONObject.s(k: String): String? = if (isNull(k)) null else optString(k).ifEmpty { null }
@@ -535,7 +568,8 @@ object QuestionLog {
         key = o.getString("k"),
         parts = o.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map { p ->
-                QPart(p.s("title"), p.optString("q"), p.optJSONArray("details").strings(), p.s("cmd"), p.optJSONArray("options").strings(), p.s("answer"))
+                QPart(p.s("title"), p.optString("q"), p.optJSONArray("details").strings(), p.s("cmd"), p.optJSONArray("options").strings(), p.s("answer"),
+                    p.optJSONArray("descs")?.let { d -> (0 until d.length()).map { if (d.isNull(it)) null else d.optString(it) } }.orEmpty())
             }
         },
         state = runCatching { QState.valueOf(o.optString("state")) }.getOrDefault(QState.DISMISSED),
