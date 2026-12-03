@@ -54,5 +54,5 @@ internal fun detectVibeRelease(screen: String, allowGenericReview: Boolean = fal
     }.singleOrNull()?.takeIf { fills.all { it != null } }
     val versionLabel = version.replace(Regex("""\s+→\s+"""), " to ")
     return Prompt("$title\n$versionLabel", labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) },
-        selected = selected, horizontal = true, vibeRelease = true, approvalIdentity = region.joinToString("\n"))
+        selected = selected, horizontal = true, vibeRelease = true, updateAvailable = true, approvalIdentity = region.joinToString("\n"))
 }

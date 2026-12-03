@@ -2239,7 +2239,7 @@ class AppViewModel internal constructor(
         val agents = fresh.filter { it.agent != null }
         val lines = agents.take(5).joinToString("\n") { p ->
             val mark = when (p.status) { Status.NEEDS_YOU -> "● "; Status.WORKING -> "◐ "; else -> "○ " }
-            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy).label
+            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy, p.updatePrompt).label
         }
         val needs = agents.count { it.status == Status.NEEDS_YOU }
         val working = agents.count { it.status == Status.WORKING }

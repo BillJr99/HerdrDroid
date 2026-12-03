@@ -50,6 +50,8 @@ data class Pane(
      */
     val openCodeStaleBlock: Boolean = false,
     val quotaReading: PaneQuotaReading? = null,
+    /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
+    val updatePrompt: Boolean = false,
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")
@@ -341,7 +343,8 @@ class Herdr internal constructor(
         // done or idle, so those panes are read in the same round trip and marked for display only.
         herdrStates = list.associate { it.id to it.status }
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
-        val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU }
+        val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
+            updateReadable(list)
         val marked = if (askable.isEmpty()) list else {
             val tails = runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
             // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
@@ -1908,6 +1911,8 @@ data class Prompt(
     internal val recoveredClaudeAsk: Boolean = false,
     internal val recoveredClippedApproval: Boolean = false,
     internal val vibeRelease: Boolean = false,
+    /** 2.2.13: the agent's own "update available" prompt (Codex's, Vibe's release dialog): an "Update available" card. */
+    val updateAvailable: Boolean = false,
     /** Codex's startup hook trust or hook browser review screen. */
     internal val codexHooksReview: Boolean = false,
     /** Right-hand preview text for Claude Ask options, when one is shown on screen. */
@@ -3566,6 +3571,13 @@ internal fun screenWatchPanes(list: List<Pane>, herdrStates: Map<String, Status>
  * The panes whose screen [Herdr.panes] reads for a dialog herdr didn't report: Claude panes not
  * already waiting, and OpenCode panes herdr calls done or idle (2.1.2).
  */
+/** 2.2.13: the agents whose own update prompt the pane list marks ("Update waiting"). */
+internal val UPDATE_AGENTS = setOf("codex", "vibe")
+
+/** 2.2.13: Codex and Vibe panes herdr already calls blocked: read only to tell an update prompt from other asks. */
+internal fun updateReadable(list: List<Pane>): List<Pane> =
+    list.filter { it.agent in UPDATE_AGENTS && !it.isProbe && it.status == Status.NEEDS_YOU }
+
 internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
@@ -3595,6 +3607,12 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             }
             return@map p
         }
+        // 2.2.13: herdr already calls it blocked: only the update mark is read from its screen.
+        if (p.status == Status.NEEDS_YOU && p.agent in UPDATE_AGENTS && !p.isProbe) {
+            val t = tails[p.id] ?: return@map p
+            val update = (if (p.agent == "codex") codexNeedsYouReason(t) else vibeNeedsYouReason(t)) == UPDATE_PROMPT_OPEN
+            return@map if (update) p.copy(updatePrompt = true) else p
+        }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         val why = when {
@@ -3602,7 +3620,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "codex" -> codexNeedsYouReason(tail)
             p.agent == "copilot" -> copilotNeedsYouReason(tail) ?: extraScreenNeedsYouReason(tail, p.agent)
-            p.agent == "vibe" -> detectVibeRelease(tail)?.let { "a release dialog is open" }
+            p.agent == "vibe" -> vibeNeedsYouReason(tail)
             isOpenCode(p.agent) -> openCodeNeedsYouReason(tail)
             p.agent == "pi" -> activePiQuestion(tail, null)?.let { "a tool approval is open" }
                 ?: extraScreenNeedsYouReason(tail, p.agent)
@@ -3612,11 +3630,11 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             why == null -> p
             isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
-                p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+                p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status, updatePrompt = why == UPDATE_PROMPT_OPEN)
             }
             else -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; treating it as needs you")
-                p.copy(status = Status.NEEDS_YOU)
+                p.copy(status = Status.NEEDS_YOU, updatePrompt = why == UPDATE_PROMPT_OPEN)
             }
         }
     }
@@ -3719,10 +3737,18 @@ internal fun copilotNeedsYouReason(tail: String): String? {
     return "a permission dialog is open"
 }
 
+/** 2.2.13: the needs-you reason for an agent's own update prompt; the pane then shows "Update waiting". */
+internal const val UPDATE_PROMPT_OPEN = "an update prompt is open"
+
+/** 2.2.13: Vibe's release dialog, read as [detectVibeRelease] reads it (the complete live modal only). */
+internal fun vibeNeedsYouReason(tail: String): String? =
+    detectVibeRelease(tail)?.takeIf { it.vibeRelease }?.let { UPDATE_PROMPT_OPEN }
+
 internal fun codexNeedsYouReason(tail: String): String? {
     val plain = stripAnsi(tail)
     val parsed = detectPrompt(plain, blocked = false, agent = "codex") ?: return null
     return when {
+        parsed.updateAvailable -> UPDATE_PROMPT_OPEN
         parsed.codexQuestion -> "a question dialog is open"
         parsed.codexHooksReview -> "a hooks review dialog is open"
         plain.lines().filter { it.isNotBlank() }.takeLast(6).any { CODEX_FOOTER.matches(it.trim()) } ->
@@ -5493,6 +5519,7 @@ internal fun codexUpdatePrompt(text: String): Prompt? {
         options.map { Choice(it.second, it.first, false) },
         selected = options.single { it.third }.first,
         parts = questionParts(lines),
+        updateAvailable = true,
     ).also { p ->
         val screen = text.lines().takeLast(80)
         p.dialogRows = DialogRows(screen.subList(head, lastRow + 1).map { cardRegionRow(it) }, optionAt.map { it - head })
