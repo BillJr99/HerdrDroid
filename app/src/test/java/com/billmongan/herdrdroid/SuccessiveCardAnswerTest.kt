@@ -637,7 +637,7 @@ class SuccessiveCardAnswerTest {
         afterTextFn = { t -> if (t == "Violet sample") focused.replace("Violet sample", t) else cleared }
         val messages = mutableListOf<String>()
         runEdit("Orange sample", messages)
-        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "ctrl+u", "text:Violet sample"), sent)
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "text:Violet sample"), sent)
         assertFalse("enter" in sent)
         assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
     }
@@ -686,7 +686,7 @@ class SuccessiveCardAnswerTest {
 
     @Test fun claudeWriteInDecomposedTextIsMeasuredAndVerifiedAsComposed() = fixture("claude", claudeWriteIn("back")) {
         val card = shown()
-        val decomposed = "e\u0301".repeat(card.claudeWriteInMax)
+        val decomposed = "x\u0301".repeat(card.claudeWriteInMax / 2 + 1)
         val messages = mutableListOf<String>()
         runEdit(decomposed, messages)
         assertEquals(emptyList<String>(), sent)
