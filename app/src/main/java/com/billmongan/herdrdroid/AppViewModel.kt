@@ -8286,7 +8286,8 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun answerOnce(paneId: String, feedback: ((String) -> Unit)? = null, run: suspend (Herdr) -> Unit) {
+    private fun answerOnce(paneId: String, feedback: ((String) -> Unit)? = null,
+        replacement: CarryRequest? = null, run: suspend (Herdr) -> Unit) {
         val server = current?.id ?: run {
             val message = "Not sent. No server is open."
             flash(message)
@@ -8325,7 +8326,7 @@ class AppViewModel internal constructor(
                 // the 'question changed, won't send'"): the card shows what is on screen now, with its buttons.
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the dialog's rows differed at the send; nothing typed, card updated")
                 feedback?.invoke(CARD_UPDATED_NOTE)
-                if (herdr === client && link == Link.CONNECTED) cardUpdated(server, paneId)
+                if (herdr === client && link == Link.CONNECTED) cardUpdated(server, paneId, replacement)
             } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
                 // 2.2.8 (Codex's re-review 6): the check passed and the keys began, then failed: never resent.
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the keys failed after the check passed; they may have gone in")
@@ -8428,7 +8429,8 @@ class AppViewModel internal constructor(
         if (prompt.clipped) { report(CLIPPED_NOTE); return }
         val agentName = pane(paneId)?.agentName ?: "the agent"
         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: tapped \"${choice.label.take(60)}\" (option ${choice.keys}, highlighted ${prompt.selected})")
-        answerOnce(paneId, feedback) { h ->
+        val replacement = target?.let { CarryRequest(it, prompt, choice.label) }
+        answerOnce(paneId, feedback, replacement) { h ->
             // Match the displayed card, but calculate its keys from the current highlight.
             var gone = false
             val checked = target?.freshAnswerGuarded(h, prompt, onGone = { gone = true })
@@ -8448,7 +8450,7 @@ class AppViewModel internal constructor(
                 // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
                 feedback?.invoke(CARD_UPDATED_NOTE)
-                cardUpdated(target.server, paneId, carried = choice.label)
+                cardUpdated(target.server, paneId, replacement)
                 return@answerOnce
             }
             val keys = if (voiceAllowed == null) com.billmongan.herdrdroid.herdr.menuKeys(fresh, choice)
@@ -8494,7 +8496,7 @@ class AppViewModel internal constructor(
                 // 2.2.13 (Bill: "it shouldn't be rejecting my commands"; 2.2.8: never "question changed, won't send"):
                 // the voice answer no longer fits this screen, so nothing goes; the card shows the question as it is now.
                 feedback?.invoke(CARD_UPDATED_NOTE)
-                cardUpdated(target.server, paneId, carried = choice.label)
+                cardUpdated(target.server, paneId, replacement)
                 return@answerOnce
             }
 
@@ -8540,7 +8542,7 @@ class AppViewModel internal constructor(
             if (choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
             // Say what went (1.4.3): a tap that answers shows it at once.
             // A sent answer is a note on the screen, not a reason on the Questions view's entry.
-            if (carriedAnswer?.second == paneId) carriedAnswer = null
+            clearCarry(target.server, paneId)
             if (voiceAllowed != null) report("Sent $sent to $agentName: ${choice.label.take(40)}") else flash("Sent $sent to $agentName: ${choice.label.take(40)}")
             refreshAnsweredModel(target, fresh)
             if (onDelivered != null && target.isCurrent(h)) onDelivered()
@@ -8559,23 +8561,54 @@ class AppViewModel internal constructor(
     var cardUpdatedAt by mutableStateOf<Pair<String, String>?>(null)
         private set
 
-    /**
-     * 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the answer a tap meant when the question changed under it,
-     * by server and pane. The updated card marks the option with the same label "Your choice", so one tap sends it to
-     * the question now on screen; nothing is ever sent to the changed question by itself.
-     */
-    var carriedAnswer by mutableStateOf<Triple<String, String, String>?>(null)
-        private set
+    private data class CarryRequest(val target: CardTarget, val shown: Prompt, val label: String)
+    private data class CarriedAnswer(val target: CardTarget, val prompt: Prompt, val label: String)
+    private var carriedAnswer by mutableStateOf<CarriedAnswer?>(null)
 
-    /** The label to mark on [paneId]'s card, while it is that card's. */
-    fun carriedAnswerFor(paneId: String): String? = carriedAnswer?.takeIf { it.first == current?.id && it.second == paneId }?.third
+    private fun clearCarry(server: String, paneId: String) {
+        val target = carriedAnswer?.target ?: return
+        if (target.server == server && target.pane.id == paneId) carriedAnswer = null
+    }
 
-    private suspend fun cardUpdated(server: String, paneId: String, carried: String? = null) {
+    internal fun carriedAnswerFor(paneId: String, prompt: Prompt): String? = carriedAnswer?.takeIf {
+        it.target.pane.id == paneId && it.target.isCurrent(it.target.client) && cardAnswerStillFits(it.prompt, prompt)
+    }?.label
+
+    internal fun carriedAnswerFor(entry: com.billmongan.herdrdroid.questions.QuestionEntry): String? {
+        val carry = carriedAnswer ?: return null
+        val target = questionTargetFor(entry.source) ?: return null
+        val prompt = entry.prompt ?: return null
+        if (carry.target.questionsVisit < 0 || !target.pane.sameCardOccupant(carry.target.pane)) return null
+        return carriedAnswerFor(target.pane.id, prompt)
+    }
+
+    private suspend fun cardUpdated(server: String, paneId: String, replacement: CarryRequest? = null) {
         val mark = server to paneId
-        if (carried != null) {
-            val carry = Triple(server, paneId, carried)
-            carriedAnswer = carry
-            viewModelScope.launch { delay(60_000); if (carriedAnswer === carry) carriedAnswer = null }
+        clearCarry(server, paneId)
+        if (replacement != null) {
+            val (target, shown, label) = replacement
+            val h = target.client
+            // This is only a hint. Verify a distinct, answerable replacement on the original visit;
+            // an unreadable screen, changed occupant, or unchanged dialog never earns a carry.
+            val checked = try {
+                target.freshAnswerGuarded(h, shown, fits = { old, fresh ->
+                    !cardAnswerStillFits(old, fresh) && !fresh.clipped && !fresh.claudeExitControl &&
+                        fresh.choices.count { it.label == label } == 1
+                })?.takeIf { (_, guard) ->
+                    guard != null && h.cardPaneGuarded(paneId, target.connection)?.let { (pane, occupant) ->
+                        occupant == guard.occupant && target.pane.sameCardOccupant(pane)
+                    } == true && target.isCurrent(h)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (checked != null) {
+                val carry = CarriedAnswer(target, checked.first, label)
+                carriedAnswer = carry
+                viewModelScope.launch { delay(60_000); if (carriedAnswer === carry) carriedAnswer = null }
+            }
         }
         cardUpdatedAt = mark
         flash(CARD_UPDATED_NOTE)
