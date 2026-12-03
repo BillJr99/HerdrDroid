@@ -1,0 +1,47 @@
+● Declined to answer Claude's questions:
+  ⎿  · Lodestone RAD950 receive (card lodestone-rad950): codex found that on the real RT-950 Pro the GPS module talks only over a
+     serial port (no 1PPS pulse line), so the radio cannot measure or bound a fixed delay between GPS time and its NMEA sentences.
+     RAD950 receive needs that timing. Which way? (A: simulator-only for now (Recommended) / B: allow uncalibrated on hardware)
+
+❯ Read q06.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Lodestone CAT (FT-817 CAT over cable and Bluetooth, card lodestone-cat-ft817): codex's third re-review says SHIP. agy's patch
+     applies cleanly on master eb41bf2; workspace tests 2,494 passed, 0 failed; RAM within budget. Commits to Lodestone need your OK.
+     Commit it to master and push? (Commit and push (Recommended) / Wait for RAD950)
+     · HerdrDroid leak audit (grok, all 73 branches + history): 121 real findings (course codes in test paths such as
+     /srv/xxxxxxxxxxx, institution and host names, home paths) and 11 synthetic (fake tokens in redaction tests). How should we clean
+     it up? (Fix main now; menu for old branches (Recommended) / Fix main and scrub all old branches / Fix main only)
+
+❯ Read q07.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ sbc5 plan
+
+│ sbc5 plan (card sbc5-dueline-retire); codex does the work except the elev/dd step and the Asana edit, which need your prompt or the
+│ Asana connector. Steps: (1) inside an wrap session (Wi-Fi on HomeAP), back up pi's crontab to ~/scratch, then remove ONLY the line
+│ '0 2 * * * /srv/xxxxxxxxxxxxxxxx/deadlinechecks-all.sh ...' and read the crontab back; (2) first copy deadlinechecks-all.sh (and
+│ what it calls) to server2 to learn its exact rules, then 'mv /srv/xxxxxxxxxxxxxxxx /tmp' on sbc5 (note: sbc5's /tmp may be cleared
+│ on reboot); (3) add the same check to Hermes's daily 'tool-daily-teaching-brief' cron (its prerun script): assignments due or
+│ handed out yesterday, today or tomorrow from the Fall 2026 repo syllabi, sent to your Telegram, tested with a dry run, Hermes told;
+│ (4) SD backup; (5) remove the sbc5-websites task from the Term Prep task in Asana; (6) vault, push, X pull. One problem with step
+│ 4 as written: /tmp on both server and server2 is a RAM disk (about 7 GB), too small for a ~12 GB image. Where should the image go?
+
+❯ 1. Stream straight to X (Recommended)
+     Inside one wrap session: ssh op@sbc5 "elev dd if=/dev/sample0 bs=1M | gzip -" written directly to X as sbc5.gz.new, then gzip -t
+     check and size, then replace the old sbc5.gz. Needs your elev approval once (APPROVAL_SET). Nothing touches a RAM disk.
+  2. Via server's disk
+     Write to ~/scratch on server (56 GB free), verify, then copy to X replacing sbc5.gz, then move the local copy into scratch's
+     stash. Slower, two copies.
+  3. Change the plan
+     Tell me what to adjust before anything runs.
+  4. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

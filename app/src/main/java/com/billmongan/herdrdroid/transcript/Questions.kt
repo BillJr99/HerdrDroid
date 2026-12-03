@@ -37,6 +37,8 @@ data class QPart(
     val command: String? = null,
     val options: List<String> = emptyList(),
     val answer: String? = null,
+    /** 2.2.13: each option's description as the tool call gave it, in step with [options]; empty when not known (a card seen on screen). */
+    val descriptions: List<String?> = emptyList(),
 )
 
 /** A saved screen in a screen-view pane's history (1.4.3). */
@@ -317,11 +319,15 @@ object QuestionLog {
         val parts = (0 until qs.length()).mapNotNull { qs.optJSONObject(it) }.map { q ->
             val opts = q.optJSONArray("options")
             val text = q.optString("question")
+            // Each option's label with its description (2.2.13, codex rereview 1e499d33: kept, to match screen rows exactly).
+            val rows = (0 until (opts?.length() ?: 0)).mapNotNull { opts?.optJSONObject(it) }
+                .mapNotNull { o -> o.optString("label").ifBlank { null }?.let { it to o.optString("description").ifBlank { null } } }
             QPart(
                 title = q.optString("header").ifBlank { null },
                 question = text,
-                options = (0 until (opts?.length() ?: 0)).mapNotNull { opts?.optJSONObject(it)?.optString("label")?.ifBlank { null } },
+                options = rows.map { it.first },
                 answer = answers[norm(text)]?.ifBlank { null },
+                descriptions = rows.map { it.second },
             )
         }
         if (parts.isEmpty()) return null
@@ -337,18 +343,124 @@ object QuestionLog {
     /**
      * The same question (1.3.2, from a code review: any shared step title, a contained string or
      * equal Yes/No options merged different questions): the same full set of question texts, or the same full
-     * set of step titles; the same options only where one side has no question text.
+     * set of step titles; the same options only where one side has no question text. Either an [exactQuestion]
+     * or a [partialQuestion]; [withQuestions] merges a partial one only when it is the only candidate.
      */
-    internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean {
+    internal fun sameQuestion(a: QuestionItem, b: QuestionItem): Boolean = exactQuestion(a, b) || partialQuestion(a, b)
+
+    /**
+     * The rule before 2.2.13: the same full set of texts, the same step titles with no text on one side, or the same
+     * options there. Codex rereview 2f3312e9: with the same texts, every part whose options both sides list must list
+     * the same ones, so a card for one call is never given to another call that asks the same words with other options.
+     */
+    internal fun exactQuestion(a: QuestionItem, b: QuestionItem): Boolean = exactQuestion(a, b, allowAliases = true)
+
+    private fun exactQuestion(a: QuestionItem, b: QuestionItem, allowAliases: Boolean): Boolean {
         val qa = a.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
         val qb = b.parts.map { norm(it.question) }.filter { it.isNotEmpty() }
-        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet()
+        if (qa.isNotEmpty() && qb.isNotEmpty()) return qa.toSet() == qb.toSet() && optionsAgree(a, b, allowAliases)
         val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
         val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
-        if (ta.size >= 2 && ta == tb) return true
-        fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
+        if (ta.size >= 2 && ta == tb) return optionsAgree(a, b, allowAliases)
         return opts(a).any { x -> opts(b).any { y -> x == y } }
     }
+
+    /** Each part of [a] and its counterpart in [b] (same title, else same text) list the same options wherever both list two or more. */
+    private fun optionsAgree(a: QuestionItem, b: QuestionItem, allowAliases: Boolean): Boolean = a.parts.all { p ->
+        val other = b.parts.firstOrNull { p.title != null && it.title != null && norm(it.title) == norm(p.title) }
+            ?: b.parts.firstOrNull { norm(it.question).isNotEmpty() && norm(it.question) == norm(p.question) }
+            ?: return@all true
+        !confirmable(p, other) || sameOptions(p, other, allowAliases)
+    }
+
+    /** Both parts list two or more options of their own. */
+    private fun confirmable(x: QPart, y: QPart) = partOpts(x).size >= 2 && partOpts(y).size >= 2
+
+    /**
+     * The same options, exactly (codex rereview 1e499d33: no prefix matching, "Run"/"Skip" is not "Runner"/"Skipper").
+     * Labels compare with case and spacing ignored. A card read from the screen joins an option's description to its
+     * label ("SQLite file"); when one side came from the tool call, its labels and descriptions are known, so each screen
+     * row must be one of its labels exactly or that label followed by its own description.
+     */
+    private fun sameOptions(x: QPart, y: QPart, allowAliases: Boolean = true): Boolean {
+        val known = when {
+            x.descriptions.isNotEmpty() -> x
+            y.descriptions.isNotEmpty() -> y
+            else -> null
+        }
+        if (known == null) return partOpts(x) == partOpts(y)
+        val shown = if (known === x) y else x
+        val indices = known.options.indices.filter { !isAgentRow(known.options[it]) }
+        val labels = indices.associateBy { space(known.options[it]) }
+        if (labels.size != indices.size) return false
+        val aliases = if (!allowAliases) emptyMap() else indices.mapNotNull { i ->
+            val description = known.descriptions.getOrNull(i)?.let(::space)?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val alias = "${space(known.options[i])} $description"
+            if (alias in labels) null else alias to i
+        }.groupBy({ it.first }, { it.second })
+        val rows = shown.options.filter { !isAgentRow(it) }
+        if (rows.size != indices.size) return false
+        val used = HashSet<Int>()
+        for (row in rows) {
+            val text = space(row)
+            val hit = labels[text] ?: aliases[text]?.singleOrNull() ?: return false
+            if (!used.add(hit)) return false
+        }
+        return true
+    }
+
+    /** Text with case and runs of spaces ignored, for comparing option labels. */
+    private fun space(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    /** A row the agent adds below the options ("Type something.", "Chat about this"). */
+    private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it == "typesomething" || it == "chataboutthis" }
+
+    /**
+     * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
+     * only part of the text, so the chat showed the same question twice. Its question is the heading
+     * [questionParts] picked (the first paragraph with a question, which may be the last one) or the first
+     * line, and in a multi-question dialog only the current step has text and options (the others only a title).
+     *
+     * Codex review 7e0d3ba9 (a short shared heading joined different questions): a part matches only when its
+     * options agree wherever both sides list them, and its text is the other's whole first line or a run inside
+     * it. Without options on both sides to confirm it, the shorter text needs [MIN_CONTAINED] letters and digits.
+     * The same step titles (two or more) match when every step with text on both sides matches so.
+     */
+    internal fun partialQuestion(a: QuestionItem, b: QuestionItem): Boolean {
+        fun lead(s: String) = norm(s.lines().firstOrNull { it.isNotBlank() }.orEmpty())
+        fun partMatches(x: QPart, y: QPart): Boolean {
+            val confirmed = confirmable(x, y)
+            if (confirmed && !sameOptions(x, y)) return false
+            val nx = norm(x.question); val ny = norm(y.question)
+            if (nx.isEmpty() || ny.isEmpty()) return confirmed || nx == ny
+            if (nx == ny) return true
+            val (short, long) = if (nx.length <= ny.length) nx to ny else ny to nx
+            val textAgrees = nx == lead(y.question) || ny == lead(x.question) || short in long
+            return textAgrees && (confirmed || short.length >= MIN_CONTAINED)
+        }
+        val ta = a.parts.mapNotNull { it.title?.let(::norm) }.toSet()
+        val tb = b.parts.mapNotNull { it.title?.let(::norm) }.toSet()
+        if (ta.size >= 2 && ta == tb) {
+            return a.parts.all { p ->
+                val title = p.title ?: return@all true
+                val other = b.parts.firstOrNull { it.title != null && norm(it.title) == norm(title) } ?: return@all false
+                (norm(p.question).isEmpty() && partOpts(p).isEmpty()) || (norm(other.question).isEmpty() && partOpts(other).isEmpty()) ||
+                    partMatches(p, other)
+            }
+        }
+        val pa = a.parts.filter { norm(it.question).isNotEmpty() }
+        val pb = b.parts.filter { norm(it.question).isNotEmpty() }
+        if (pa.isEmpty() || pb.isEmpty() || pa.size != pb.size) return false
+        return pa.all { x -> pb.any { partMatches(x, it) } } && pb.all { y -> pa.any { partMatches(it, y) } }
+    }
+
+    /** A part's own options, without the rows an agent adds ("Type something.", "Chat about this"). */
+    private fun partOpts(p: QPart) = p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" && it != "chataboutthis" }.toSet()
+    private fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
+
+    /** Letters and digits a card's text needs to match as part of the log's text when no options confirm it. */
+    private const val MIN_CONTAINED = 40
 
     /** A log question merged with the recorded one: the log's text, and each answer from whichever has it. */
     private fun merge(log: QuestionItem, mine: QuestionItem): QuestionItem {
@@ -391,13 +503,38 @@ object QuestionLog {
         val left = questions.toMutableList()
         // Pair each AskUserQuestion in the log with its recorded question first, so a recorded one
         // is never also placed after its anchor (which comes before the tool call in the chat).
-        val asks = HashMap<String, QuestionItem>()
-        for (it in items) {
-            val asked = (it as? ToolItem)?.let(::fromTool) ?: continue
-            val m = left.firstOrNull { q -> sameQuestion(asked, q) }
-            if (m != null) left.remove(m)
-            asks[it.key] = if (m != null) merge(asked, m) else asked
+        // 2.2.13 (codex review 7e0d3ba9): an exact match first, for every call; then a partial one only when it
+        // is unambiguous both ways: the call's single candidate, and a record no other call could take. Otherwise
+        // the record stays apart, so an answer is never carried to a different call.
+        val calls = items.mapNotNull { item -> (item as? ToolItem)?.let(::fromTool)?.let { item.key to it } }
+        val paired = HashMap<String, QuestionItem>()
+        val exact = calls.associate { (key, asked) -> key to questions.filter { exactQuestion(asked, it) } }
+        val exactCounts = exact.values.flatten().groupingBy { it }.eachCount()
+        for ((key, asked) in calls) {
+            val hits = exact.getValue(key)
+            val m = hits.singleOrNull()?.takeIf { exactCounts[it] == 1 } ?: continue
+            // Description aliases are weaker evidence than literal labels. A different call with a
+            // compatible partial match can own this record, even if only this call matches the full text.
+            if (!exactQuestion(asked, m, allowAliases = false) && calls.any { (otherKey, other) ->
+                otherKey != key && partialQuestion(other, m)
+            }) continue
+            left.remove(m)
+            paired[key] = m
         }
+        // Unresolved calls with exact hits still count as competing partial claimants.
+        val open = calls.filter { it.first !in paired }
+        val partial = open.associate { (key, asked) ->
+            key to left.filter { it !in exactCounts && partialQuestion(asked, it) }
+        }
+        val partialCounts = partial.values.flatten().groupingBy { it }.eachCount()
+        for ((key, hits) in partial) {
+            if (exact.getValue(key).isNotEmpty()) continue
+            val m = hits.singleOrNull()?.takeIf { partialCounts[it] == 1 } ?: continue
+            left.remove(m)
+            paired[key] = m
+        }
+        val asks = HashMap<String, QuestionItem>()
+        for ((key, asked) in calls) asks[key] = paired[key]?.let { merge(asked, it) } ?: asked
         // Each item's time, carried forward over items that have none. Items before the first known
         // time (history read in bulk from a log without times) count as older than any question.
         val eff = LongArray(items.size)
@@ -445,6 +582,7 @@ object QuestionLog {
         .put("parts", JSONArray(q.parts.map { p ->
             JSONObject().putOpt("title", p.title).put("q", p.question).put("details", JSONArray(p.details)).putOpt("cmd", p.command)
                 .put("options", JSONArray(p.options)).putOpt("answer", p.answer)
+                .apply { if (p.descriptions.isNotEmpty()) put("descs", JSONArray(p.descriptions.map { it ?: JSONObject.NULL })) }
         }))
 
     private fun JSONObject.s(k: String): String? = if (isNull(k)) null else optString(k).ifEmpty { null }
@@ -454,7 +592,8 @@ object QuestionLog {
         key = o.getString("k"),
         parts = o.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map { p ->
-                QPart(p.s("title"), p.optString("q"), p.optJSONArray("details").strings(), p.s("cmd"), p.optJSONArray("options").strings(), p.s("answer"))
+                QPart(p.s("title"), p.optString("q"), p.optJSONArray("details").strings(), p.s("cmd"), p.optJSONArray("options").strings(), p.s("answer"),
+                    p.optJSONArray("descs")?.let { d -> (0 until d.length()).map { if (d.isNull(it)) null else d.optString(it) } }.orEmpty())
             }
         },
         state = runCatching { QState.valueOf(o.optString("state")) }.getOrDefault(QState.DISMISSED),

@@ -1,0 +1,47 @@
+[0m[38;2;153;153;153m  ⎿  · omp now has its own 'llmproxy' provider, and a test omp session shows Opus 5.5 at 1M context through it. Retiring the old [0m
+     [0m[38;2;153;153;153mproviders hit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder[0m
+     [0m[38;2;153;153;153m(whose config I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other [0m
+     [0m[38;2;153;153;153mcompat-* provider in omp. pi keeps its own copy, so pi is not affected. What should happen? (Uninstall it from omp (Recommended)[0m
+     [0m[38;2;153;153;153m/ Keep it, just unused)[0m
+     [0m[38;2;153;153;153m· omp's 'llama.cpp' provider is built into omp itself and is added automatically, so it can't be removed by config (only [0m
+     [0m[38;2;153;153;153mshadowed by defining a provider with the same name). Nothing points at it any more. What do you want? (Leave it, unused [0m
+     [0m[38;2;153;153;153m(Recommended) / Shadow it with a dead entry)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q02.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · omp now has its own 'llmproxy' provider, and a test omp session shows Opus 5.5 at 1M context through it. Retiring the old [0m
+     [0m[38;2;153;153;153mproviders hit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder[0m
+     [0m[38;2;153;153;153m(whose config I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other [0m
+     [0m[38;2;153;153;153mcompat-* provider in omp. pi keeps its own copy, so pi is not affected. What should happen? (Uninstall it from omp (Recommended)[0m
+     [0m[38;2;153;153;153m/ Keep it, just unused)[0m
+     [0m[38;2;153;153;153m· omp's 'llama.cpp' provider is built into omp itself and is added automatically, so it can't be removed by config (only [0m
+     [0m[38;2;153;153;153mshadowed by defining a provider with the same name). Nothing points at it any more. What do you want? (Leave it, unused [0m
+     [0m[38;2;153;153;153m(Recommended) / Shadow it with a dead entry)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q03.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Backup copy [0m ☐ Guide copy  ☐ Leaky branch  ✔ Submit  →
+     
+[0m[2m│ [0m[1m[38;2;255;255;255mSensor1 backup copy (Hermes card ha-sensor1-notification-mirror). Confirm: copy [0m
+[0m[2m│ [0m[1m[38;2;255;255;255m/srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mX:\Archives\System\SingleBoard\sbc-backup\homeautomate1\261201.tar. If 261201.tar already exists there I stop and report (no [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mreplace, no next letter without asking). Original stays in place until the X checksum matches. OK?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mYes, copy it (Recommended)[0m
+     [0m[38;2;153;153;153mStream it to that exact path on X, read the checksum back on X, report to Hermes.[0m
+  [0m[38;2;153;153;153m2.[0m Different name/place
+     [0m[38;2;153;153;153mTell me the name or folder you want instead.[0m
+  [0m[38;2;153;153;153m3.[0m Not now
+     [0m[38;2;153;153;153mLeave it local; Hermes is told it's on hold.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m
