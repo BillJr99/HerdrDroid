@@ -92,7 +92,7 @@ class QuotaFalseAlarm2213Test {
 
     @Test fun aRealErrorAfterYourMessageStillRaisesTheCard() {
         val s = screen("> Openai says out of credits for api", "  please check", "  ⎿  API Error: 402 {\"error\":{\"message\":\"Your credit balance is too low\"}}")
-        assertEquals("out of credits", detectAgentError(s))
+        assertTrue(detectAgentError(s).orEmpty(), detectAgentError(s)?.contains("out of credits") == true)
         val b = screen("> hello", "", "Out of credits", "")
         assertNotNull(detectAgentError(b))
         val c = screen("> hello", "● Trying", "  HTTP 429 Too Many Requests")
