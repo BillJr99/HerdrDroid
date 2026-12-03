@@ -96,6 +96,15 @@ class ClaudeBackground2213Test {
         assertEquals("no task", BACKGROUND_REFUSED_EXIT, runGuard(after, taskScreen = a))
     }
 
+    @Test fun theHostGuardChecksTheFirstWrappedCommandRowToo() {
+        val wrapped = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.334-foreground/wrapped-foreground.ansi")).readText()
+        val ticking = wrapped.replace("(15s · 13 lines)", "(19s · 17 lines)")
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(wrapped, taskScreen = wrapped) != null)
+        assertEquals(0, runGuard(ticking, taskScreen = wrapped))
+        assertEquals(BACKGROUND_REFUSED_EXIT, runGuard(ticking.replace("⎿  $ git -c core.pager=cat log --oneline -1",
+            "⎿  $ git -c core.pager=cat log --oneline -2"), taskScreen = wrapped))
+    }
+
     /** [screen] with [rows] added inside the input box, under its prompt row (a multiline draft). */
     private fun withBoxRows(screen: String, vararg rows: String) = screen.lines().toMutableList().also { l ->
         l.addAll(l.indexOfLast { it.startsWith("❯") } + 1, rows.toList())

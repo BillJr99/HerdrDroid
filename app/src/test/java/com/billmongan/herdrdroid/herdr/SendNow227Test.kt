@@ -11,7 +11,9 @@ class SendNow227Test {
     private val withHint = SendNowFixtures.withHint(working)
 
     @Test fun claudesCapturedHintIsSeenAboveTheInputBoxOnly() {
-        assertTrue(claudeBackgroundHint(res("/screens/claude/captured-2.1.330-tall/tall-ask.txt")))
+        // 2.2.13 FIX3 (codex review, wrapped commands): this capture's command starts above the window (its top rows
+        // are the wrap's continuation, timer on the second), so its task can't be identified whole and the hint is refused.
+        assertFalse(claudeBackgroundHint(res("/screens/claude/captured-2.1.330-tall/tall-ask.txt")))
         assertTrue(claudeBackgroundHint(withHint))
         assertFalse(claudeBackgroundHint(working))
         assertFalse(claudeBackgroundHint(idle))

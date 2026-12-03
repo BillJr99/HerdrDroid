@@ -1,0 +1,22 @@
+[0m[38;2;255;255;255m● [0mThe command was moved to the background, so it may still be running. The output file so far shows [0m[38;2;177;185;249mgit log [0mfailed with [0m[38;2;177;185;249mfatal: your [0m
+  [0m[38;2;177;185;249mcurrent branch 'master' does not have any commits yet[0m, because the repo has no commits. Then [0m[38;2;177;185;249m./check.sh[0m printed [0m[38;2;177;185;249mcheck 1[0m through
+  [0m[38;2;177;185;249mcheck 24[0m. It hasn't printed a last line yet, so I can't report its final output. I can read the file again once it finishes.
+
+[0m[38;2;153;153;153m✻ Baked for 52s · done 9:53 PM[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRun with the Bash tool, foreground, timeout 600000, exactly: git -c core.pager=cat log --oneline -1 2>&1; echo [0m[48;2;55;55;55m                    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m./check.sh[0m[48;2;55;55;55m                                                                                                                         [0m
+
+[0m[38;2;153;153;153m● [0mShowing last commit, echo a long string, and running check script in foreground[0m[38;2;153;153;153m · 15s[0m
+[0m[38;2;153;153;153m  ⎿  $ git -c core.pager=cat log --oneline -1 2>&1; echo [0m
+     [0m[38;2;153;153;153m"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; [0m
+     [0m[38;2;153;153;153m./check.sh (15s · 13 lines)[0m
+     [0m[38;2;153;153;153m(ctrl+b to run in background)[0m
+
+[0m[38;2;215;119;87m✽[0m [0m[38;2;228;144;112mWhirlpooling…[0m[38;2;215;119;87m [0m[38;2;153;153;153m(17s · ↓[0m [0m[38;2;153;153;153m310 tokens)[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m❯ [0m
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  [0m[38;2;255;193;7m⏵⏵ auto mode on[0m[38;2;153;153;153m · [0m[38;2;0;204;204m1 shell[0m[38;2;153;153;153m · esc to interrupt · ↓ to manage[0m

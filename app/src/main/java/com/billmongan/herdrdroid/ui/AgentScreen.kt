@@ -609,6 +609,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             dismissButton = { TextButton(onClick = { vm.cancelSendNow() }) { Text("Cancel") } },
         )
     }
+    // 2.2.13 (Bill, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
+    ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
 
     // Bill (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
     // one the app can't show whole or reach only says why, and has no Confirm.

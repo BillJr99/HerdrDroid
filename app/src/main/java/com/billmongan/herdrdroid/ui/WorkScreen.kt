@@ -138,7 +138,8 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             delay(3_000)
         }
     }
-    var asking by remember { mutableStateOf<ProcInfo?>(null) }
+    var asking by remember(paneId) { mutableStateOf<ProcInfo?>(null) }
+    var foregroundAsk by remember(paneId) { mutableStateOf<ForegroundConfirmation?>(null) }
     val w = vm.work[paneId]
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         WorkHeader("Running under ${pane?.agentName ?: "this pane"}", pane?.folder ?: paneId, onBack = { vm.screen = Screen.Agent(paneId) })
@@ -171,7 +172,14 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             }
             // ---- Shells ----------------------------------------------------------------------
             val runningTasks = w.tasks.filter { it.running }
-            val shellCount = w.shellCount(pane?.agent)
+            // 2.2.13 (Bill, 2026-12-01): foreground commands Claude's screen shows that no listed shell runs.
+            val screenOnly = vm.screenOnlyForeground(paneId)
+            val shellCount = maxOf(w.shellCount(pane?.agent), screenOnly.size)
+            // 2.2.13 (Bill, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
+            if (shellCount == 0 && pane?.agent.equals("claude", true) &&
+                vm.claudeKeyOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) item {
+                ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude")
+            }
             if (shellCount > 0) {
                 item { SectionTitle("Shells", "$shellCount observed running") }
                 w.reportedBackgroundShells?.let { count ->
@@ -188,6 +196,11 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                     WorkRow(Palette.Blue, t.title, "Background task · running · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
                 items(activeProcs, key = { "ap:" + it.pid }) { p -> ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN) { asking = p } }
+                items(screenOnly, key = { it.rowKey }) { row ->
+                    ScreenForegroundRow(row.shown) {
+                        foregroundAsk = ForegroundConfirmation(row.shown, vm.commandTarget(paneId, row.command))
+                    }
+                }
             }
             // ---- Subagents -------------------------------------------------------------------
             val runningSubs = w.subagents.filter { it.active }
@@ -230,7 +243,63 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
         }
         }
     }
-    asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent)) { asking = null } }
+    asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent),
+        place = vm.shellPlaces(paneId)[p.pid] ?: RunPlace.UNKNOWN, agent = pane?.agent,
+        shellCommand = vm.shellCommandOf(paneId, p.pid)) { asking = null } }
+    foregroundAsk?.let { confirmation ->
+        ScreenForegroundDialog(confirmation, onDismiss = { foregroundAsk = null }) { occupant, task ->
+            foregroundAsk = null
+            vm.backgroundCommand(paneId, occupant, task)
+        }
+    }
+    ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
+}
+
+/**
+ * 2.2.13: a command Claude's screen shows running in the foreground that the process list doesn't have (yet).
+ * Tapping it binds the row to that command's task and the pane's occupant as shown (review round 2), then offers
+ * Background: the same checked Ctrl+B, sent only while a fresh read still shows that task.
+ */
+@Composable
+private fun ScreenForegroundRow(shown: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Shown on screen", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                PlaceBadge(RunPlace.FOREGROUND)
+            }
+            Text(shown, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private data class ForegroundConfirmation(
+    val shown: String,
+    val target: Pair<com.billmongan.herdrdroid.herdr.Pane, String>?,
+)
+
+@Composable
+private fun ScreenForegroundDialog(
+    confirmation: ForegroundConfirmation,
+    onDismiss: () -> Unit,
+    onConfirm: (com.billmongan.herdrdroid.herdr.Pane, String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Running in the foreground") },
+        text = { Text("${confirmation.shown}\n\n" + if (confirmation.target != null) "Claude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, only while the screen still shows this same command."
+            else "The app can't tie this row to one running task on Claude's screen right now, so it offers no key. Use Terminal.",
+            color = Palette.Ink, fontSize = 13.sp) },
+        confirmButton = {
+            confirmation.target?.let { (occupant, task) ->
+                TextButton(onClick = { onConfirm(occupant, task) }) { Text("Background it (Ctrl+B)") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 @Composable
@@ -304,18 +373,57 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
                     color = Palette.Muted, fontSize = 12.sp,
                 )
             }
+            is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly -> {
+                // 2.2.13 (Bill, 2026-12-01): nothing Claude can move, but it holds queued messages behind its turn.
+                OutlinedButton(onClick = { vm.askClaudeSendNow(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Sending…" else "Send now (interrupt)")
+                }
+                Text(
+                    "Nothing to move to the background. $agentName holds ${offer.queued.size} queued " +
+                        "${if (offer.queued.size == 1) "message" else "messages"} until its turn ends; Send now interrupts the turn to take them.",
+                    color = Palette.Muted, fontSize = 12.sp,
+                )
+            }
             is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused ->
                 Text("No key offered: ${offer.why}.", color = Palette.Muted, fontSize = 12.sp)
         }
     }
 }
 
-/** A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. */
+/**
+ * 2.2.13 (Bill, 2026-12-01): the confirmation for Send now (interrupt), asked when Background finds no task but
+ * Claude holds queued messages. Only Send now sends (one Ctrl+Enter, behind the computer's check).
+ */
 @Composable
-private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop: Boolean, onDismiss: () -> Unit) {
+internal fun ClaudeSendNowDialog(vm: AppViewModel, paneId: String, agentName: String) {
+    if (!vm.claudeSendNowAskedFor(paneId)) return
+    // The count the confirmation was raised for (its own queue), not a later read.
+    val queued = vm.claudeSendNowAsk?.queue?.split("\n\n")?.size ?: 1
+    AlertDialog(
+        onDismissRequest = { vm.cancelClaudeSendNow() },
+        title = { Text("Send now (interrupt)?") },
+        text = { Text(com.billmongan.herdrdroid.herdr.claudeSendNowConfirmText(agentName, queued), color = Palette.Ink) },
+        confirmButton = { TextButton(onClick = { vm.confirmClaudeSendNow(paneId) }) { Text("Send now", color = Palette.OrangeInk) } },
+        dismissButton = { TextButton(onClick = { vm.cancelClaudeSendNow() }) { Text("Cancel") } },
+    )
+}
+
+/**
+ * A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. 2.2.13: a shell
+ * Claude's screen shows in the foreground ([place]) also has Background (the checked Ctrl+B), bound when the dialog
+ * opens to [shellCommand]'s task and the pane's occupant (review round 2): it never moves another command.
+ */
+@Composable
+private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop: Boolean, place: RunPlace = RunPlace.UNKNOWN,
+                          agent: String? = null, shellCommand: String? = null, onDismiss: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var stopped by remember { mutableStateOf(false) }
+    val bgTarget = remember(p.pid) {
+        if (place != RunPlace.FOREGROUND || !agent.equals("claude", true) || shellCommand == null) null
+        else vm.workScreen(paneId)?.let { com.billmongan.herdrdroid.herdr.foregroundCommandForShell(it, shellCommand) }
+            ?.let { vm.commandTarget(paneId, it) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(p.name) },
@@ -333,6 +441,12 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                     color = Palette.OrangeInk, fontSize = 14.sp,
                 )
                 result?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
+                bgTarget?.takeIf { result == null }?.let { (occupant, task) ->
+                    TextButton(
+                        onClick = { onDismiss(); vm.backgroundCommand(paneId, occupant, task) },
+                        enabled = paneId !in vm.backgroundingPanes,
+                    ) { Text("Background it (Ctrl+B)") }
+                }
             }
         },
         confirmButton = {
