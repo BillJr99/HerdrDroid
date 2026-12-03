@@ -323,7 +323,7 @@ internal val BACKGROUND_CHECK = """
                     j -= 1
                 if j < 0 or j <= i - 13 or not above[j].startswith('❯ '):
                     return False
-                names.append('\n'.join(above[k].strip() for k in range(j, i)))
+                names.append('\n'.join(above[j:i]))
         if not names:
             return False
         if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
@@ -522,12 +522,15 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
 internal fun screenOnlyForegroundCommands(agent: String?, screen: String?, procs: List<ProcInfo>): List<ScreenCommand> {
     if (!agent.equals("claude", true) || screen.isNullOrBlank()) return emptyList()
     val shells = procs.mapNotNull { it.shell }
-    return foregroundRows(screen).filter { c -> shells.count { sameCommand(c, it) } != 1 }
-        .map { ScreenCommand(it.command, maskCommandForPhone(it.command)) }
+    return foregroundRows(screen).mapIndexedNotNull { index, row ->
+        if (shells.count { sameCommand(row, it) } == 1) null
+        else ScreenCommand(index, row.command, if (row.wrapped) "Wrapped command" else maskCommandForPhone(row.command))
+    }
 }
 
 /** A foreground command read from the screen: [command] to match its task, [shown] to display (masked). */
-internal data class ScreenCommand(val command: String, val shown: String) {
+internal data class ScreenCommand(val position: Int, val command: String, val shown: String) {
+    val rowKey: String get() = "fg:$position"
     override fun toString() = shown
 }
 
@@ -536,27 +539,60 @@ private val LONG_RANDOM = Regex("""(?<![/\w.-])[A-Za-z0-9_\-+=]{32,}""")
 private val FLAG_ONLY = Regex("""^-{1,2}[\w.-]+$""")
 private val FLAG_VALUE = Regex("""^(-{0,2}[\w.-]+)[=:](.+)$""")
 private val URL_CREDENTIALS = Regex("""://[^/\s:@]+:[^/\s@]+@""")
-private val AUTH_HEADER = Regex("""(?i)(authorization:\s*\S+\s+)\S+""")
+private val SHELL_WORD_PART = Regex("""[^\s'"\\]+|'[^']*'|"(?:[^"\\]|\\.)*"|\\.""")
+private val SHELL_WORD = Regex("(?:${SHELL_WORD_PART.pattern})++")
+private val HEADER_VALUE = Regex("""(?i)([\w-]+):\s*(.*)""")
+private val AUTHORIZATION = Regex("""(?i)\bauthorization\s*:""")
+private val EMBEDDED_SECRET_FLAG = Regex("""(?:^|\s)(-{1,2}[\w.-]+)(?=[\s=:]|$)""")
 
-/**
- * [command] as the phone may show it: the computer's mask_args rules (transcript.py) on its words. A value after
- * a secret-looking flag, a secret-looking key's value, URL credentials, an Authorization value and any long
- * random-looking run become "•••". Words are split on spaces, as the screen shows them.
- */
+/** Mask complete shell arguments before displaying them. Ambiguous shell expansions have no display label. */
 internal fun maskCommandForPhone(command: String): String {
-    val out = mutableListOf<String>()
+    if ('$' in command || '`' in command || '\n' in command || '\r' in command) return "•••"
+    val out = StringBuilder()
     var hideNext = false
-    for (word in command.split(' ')) {
-        if (hideNext) { out += if (word.isEmpty()) word else "•••"; hideNext = word.isEmpty(); continue }
-        if (FLAG_ONLY.matches(word) && SECRET_ARG.containsMatchIn(word)) { out += word; hideNext = true; continue }
-        val kv = FLAG_VALUE.matchEntire(word)
-        if (kv != null && SECRET_ARG.containsMatchIn(kv.groupValues[1])) { out += kv.groupValues[1] + "=•••"; continue }
-        var a = URL_CREDENTIALS.replace(word, "://•••@")
-        a = AUTH_HEADER.replace(a) { it.groupValues[1] + "•••" }
-        a = LONG_RANDOM.replace(a, "•••")
-        out += a
+    var end = 0
+    for (word in SHELL_WORD.findAll(command)) {
+        val gap = command.substring(end, word.range.first)
+        if (gap.any { !it.isWhitespace() }) return "•••"
+        out.append(gap)
+        end = word.range.last + 1
+        val value = SHELL_WORD_PART.findAll(word.value).joinToString("") { part ->
+            when (part.value.first()) {
+                '\'', '"' -> part.value.substring(1, part.value.lastIndex)
+                '\\' -> part.value.substring(1)
+                else -> part.value
+            }
+        }
+        if (hideNext) {
+            out.append("•••")
+            hideNext = false
+            continue
+        }
+        if (FLAG_ONLY.matches(value) && SECRET_ARG.containsMatchIn(value)) {
+            out.append(value)
+            hideNext = true
+            continue
+        }
+        val kv = FLAG_VALUE.matchEntire(value)
+        val header = HEADER_VALUE.matchEntire(value)
+        out.append(when {
+            header != null && SECRET_ARG.containsMatchIn(header.groupValues[1]) -> {
+                if (header.groupValues[2].isBlank()) return "•••"
+                header.groupValues[1] + ": •••"
+            }
+            AUTHORIZATION.containsMatchIn(value) -> "•••"
+            kv != null && SECRET_ARG.containsMatchIn(kv.groupValues[1]) -> kv.groupValues[1] + "=•••"
+            EMBEDDED_SECRET_FLAG.findAll(value).any { SECRET_ARG.containsMatchIn(it.groupValues[1]) } -> "•••"
+            else -> {
+                val plain = LONG_RANDOM.replace(URL_CREDENTIALS.replace(value, "://•••@"), "•••")
+                if (plain != value) plain else LONG_RANDOM.replace(URL_CREDENTIALS.replace(word.value, "://•••@"), "•••")
+            }
+        })
     }
-    return out.joinToString(" ")
+    val rest = command.substring(end)
+    if (rest.any { !it.isWhitespace() }) return "•••"
+    out.append(rest)
+    return if (out.length <= 240) out.toString() else out.take(240).toString() + "…"
 }
 
 /**

@@ -124,6 +124,24 @@ class ForegroundShell2213Test {
         assertEquals(gitCmd, maskCommandForPhone(gitCmd))
     }
 
+    @Test fun quotedHeaderAndFlagValuesAreMaskedAsWholeArguments() {
+        assertEquals("curl -H Authorization: ••• example.invalid",
+            maskCommandForPhone("curl -H 'Authorization: Bearer synthetic-value' example.invalid"))
+        assertEquals("tool --password ••• --next", maskCommandForPhone("tool --password 'synthetic two words' --next"))
+        assertEquals("tool --password=••• --next", maskCommandForPhone("tool --password=\"synthetic two words\" --next"))
+        assertEquals("•••", maskCommandForPhone("tool --password 'incomplete synthetic value"))
+    }
+
+    @Test fun identicalMaskedLabelsHaveDistinctNonsecretKeys() {
+        val screen = listOf("synthetic-one", "synthetic-two").joinToString("\n") { sample ->
+            "● Running tool\n  ⎿  $ tool --token $sample (12s)\n     (ctrl+b to run in background)"
+        }
+        val rows = screenOnlyForegroundCommands("claude", screen, emptyList())
+        assertEquals(listOf("tool --token •••", "tool --token •••"), rows.map { it.shown })
+        assertEquals(listOf("fg:0", "fg:1"), rows.map { it.rowKey })
+        assertNotEquals(rows[0].command, rows[1].command)
+    }
+
     @Test fun aRowIsBoundToItsOwnTask() {
         val task = claudeTaskForCommand(git, gitCmd)
         assertNotNull(task)

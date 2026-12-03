@@ -138,7 +138,8 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             delay(3_000)
         }
     }
-    var asking by remember { mutableStateOf<ProcInfo?>(null) }
+    var asking by remember(paneId) { mutableStateOf<ProcInfo?>(null) }
+    var foregroundAsk by remember(paneId) { mutableStateOf<ForegroundConfirmation?>(null) }
     val w = vm.work[paneId]
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         WorkHeader("Running under ${pane?.agentName ?: "this pane"}", pane?.folder ?: paneId, onBack = { vm.screen = Screen.Agent(paneId) })
@@ -195,7 +196,11 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                     WorkRow(Palette.Blue, t.title, "Background task · running · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
                 items(activeProcs, key = { "ap:" + it.pid }) { p -> ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN) { asking = p } }
-                items(screenOnly, key = { "fg:" + it.shown }) { c -> ScreenForegroundRow(vm, paneId, c) }
+                items(screenOnly, key = { it.rowKey }) { row ->
+                    ScreenForegroundRow(row.shown) {
+                        foregroundAsk = ForegroundConfirmation(row.shown, vm.commandTarget(paneId, row.command))
+                    }
+                }
             }
             // ---- Subagents -------------------------------------------------------------------
             val runningSubs = w.subagents.filter { it.active }
@@ -241,6 +246,12 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
     asking?.let { p -> ProcessDialog(vm, paneId, p, canStop = w != null && p.pid !in protectedPids(w, pane?.agent),
         place = vm.shellPlaces(paneId)[p.pid] ?: RunPlace.UNKNOWN, agent = pane?.agent,
         shellCommand = vm.shellCommandOf(paneId, p.pid)) { asking = null } }
+    foregroundAsk?.let { confirmation ->
+        ScreenForegroundDialog(confirmation, onDismiss = { foregroundAsk = null }) { occupant, task ->
+            foregroundAsk = null
+            vm.backgroundCommand(paneId, occupant, task)
+        }
+    }
     ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
 }
 
@@ -250,12 +261,9 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
  * Background: the same checked Ctrl+B, sent only while a fresh read still shows that task.
  */
 @Composable
-/** Codex review e662bb31: shows [shown] (masked like the process list); only the task match uses its raw text. */
-private fun ScreenForegroundRow(vm: AppViewModel, paneId: String, row: com.billmongan.herdrdroid.herdr.ScreenCommand) {
-    var target by remember { mutableStateOf<Pair<com.billmongan.herdrdroid.herdr.Pane, String>?>(null) }
-    var ask by remember { mutableStateOf(false) }
+private fun ScreenForegroundRow(shown: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { target = vm.commandTarget(paneId, row.command); ask = true }.padding(vertical = 6.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -263,21 +271,34 @@ private fun ScreenForegroundRow(vm: AppViewModel, paneId: String, row: com.billm
                 Text("Shown on screen", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                 PlaceBadge(RunPlace.FOREGROUND)
             }
-            Text(row.shown, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(shown, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
-    if (ask) AlertDialog(
-        onDismissRequest = { ask = false },
+}
+
+private data class ForegroundConfirmation(
+    val shown: String,
+    val target: Pair<com.billmongan.herdrdroid.herdr.Pane, String>?,
+)
+
+@Composable
+private fun ScreenForegroundDialog(
+    confirmation: ForegroundConfirmation,
+    onDismiss: () -> Unit,
+    onConfirm: (com.billmongan.herdrdroid.herdr.Pane, String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
         title = { Text("Running in the foreground") },
-        text = { Text("${row.shown}\n\n" + if (target != null) "Claude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, only while the screen still shows this same command."
+        text = { Text("${confirmation.shown}\n\n" + if (confirmation.target != null) "Claude shows this command running in the foreground. Background sends Ctrl+B, Claude's key for moving it to the background, only while the screen still shows this same command."
             else "The app can't tie this row to one running task on Claude's screen right now, so it offers no key. Use Terminal.",
             color = Palette.Ink, fontSize = 13.sp) },
         confirmButton = {
-            target?.let { (occupant, task) ->
-                TextButton(onClick = { ask = false; vm.backgroundCommand(paneId, occupant, task) }) { Text("Background it (Ctrl+B)") }
+            confirmation.target?.let { (occupant, task) ->
+                TextButton(onClick = { onConfirm(occupant, task) }) { Text("Background it (Ctrl+B)") }
             }
         },
-        dismissButton = { TextButton(onClick = { ask = false }) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
