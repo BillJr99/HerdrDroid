@@ -1506,14 +1506,14 @@ def agy(cwd, cur):
 
 
 def agy_question_args(args):
-    """agy's ask_question arguments as AskUserQuestion's: each option "Label — description" split into both."""
+    """Split each agy option into its label and description for AskUserQuestion."""
     out = []
     for q in (args.get("questions") or []) if isinstance(args, dict) else []:
         if not isinstance(q, dict):
             continue
         opts = []
         for o in q.get("options") or []:
-            label, _, desc = str(o).partition(" — ")
+            label, _, desc = str(o).partition(" \u2014 ")
             opts.append({"label": label.strip(), "description": desc.strip()})
         out.append({"question": q.get("question") or "", "header": "", "options": opts,
                     "multiSelect": bool(q.get("is_multi_select"))})
@@ -1521,7 +1521,7 @@ def agy_question_args(args):
 
 
 def agy_answers(args, out):
-    """agy's answer lines ("A1: Label — description") in AskUserQuestion's form: "question"="label", one per question."""
+    """Convert agy's numbered answer lines to AskUserQuestion's question-to-label pairs."""
     try:
         qs = [q.get("question") or "" for q in json.loads(args or "{}").get("questions") or []]
     except Exception:
@@ -1530,7 +1530,7 @@ def agy_answers(args, out):
     for line in (out or "").splitlines():
         m = re.match(r"^A(\d+):\s*(.*)$", line)
         if m and 0 < int(m.group(1)) <= len(qs):
-            label = m.group(2).partition(" — ")[0].strip()
+            label = m.group(2).partition(" \u2014 ")[0].strip()
             pairs.append('"%s"="%s"' % (qs[int(m.group(1)) - 1].replace('"', "'"), label.replace('"', "'")))
     return "User has answered your questions: " + ", ".join(pairs) if pairs else out
 
