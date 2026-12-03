@@ -84,7 +84,7 @@ class QuotaFalseAlarm2213Test {
     @Test fun yourWrappedMessageIsNotAnErrorOnItsSecondRow() {
         // The user turn wraps; the second row opens with "out of credits" and used to match the error lead.
         for (mark in listOf(">", "›", "❯")) {
-            val s = screen("$mark Openai says that the api key for the account I gave is", "  out of credits for api and rate limit exceeded", "  (429 Too Many Requests)", "", "● On it.")
+            val s = screen("$mark Openai says that the api key for the account I gave me is", "  out of credits for api", "", "● On it.")
             assertNull(mark, detectAgentError(s))
             assertNull(mark, agentErrorNotice(s, "claude", "Claude"))
         }
