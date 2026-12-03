@@ -99,6 +99,21 @@ class BoardTest(unittest.TestCase):
         arguments = dict(by="editor", id="sample", base_rev=base["rev"], text="Still allowed", mutation_id="note-1")
         self.assertEqual(self.call("note", **arguments), self.call("note", **arguments))
 
+    def test_needs_user_label_keeps_the_waiting_on_user_key(self):
+        labels = {key: MODULE.status_label(key) for key in MODULE.STATUSES}
+        self.assertEqual(labels["waiting-on-user"], "Needs User")
+        self.assertEqual(labels["waiting"], "Waiting")
+        self.assertEqual(labels["blocked"], "Blocked")
+        self.assertEqual(len({labels["waiting-on-user"], labels["waiting"], labels["blocked"]}), 3)
+        self.assertEqual(MODULE.status_label("waiting-on-bill"), "Needs User")
+        self.assertEqual(MODULE.status_label("doing"), "Doing")
+        self.create()
+        self.call("move", by="editor", id="sample", status="waiting-on-user")
+        info = self.call("info")
+        self.assertEqual(info["status_labels"]["waiting-on-user"], "Needs User")
+        self.assertEqual(info["counts"]["waiting-on-user"], 1)
+        self.assertEqual(self.call("list", status=["waiting-on-user"])["cards"][0]["status"], "waiting-on-user")
+
     def test_waiting_on_user_is_the_only_user_wait_status(self):
         self.assertIn("waiting-on-user", MODULE.STATUSES)
         self.assertNotIn("waiting-on-bill", MODULE.STATUSES)

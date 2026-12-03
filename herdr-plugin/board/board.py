@@ -27,6 +27,15 @@ STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", 
 # Stores written by plugin 1.0.x hold this status. It is read as the new one and never written; a card is
 # normalized when it is next edited, so serving an old store rewrites nothing.
 LEGACY_STATUSES = {"waiting-on-bill": "waiting-on-user"}
+# What a person sees for each status key. The keys above stay the stored and API values.
+STATUS_LABELS = {"waiting": "Waiting", "waiting-on-user": "Needs User", "blocked": "Blocked"}
+
+
+def status_label(key):
+    key = LEGACY_STATUSES.get(key, key)
+    return STATUS_LABELS.get(key) or key.replace("-", " ").replace("_", " ").capitalize()
+
+
 CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 OPAQUE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
@@ -563,7 +572,7 @@ class Board:
             for card in self.card_snapshots(with_revs=False):
                 counts[card["status"]] += 1
             return {"version": VERSION, "interface_version": 1, "store_id": self.store_id(), "counts": counts,
-                    "frozen": self.frozen()}
+                    "status_labels": {key: status_label(key) for key in STATUSES}, "frozen": self.frozen()}
         if command in {"freeze", "thaw"}:
             # Held under the write lock, so a freeze waits for in-flight writes and every later write sees it.
             marker = self.root / ".board-freeze"
