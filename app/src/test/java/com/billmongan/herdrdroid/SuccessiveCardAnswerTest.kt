@@ -539,6 +539,44 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("ctrl+e ctrl+u"), sent)
     }
 
+    private fun claudeWriteIn(name: String) = res("/screens/claude/captured-2.1.335-typed-edit/$name.ansi")
+
+    @Test fun claudeRevisitedWriteInRendersThePriorAnswer() {
+        fun card(name: String) = checkNotNull(detectPrompt(claudeWriteIn(name), true, "claude"))
+        assertEquals(null, card("before").claudeWriteIn)
+        assertEquals("Violet sample", card("typed").claudeWriteIn)
+        val revisited = card("back")
+        assertFalse(revisited.terminalReview)
+        assertEquals("Violet sample", revisited.claudeWriteIn)
+        assertEquals("3", revisited.choices.single { it.label == "Type something." }.keys)
+    }
+
+    @Test fun claudeRevisitedWriteInVerifiesClearPasteAndSubmit() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        assertEquals("Violet sample", card.claudeWriteIn)
+        val edit = card.choices.single { it.label == "Type something." }
+        val focused = claudeWriteIn("typed").replace("☐ Color", "☒ Color")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused
+            "ctrl+u" -> focused.replace("Violet sample", "Type something.")
+            else -> null
+        } }
+        afterText = focused.replace("Violet sample", "Orange sample")
+        var delivered = false
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    @Test fun claudeWriteInDoesNotPasteAfterTheFieldFailsToClear() = fixture("claude", claudeWriteIn("typed")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+u"), sent)
+    }
+
     /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
     @Test fun ompFormSkipGoesToTheComposer() = fixture("omp", ompFormScreen()) {
         readSelectedPane()
@@ -2907,6 +2945,7 @@ class SuccessiveCardAnswerTest {
         /** Runs as the check on the computer starts: what changed between the card's last read and the keys. */
         var beforeCheck: (() -> Unit)? = null
         var beforeDraftCheck: (() -> Unit)? = null
+        var afterKeys: ((String) -> String?)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
         var pythonMissing = false
         var pythonChecks = 0
@@ -3001,8 +3040,9 @@ class SuccessiveCardAnswerTest {
                     ok("")
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
-                    sent += command.substringAfter("'p1' ").replace("'", "")
-                    afterSend?.let { frame = it }
+                    val keys = command.substringAfter("'p1' ").replace("'", "")
+                    sent += keys
+                    (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
                 }
                 else -> throw AssertionError("Unexpected fixture command: $command")
