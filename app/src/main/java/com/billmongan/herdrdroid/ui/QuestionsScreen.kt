@@ -125,6 +125,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
             sending = { it.source.current && vm.answerInFlight(it.source.pane.id) },
+            carriedAnswer = { vm.carriedAnswerFor(it) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
@@ -234,6 +235,7 @@ internal fun QuestionsList(
     hermes: List<HermesPromptCard> = emptyList(),
     hermesActivity: List<HermesPromptActivity> = emptyList(),
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
+    carriedAnswer: (QuestionEntry) -> String? = { null },
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -270,6 +272,7 @@ internal fun QuestionsList(
             }
             items(rows, key = { it.key }) { e ->
                 QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
+                    carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) })
@@ -281,6 +284,7 @@ internal fun QuestionsList(
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
+    carried: String?,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
@@ -336,6 +340,7 @@ private fun QuestionEntryCard(
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
                         p, agent = pane.agentName, sending = sending,
+                        carried = carried,
                         scanningTallAsk = scanningTallAsk,
                         onScanTallAsk = if (canRescan) onScanTallAsk else null,
                         onChoice = { c -> onChoice(p, c) },

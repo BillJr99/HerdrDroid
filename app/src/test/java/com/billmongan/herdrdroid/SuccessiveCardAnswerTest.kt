@@ -205,6 +205,7 @@ class SuccessiveCardAnswerTest {
         assertEquals(CARD_UPDATED_NOTE, vm.notice)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertTrue("the card shows the new command", displayed().question.contains("ls -la build/other"))
+        assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
         // Its fresh buttons answer it.
         beforeCheck = null
         answer(displayed(), index = 0)
@@ -223,12 +224,27 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 1)
         assertTrue(sent.isEmpty())
         assertEquals(CARD_UPDATED_NOTE, vm.notice)
-        assertEquals(tapped, vm.carriedAnswerFor("p1"))
+        assertNull(vm.carriedAnswerFor("p1", card))
         val fresh = displayed()
         assertTrue(fresh.question.contains("ls -la build/other"))
+        assertEquals(tapped, vm.carriedAnswerFor("p1", fresh))
         answer(fresh, index = fresh.choices.indexOfFirst { it.label == tapped })
         assertEquals(1, sent.size)
-        assertEquals("the carry ends once it is sent", null, vm.carriedAnswerFor("p1"))
+        assertNull(vm.carriedAnswerFor("p1", fresh))
+    }
+
+    @Test fun aLaterQuestionWithTheSameLabelsDoesNotInheritCarry() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = frame.replace("ls -la build/cache", "ls -la build/other")
+        answer(card, index = 1)
+        assertEquals(card.choices[1].label, vm.carriedAnswerFor("p1", displayed()))
+        frame = frame.replace("ls -la build/other", "ls -la build/later")
+        readSelectedPane()
+        val later = displayed()
+        assertEquals(card.choices.map { it.label }, later.choices.map { it.label })
+        assertNull(vm.carriedAnswerFor("p1", later))
+        assertTrue(sent.isEmpty())
     }
 
     /** 2.2.13: the voice path never says "The question changed. No answer was sent."; it updates the card and sends nothing. */
@@ -243,6 +259,7 @@ class SuccessiveCardAnswerTest {
         assertTrue(heard.toString(), heard.none { it.contains("The question changed") })
         assertEquals(listOf(CARD_UPDATED_NOTE), heard)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
+        assertNull("no replacement was verified", vm.carriedAnswerFor("p1", displayed()))
     }
 
     @Test fun agyLongCommandReplacedAtTheSendIsRefused() = fixture(
