@@ -104,10 +104,18 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("DESK").assertExists()
     }
 
+    @Test fun theQuestionsEntryShowsAndTapsTheCarriedChoice() {
+        val shown = entry("laptop", "claude-1", current = true)
+        rule.setContent { list(listOf(shown)) { "No" } }
+        rule.onNodeWithTag("card-carried").assertExists()
+        rule.onNodeWithText("No", substring = false).performClick()
+        rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
+    }
+
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>) = Column {
+    private fun list(entries: List<QuestionEntry>, carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
             entries, now, sending = { false },
             onOpen = { events += "open:${it.source.pane.id}" },
@@ -115,6 +123,7 @@ class QuestionsScreen228UiTest {
             onChoice = { _, _, c -> events += "choice:${c.keys}" },
             onKey = { _, _, k -> events += "key:$k" },
             onType = { _, _, c -> events += "type:${c?.keys}" },
+            carriedAnswer = carried,
         )
     }
 }

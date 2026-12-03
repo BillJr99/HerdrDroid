@@ -515,6 +515,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 agent = pane?.agentName ?: "The agent",
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
+                carried = vm.carriedAnswerFor(paneId, p),
                 sending = vm.answerInFlight(paneId),
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
@@ -1833,6 +1834,8 @@ internal fun PromptCard(
     scanningTallAsk: Boolean = false,
     scanNote: String? = null,
     onScanTallAsk: (() -> Unit)? = null,
+    /** 2.2.13: the label of the answer tapped before the question changed; that option is marked for one tap. */
+    carried: String? = null,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     Surface(
@@ -1859,6 +1862,10 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            // 2.2.13 (Bill: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
+            if (carried != null && p.choices.count { it.label == carried } == 1)
+                Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
+                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.terminalReview) {
                 // 2.2.13: a question taller than the terminal shows whole (or as much as the app read, scrollable)
@@ -2006,7 +2013,9 @@ internal fun PromptCard(
                     }
                     // The highlighted row (the one Enter picks) is the blue one, not always the first.
                     // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
-                    val first = if (p.claudeExitControl) c.keys == "3"
+                    val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
+                    val first = if (carriedHere) c.label == carried
+                        else if (p.claudeExitControl) c.keys == "3"
                         else c.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission })
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c)
                     val nativeBox = shownLabel.take(3).takeIf {
