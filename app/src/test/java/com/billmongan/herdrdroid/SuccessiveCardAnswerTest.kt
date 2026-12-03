@@ -594,6 +594,42 @@ class SuccessiveCardAnswerTest {
         assertEquals(emptyList<String>(), sent)
     }
 
+    @Test fun claudeWriteInWideCharactersCountAsTwoColumns() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        val wide = "\u754c".repeat(card.claudeWriteInMax / 2 + 1)
+        assertTrue(wide.length <= card.claudeWriteInMax)
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, wide) { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun claudeWriteInRestoresWhenTheClearIsNotConfirmed() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        val focused = claudeWriteIn("typed").replace("\u2610 Color", "\u2612 Color")
+        afterKeys = { keys -> if (keys == "down down" || keys == "ctrl+u") focused else null }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "ctrl+u"), sent)
+    }
+
+    @Test fun claudeWriteInPutsThePreviousAnswerBackWhenThePasteIsNotConfirmed() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        val focused = claudeWriteIn("typed").replace("\u2610 Color", "\u2612 Color")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused
+            "ctrl+u" -> focused.replace("Violet sample", "Type something.")
+            else -> null
+        } }
+        afterText = focused.replace("Violet sample", "Orangx sample")
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "ctrl+u", "text:Violet sample"), sent)
+        assertFalse("enter" in sent)
+    }
+
     /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
     @Test fun ompFormSkipGoesToTheComposer() = fixture("omp", ompFormScreen()) {
         readSelectedPane()
