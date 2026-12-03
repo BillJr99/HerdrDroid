@@ -141,6 +141,47 @@ class QuestionParseMore2213Test {
         assertEquals("Skip", asked.single { it.key == "ask:b" }.parts.single().answer)
     }
 
+    /** Codex rereview 1e499d33: options compare exactly, never by prefix. */
+    private fun askCall(key: String, body: String, opts: List<Pair<String, String>>) = ToolItem(key = key, id = key, name = "AskUserQuestion",
+        title = "AskUserQuestion", kind = "other",
+        input = """{"questions":[{"question":"$body","header":"Run","options":[${opts.joinToString(",") { """{"label":"${it.first}","description":"${it.second}"}""" }}]}]}""",
+        diff = null, patch = null, out = null, state = ToolState.OK)
+    private fun seenCard(text: String, rows: List<String>, answer: String) =
+        QuestionItem(key = "q:1", parts = listOf(QPart(question = text, options = rows + "Type something.", answer = answer)), state = QState.ANSWERED, at = 1L)
+
+    /** "Run"/"Skip" is not "Runner"/"Skipper": the card for B (Runner/Skipper) never goes to A (Run/Skip) with the same text. */
+    @Test fun optionLabelsThatOnlyShareAPrefixAreDifferentOptions() {
+        val a = askCall("a", "Run it?", listOf("Run" to "", "Skip" to ""))
+        val b = askCall("b", "Run it?\\n\\nCommand B.", listOf("Runner" to "", "Skipper" to ""))
+        val seen = seenCard("Run it?", listOf("Runner", "Skipper"), "Skipper")
+        assertFalse(QuestionLog.exactQuestion(QuestionLog.fromTool(a)!!, seen))
+        val asked = QuestionLog.withQuestions(listOf(a, b), listOf(seen)).filterIsInstance<QuestionItem>()
+        assertEquals(2, asked.size)
+        assertEquals(null, asked.single { it.key == "ask:a" }.parts.single().answer)
+        assertEquals("Skipper", asked.single { it.key == "ask:b" }.parts.single().answer)
+    }
+
+    /** "Run"/"Run once" is the same as "Run"/"Run once": one label the start of another is no obstacle. */
+    @Test fun identicalOptionsWhereOneLabelStartsAnotherStillMatch() {
+        val a = askCall("a", "Run it?", listOf("Run" to "", "Run once" to ""))
+        val seen = seenCard("Run it?", listOf("Run", "Run once"), "Run once")
+        assertTrue(QuestionLog.exactQuestion(QuestionLog.fromTool(a)!!, seen))
+        val asked = QuestionLog.withQuestions(listOf(a), listOf(seen)).filterIsInstance<QuestionItem>()
+        assertEquals("Run once", asked.single().parts.single().answer)
+    }
+
+    /** A screen row is the label followed by its own description from the tool call: matched exactly, not by prefix. */
+    @Test fun aScreenRowWithItsDescriptionMatchesItsOptionExactly() {
+        val a = askCall("a", "Which database?", listOf("SQLite" to "file", "Postgres" to "server"))
+        val tool = QuestionLog.fromTool(a)!!
+        assertEquals(listOf("file", "server"), tool.parts.single().descriptions)
+        assertTrue(QuestionLog.exactQuestion(tool, seenCard("Which database?", listOf("SQLite file", "Postgres server"), "SQLite")))
+        // Another description is another option.
+        assertFalse(QuestionLog.exactQuestion(tool, seenCard("Which database?", listOf("SQLite memory", "Postgres server"), "SQLite")))
+        // A longer label that starts with this one is another option.
+        assertFalse(QuestionLog.exactQuestion(tool, seenCard("Which database?", listOf("SQLite3", "Postgres"), "SQLite3")))
+    }
+
     /** The single matching call takes the seen card's answer (the regular case, still merged). */
     @Test fun aUniqueSeenCardKeepsItsAnswerWithItsCall() {
         fun call(key: String, body: String, labels: List<String>) = ToolItem(key = key, id = key, name = "AskUserQuestion", title = "AskUserQuestion", kind = "other",
