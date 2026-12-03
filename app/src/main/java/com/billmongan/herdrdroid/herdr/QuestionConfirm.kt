@@ -1309,3 +1309,28 @@ internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 8
     return Prompt(parsed?.question ?: heading, emptyList(), region = body,
         terminalReview = true, parts = parts.copy(blocks = blocks))
 }
+
+/**
+ * Terminal columns a one-line string occupies: East Asian wide and fullwidth forms and emoji take 2,
+ * combining marks and zero-width format characters 0, everything else 1. Used to refuse a Claude write-in
+ * edit whose replacement could wrap or clip and so not be read back (2.2.13).
+ */
+internal fun terminalColumns(text: String): Int {
+    var cols = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        i += Character.charCount(cp)
+        val type = Character.getType(cp)
+        cols += when {
+            type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() ||
+                type == Character.FORMAT.toInt() -> 0
+            cp in 0x1100..0x115F || cp in 0x2E80..0x303E || cp in 0x3041..0x33FF || cp in 0x3400..0x4DBF ||
+                cp in 0x4E00..0x9FFF || cp in 0xA000..0xA4CF || cp in 0xAC00..0xD7A3 || cp in 0xF900..0xFAFF ||
+                cp in 0xFE30..0xFE6F || cp in 0xFF00..0xFF60 || cp in 0xFFE0..0xFFE6 || cp >= 0x1F000 ||
+                cp in 0x20000..0x3FFFD || cp in 0x2600..0x27BF -> 2
+            else -> 1
+        }
+    }
+    return cols
+}
