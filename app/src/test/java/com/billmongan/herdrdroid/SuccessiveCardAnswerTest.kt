@@ -239,11 +239,16 @@ class SuccessiveCardAnswerTest {
         frame = frame.replace("ls -la build/cache", "ls -la build/other")
         answer(card, index = 1)
         assertEquals(card.choices[1].label, vm.carriedAnswerFor("p1", displayed()))
+        val replacement = frame
         frame = frame.replace("ls -la build/other", "ls -la build/later")
+        readSelectedPane()
         readSelectedPane()
         val later = displayed()
         assertEquals(card.choices.map { it.label }, later.choices.map { it.label })
         assertNull(vm.carriedAnswerFor("p1", later))
+        frame = replacement
+        readSelectedPane()
+        assertNull("an identical later approval is a new question", vm.carriedAnswerFor("p1", displayed()))
         assertTrue(sent.isEmpty())
     }
 

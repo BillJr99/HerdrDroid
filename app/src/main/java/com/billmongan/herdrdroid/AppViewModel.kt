@@ -301,6 +301,7 @@ class AppViewModel internal constructor(
                 // 2.1.5: a card stays with its pane's chat; a send in flight stops at the next check.
                 crossServerPermit?.revoke()
                 openingPanePreview = null
+                carriedAnswer = null
             }
             if (!inServersFlow(value)) serversOrigin = null
             chatVisit.navigate((currentScreen as? Screen.Agent)?.paneId, (value as? Screen.Agent)?.paneId)
@@ -346,6 +347,7 @@ class AppViewModel internal constructor(
             linkSince = now
             warningRefresh?.cancel()
             warningBatch = null
+            carriedAnswer = null
         }
         link = to
     }
@@ -1585,6 +1587,7 @@ class AppViewModel internal constructor(
     }
 
     private fun closeSession() {
+        carriedAnswer = null
         smallPacketFallback.disarm()
         clearPanePrefetch()
         // The open chat is kept before the connection goes, so a reconnect shows it at once (1.2.9).
@@ -3369,6 +3372,8 @@ class AppViewModel internal constructor(
             // parse, from the same status). The history records that card once it shows; while it is
             // still being read, nothing is recorded and no miss is counted against an open question.
             val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
+            if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
+                invalidateCarry(serverId, paneId, cardParsed, fromQuestions = false)
             if (cardShows == com.billmongan.herdrdroid.herdr.CardShows.CARD || cardShows == com.billmongan.herdrdroid.herdr.CardShows.NONE)
                 current?.id?.let { sid -> observeQuestion(sid, paneId, cardParsed, status, pane(paneId)?.agentName, text,
                     verifiedGone = terminalRead != null && terminalRead.prompt == null) }
@@ -3522,6 +3527,7 @@ class AppViewModel internal constructor(
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()
         saveSeen()
         paneText = ""
+        carriedAnswer = null
         paneTextAt = 0L
         clippedCardRead = null
         styledCardRead = null
@@ -7510,6 +7516,7 @@ class AppViewModel internal constructor(
         sources = ::questionSources,
         read = ::readQuestionSource,
         inFlight = { it.current && it.serverId == current?.id && answerInFlight(it.pane.id) },
+        onPublished = ::invalidateQuestionsCarry,
     ) }
 
     /**
@@ -7548,6 +7555,7 @@ class AppViewModel internal constructor(
     internal fun questionsHidden() {
         if (approveAllPending?.target?.questionsVisit?.let { it >= 0 } == true) cancelApproveAll()
         questionsVisit++
+        if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
         questionsFeed.hide()
         tuneFleet()
     }
@@ -8570,6 +8578,35 @@ class AppViewModel internal constructor(
         if (target.server == server && target.pane.id == paneId) carriedAnswer = null
     }
 
+    private fun invalidateCarry(server: String?, paneId: String, prompt: Prompt?, fromQuestions: Boolean) {
+        val carry = carriedAnswer ?: return
+        val target = carry.target
+        if (target.server == server && target.pane.id == paneId && (target.questionsVisit >= 0) == fromQuestions &&
+            (!target.isCurrent(target.client) || !cardAnswerStillFits(carry.prompt, prompt))) carriedAnswer = null
+    }
+
+    private fun invalidateQuestionsCarry(
+        previous: List<com.billmongan.herdrdroid.questions.QuestionEntry>,
+        next: List<com.billmongan.herdrdroid.questions.QuestionEntry>,
+    ) {
+        val target = carriedAnswer?.target?.takeIf { it.questionsVisit >= 0 } ?: return
+        val old = previous.firstOrNull { it.source.serverId == target.server && it.source.pane.id == target.pane.id }
+        val entry = next.firstOrNull { it.source.serverId == target.server && it.source.pane.id == target.pane.id }
+        if (old == null && entry == null) return
+        // A note alone is not a fresh observation of the previously displayed card.
+        if (old != null && entry != null && old.prompt == entry.prompt && old.state == entry.state &&
+            old.readAt == entry.readAt && old.source.connection === entry.source.connection &&
+            old.source.pane.sameCardOccupant(entry.source.pane)) return
+        val prompt = entry?.takeIf { it.state == com.billmongan.herdrdroid.questions.EntryState.READY &&
+            it.source.pane.sameCardOccupant(target.pane) }?.prompt
+        invalidateCarry(target.server, target.pane.id, prompt, fromQuestions = true)
+    }
+
+    private fun invalidateUnboundCarry() {
+        val target = carriedAnswer?.target ?: return
+        if (!target.isCurrent(target.client)) carriedAnswer = null
+    }
+
     internal fun carriedAnswerFor(paneId: String, prompt: Prompt): String? = carriedAnswer?.takeIf {
         it.target.pane.id == paneId && it.target.isCurrent(it.target.client) && cardAnswerStillFits(it.prompt, prompt)
     }?.label
@@ -8935,6 +8972,7 @@ class AppViewModel internal constructor(
         val serverId = current?.id ?: return@withLock
         val fresh = quietly { it.panes() } ?: return@withLock
         panes = fresh
+        invalidateUnboundCarry()
         val now = System.currentTimeMillis()
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
@@ -10794,6 +10832,7 @@ class AppViewModel internal constructor(
 
     private fun applyWorkStatus() {
         panes = withBusy(rawWorkPanes, busyCounts)
+        invalidateUnboundCarry()
         dropExpiredHermesResumes()
         current?.let {
             trackDone(it.id, panes)
