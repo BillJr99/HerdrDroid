@@ -94,7 +94,7 @@ class BoardEndpoint2212Test {
                 .put("depends_on", JSONArray(listOf("prior")))
                 .put("waiting_on", JSONArray(listOf("prior")))
                 .put("notes", JSONArray(listOf(JSONObject().put("text", "Useful detail")))))
-                .put("dependents", JSONArray(listOf(card("later", "Later card", "todo"))))
+                .put("dependents", JSONArray(listOf(card("later", "Later card", "backlog"))))
                 .put("history", JSONArray(listOf(JSONObject().put("subject", "editor: update first"))))
         })
 
@@ -139,7 +139,7 @@ class BoardEndpoint2212Test {
             JSONObject().put("ok", false).put("rev", nextRevision)
                 .put("error", JSONObject().put("code", "conflict").put("message", "The card changed."))
                 .put("current", card("first", "Server title", "doing").put("rev", nextRevision))
-                .put("base", card("first", "Old title", "todo"))
+                .put("base", card("first", "Old title", "backlog"))
         })
 
         val result = runCatching {
@@ -158,7 +158,7 @@ class BoardEndpoint2212Test {
                 BoardCommand.Wait -> {
                     assertTrue(body.isNull("since_rev"))
                     assertTrue(body.has("since_rev"))
-                    response(nextRevision).put("cards", JSONArray(listOf(card("first", "New card", "todo"))))
+                    response(nextRevision).put("cards", JSONArray(listOf(card("first", "New card", "backlog"))))
                         .put("removed", JSONArray()).put("resync", true)
                 }
                 else -> error("Unexpected command: $command")

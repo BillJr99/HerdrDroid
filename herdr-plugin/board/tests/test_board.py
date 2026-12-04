@@ -127,24 +127,56 @@ class BoardTest(unittest.TestCase):
         self.call("list", ok=False, status=["waiting-on-bill"])
         self.call("create", ok=False, by="editor", card={"id": "old", "title": "Old", "status": "waiting-on-bill"})
 
-    def write_old_status_card(self, ident="old"):
-        """A card the base plugin (1.0.x) wrote: committed straight into git with the old status."""
+    def test_statuses_are_the_board_states(self):
+        # Bill, 2026-12-04: the board has no todo column and one waiting-on-user status.
+        self.assertEqual(MODULE.STATUSES,
+                         ("backlog", "doing", "review", "waiting", "waiting-on-user", "blocked", "done"))
+        self.assertNotIn("todo", MODULE.STATUSES)
+        self.assertNotIn("waiting-on-bill", MODULE.STATUSES)
+        self.assertEqual(MODULE.LEGACY_STATUSES, {"waiting-on-bill": "waiting-on-user", "todo": "backlog"})
+        self.assertEqual(MODULE.status_label("todo"), "Backlog")
+        self.assertEqual(len({MODULE.status_label(key) for key in MODULE.STATUSES}), len(MODULE.STATUSES))
+        self.create()
+        self.call("move", ok=False, by="editor", id="sample", status="todo")
+        self.call("list", ok=False, status=["todo"])
+        self.call("create", ok=False, by="editor", card={"id": "old", "title": "Old", "status": "todo"})
+
+    def write_old_status_card(self, ident="old", status="waiting-on-bill"):
+        """A card an older plugin wrote: committed straight into git with a retired status."""
         self.create(ident)
         git = ["git", "-C", str(self.root)]
         def out(*args, **kw):
             return subprocess.run(git + list(args), check=True, capture_output=True, text=True, **kw).stdout.strip()
         card = json.loads(out("show", f"HEAD:cards/{ident}.json"))
-        card["status"] = "waiting-on-bill"
+        card["status"] = status
         blob = out("hash-object", "-w", "--stdin", input=json.dumps(card))
         env = dict(os.environ, GIT_INDEX_FILE=str(self.root / ".git/old-index"))
         subprocess.run(git + ["read-tree", "HEAD"], check=True, env=env)
         subprocess.run(git + ["update-index", "--cacheinfo", f"100644,{blob},cards/{ident}.json"], check=True, env=env)
         tree = subprocess.run(git + ["write-tree"], check=True, env=env, capture_output=True, text=True).stdout.strip()
-        commit = out("commit-tree", tree, "-p", "HEAD", "-m", "base plugin: wrote waiting-on-bill",
+        commit = out("commit-tree", tree, "-p", "HEAD", "-m", f"base plugin: wrote {status}",
                      env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid"))
         out("update-ref", "HEAD", commit)
         return commit
+
+    def test_store_with_todo_is_served_as_backlog_and_not_rewritten(self):
+        head = self.write_old_status_card(status="todo")
+        info = self.call("info")
+        self.assertEqual(info["counts"]["backlog"], 1)
+        self.assertNotIn("todo", info["counts"])
+        self.assertEqual([(card["id"], card["status"]) for card in self.call("list")["cards"]],
+                         [("old", "backlog")])
+        self.assertEqual(self.call("list", status=["backlog"])["cards"][0]["id"], "old")
+        self.assertEqual(self.call("get", id="old")["card"]["status"], "backlog")
+        # Serving the store wrote nothing.
+        self.assertEqual(subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True,
+                                        text=True, check=True).stdout.strip(), head)
+        # The next edit writes only the current value.
+        self.call("note", by="editor", id="old", text="edited")
+        stored = subprocess.run(["git", "-C", str(self.root), "show", "HEAD:cards/old.json"], capture_output=True,
+                                text=True, check=True).stdout
+        self.assertEqual(json.loads(stored)["status"], "backlog")
 
     def test_pre_1_1_0_store_with_waiting_on_bill_is_served_and_not_rewritten(self):
         head = self.write_old_status_card()
