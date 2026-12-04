@@ -25,6 +25,22 @@ permissions:
   contents: write
 
 jobs:
+  # Leak and house-style checks (tools/repo-checks): private addresses, emails, home paths, key and
+  # token shapes, em dashes, README paths and file size budgets, against the reasoned baseline in
+  # .repo-checks.json. The same script runs as the pre-commit hook; CI has no private patterns
+  # file, so it runs the generic rules on every tracked file. Python only, so it takes seconds.
+  repo-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: repo-checks unit tests
+        run: python3 -I tools/repo-checks/test_repo_checks.py
+
+      - name: repo-checks on the tree
+        run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
