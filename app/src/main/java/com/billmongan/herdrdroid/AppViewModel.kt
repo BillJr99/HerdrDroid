@@ -3218,9 +3218,14 @@ class AppViewModel internal constructor(
             val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked)
             val hasCachedTallScan = agent.equals("claude", true) && serverId != null &&
                 tallAskScans["$serverId|$paneId"]?.occupant == cardOwner?.pane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
-            val liveViewport = terminalRead?.raw ?: if (liveUsage == null &&
-                (forceLive || verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi || verifyClaudeAsk || recentClaudeControl || recentCodexQuestion || recentCodexHooks || shownCodexCard || missingCodexCard || unfinishedChoicePreview || unprovenPreview ||
-                    hasCachedTallScan || recentAgyFiles || recentClippedDialog || preview?.terminalReview == true || preview?.topOffScreen == true || (blocked && preview?.choices.isNullOrEmpty())) && canUpgrade()) {
+            val readLive = forceLive || verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi ||
+                verifyClaudeAsk || recentClaudeControl || recentCodexQuestion || recentCodexHooks || shownCodexCard ||
+                missingCodexCard || unfinishedChoicePreview || unprovenPreview || hasCachedTallScan || recentAgyFiles ||
+                recentClippedDialog || preview?.terminalReview == true || preview?.topOffScreen == true ||
+                (blocked && preview?.choices.isNullOrEmpty())
+            // Claude can draw AskUserQuestion before Herdr reports a wait or includes the dialog in recent output.
+            val probeClaudeAsk = !readLive && !locked && agent.equals("claude", true) && preview == null
+            val liveViewport = terminalRead?.raw ?: if (liveUsage == null && (readLive || probeClaudeAsk) && canUpgrade()) {
                 val owner = checkNotNull(cardOwner)
                 quietly { h ->
                     if (h !== owner.client) return@quietly null
@@ -3237,7 +3242,7 @@ class AppViewModel internal constructor(
             val liveCard = liveViewport?.let { com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(it)) }
             val liveStyled = liveViewport?.let { com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(it) }
             if (!isOpen()) return
-            val liveCandidate = if (terminalRead != null) terminalRead.prompt else liveCard?.let {
+            val parsedLive = if (terminalRead != null) terminalRead.prompt else liveCard?.let {
                 if (verifyPi) activePiQuestion(it, version)
                 else detectPrompt(
                     when {
@@ -3249,6 +3254,11 @@ class AppViewModel internal constructor(
                     agent,
                     version,
                 )
+            }
+            val liveCandidate = if (!probeClaudeAsk) parsedLive else parsedLive?.takeIf {
+                it.claudeAsk && cardOwner != null &&
+                    quietly { h -> h.cardPane(paneId, cardOwner.connection)?.sameCardOccupant(cardOwner.pane) } == true &&
+                    canUpgrade()
             }
             fun nativeReview(text: String): Boolean = when (agent?.lowercase()) {
                 "agy" -> com.billmongan.herdrdroid.herdr.agySubagentQuestion(text) != null ||
@@ -3287,7 +3297,8 @@ class AppViewModel internal constructor(
                 "$paneId: the live screen shows no dialog; the recent read's is not used")
             val recentClippedClaudeAsk = agent.equals("claude", true) && preview?.terminalReview == true &&
                 com.billmongan.herdrdroid.herdr.claudeClippedAskReview(recent) != null
-            val liveClippedDialog = liveViewport != null && isClippedDialogViewport(liveViewport, agent) &&
+            val liveClippedDialog = liveViewport != null && (!probeClaudeAsk || liveCandidate != null) &&
+                isClippedDialogViewport(liveViewport, agent) &&
                 (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen)
             val nativeClaudeTall = agent == "claude" && liveCandidate?.topOffScreen == true &&
                 (liveCandidate.choices.isNotEmpty() || liveCard?.let {

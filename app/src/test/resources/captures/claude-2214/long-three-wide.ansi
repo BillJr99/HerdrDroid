@@ -1,0 +1,19 @@
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Scope [0m
+
+[0m[2m│ [0m[1mThe sample export has two sections (a summary and a detail block). The editor says "keep the headings": that still leaves the [0m
+[0m[2m│ [0m[1mchoice of whether to include examples. Which version should this demonstration fixture contain?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSummary only[0m
+     [0m[38;2;153;153;153mOne block of fictional totals, such as Region North with 1,200 sample widgets in Q1.�No detail rows appear below the summary.[0m
+  [0m[38;2;153;153;153m2. [0mSummary and details
+     [0m[38;2;153;153;153mFictional totals plus a detail block listing sample orders, such as Order 1001 for Widget A.�Both headings stay in place, as the[0m
+     [0m[38;2;153;153;153meditor asked.[0m
+  [0m[38;2;153;153;153m3. [0mInclude examples
+     [0m[38;2;153;153;153mThe summary and details, plus a worked sample row such as Acme Test Co. buying 3 demo units.�All values are fictional sample [0m
+     [0m[38;2;153;153;153mdata only.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m
