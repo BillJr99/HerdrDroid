@@ -31,6 +31,7 @@ HerdrDroid is for people who already run agents under herdr on a computer they c
 - [How each action maps to herdr](#how-each-action-maps-to-herdr)
 - [Building from source](#building-from-source)
 - [Tests](#tests)
+  - [Commit checks](#commit-checks)
   - [Running the tests in Docker](#running-the-tests-in-docker)
   - [Test-order hazard](#test-order-hazard)
 - [Troubleshooting](#troubleshooting)
@@ -669,8 +670,33 @@ If you build for yourself without the project's key, use your own key (a standar
 - **Unit tests** (JUnit, with Robolectric for the Android parts) run in every build: the question parsers against real screens from every agent, the chat view, the usage parsers, the key migration and the kept-chat store interrupted at every step, the notification answer checks, SSH over a WebSocket against a local server, and more. `./gradlew testDebugUnitTest` runs them.
 - **The screen library.** `app/src/test/resources/screens/<agent>/<version>/` holds agents' screens: question cards, error screens and fallback cases, each with an `.expect` file that says what the parsers must make of it (a card with these options, the fallback card, no card, or an error banner naming these errors). Each fixture says where it came from: captured live, taken from the agent program's own strings, or modelled on the agent's style. A new capture with no `.expect` file must parse as a real card if it looks like a question; `ScreenLibraryTest` lists every screen that doesn't, so a card that stops parsing after an agent update shows up.
 - **Reader tests.** `tools/transcript-tests/` tests the log readers in `transcript.py` (for example Kiro's and Vibe's) on synthetic session stores: `python3 -I tools/transcript-tests/test_kiro_reader.py`. Muse Code's is `test_muse_reader.py`.
+- **Commit checks.** `tools/repo-checks/` checks for leaks and house style before each commit and in CI; see [Commit checks](#commit-checks).
 - **End-to-end.** `tools/ws-test-server/` is a throwaway sshd behind a WebSocket bridge for the WebSocket test, and `tools/hc-e2e/` checks the herdr-core backend.
 - **Emulator checks.** Each release is also checked by hand-scripted runs in an Android emulator against a herdr host whose panes run small stand-in agents that draw each agent's cards, errors and logs: upgrading over the previous release with saved data, answering cards and alerts, the terminal view, and the error banners.
+
+### Commit checks
+
+`tools/repo-checks/repo_checks.py` (Python 3.10 or later, standard library only) checks what goes into the repository for leaks and house style: private network addresses, email addresses, home folder paths, private key headers, token-shaped strings, em dashes, README and `docs/` paths that do not exist, and files over their size budget. It runs in two places:
+
+- **Before each commit**, as a git pre-commit hook on the staged content. Install it once per clone (every worktree of the clone shares it):
+
+  ```bash
+  sh tools/repo-checks/install-hook.sh                              # generic rules only
+  sh tools/repo-checks/install-hook.sh --patterns /path/to/patterns  # plus your private patterns
+  ```
+
+  An existing pre-commit hook is kept and run first. A blocked commit lists each finding as `file:line: [rule/name]`, with any matched value masked. A branch without the script commits as before, with a note.
+- **In CI**, as the `repo-checks` job of `.github/workflows/build.yml` on every pull request: the script's unit tests, then the generic rules over every tracked file.
+
+**Private patterns** (your own host names, names and addresses) never go into the repository. Keep them in a local file, one regular expression per line (`NAME :: regex` names a pattern), and either link it with `--patterns`, save it as `repo-checks-patterns.txt` in the clone's `.git/info` folder, or name it in `REPO_CHECKS_PATTERNS`. CI has none, so it runs the generic rules only.
+
+**The baseline.** `.repo-checks.json` holds what the checks accept, each entry with its reason: the captured agent screens (which keep upstream em dashes byte for byte), the test fixtures' fake keys, the licence's copyright name, a few README paths that refer to other trees, and the size budgets of the release APKs. Token and key findings are accepted only line by line, by a fingerprint of the file, rule and line text, never by a whole file. To accept a new finding, run
+
+```bash
+python3 -I tools/repo-checks/repo_checks.py --all --suggest
+```
+
+and copy the entry it prints into `allowlist`, with a reason. `--all` also reports fingerprints that no longer match anything. Run `python3 -I tools/repo-checks/repo_checks.py --all` for a full scan and `python3 -I tools/repo-checks/test_repo_checks.py` for its tests. `tools/repo-checks/README.md` lists every option.
 
 ### Running the tests in Docker
 
@@ -911,7 +937,7 @@ Each release's APK is in `release/`, and the git history has the details.
 | `app/src/test/` | Unit tests and the screen library |
 | `app/src/main/res/font/`, `app/src/main/assets/licenses/` | The bundled fonts (Inter, Source Serif 4, JetBrains Mono) and their SIL Open Font License texts |
 | `build-in-docker.sh` | The containerised build |
-| `tools/` | Reader tests, the Docker test runner, the WebSocket test server, and the herdr-core check |
+| `tools/` | Reader tests, the commit checks, the Docker test runner, the WebSocket test server, and the herdr-core check |
 
 ## Contributing
 
