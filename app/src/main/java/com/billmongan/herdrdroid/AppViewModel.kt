@@ -2565,6 +2565,203 @@ class AppViewModel internal constructor(
         }
     }
 
+    /**
+     * 2.2.15 (Bill: "handles all agent updates robustly by asking the user and executing the update and restarting
+     * when approved"): every update approved on a card, by server and pane, followed until the agent is back. One
+     * approval starts exactly one follow; Retry is its own tap. The follow reads the pane every [updatePollMs], types
+     * nothing while the update runs, and sends only the harness's documented resume launch, through
+     * [Herdr.submitUpdateRestart], once the update said it worked and the pane is at its shell prompt.
+     */
+    internal var updateRuns by mutableStateOf<Map<Pair<String, String>, com.billmongan.herdrdroid.herdr.UpdateRun>>(emptyMap())
+        private set
+    @Volatile internal var updatePollMs = 1_500L
+    internal var updateClock: () -> Long = { System.currentTimeMillis() }
+    private val updateJobs = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+    /** How long the card says "back" before it goes by itself. */
+    @Volatile internal var updateBackShownMs = 120_000L
+
+    internal fun updateRunFor(paneId: String): com.billmongan.herdrdroid.herdr.UpdateRun? = current?.id?.let { updateRuns[it to paneId] }
+
+    /** True while an approved update in [paneId] is still being followed (a second approval is refused). */
+    internal fun updateFollowing(server: String, paneId: String): Boolean =
+        updateRuns[server to paneId]?.let { !it.finished && !it.needsYou } == true
+
+    private fun putUpdateRun(key: Pair<String, String>, run: com.billmongan.herdrdroid.herdr.UpdateRun?) {
+        updateRuns = if (run == null) updateRuns - key else updateRuns + (key to run)
+    }
+
+    /** Called once the approving choice of an update card was delivered. */
+    private fun beginUpdateFollow(target: CardTarget, offer: com.billmongan.herdrdroid.herdr.AgentUpdates.Offer) {
+        val key = target.server to target.pane.id
+        val run = com.billmongan.herdrdroid.herdr.UpdateRun.start(target.server, target.pane, offer, updateClock())
+        com.billmongan.herdrdroid.diag.DiagLog.log("update", "${target.pane.id}: following ${offer.harness} update ${offer.from} -> ${offer.to}")
+        putUpdateRun(key, run)
+        followUpdate(target.client, target.connection, key)
+    }
+
+    private fun followUpdate(h: Herdr, connection: Any, key: Pair<String, String>) {
+        updateJobs.remove(key)?.cancel()
+        updateJobs[key] = viewModelScope.launch {
+            val paneId = key.second
+            while (true) {
+                delay(updatePollMs)
+                val run = updateRuns[key] ?: return@launch
+                if (run.needsYou) return@launch
+                if (run.finished) {
+                    if (updateClock() - run.phaseAt >= updateBackShownMs) { putUpdateRun(key, null); return@launch }
+                    continue
+                }
+                if (herdr !== h || h.connectionIdentity !== connection || link != Link.CONNECTED) {
+                    putUpdateRun(key, run.restartFailed(updateClock(),
+                        "The connection changed while the update ran. Open Terminal to check the pane, then Retry.", ""))
+                    return@launch
+                }
+                val read = try {
+                    h.cardPaneGuarded(paneId, connection)?.let { (live, _) ->
+                        live to h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
+                    }
+                } catch (c: CancellationException) { throw c } catch (_: Exception) { null } ?: continue
+                val (live, screen) = read
+                var next = run.step(screen, live.agent, live.status, live.terminalId, updateClock())
+                if (next.phase == com.billmongan.herdrdroid.herdr.UpdatePhase.NEEDS_RESTART) {
+                    putUpdateRun(key, next)
+                    // The restart waits for the app to be open: nothing is typed into a pane from the background.
+                    if (!foreground) continue
+                    next = restartAfterUpdate(h, connection, key, live, next, screen)
+                }
+                if (next != run) {
+                    if (next.phase != run.phase) com.billmongan.herdrdroid.diag.DiagLog.log("update", "$paneId: ${run.phase} -> ${next.phase}")
+                    putUpdateRun(key, next)
+                }
+            }
+        }
+    }
+
+    /** Refused restarts in a row before the card says so (the pane busy, the check not passing). */
+    private val updateRestartRefusals = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Int>()
+
+    private suspend fun restartAfterUpdate(
+        h: Herdr, connection: Any, key: Pair<String, String>, live: Pane,
+        run: com.billmongan.herdrdroid.herdr.UpdateRun, screen: String,
+    ): com.billmongan.herdrdroid.herdr.UpdateRun {
+        val release = paneDispatch.tryAcquire(key) ?: return run
+        fun allowed() = foreground && herdr === h && h.connectionIdentity === connection && !writeGate.isClosing(key) &&
+            updateRuns[key]?.phase == com.billmongan.herdrdroid.herdr.UpdatePhase.NEEDS_RESTART
+        return try {
+            when (val r = h.submitUpdateRestart(live, run, connection, ::allowed)) {
+                Herdr.UpdateRestart.Started -> { updateRestartRefusals.remove(key); run.restarting(updateClock()) }
+                is Herdr.UpdateRestart.Failed -> { updateRestartRefusals.remove(key); run.restartFailed(updateClock(), r.message, screen) }
+                Herdr.UpdateRestart.NotSent -> {
+                    val n = (updateRestartRefusals[key] ?: 0) + 1
+                    updateRestartRefusals[key] = n
+                    if (n >= 5) {
+                        updateRestartRefusals.remove(key)
+                        run.restartFailed(updateClock(), "The pane could not be checked at its shell prompt, so nothing was typed. " +
+                            "Open Terminal to look, then Retry.", screen)
+                    } else run
+                }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: DeliveryUncertain) {
+            // It may have gone: never typed again. The next reads look for the agent; a timeout says so.
+            run.restarting(updateClock()).copy(note = "The restart may have gone through. Waiting for ${run.agentName}.")
+        } catch (_: Exception) {
+            run.restartFailed(updateClock(), "The restart could not be sent. Open Terminal to check the pane, then Retry.", screen)
+        } finally {
+            release()
+        }
+    }
+
+    /**
+     * Retry after a failed, stalled or unconfirmed update: only from a fresh read of the same terminal at its shell
+     * prompt, where the resume launch brings the agent back to offer its update again. False when it cannot go now.
+     */
+    fun retryUpdate(paneId: String): Boolean {
+        val target = cardTarget(paneId) ?: return false
+        val key = target.server to paneId
+        val run = updateRuns[key]?.takeIf { it.needsYou } ?: return false
+        val h = target.client
+        viewModelScope.launch {
+            val screen = try {
+                h.cardPaneGuarded(paneId, target.connection)?.takeIf { (live, _) ->
+                    run.terminalId == null || live.terminalId == run.terminalId
+                }?.let { h.readStyledViewport(paneId, target.connection, timeoutSeconds = 3) }
+            } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+            val next = screen?.let { run.retry(it, updateClock()) }
+            if (next == null) {
+                putUpdateRun(key, run.copy(note = "Retry needs the pane at its shell prompt. Open Terminal to check it."))
+                return@launch
+            }
+            putUpdateRun(key, next)
+            followUpdate(h, target.connection, key)
+        }
+        return true
+    }
+
+    /** 2.2.15: update notices tapped Not now, by server, pane and the notice row (a new notice shows again). */
+    var updateNoticesDismissed by mutableStateOf<Set<Triple<String, String, String>>>(emptySet())
+        private set
+
+    internal fun updateNoticeDismissed(paneId: String, notice: com.billmongan.herdrdroid.herdr.AgentUpdates.Notice): Boolean =
+        current?.id?.let { Triple(it, paneId, notice.row) in updateNoticesDismissed } == true
+
+    /**
+     * 2.2.15: the update notice the chat shows for [paneId] from [screenText] (the open pane's live read), or null:
+     * only with no update followed there, the read current, the agent idle or done, and the notice not set aside.
+     */
+    internal fun updateNoticeFor(paneId: String, screenText: String, status: Status): com.billmongan.herdrdroid.herdr.AgentUpdates.Notice? {
+        if (updateRunFor(paneId) != null || paneReadProblem != null || (status != Status.IDLE && status != Status.DONE)) return null
+        val notice = com.billmongan.herdrdroid.herdr.AgentUpdates.notice(pane(paneId)?.agent, screenText) ?: return null
+        return notice.takeUnless { updateNoticeDismissed(paneId, it) }
+    }
+
+    internal fun dismissUpdateNotice(paneId: String, notice: com.billmongan.herdrdroid.herdr.AgentUpdates.Notice) {
+        val server = current?.id ?: return
+        updateNoticesDismissed = updateNoticesDismissed + Triple(server, paneId, notice.row)
+    }
+
+    /**
+     * 2.2.15: Restart to update on a restart-to-apply notice: the harness's quit command through
+     * [Herdr.submitUpdateQuit], then the same follow as an approved update (shell prompt, resume launch, back).
+     */
+    internal fun approveUpdateNotice(paneId: String, notice: com.billmongan.herdrdroid.herdr.AgentUpdates.Notice, onResult: (LoginResult) -> Unit = {}) {
+        val target = cardTarget(paneId) ?: return onResult(LoginResult.NOT_SENT)
+        val key = target.server to paneId
+        if (updateFollowing(target.server, paneId)) { flash(UPDATE_RUNNING_NOTE); return onResult(LoginResult.NOT_SENT) }
+        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId) &&
+            !writeGate.isClosing(key)
+        if (!allowed()) return onResult(LoginResult.NOT_SENT)
+        val release = paneDispatch.tryAcquire(key) ?: return onResult(LoginResult.BUSY)
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                if (target.client.submitUpdateQuit(target.pane, notice, target.connection, ::allowed)) LoginResult.SENT else LoginResult.NOT_SENT
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: DeliveryUncertain) {
+                LoginResult.MAYBE_SENT
+            } catch (_: Exception) {
+                LoginResult.NOT_SENT
+            } finally {
+                release()
+            }
+            if (result == LoginResult.SENT || result == LoginResult.MAYBE_SENT) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("update", "$paneId: quit ${notice.harness} to apply its update")
+                putUpdateRun(key, com.billmongan.herdrdroid.herdr.UpdateRun.startRestart(target.server, target.pane, notice, updateClock()))
+                followUpdate(target.client, target.connection, key)
+            } else flash("Nothing was sent: the pane was not idle with an empty input box, or could not be checked.")
+            onResult(result)
+        }
+    }
+
+    /** Stops following (the card goes); the update itself, if still running, goes on in the terminal. */
+    fun dismissUpdate(paneId: String) {
+        val key = (current?.id ?: return) to paneId
+        updateJobs.remove(key)?.cancel()
+        updateRestartRefusals.remove(key)
+        putUpdateRun(key, null)
+    }
+
     fun closePaneWarnings() {
         if (warningReview?.review?.dispatchingAction == true) return
         // A read already opening the panel may finish its guarded cleanup while this chat is still current.
@@ -8804,6 +9001,11 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
             val choice = liveChoice
+            // 2.2.15: an update's approval starts a followed update: only from the card, and one at a time per pane.
+            val updateOffer = com.billmongan.herdrdroid.herdr.AgentUpdates.offer(target.pane.agent, fresh)
+                ?.takeIf { com.billmongan.herdrdroid.herdr.AgentUpdates.isApproval(target.pane.agent, fresh, choice) }
+            if (updateOffer != null && voiceAllowed != null) { report(UPDATE_VOICE_NOTE); return@answerOnce }
+            if (updateOffer != null && updateFollowing(target.server, paneId)) { report(UPDATE_RUNNING_NOTE); return@answerOnce }
             val keys = if (voiceAllowed == null) com.billmongan.herdrdroid.herdr.menuKeys(fresh, choice)
                 else com.billmongan.herdrdroid.voice.voiceCardKeys(fresh, choice)
             if ((fresh.claudeAsk || fresh.claudeCheckboxAction != null) && keys == null) {
@@ -8936,6 +9138,7 @@ class AppViewModel internal constructor(
             // A sent answer is a note on the screen, not a reason on the Questions view's entry.
             clearCarry(target.server, paneId)
             if (voiceAllowed != null) report("Sent $sent to $agentName: ${choice.label.take(40)}") else flash("Sent $sent to $agentName: ${choice.label.take(40)}")
+            if (updateOffer != null) beginUpdateFollow(target, updateOffer)
             refreshAnsweredModel(target, fresh)
             if (onDelivered != null && target.isCurrent(h)) onDelivered()
             readPane(paneId)
@@ -13151,6 +13354,10 @@ internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer 
 
 /** 2.2.8: what the app says when the card was brought up to date at a tap instead of sending. */
 internal const val CURRENT_CARD_NOTE = "Choose an answer on the current card."
+/** 2.2.15: an agent's update is approved on its card, never by voice (it quits and restarts the agent). */
+internal const val UPDATE_VOICE_NOTE = "Not sent by voice: approve the update on its card."
+/** 2.2.15: one followed update per pane at a time. */
+internal const val UPDATE_RUNNING_NOTE = "An update is already running in this pane. Its card shows how it is going."
 internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
 internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
 /** 2.2.15: refusals and notes of the Copilot "Other" and Grok write-in answers. */

@@ -230,10 +230,11 @@ class Herdr internal constructor(
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) { runNow(command, timeoutSeconds, expectedConnection, permit) }
 
     /** 2.2.8: a write whose exit and output the caller reads itself (the bound send's markers). */
-    private suspend fun runWriteResult(command: String, expectedConnection: Any?, permit: WritePermit?): com.billmongan.herdrdroid.ssh.ExecResult =
+    private suspend fun runWriteResult(command: String, expectedConnection: Any?, permit: WritePermit?,
+        timeoutSeconds: Long = 30): com.billmongan.herdrdroid.ssh.ExecResult =
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
-            commands?.let { permit.admit(); it.immediate(command, 30, expectedConnection) }
-                ?: ssh.execNow(command, 30, expectedConnection, permit)
+            commands?.let { permit.admit(); it.immediate(command, timeoutSeconds, expectedConnection) }
+                ?: ssh.execNow(command, timeoutSeconds, expectedConnection, permit)
         }
 
     /** A command on the send lane: it doesn't wait behind reads. */
@@ -1130,6 +1131,78 @@ class Herdr internal constructor(
         if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
             throw DeliveryUncertain("The sign-in step may have gone through.")
         return false
+    }
+
+    /**
+     * 2.2.15: a restart-to-apply update notice (Claude Code's "Update installed · restart to apply", Grok's "Restart to
+     * apply"): the harness's own quit command, typed into [pane] only when a fresh read shows the same notice, the
+     * agent idle with its input box positively empty and no question open, and the occupant and screen are byte for
+     * byte what that read saw. True when it went; false when nothing was typed; [DeliveryUncertain] when it may have.
+     */
+    internal suspend fun submitUpdateQuit(pane: Pane, shown: AgentUpdates.Notice, connection: Any, allowed: () -> Boolean): Boolean {
+        if (core || !allowed() || !shown.restartToApply) return false
+        val command = AgentUpdates.spec(shown.harness)?.quitCommand ?: return false
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return false
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
+        val agent = after.agent ?: return false
+        if (ruleAgent(agent) != shown.harness || after.status !in setOf(Status.IDLE, Status.DONE)) return false
+        val now = AgentUpdates.notice(agent, viewport) ?: return false
+        if (now != shown || inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null ||
+            composerFooterSaysWorking(viewport) || detectPrompt(viewport, blocked = false, agent = agent) != null) return false
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+            throw DeliveryUncertain("The quit command may have gone through.")
+        return false
+    }
+
+    /** How a resume launch after an update ended. */
+    internal sealed interface UpdateRestart {
+        /** The launch ran and herdr (or the pane) took it. */
+        object Started : UpdateRestart
+        /** Nothing was typed: the pane was not the same terminal at its shell prompt, or could not be checked. */
+        object NotSent : UpdateRestart
+        /** The launch ran and failed; [message] is its own last error line. */
+        data class Failed(val message: String) : UpdateRestart
+    }
+
+    /**
+     * 2.2.15: the documented resume launch of [run]'s harness, typed into [pane] only when a fresh read shows the
+     * same terminal at its shell prompt, and only while the occupant and screen are byte for byte what that read saw
+     * (the same check as a sign-in command). herdr starts the kinds it knows (`herdr agent start ... -- <resume
+     * arguments>`, which itself refuses a pane that is not at its shell prompt and returns once the agent is ready);
+     * Vibe, which herdr does not start, gets its launch typed with `pane run`. The launch is fixed text from
+     * [AgentUpdates] plus a session id of letters, digits and dashes: nothing read from the screen is typed otherwise.
+     * [DeliveryUncertain] when the check passed and the launch may have gone.
+     */
+    internal suspend fun submitUpdateRestart(pane: Pane, run: UpdateRun, connection: Any, allowed: () -> Boolean): UpdateRestart {
+        if (core || !allowed()) return UpdateRestart.NotSent
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return UpdateRestart.NotSent
+        if (occupant == null || run.terminalId != null && live.terminalId != run.terminalId || !allowed()) return UpdateRestart.NotSent
+        val liveAgent = ruleAgent(live.agent)
+        if (liveAgent != null && liveAgent != run.harness) return UpdateRestart.NotSent
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return UpdateRestart.NotSent
+        if (occupant != afterOccupant || after.terminalId != live.terminalId || !allowed()) return UpdateRestart.NotSent
+        if (!AgentUpdates.atShellPrompt(viewport)) return UpdateRestart.NotSent
+        val spec = run.spec
+        val args = spec.resumeArgs(run.sessionId)
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val launch = spec.herdrKind?.let { kind ->
+            cmd("agent", "start", pane.tabLabel.ifBlank { kind }, "--kind", kind, "--pane", pane.id, "--timeout", "90000", "--", *args.toTypedArray())
+        } ?: cmd("pane", "run", pane.id, (listOf(spec.executable) + args).joinToString(" "))
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $launch", connection, WritePermit(allowed), timeoutSeconds = 120)
+        if (result.exit == 0) return UpdateRestart.Started
+        val passed = result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }
+        if (result.exit == -2) throw DeliveryUncertain("The restart may have gone through.")
+        if (!passed) return UpdateRestart.NotSent
+        val why = (result.err.lines() + result.out.lines()).map { it.trim() }
+            .lastOrNull { it.isNotBlank() && it != OCCUPANT_PASSED_MARK }?.take(300)
+        return UpdateRestart.Failed(why ?: "The restart failed (exit ${result.exit}).")
     }
 
     /** Called only from a user tap while the caller holds the pane's dispatch lane. */
