@@ -1,0 +1,17 @@
+   ◆ Waiting…                                                                                                                 [stop]
+
+  ┃
+  ┃  ›  Copy report screenshots and rerun host checks
+  ┃  │ cd /work/agent-wt/lode-lodestone-app-bug-report &&·
+  ┃  ┆ src=.dockrun-out/dockrun-20261203-190328-1833415/docs/lodestone/screenshots/companion &&·
+  ┃  ┆ dst=docs/lodestone/screenshots/companion &&·
+  ┃  ┆ for f in report-1-default-dark.png report-1-default-light.png report-1-default-320-dark.png report-1-default-320-light.png·
+  ┃  … Ctrl+F to expand
+  ┃  Auto-review can't approve this action on its own.
+  ┃
+  ┃  2 (●) Yes, proceed
+  ┃  3 (○) No, reject (type to add feedback)
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+
+  2/3:select  │  Tab:next option  │  Ctrl+f:expand  │  Ctrl+c:cancel  │  Esc:scrollback
