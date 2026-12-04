@@ -2444,7 +2444,7 @@ class SuccessiveCardAnswerTest {
         vm.answerChoice("p1", card, card.choices.last(), target = checkNotNull(vm.paneTextTarget))
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent."))
+        assertEquals("The highlighted option was not visible. Try the current card.", vm.notice)
 
         ansiOverride = museStyled(2)
         readSelectedPane()
