@@ -148,12 +148,20 @@ def index_sizes(repo, paths):
     return sizes
 
 
-def load_config(repo):
-    p = os.path.join(repo, CONFIG_NAME)
-    if not os.path.isfile(p):
-        return {}
-    with open(p, encoding="utf-8") as f:
-        cfg = json.load(f)
+def load_config(repo, rev=None):
+    """The configuration of the tree being checked: with [rev], that revision's own .repo-checks.json (never the
+    working tree's, which may belong to another branch or be absent); otherwise the working tree's."""
+    if rev:
+        data = read_batch(repo, ["%s:%s" % (rev, CONFIG_NAME)])[0]
+        if data is None:
+            return {}
+        cfg = json.loads(data.decode("utf-8"))
+    else:
+        p = os.path.join(repo, CONFIG_NAME)
+        if not os.path.isfile(p):
+            return {}
+        with open(p, encoding="utf-8") as f:
+            cfg = json.load(f)
     for i, a in enumerate(cfg.get("allowlist", []), 1):
         if not str(a.get("reason", "")).strip():
             raise ValueError("allowlist entry %d has no reason" % i)
@@ -413,7 +421,7 @@ def patterns_path(args, repo):
 
 def run(args):
     repo = git(os.path.abspath(args.repo), "rev-parse", "--show-toplevel").decode().strip()
-    cfg = load_config(repo)
+    cfg = load_config(repo, args.rev if args.all else None)
     checks = cfg.get("checks", {})
 
     def enabled(name):
