@@ -29,6 +29,18 @@ internal class WritePermit(private val admission: (() -> Boolean)? = null) {
 /** The transport refused a write whose permit was revoked: nothing reached the computer. */
 internal class WriteRevoked : Exception("Not sent: the send was cancelled before it reached the computer.")
 
+/**
+ * True for an exception that provably happened before any byte of a write reached the pane: the card
+ * check refused or failed, the session was unconfirmed, the write permit was revoked at admission, or
+ * the SSH layer refused before starting the command (connection replaced, host key unconfirmed or
+ * changed, sign-in refused). A [DeliveryUncertain], a link failure after the start, a timeout or any
+ * unknown error is not one of these: the write may have reached the pane.
+ */
+internal fun refusedBeforeInput(e: Throwable): Boolean = e is CardChanged || e is CardCheckFailed ||
+    e is WriteRevoked || e is OccupantChanged ||
+    e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.UnconfirmedHostKey ||
+    e is com.billmongan.herdrdroid.ssh.HostKeyChanged || e is com.billmongan.herdrdroid.ssh.AuthRejected
+
 /** Called by a transport immediately before it starts a write. */
 internal fun WritePermit?.admit() {
     if (this != null && !claim()) throw WriteRevoked()
