@@ -588,6 +588,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         } }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
+        // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
+        PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
+            onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
         val questionCoversDraft = prompt != null || status == Status.NEEDS_YOU
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
@@ -1895,6 +1898,10 @@ internal fun PromptCard(
                 return@Column
             }
             // 2.2.13 (Bill: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
+            // 2.2.15: what Update now does, on the agent's own update card.
+            if (p.updateAvailable && p.choices.any { it.label.startsWith("Update now") })
+                Text("Update now runs $agent's update, follows it to the end and restarts $agent on its own session. Any other choice changes nothing.",
+                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-update-note"))
             if (carried != null && p.choices.count { it.label == carried } == 1)
                 Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))

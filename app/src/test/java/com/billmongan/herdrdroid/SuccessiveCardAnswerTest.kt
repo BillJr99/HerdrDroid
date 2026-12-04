@@ -3745,6 +3745,8 @@ class SuccessiveCardAnswerTest {
         private var denyInstalled = false
         var beforeDraftCheck: (() -> Unit)? = null
         var afterKeys: ((String) -> String?)? = null
+        /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
+        var afterAgentStart: (() -> Unit)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
         var pythonMissing = false
         var pythonChecks = 0
@@ -3763,7 +3765,7 @@ class SuccessiveCardAnswerTest {
             if ("hashlib.sha256(screen)" in command) {
                 beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
                 val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)!!.groupValues[1]
-                val digest = Regex("""'p1' '([0-9a-f]{64})' && echo""").find(command)!!.groupValues[1]
+                val digest = Regex("""'p1' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""").find(command)!!.groupValues[1]
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
                 val visible = com.billmongan.herdrdroid.herdr.sha256Hex(ansiFrame().toByteArray())
                 if (now != occupant || visible != digest)
@@ -3815,6 +3817,12 @@ class SuccessiveCardAnswerTest {
                 command.contains("def occupant():") && command.endsWith("'/fixture/herdr' 'p1' '$agent'") -> ok("")
                 command.contains("'agent' 'prompt' 'p1' ") && agent == "hermes" -> {
                     sent += "prompt:" + command.substringAfter("'p1' ").removeSurrounding("'")
+                    ok("")
+                }
+                // 2.2.15: the resume launch after an agent update (`herdr agent start ... -- <args>`).
+                command.contains("'agent' 'start' ") && command.contains("'--pane' 'p1'") -> {
+                    sent += "agent-start:" + command.substringAfter("'agent' 'start' ").replace("'", "")
+                    afterAgentStart?.invoke()
                     ok("")
                 }
                 command.contains("'pane' 'run' 'p1' ") -> {
