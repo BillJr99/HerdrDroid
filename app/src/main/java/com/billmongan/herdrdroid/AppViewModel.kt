@@ -9121,7 +9121,7 @@ class AppViewModel internal constructor(
         // Unbound, the text would go in wherever the highlight is and Enter would submit that row; in a
         // field that already holds text, it would be added to it.
         if (prompt.ompAsk != null && (choice == null || !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label) ||
-                !com.billmongan.herdrdroid.herdr.OmpAsk.isEmptyOther(choice.label))) {
+                !com.billmongan.herdrdroid.herdr.OmpAsk.isFreeOther(choice.label))) {
             val why = if (choice == null) "Not sent. Choose Other to type an answer." else "Not sent. Other already holds text: clear it in the terminal first."
             flash(why); feedback?.invoke(why); return
         }
@@ -9163,10 +9163,13 @@ class AppViewModel internal constructor(
                 // 2.2.12: the text goes in only with the highlight on that very Other row, its field still empty.
                 if (live.ompAsk != null) {
                     val focused = live.selected?.toIntOrNull()?.let { live.choices.getOrNull(it - 1) }
-                    if (focused == null || focused != choice || !com.billmongan.herdrdroid.herdr.OmpAsk.isEmptyOther(focused.label)) return@answerCardInput false
+                    if (focused == null || focused != choice || !com.billmongan.herdrdroid.herdr.OmpAsk.isFreeOther(focused.label)) return@answerCardInput false
                 }
             }
             if (live.ompAsk != null) {
+                // 2.2.15 (captured Oh My Pi 19.3.0, keys.md 2215 additions): text goes straight onto the focused
+                // Other row (no Space needed; a field opened by Space and still empty takes it too). Enter before
+                // any text submits "(no answer)", so Enter waits for the read-back below.
                 // Enter on an Other row submits whichever radio is set, so it goes only once a fresh read shows
                 // that row focused, chosen, and holding exactly the text.
                 sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false), guard, t.connection, remembered = false)
@@ -12661,10 +12664,12 @@ class AppViewModel internal constructor(
     internal fun sendComposerText(
         pane: Pane, text: String, liveQuestion: Prompt?, target: CardTarget?, terminalView: Boolean,
         holdForAgent: Boolean = false, displayedServer: String? = current?.id, terminal: TerminalFrame? = null,
+        /** 2.2.15: the screen shown is the opening preview (prefetched text), not a fresh read. */
+        preview: Boolean = false,
     ): ComposerRoute {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ComposerRoute.NONE
-        val question = liveQuestion?.takeUnless { it.unreadQuestion || it.readingQuestion || it.historyReviewOnly }
+        val question = confirmedComposerQuestion(liveQuestion, preview)
         if (terminalView) {
             if (question == null) { sendFromComposer(pane, trimmed); return ComposerRoute.SENT }
             if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
@@ -12694,6 +12699,30 @@ class AppViewModel internal constructor(
         }
         sendFromComposer(pane, trimmed)
         return ComposerRoute.SENT
+    }
+
+    /**
+     * 2.2.15 (grok's 2.2.14 re-review, left as accepted then): the one rule for what holds the message box,
+     * shared by Send and When idle. Only a question card the reads confirmed counts: never the "Reading
+     * it..." or couldn't-read card, a history review, or a card parsed from the opening preview (prefetched
+     * text, not a fresh read; the send itself reads the pane first and holds for a dialog found there).
+     */
+    internal fun confirmedComposerQuestion(liveQuestion: Prompt?, preview: Boolean): Prompt? =
+        if (preview) null else liveQuestion?.takeUnless { it.unreadQuestion || it.readingQuestion || it.historyReviewOnly }
+
+    /**
+     * 2.2.15: When idle. The message waits for the pane to go idle; it also waits behind a question only when
+     * [confirmedComposerQuestion] confirms one. A blocked status with no dialog on the fresh read
+     * ([staleNeedsYouScreen]) does not hold it: the idle queue's own drain reads that.
+     */
+    internal fun queueComposerWhenIdle(pane: Pane, text: String, liveQuestion: Prompt?, preview: Boolean,
+        displayedServer: String? = current?.id): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val behindQuestion = confirmedComposerQuestion(liveQuestion, preview) != null
+        if (!enqueue(pane.id, trimmed, behindQuestion = behindQuestion, displayedPane = pane, displayedServer = displayedServer)) return false
+        clearComposerDraft(pane.id)
+        return true
     }
 
     /** An explicit clear (or the text moved to the idle queue): gone from the box and the phone. */
