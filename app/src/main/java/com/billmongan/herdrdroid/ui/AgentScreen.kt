@@ -1993,7 +1993,8 @@ internal fun PromptCard(
                     color = Palette.Muted, fontSize = 12.5.sp)
                 // 2.1.4: "Type something." and "Chat about this" show as one "Type your answer".
                 val allRows = p.answerRows()
-                com.billmongan.herdrdroid.herdr.shownChoices(allRows).forEach { c ->
+                // 2.2.15 (PR #31 re-review 3): merged only where the dialog has the native pair (never on Copilot).
+                com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
                     // says why in the approve-everything dialog (Bill, 2026-11-25).
                     val blocked = com.billmongan.herdrdroid.herdr.blockedChoiceReason(c)
@@ -2038,7 +2039,7 @@ internal fun PromptCard(
                     val first = if (carriedHere) c.label == carried
                         else if (p.claudeExitControl) c.keys == "3"
                         else c.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission })
-                    val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c)
+                    val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk)
                     val nativeBox = shownLabel.take(3).takeIf {
                         p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
                     }
