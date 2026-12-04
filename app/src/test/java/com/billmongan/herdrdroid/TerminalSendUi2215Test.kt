@@ -1,0 +1,112 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ui.AgentScreen
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * 2.2.15 (card hd2215-terminal-send; Bill: "I seem to have to hit enter myself on the virtual keyboard after
+ * hitting the blue send button which just queues into the window"): the exact flow. Terminal view, type in the
+ * message box, one tap of the blue Send: the message is typed and submitted (Enter), not left in the composer.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1000dp")
+class TerminalSendUi2215Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var vm: AppViewModel? = null
+    private val server = Server(id = "tsend", name = "T", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
+
+    @Before fun plainSeal() {
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
+    @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
+
+    /** An idle Claude pane with an empty composer; every write is recorded. */
+    private class Idle : Herdr.Commands {
+        override val connection: Any? = Any()
+        val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
+            |@@herdrdroid-tabs@@
+            |{"result":{"tabs":[]}}
+        """.trimMargin(), "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
+            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
+            command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
+            command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
+                command.contains("'pane' 'send-keys'") || command.contains("'pane' 'run'") -> {
+                writes += command
+                ExecResult(0, if (command.contains("@@herdrdroid-text-pasted@@")) "@@herdrdroid-text-pasted@@" else "", "")
+            }
+            else -> ExecResult(0, "", "")
+        }
+    }
+
+    private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
+
+    @Test fun oneTapOfSendInTerminalViewSubmitsTheMessage() {
+        val idle = Idle()
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
+                v.openPane("p1")
+            }
+        }
+        vm = v
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("hello")
+        rule.onNodeWithContentDescription("Send").performClick()
+        // Before the fix the Terminal view pasted the text with no Enter (one bare send-text, no pending send).
+        // Now the tap goes the Chat view's way: one send with Enter (or herdr's agent prompt), through a
+        // tracked send that reads the pane first.
+        val deadline = System.currentTimeMillis() + 10_000
+        fun submitted() = idle.writes.any { it.contains("hello") && (it.contains("'agent' 'prompt'") || it.contains("'enter'")) }
+        fun tracked() = rule.runOnIdle { v.pendingSends.any { it.text == "hello" } }
+        while (System.currentTimeMillis() < deadline && !submitted() && !tracked()) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val why = rule.runOnIdle { "writes=${idle.writes} notice=${v.notice} error=${v.error} pending=${v.pendingSends.map { it.text to it.held }} queued=${v.queued.map { it.text }}" }
+        assertTrue("one tap goes as a submitted send: $why", submitted() || tracked())
+        assertTrue("never pasted without Enter: $why", idle.writes.none { it.contains("'send-text'") && it.contains("hello") && !it.contains("'enter'") })
+        rule.runOnIdle { assertEquals("the Chat view's draft is untouched", "", v.composerDraft("p1")) }
+        // The message box is empty again (the pending send's own row still names it).
+        rule.onNode(hasSetTextAction() and hasText("hello")).assertDoesNotExist()
+    }
+}
