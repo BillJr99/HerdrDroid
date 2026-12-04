@@ -433,14 +433,64 @@ class ClaudeTallAskScanVm2212Test {
         assertEquals("the original focus is restored", 4, dialog.focusPos)
         val enterBefore = sent.size
         vm.screen = Screen.Agent("p1")
+        // 2.2.14 (Bill: keys failed with "wait for a verified read" after a scan): a key pressed on a frame from
+        // before the scan is no longer refused. It is never sent on that frame either: the terminal is read
+        // again, and the key goes on the fresh frame only because it shows the same dialog with the same row
+        // highlighted (the scan restored it). Exactly one Enter.
         vm.sendTerminalKeys("p1", before, "enter")
+        drainUntil { sent.drop(enterBefore).any { it.contains("enter") } || vm.error != null }
+        assertNull(vm.error)
+        assertEquals("one Enter, on the restored row", 1, sent.drop(enterBefore).count { it.contains("enter") })
+        assertEquals(4, dialog.focusPos)
+        assertNotNull("a fresh read after the scan is published: ${vm.terminalReadProblem}", vm.terminalFrame("p1"))
+    }
+
+    @Test fun aKeyPressedDuringTheScanWaitsForItAndGoesOnceAfterIt() = fixture {
+        // 2.2.14: Terminal keys during a tall-Ask scan used to fail at once; now they wait for the scan to end.
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        vm.screen = Screen.Agent("p1")
         runBlocking { vm.readTerminalPane("p1") }
-        assertTrue("an Enter from a frame read before or during the scan is refused: ${sent.drop(enterBefore)}",
-            sent.drop(enterBefore).none { it.contains("enter") })
-        val fresh = vm.terminalFrame("p1")
-        assertNotNull("a fresh read after the scan is published: ${vm.terminalReadProblem}", fresh)
-        vm.sendTerminalKeys("p1", fresh, "enter")
-        assertTrue("a fresh frame may send Enter", sent.drop(enterBefore).any { it.contains("enter") })
+        val before = checkNotNull(vm.terminalFrame("p1"))
+        vm.screen = Screen.Questions
+        var pressed = false
+        var focusAtEnter = -1
+        onKeySent = { key ->
+            if (key == "enter") focusAtEnter = dialog.focusPos else dialog.sendKey(key)
+            if (!pressed) { pressed = true; vm.sendTerminalKeys("p1", before, "enter") }
+        }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertTrue("pressed mid-scan", pressed)
+        assertNull("not refused while the scan ran", vm.error)
+        assertTrue("no Enter during the scan: $sent", sent.none { it.contains("enter") })
+        // Bill is on the pane's Terminal view, where the KeyPad is.
+        vm.screen = Screen.Agent("p1")
+        drainUntil { sent.any { it.contains("enter") } || vm.error != null }
+        assertNull(vm.error)
+        assertEquals("one Enter", 1, sent.count { it.contains("enter") })
+        assertTrue("the Enter is the last write, after every arrow: $sent", sent.last().contains("enter"))
+        assertEquals("on the row the scan restored", 4, focusAtEnter)
+    }
+
+    @Test fun aKeyFromBeforeTheScanIsRefusedWhenTheDialogMovedMeanwhile() = fixture {
+        // codex REREVIEW2213TQ BLOCK 1 still holds after 2.2.14: a key never lands on another highlighted row.
+        val dialog = SlidingDialog(corpus("q3-longdesc/t1-60.visible.ansi"), corpus("q3-longdesc/t1-60x21.visible.ansi"), initialFocus = 5)
+        dynamicScreen = { dialog.render() }
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readTerminalPane("p1") }
+        val before = checkNotNull(vm.terminalFrame("p1"))
+        onKeySent = { key -> dialog.sendKey(key) }
+        vm.screen = Screen.Questions
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals(4, dialog.focusPos)
+        // Someone at the computer moves the highlight after the scan.
+        dialog.sendKey("up")
+        val enterBefore = sent.size
+        vm.screen = Screen.Agent("p1")
+        vm.sendTerminalKeys("p1", before, "enter")
+        drainUntil { vm.error != null || sent.drop(enterBefore).isNotEmpty() }
+        assertTrue("nothing sent: ${sent.drop(enterBefore)}", sent.drop(enterBefore).isEmpty())
+        assertEquals("Couldn't send the key: wait for a verified read of this terminal and try again.", vm.error)
     }
 
     @Test fun questionsListWithADraftInTheMessageBoxSendsZeroArrowsAndKeepsTheReview() = fixture {

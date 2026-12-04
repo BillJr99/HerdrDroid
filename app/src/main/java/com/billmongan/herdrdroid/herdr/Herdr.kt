@@ -997,7 +997,9 @@ class Herdr internal constructor(
      * Terminal keys target a specific terminal, even when Herdr changes its public pane ID.
      * Only Herdr's explicit lookup rejection establishes that no key could have been sent.
      */
-    internal suspend fun sendTerminalKeys(pane: Pane, keys: List<String>, connection: Any, stillCurrent: () -> Boolean) {
+    internal suspend fun sendTerminalKeys(pane: Pane, keys: List<String>, connection: Any,
+        /** 2.2.14: text typed in the Terminal view's message box, pasted as is (no Enter), instead of [keys]. */
+        text: String? = null, stillCurrent: () -> Boolean) {
         fun checkTarget() {
             if (connectionIdentity !== connection || !stillCurrent())
                 throw HerdrError("the computer, connection, or open terminal changed. Open the terminal and try again.", 1)
@@ -1005,14 +1007,15 @@ class Herdr internal constructor(
         fun permit() = WritePermit { connectionIdentity === connection && stillCurrent() }
         checkTarget()
         if (core) {
-            runWrite(hcCmd("keys", pane.id, *keys.toTypedArray()), expectedConnection = connection, permit = permit())
+            val coreKeys = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys
+            runWrite(hcCmd("keys", pane.id, *coreKeys.toTypedArray()), expectedConnection = connection, permit = permit())
             return
         }
         suspend fun dispatch(live: Pair<Pane, String>): Boolean {
             val (target, digest) = live
             checkTarget()
             val command = occupantCheckCommand(target.id, digest) + " && echo $OCCUPANT_PASSED_MARK && " +
-                cmd("pane", "send-keys", target.id, *keys.toTypedArray())
+                (if (text != null) cmd("pane", "send-text", target.id, text) else cmd("pane", "send-keys", target.id, *keys.toTypedArray()))
             val result = runWriteResult(command, connection, permit = permit())
             if (result.exit == 0) return true
             val lines = result.out.lines().map { it.trim() }
