@@ -130,6 +130,52 @@ class Composer2215Test {
         assertTrue(delivered)
     }
 
+    // PR #31 review 3: Oh My Pi's Other on Herdr Core (no screen check): no move, no text, no Enter.
+    @Test fun p3OmpOtherOnHerdrCoreSendsNothing() = fixture("omp", omp("30-narrow-question")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { it.label == "Other: type your own" }
+        setBackend(com.billmongan.herdrdroid.herdr.Backend.CORE)
+        afterSend = ompOnOther
+        afterText = omp("31-direct-text-no-space")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "tiger") { error("delivered") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        // The fixture's Core reads fail quietly (as the c2 tests), so the refusal may come at the read or at the
+        // missing guard; either way no move, text or Enter reaches the pane.
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    // PR #31 review 3: the screen changed after the card's read: the guarded check refuses the first write.
+    @Test fun p3OmpOtherWithAChangedViewportSendsNothing() = fixture("omp", omp("30-narrow-question")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { it.label == "Other: type your own" }
+        afterSend = ompOnOther
+        afterText = omp("31-direct-text-no-space")
+        var changed = false
+        beforeCheck = { if (!changed) { changed = true; frame = omp("32-after-bracketed-paste") } }
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "tiger") { error("delivered") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(changed)
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    // PR #31 review 5: the Send path during the opening preview, with a cached Claude Other card and the live pane
+    // cleared: no answer draft, no write-in answer; the ordinary message goes as a message.
+    @Test fun p5PreviewCardWithAClaudeWriteInIsNotAnswered() = fixture("claude", afterCancel) {
+        readSelectedPane()
+        val cached = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(liveAsk, true, "claude")).forCard()
+        assertNotNull("the cached card does have a write-in", vm.composerClaudeWriteIn(cached, preview = false))
+        assertNull("from the opening preview it is not confirmed", vm.composerClaudeWriteIn(cached, preview = true))
+        assertNull(vm.composerClaudeWriteIn(cached.copy(topOffScreen = true), preview = false))
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "hello", cached, vm.cardTarget("p1"),
+            terminalView = false, preview = true)
+        assertEquals(ComposerRoute.SENT, route)
+        drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
+        assertEquals(listOf("text:hello", "enter"), sent)
+        assertNull("no answer draft was made", vm.chatAnswerDraft(vm.current?.id, "p1"))
+    }
+
     // (c) Claude re-asks in place (claude 20 to 22): a second AskUserQuestion replaces the first at once, and
     // "Chat about this" moves from 5 to 4. The card follows the new question; the old card sends nothing.
 

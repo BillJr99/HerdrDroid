@@ -29,11 +29,17 @@ jobs:
   # token shapes, em dashes, README paths and file size budgets, against the reasoned baseline in
   # .repo-checks.json. The same script runs as the pre-commit hook; CI has no private patterns
   # file, so it runs the generic rules on every tracked file. Python only, so it takes seconds.
+  # Read-only (PR #31 review 8): it runs Python from the candidate tree, so it gets no write token and the
+  # checkout keeps no credentials.
   repo-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: repo-checks unit tests
         run: python3 -I tools/repo-checks/test_repo_checks.py

@@ -418,17 +418,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         if (normalMessage.isNotBlank() && pane != null) {
             val text = normalMessage.trim()
-            if (prompt?.claudeAsk == true && !prompt.terminalReview && !prompt.clipped) {
-                val other = prompt.choices.singleOrNull { prompt.isClaudeWriteInChoice(it) }
-                if (other != null) {
-                    val response = AppViewModel.ChatAnswerDraft(shownTarget, prompt, other, normalMessage)
-                    setAnswerDraft(response)
-                    vm.clearComposerDraft(paneId)
-                    vm.answerTyped(shownTarget, prompt, other, text) {
-                        if (vm.chatAnswerDraft(draftServer, paneId) == response) setAnswerDraft(null)
-                    }
-                    return
+            // 2.2.15 (PR #31 review 5): the confirmed-question rule first (never a card from the opening preview),
+            // so a cached Claude write-in never turns an ordinary message into an answer draft.
+            val writeIn = vm.composerClaudeWriteIn(questionCard, preview = openingPreview != null)
+            if (writeIn != null) {
+                val (asked, other) = writeIn
+                val response = AppViewModel.ChatAnswerDraft(shownTarget, asked, other, normalMessage)
+                setAnswerDraft(response)
+                vm.clearComposerDraft(paneId)
+                vm.answerTyped(shownTarget, asked, other, text) {
+                    if (vm.chatAnswerDraft(draftServer, paneId) == response) setAnswerDraft(null)
                 }
+                return
             }
             if (pane.agent == "claude" && questionCard == null && (openingPreview != null || vm.hasPendingQuestion(pane))) {
                 val snapshot = normalMessage
@@ -2013,7 +2014,9 @@ internal fun PromptCard(
                     }
                     // Say what tapping really sends: arrows and Enter for a menu with a highlighted row,
                     // Esc for a "(esc)" option, otherwise the key itself (1.2.7; it always said "sends N").
-                    val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(c.label)
+                    // 2.2.15 (PR #31 review 4): on a Copilot ask only its own Other row (structural), the same rule
+                    // the answer's dispatch uses; a row the model wrote ("None of the above") is tapped.
+                    val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
                         typed -> "opens an answer field in Chat"
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"

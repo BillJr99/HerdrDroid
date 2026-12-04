@@ -60,6 +60,7 @@ internal fun copilotAskUser(plain: String): CopilotAskView? {
     val under = rows.drop(footerEnd + 1)
     if (under.isEmpty() || !COPILOT_ASK_RULE.matches(under[0].trim())) return null
     var input: String? = null
+    var inputRows: List<String>? = null
     var boxWidth = 0
     if (under.size > 1) {
         // The Other box: a rule, "❯ …", its wrapped rows (indented), a rule, and nothing under it.
@@ -69,6 +70,7 @@ internal fun copilotAskUser(plain: String): CopilotAskView? {
         if (box.drop(1).any { !it.startsWith("  ") || it.isBlank() }) return null
         val typed = (listOf(first.groupValues[1]) + box.drop(1)).joinToString(" ") { it.trim() }.trim()
         input = if (typed == COPILOT_OTHER_PLACEHOLDER) "" else typed
+        if (input.isNotEmpty() && box.size > 1) inputRows = (listOf(first.groupValues[1]) + box.drop(1)).map { it.trim() }
         boxWidth = under[1].trim().length
     }
     // The options: the option-shaped rows right above the footer (one blank row between them in the captures).
@@ -93,7 +95,7 @@ internal fun copilotAskUser(plain: String): CopilotAskView? {
     val choices = labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }
     val p = Prompt(question, choices, selected = (focused.single() + 1).toString(),
         parts = questionParts(asked.map { QLine(it) }),
-        copilotAsk = true, copilotOtherInput = input,
+        copilotAsk = true, copilotOtherInput = input, copilotOtherRows = inputRows,
         freeTextMax = if (boxWidth > 0) maxOf(0, (boxWidth - 3) * 3) else 0)
     p.dialogRows = DialogRows((head..footerEnd).map { cardRegionRow(rows[it]) }, (firstOption until lastOption).map { it - head })
     return CopilotAskView(p, input)
@@ -105,6 +107,33 @@ internal fun copilotAskUser(plain: String): CopilotAskView? {
  */
 internal fun isCopilotOtherRow(p: Prompt, c: Choice?): Boolean =
     p.copilotAsk && c != null && c == p.choices.lastOrNull() && c.label == COPILOT_OTHER_LABEL
+
+/**
+ * 2.2.15 (PR #31 review 4): the row the card's Chat button opens an answer field for. On a Copilot ask only
+ * Copilot's own Other row ([isCopilotOtherRow]); a row the model wrote ("None of the above") is tapped like any
+ * other. Elsewhere the typed-row label ([isTypedAnswerChoice]).
+ */
+internal fun isCardTypedRow(p: Prompt, c: Choice): Boolean =
+    if (p.copilotAsk) isCopilotOtherRow(p, c) else isTypedAnswerChoice(c.label)
+
+/**
+ * 2.2.15 (PR #31 review 6): Copilot's Other box shows exactly [text]. One row: the same characters, spacing
+ * included. Wrapped over rows: the rows in order, each wrap boundary either nothing (a word split) or the one
+ * space the wrap took; nothing else may differ. Never a whitespace-collapsed match.
+ */
+internal fun copilotBoxHolds(p: Prompt, text: String): Boolean {
+    val input = p.copilotOtherInput ?: return false
+    if (input.isEmpty() || text.isEmpty()) return false
+    val rows = p.copilotOtherRows?.takeIf { it.size > 1 } ?: return input == text
+    fun from(i: Int, at: Int): Boolean {
+        val row = rows[i]
+        if (row.isEmpty() || !text.startsWith(row, at)) return false
+        val end = at + row.length
+        if (i == rows.lastIndex) return end == text.length
+        return from(i + 1, end) || (text.startsWith(" ", end) && from(i + 1, end + 1))
+    }
+    return from(0, 0)
+}
 
 /** An option row's label as the card shows it ("❯ " or "✓ " dropped; the focused "(type your answer below)" as Other). */
 internal fun copilotOptionLabel(row: String): String {
