@@ -224,7 +224,24 @@ internal fun grokAskQuestion(plain: String): Prompt? {
  */
 internal fun grokAskAnswered(plain: String): Boolean {
     if (grokAskQuestion(plain) != null) return false
-    return plain.lines().none { GROK_WAITING_ROW.containsMatchIn(it.trim()) || GROK_ASK_ANY_BOTTOM.containsMatchIn(it.trim()) }
+    val rows = plain.lines().map { it.trim() }
+    if (rows.any { GROK_WAITING_ROW.containsMatchIn(it) || GROK_ASK_ANY_BOTTOM.containsMatchIn(it) }) return false
+    // Codex's review 4: positive evidence, not just an absence: Grok's own input bar is back as the
+    // screen's last row (a blank or unrecognised redraw is not a receipt).
+    return rows.lastOrNull { it.isNotEmpty() }?.let { GROK_MAIN_BOTTOM.containsMatchIn(it) } == true
+}
+
+/** Grok's main bottom row, under its input box ("Shift+Tab:mode │ ..."), in the captures after a submit. */
+private val GROK_MAIN_BOTTOM = Regex("""^Shift\+Tab:mode\b""")
+
+/**
+ * Codex's review 1: a Copilot ask_user dialog is on screen ("Copilot needs information." with its
+ * "↑/↓ select · enter accept" footer start under it) but [copilotAskUser] did not take it.
+ */
+internal fun copilotAskShapeUnread(plain: String): Boolean {
+    val rows = plain.lines().map { it.trim() }
+    val head = rows.indexOfLast { it == COPILOT_HEAD }
+    return head >= 0 && rows.drop(head + 1).any { it.startsWith("↑/↓ select · enter accept") }
 }
 
 /** Whether [text] fits a one-row field of [max] columns (non-ASCII counted as two columns, to be safe). */

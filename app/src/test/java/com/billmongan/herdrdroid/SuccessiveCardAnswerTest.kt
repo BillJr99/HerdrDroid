@@ -3867,6 +3867,9 @@ class SuccessiveCardAnswerTest {
             Status.IDLE -> "idle"; Status.DONE -> "done"; Status.WORKING -> "working"; else -> "blocked"
         }}","cwd":"/fixture","terminal_id":"$terminal"${sessionNow?.let { ""","agent_session":{"agent":"$agent","kind":"id","value":"$it"}""" } ?: ""},"scroll":{"offset_from_bottom":$liveScrollOffset}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
+        /** 2.2.15: the same pane on another backend (Herdr Core gives no occupant digest, so no screen check). */
+        fun setBackend(backend: Backend) { field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this)) }
+
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }

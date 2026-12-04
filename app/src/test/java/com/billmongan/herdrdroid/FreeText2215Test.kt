@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.GROK_WRITE_IN
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreen
@@ -323,14 +324,15 @@ class FreeText2215Test {
         assertEquals(FREE_TEXT_NO_RECEIPT, vm.notice)
     }
 
-    @Test fun f2CopilotEnterThatDidNotTakeKeepsTheDraft() = fixture("copilot", "09-typed-direct") {
+    @Test fun f2CopilotEnterThatDidNotTakeStillSpendsTheAnswer() = fixture("copilot", "09-typed-direct") {
         readSelectedPane()
         val prompt = shown()
         var delivered = false
         vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("enter"), sent)
-        assertFalse(delivered)
+        // Codex's review 4: Enter went, so the answer is spent (never offered for a second send); the note says so.
+        assertTrue(delivered)
         assertEquals(FREE_TEXT_STILL_SHOWN, vm.notice)
     }
 
@@ -512,6 +514,98 @@ class FreeText2215Test {
         assertEquals(listOf("enter"), sent)
         assertTrue(vm.notice, delivered)
         assertTrue(vm.notice != FREE_TEXT_NO_RECEIPT)
+    }
+
+    // ---- Codex's review of 5a4cd5fc (BLOCK 7): the findings not already closed above ----
+
+    // Codex 1: the narrow capture's wrapped footer is read by the Copilot parser (no generic menu), and a
+    // Copilot dialog in a shape the parser does not take gets no card at all.
+    @Test fun c1NarrowCopilotIsTheVerifiedDialogAndAnUnknownShapeGetsNoKeys() {
+        val narrow = card("copilot", "30-narrow-question")
+        assertTrue("the wrapped footer is Copilot's dialog, not the generic menu", narrow.copilotAsk)
+        assertNull(menuKeys(narrow, narrow.choice("Other")))
+        val rewrapped = screen("copilot", "30-narrow-question")
+            .replace(" ↑/↓ select · enter accept · ctrl+d decline · esc", " ↑/↓ select · enter accept · ctrl+d")
+            .replace("\n cancel", "\n decline · esc cancel")
+        assertTrue(rewrapped != screen("copilot", "30-narrow-question"))
+        assertNull("an unknown wrap fails closed", detectPrompt(rewrapped, blocked = true, agent = "copilot"))
+    }
+
+    // Codex 2: Herdr Core gives no screen check: neither typed path nor a Grok digit sends a key there.
+    @Test fun c2CopilotOtherOnHerdrCoreSendsNothing() = fixture("copilot", "07-q2") {
+        readSelectedPane()
+        val prompt = shown()
+        setBackend(Backend.CORE)
+        afterKeys = { keys -> if (keys == "down down down") screen("copilot", "08-on-other") else null }
+        afterText = screen("copilot", "09-typed-direct")
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+    }
+
+    @Test fun c2GrokWriteInAndDigitOnHerdrCoreSendNothing() = fixture("grok", "02-question") {
+        readSelectedPane()
+        val prompt = shown()
+        setBackend(Backend.CORE)
+        afterKeys = { keys -> if (keys == "z") screen("grok", "03-pressed-z") else null }
+        afterText = screen("grok", "04-typed")
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        answer(prompt, index = 1)
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+    }
+
+    // Codex 3: two message-box Sends of the same answer while the first is in flight: one submission, no queue.
+    @Test fun c3SecondComposerSendOfTheSameAnswerIsNotQueued() = fixture("copilot", "07-q2") {
+        readSelectedPane()
+        val card = shown()
+        afterKeys = { keys -> when (keys) {
+            "down down down" -> screen("copilot", "08-on-other")
+            "enter" -> screen("copilot", "10-after-tiger")
+            else -> null
+        } }
+        afterText = screen("copilot", "09-typed-direct")
+        val pane = checkNotNull(vm.pane("p1"))
+        assertEquals(AppViewModel.ComposerRoute.ANSWERING, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
+        assertTrue("the first answer is held in flight", vm.answerInFlight("p1"))
+        assertEquals(AppViewModel.ComposerRoute.ANSWERING, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
+        assertEquals(ANSWER_ALREADY_SENDING, vm.notice)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
+        assertEquals("nothing queued behind the question", 0, vm.queued.size)
+    }
+
+    // Codex 4: Grok's receipt needs positive evidence; a blank or bare redraw is not one.
+    @Test fun c4GrokReceiptNeedsGroksOwnInputBar() {
+        assertFalse(grokAskAnswered(""))
+        assertFalse(grokAskAnswered("\n\n   \n"))
+        assertFalse(grokAskAnswered("some text that is not grok"))
+        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "05-after"))))
+        // After the one submit of a two-question ask: the dialog gone, Grok working, its input bar back.
+        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "25-after-enter"))))
+        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "09-pressed-2"))))
+        assertFalse("the bar alone under an open dialog is no receipt", grokAskAnswered(stripAnsi(screen("grok", "24-q2-typed"))))
+    }
+
+    // Codex 7: the same field name and choices under a different question heading: nothing is sent.
+    @Test fun c7CopilotHeadingSwapWithTheSameFieldSendsNothing() = fixture("copilot", "07-q2") {
+        readSelectedPane()
+        val prompt = shown()
+        assertEquals("the question is the heading, not the field label", "Which animal do you prefer?", prompt.question)
+        // Only the dialog's heading changes (the "Asking user" row above it keeps the old text).
+        frame = frame.replace("\n Which animal do you prefer?", "\n Which animal do you fear?")
+        assertTrue(frame.contains("\n Which animal do you fear?"))
+        afterKeys = { keys -> if (keys == "down down down") screen("copilot", "08-on-other") else null }
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        answer(prompt, index = 1)
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
     }
 
     private fun fixture(agent: String, name: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

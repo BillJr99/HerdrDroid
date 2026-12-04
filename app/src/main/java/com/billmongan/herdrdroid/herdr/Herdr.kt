@@ -5399,6 +5399,9 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         copilotAfterPermissionMode(plain)?.let { return detectPlainPrompt(it, blocked, agent, version) }
         // 2.2.15: the ask_user dialog, also with the highlight on "Other" and its input box drawn under it.
         copilotAskUser(plain)?.let { return it.prompt }
+        // Codex's review 1: a dialog of this kind in a shape the parser does not take (a new wrap, a new row)
+        // gets no card keys at all, never the generic menu's guessed arrows and Enter.
+        if (copilotAskShapeUnread(plain)) return null
     }
     if (agent.equals("grok", true)) grokPrivacyOverlay(plain)?.let { return it }
     if (agent.equals("agy", true)) {
