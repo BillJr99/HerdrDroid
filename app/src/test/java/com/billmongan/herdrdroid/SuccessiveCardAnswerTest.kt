@@ -3554,6 +3554,8 @@ class SuccessiveCardAnswerTest {
         var afterText: String? = null
         var afterTextFn: ((String) -> String?)? = null
         var ansiRows = false
+        /** 2.2.15: herdr's agent prompt (an idle pane's send) is recorded for every agent, not only Hermes. */
+        var recordPrompts = false
         var terminal = "t1"
         var liveScrollOffset = 0
         var recentReads = 0
@@ -3815,7 +3817,7 @@ class SuccessiveCardAnswerTest {
                     ok(if (command.endsWith("'--format' 'ansi'")) ansiFrame() else frame)
                 }
                 command.contains("def occupant():") && command.endsWith("'/fixture/herdr' 'p1' '$agent'") -> ok("")
-                command.contains("'agent' 'prompt' 'p1' ") && agent == "hermes" -> {
+                command.contains("'agent' 'prompt' 'p1' ") && (agent == "hermes" || recordPrompts) -> {
                     sent += "prompt:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     ok("")
                 }
