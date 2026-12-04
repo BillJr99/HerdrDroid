@@ -554,7 +554,8 @@ class FreeText2215Test {
         var delivered = false
         vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
-        answer(prompt, index = 1)
+        vm.answerChoice("p1", prompt, prompt.choices[1], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(emptyList<String>(), sent)
         assertFalse(delivered)
     }

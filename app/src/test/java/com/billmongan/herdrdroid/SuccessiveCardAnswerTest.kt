@@ -3845,6 +3845,10 @@ class SuccessiveCardAnswerTest {
                     (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
                 }
+                // 2.2.15: on Herdr Core ([setBackend]) its reads fail quietly (no pane for the poller) and any
+                // other command is recorded, so a test sees every key or text the app tried to send there.
+                onCore && (command.contains("'read' 'p1'") || command.contains("'ls' '--json'")) -> ExecResult(1, "", "fixture: no core pane")
+                onCore -> { sent += "core:$command"; ok("") }
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
         }
@@ -3868,7 +3872,8 @@ class SuccessiveCardAnswerTest {
         }}","cwd":"/fixture","terminal_id":"$terminal"${sessionNow?.let { ""","agent_session":{"agent":"$agent","kind":"id","value":"$it"}""" } ?: ""},"scroll":{"offset_from_bottom":$liveScrollOffset}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
         /** 2.2.15: the same pane on another backend (Herdr Core gives no occupant digest, so no screen check). */
-        fun setBackend(backend: Backend) { field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this)) }
+        fun setBackend(backend: Backend) { onCore = backend == Backend.CORE; field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this)) }
+        private var onCore = false
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
