@@ -1,0 +1,22 @@
+[0m[1m[38;2;255;130;4m  [0m[1mprefixes or words). Put all 4 questions in ONE call of the tool, as[0m     
+[0m[1m[38;2;255;130;4m  [0m[1mseparate entries of the questions list. Do not answer it yourself and do[0m 
+[0m[1m[38;2;255;130;4m  [0m[1mnothing else until I answer.[0m                                            
+[0m[2m────────────────────────────────────────────────────────────────────────────[0m
+                                                                            
+[0m[38;5;2m⏵[0m [0m[1m[2m[38;5;4mRead[0m [0m[2m68 lines from case-07-four-questions.json[0m                           
+                                                                             [0m[38;5;4m▁[0m
+■ [0m[1m[2m[38;5;4mAsking[0m [0m[2m4 questions[0m                                                         [0m[38;5;4m█[0m
+                                                                              
+[0m[38;2;255;130;4m⢀⣀[0m [0m[38;2;255;130;4mUser input requ[0m[38;2;255;175;1mired… [0m[2m(5s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m                          
+[0m[2m┌────────────────────────────────────────────────────────────────────────────┐[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7m Size [0m   Theme    Chart    Refresh                                         [0m[2m│[0m
+[0m[2m│[0m                                                                            [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;4mWhat size should the card be?[0m                                              [0m[2m│[0m
+[0m[2m│ [0m                                                                           [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7m  1. Small - One row.                                                      [0m[2m│[0m
+[0m[2m│[0m   2. Large - Four rows.                                                    [0m[2m│[0m
+[0m[2m│[0m   3. [0m[2mType your answer...[0m                                                   [0m[2m│[0m
+[0m[2m│ [0m                                                                           [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mTab/←→[0m[2m switch tab  [0m[1m[38;5;4m↑↓/jk[0m[2m navigate  [0m[1m[38;5;4mEnter[0m[2m select  [0m[1m[38;5;4mEsc[0m[2m cancel                │[0m
+[0m[2m└────────────────────────────────────────────────────────────────────────────┘[0m
+[0m[2m…/workspace/outputs/probe-question-corpus0/_work/vibe [0m⧉  [0m[2musage [0m[38;5;15m[48;5;8m▁[0m[2m 1% · ctx [0m[38;5;15m[48;5;8m▁[0m[2m 7%[0m

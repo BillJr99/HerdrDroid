@@ -1,0 +1,47 @@
+{
+ "harness": "grok",
+ "kind": "question",
+ "question_text": "Which of the practices above should we adopt first?",
+ "options": [
+  "Small commits",
+  "Fast CI",
+  "Feature flags"
+ ],
+ "option_descriptions": [
+  "Easier review.",
+  "Short feedback loops.",
+  "Ship dark."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type your answer here"
+ ],
+ "all_questions": [
+  {
+   "question": "Which of the practices above should we adopt first?",
+   "options": [
+    "Small commits",
+    "Fast CI",
+    "Feature flags"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": false,
+  "question_end_in_viewport": false,
+  "question_in_scrollback": false,
+  "options_in_viewport": [
+   true,
+   true,
+   false
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   false
+  ]
+ }
+}

@@ -1,0 +1,52 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/…/probe-question-corpus0/_work/claude
+
+
+❯ Call the AskUserQuestion tool (the built-in
+  multiple-choice question tool of this harness, not an
+  MCP or connector tool) to ask the user the question(s)
+  given as JSON in the file
+  case-05-multiselect-4opts.json in this folder. Read the
+  file first, then pass its header, question, label and
+  description strings EXACTLY unchanged as the tool
+  arguments (no extra prefixes or words). Make the
+  question a multi-select question so several options can
+  be chosen. Do not answer it yourself and do nothing
+  else until I answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which checks should run on every pull request? You
+     may pick several. (Unit tests / Lint / Leak scan /
+     Release build)
+
+❯ Call the AskUserQuestion tool (the built-in
+  multiple-choice question tool of this harness, not an
+  MCP or connector tool) to ask the user the question(s)
+  given as JSON in the file case-06-two-questions.json in
+  this folder. Read the file first, then pass its
+  header, question, label and description strings EXACTLY
+  unchanged as the tool arguments (no extra prefixes or
+  words). Put all 2 questions in ONE call of the tool, as
+  separate entries of the questions list. Do not answer
+  it yourself and do nothing else until I answer.
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+←  ☐ Size  ☐ Theme  ✔ Submit  →
+
+What size should the new dashboard card be?
+
+❯ 1. Small
+     One row tall.
+  2. Large
+     Four rows tall with a chart.
+  3. Type something.
+──────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

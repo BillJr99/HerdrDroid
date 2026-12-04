@@ -219,6 +219,41 @@ internal fun grokAskQuestion(plain: String): Prompt? {
 }
 
 /**
+ * 2.2.15 (Bill: "It still doesn't render all questions"): Grok's ask dialog that [grokAskQuestion] can't key
+ * (a narrow pane wraps option descriptions and Grok then shows only a window of the options, a multi-select
+ * "[ ]" list, a second highlight): its question and every row it shows, to read, answered in Terminal. Never
+ * a card read from the rows above the dialog (before this, such a screen fell to the generic parser, which
+ * took the user's own numbered prompt above it for the options).
+ */
+internal fun grokAskReview(plain: String): Prompt? {
+    val rows = plain.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }
+    if (rows.size < 6 || !GROK_ASK_BOTTOM.matches(rows.last().trim())) return null
+    var end = rows.size - 1
+    while (end > 0 && rows.size - 1 - end < 3 && rows[end - 1].isBlank()) end--
+    var top = end
+    while (top > 0 && GROK_ASK_GUTTER.containsMatchIn(rows[top - 1])) top--
+    if (top == end) return null
+    val inner = (top until end).map { rows[it].trimStart().removePrefix("┃").trim() }.filter(String::isNotEmpty)
+    if (inner.size < 3 || GROK_ASK_FOOTER.matchEntire(inner.last()) == null) return null
+    val body = inner.dropLast(1)
+    val firstOption = body.indexOfFirst { GROK_ASK_ROW.containsMatchIn(it) }
+    if (firstOption < 0) return null
+    val cut = firstOption == 0
+    val question = if (cut) "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it." else body.take(firstOption).joinToString(" ")
+    // Wrapped description rows join the option above them.
+    val options = mutableListOf<String>()
+    for (row in body.drop(firstOption)) {
+        if (GROK_ASK_ROW.containsMatchIn(row)) options += row.replace(GROK_ASK_ROW, "").replace(Regex("""\s{2,}"""), " - ")
+        else if (options.isNotEmpty()) options[options.lastIndex] += " " + row
+    }
+    return Prompt(question, emptyList(), region = rows.subList(top, end), terminalReview = true, topOffScreen = cut,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, question)) + options.map { QBlock(QKind.TEXT, it) }))
+}
+
+/** An option or write-in row of Grok's ask dialog, radio or checkbox: "1 (○) ", "z [ ] ". */
+private val GROK_ASK_ROW = Regex("""^(?:[1-9]|z) (?:\([○●]\)|\[[ x✓]])\s+""")
+
+/**
  * Grok's receipt for a submitted answer (review finding 7): the dialog gone and no new one: no ask dialog at
  * all, no "◆ Waiting for answers" row and none of the dialog's bottom rows (its scrollback mode included).
  */

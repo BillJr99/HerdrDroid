@@ -1,0 +1,22 @@
+[0m[1m[38;2;255;130;4m  [0m[1myourself and do nothing else until I[0m
+[0m[1m[38;2;255;130;4m  [0m[1manswer.[0m                               
+[0m[2m─────────────────────────────────────────[0m
+                                        
+[0m[38;5;2m⏵[0m [0m[1m[2m[38;5;4mRead[0m [0m[2m23 lines from case-09-write-in-op…[0m
+                                           
+■ [0m[1m[2m[38;5;4mAsking[0m [0m[2mWhich pet should the mascot be?[0m  [0m[38;5;4m█[0m
+                                      
+[0m[38;2;250;80;15m⠹ [0m [0m[38;2;250;80;15mUser i[0m[38;2;255;130;4mnput required… [0m                   
+[0m[2m(4s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m            
+[0m[2m┌─────────────────────────────────────────┐[0m
+[0m[2m│[0m [0m[1m[38;5;4mWhich pet should the mascot be?[0m         [0m[2m│[0m
+[0m[2m│[0m                                         [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7m  1. Cat - Quiet and independent.       [0m[2m│[0m
+[0m[2m│[0m   2. Dog - Loyal and loud.              [0m[2m│[0m
+[0m[2m│[0m   3. Fish - Calm, needs a tank.         [0m[2m│[0m
+[0m[2m│[0m   4. [0m[2mType your answer...[0m                [0m[2m│[0m
+[0m[2m│[0m                                         [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4m↑↓/jk[0m[2m navigate  [0m[1m[38;5;4mEnter[0m[2m select[0m            [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mEsc[0m[2m cancel[0m                              [0m[2m│[0m
+[0m[2m└─────────────────────────────────────────┘[0m
+[0m[2m…corpus/_work/vibe[0m ⧉  [0m[2musage [0m[38;5;15m[48;5;8m▁[0m[2m 1% · ctx [0m[38;5;15m[48;5;8m▁[0m[2m 7%[0m

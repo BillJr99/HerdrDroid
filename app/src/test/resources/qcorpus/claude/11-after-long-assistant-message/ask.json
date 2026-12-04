@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "header": "Next",
+   "question": "Which of the practices above should we adopt first?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Small commits",
+     "description": "Easier review."
+    },
+    {
+     "label": "Fast CI",
+     "description": "Short feedback loops."
+    },
+    {
+     "label": "Feature flags",
+     "description": "Ship dark."
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion(s) given as JSON in the file case-07-four-questions.json in this [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfolder. Read the file first, then pass its header, question, label and [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdescription strings EXACTLY unchanged as the tool arguments (no extra [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mprefixes or words). Put all 4 questions in ONE call of the tool, as [0m[48;2;55;55;55m        [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mseparate entries of the questions list. Do not answer it yourself and do [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mnothing else until I answer.[0m[48;2;55;55;55m                                                [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+──────────────────────────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Size [0m ☐ Theme  ☐ Chart  ☐ Refresh  ✔ Submit  →
+
+[0m[1mWhat size should the card be?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSmall[0m
+     [0m[38;2;153;153;153mOne row.[0m
+  [0m[38;2;153;153;153m2.[0m Large
+     [0m[38;2;153;153;153mFour rows.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

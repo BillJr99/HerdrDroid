@@ -1,0 +1,21 @@
+        thing at a time.
+
+    → Asked 1 question
+
+ ┃
+ ┃  Questions
+ ┃
+ ┃  Which of the practices above should
+ ┃  we adopt first?
+ ┃
+ ┃  1. Small commits
+ ┃     Easier review.
+ ┃  2. Fast CI
+ ┃     Short feedback loops.
+ ┃  3. Feature flags
+ ┃     Ship dark.
+ ┃  4. Type your own answer
+ ┃
+ ┃  ↑↓ select  enter        esc dismiss
+ ┃             submit
+ ┃

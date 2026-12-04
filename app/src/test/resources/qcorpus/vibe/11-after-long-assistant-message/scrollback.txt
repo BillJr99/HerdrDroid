@@ -1,0 +1,22 @@
+   25. Leave the codebase better than you
+       found it with every change you
+       touch.
+
+■ Asking Which of the practices above
+         should we adopt first?           █
+
+
+ How's your session with Vibe?  1: good  2:
+┌─────────────────────────────────────────┐
+│ Which of the practices above should we  │
+│ adopt first?                            │
+│                                         │
+│   1. Small commits - Easier review.     │
+│   2. Fast CI - Short feedback loops.    │
+│   3. Feature flags - Ship dark.         │
+│   4. Type your answer...                │
+│                                         │
+│ ↑↓/jk navigate  Enter select            │
+│ Esc cancel                              │
+└─────────────────────────────────────────┘
+…corpus/_work/vibe ⧉  usage ▁ 2% · ctx ▁ 8%

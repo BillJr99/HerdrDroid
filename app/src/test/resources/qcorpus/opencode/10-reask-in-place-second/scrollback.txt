@@ -1,0 +1,27 @@
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  First question: should the build use
+  ┃  caching?
+  ┃  Yes
+  ┃
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Second question: which cache backend
+  ┃  should it use, a local disk volume or a
+  ┃  remote server, given the answer above?
+  ┃
+  ┃  1. Local disk
+  ┃     Simple.
+  ┃  2. Remote server
+  ┃     Shared by all runners.
+  ┃  3. Both
+  ┃     Local first, then remote.
+  ┃  4. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃

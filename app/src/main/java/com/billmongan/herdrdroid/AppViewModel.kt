@@ -3673,7 +3673,11 @@ class AppViewModel internal constructor(
 
         if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
         val parseText = styledCardText(paneId, text) ?: text
-        return detectPrompt(parseText, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
+        val card = detectPrompt(parseText, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
+        // 2.2.15: a tall Claude question the screen shows only part of: the whole of it from Claude's log, to read.
+        return if (pane.agent.equals("claude", true))
+            com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId))?.forCard()
+        else card
     }
 
     /**
@@ -7632,6 +7636,8 @@ class AppViewModel internal constructor(
                     }
                 }
                 parsed = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
+                if (claude) parsed = com.billmongan.herdrdroid.herdr.withLoggedAskReview(parsed, parseText,
+                    pendingClaudeAsk(src.serverId, pane.id))?.forCard()
                 reviewPreview = if (claude)
                     com.billmongan.herdrdroid.herdr.claudeReviewPreview(plain, parsed) else null
                 if (parsed == null) {
@@ -7989,7 +7995,7 @@ class AppViewModel internal constructor(
         // and no arrow scan starts, so no key goes out on a link that just failed. A failed check read
         // means not proven; a failed scan read aborts the scan through its own restore-or-abort path.
         var historyReadFailed = false
-        val completed = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(liveViewport, blocked, version) { n ->
+        val completed = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(liveViewport, blocked, version, ask = pendingClaudeAsk(serverId, pane.id)) { n ->
             if (!stillCurrent()) null
             else try {
                 h.readCardHistory(pane.id, n, connection)
@@ -8153,6 +8159,21 @@ class AppViewModel internal constructor(
         }
     }
 
+    /**
+     * 2.2.15: the AskUserQuestion call still waiting for its answer in the Claude log the chat last read for
+     * [paneId] (the open pane's chat, or the kept chat of another pane), or null. Only ever used to draw the
+     * part of a tall dialog above the screen, after the screen itself proves it is the same question
+     * ([com.billmongan.herdrdroid.herdr.claudeAskLogHistory]).
+     */
+    private fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
+        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
+            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val call = items.lastOrNull { it is com.billmongan.herdrdroid.transcript.ToolItem && it.name == "AskUserQuestion" }
+            as? com.billmongan.herdrdroid.transcript.ToolItem ?: return null
+        if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
+        return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
+    }
+
     /** Reconstruct the exact live Claude menu again without sending against a scrollback frame. */
     private suspend fun CardTarget.recoverClaudeAsk(h: Herdr, raw: String, blocked: Boolean): String? {
         if (!com.billmongan.herdrdroid.herdr.hasStableOccupant(pane)) return null
@@ -8161,7 +8182,7 @@ class AppViewModel internal constructor(
         tallAskScans["$server|${pane.id}"]?.takeIf { it.occupant == occ && digest in it.digests }?.let { cached ->
             return cached.styledVerifiedText ?: cached.verifiedText
         }
-        val rebuilt = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(raw, blocked, versionOf(pane.id)) { n ->
+        val rebuilt = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(raw, blocked, versionOf(pane.id), ask = pendingClaudeAsk(server, pane.id)) { n ->
             if (isCurrent(h)) h.readCardHistory(pane.id, n, connection) else null
         } ?: return null
         if (!com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(rebuilt.plain) ||
