@@ -1942,6 +1942,19 @@ data class Prompt(
     internal val claudeWriteInFocused: Boolean = false,
     /** Longest replacement the parser can read back on this screen width; 0 when unknown. */
     internal val claudeWriteInMax: Int = 0,
+    /** 2.2.15: Copilot's ask_user dialog ("↑/↓ select · enter accept · ctrl+d decline · esc cancel"), read by [copilotAskUser]. */
+    internal val copilotAsk: Boolean = false,
+    /**
+     * 2.2.15: what Copilot's second input box under its ask_user dialog holds once the highlight is on
+     * "Other": "" for its placeholder, the typed text otherwise; null when the box is not drawn.
+     */
+    internal val copilotOtherInput: String? = null,
+    /** 2.2.15: Grok's ask-user dialog ("1 (○) Red", "z (○) Type your answer here"), read by [grokAskQuestion]. */
+    internal val grokAsk: Boolean = false,
+    /** 2.2.15: Grok's write-in field: null while closed, "" once "z" opened it empty, else its text. */
+    internal val grokWriteIn: String? = null,
+    /** 2.2.15: the longest typed answer (in columns) that fits its one-row field on this width; 0 when unknown. */
+    internal val freeTextMax: Int = 0,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
@@ -3302,7 +3315,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…| here)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3457,6 +3470,14 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     // 2.2.12: in Oh My Pi's one-question Ask, Enter on an empty "Other" row submits the "◉" choice
     // instead (omp's html-form dialog): that row is only ever answered by typing into it.
     if (prompt.ompAsk?.total == 1 && isTypedAnswerChoice(choice.label)) return null
+    // 2.2.15: Grok's ask dialog: a digit selects and submits its row at once; the write-in row ("z") is
+    // only typed into ([com.billmongan.herdrdroid.AppViewModel.answerTyped]), and no digit goes while
+    // that field is open (it would be typed into it).
+    if (prompt.grokAsk) return listOf(choice.keys).takeIf {
+        choice in prompt.choices && prompt.grokWriteIn == null && choice.keys.length == 1 && choice.keys[0] in '1'..'9' }
+    // 2.2.15: Enter on Copilot's empty "Other" row submits the row highlighted before it: that row is
+    // only ever answered by typing into the box it opens, never tapped.
+    if (prompt.copilotAsk && isTypedAnswerChoice(choice.label)) return null
     if (prompt.claudeModelControl) return claudeModelKeys(prompt, choice)
     if (prompt.claudeExitControl) return claudeExitKeys(prompt, choice)
     if (prompt.openCodeForm) {
@@ -3498,7 +3519,12 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
 
 /** The arrows that move the highlight to [choice], without the Enter (a typed answer goes there next), 1.4.0. */
 fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
-    if (prompt.ompAsk != null && isTypedAnswerChoice(choice.label)) menuKeys(prompt.copy(ompAsk = null), choice)?.dropLast(1)
+    // 2.2.15: Grok's write-in opens with its own "z" key, never by moving (AppViewModel.answerGrokWriteIn).
+    if (prompt.grokAsk) null
+    // 2.2.15: Copilot's "Other": the arrows only, from the highlight read; the text goes next, Enter after it.
+    else if (prompt.copilotAsk && isTypedAnswerChoice(choice.label))
+        menuKeys(prompt.copy(copilotAsk = false), choice)?.dropLast(1)?.takeIf { keys -> keys.all { it == "up" || it == "down" } }
+    else if (prompt.ompAsk != null && isTypedAnswerChoice(choice.label)) menuKeys(prompt.copy(ompAsk = null), choice)?.dropLast(1)
     else menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
         if (prompt.codexQuestion) keys + "tab" else keys
     }
@@ -5368,6 +5394,12 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     if (agent?.let(::canonicalAgent) == "copilot") {
         copilotPermissionMode(plain)?.let { return it }
         copilotAfterPermissionMode(plain)?.let { return detectPlainPrompt(it, blocked, agent, version) }
+        // 2.2.15: the ask_user dialog, also with the highlight on "Other" and its input box drawn under it.
+        copilotAskUser(plain)?.let { view ->
+            val p = detectPlainPrompt(view.dialog, blocked, agent, version)
+            if (p != null && !p.terminalReview && p.choices.isNotEmpty())
+                return p.copy(copilotAsk = true, copilotOtherInput = view.input, freeTextMax = view.max).withSpanOf(p)
+        }
     }
     if (agent.equals("grok", true)) grokPrivacyOverlay(plain)?.let { return it }
     if (agent.equals("agy", true)) {
@@ -5432,6 +5464,8 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     }
     // 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok working under its own rows.
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
+    // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
+    if (agent.equals("grok", true)) grokAskQuestion(plain)?.let { return it }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,

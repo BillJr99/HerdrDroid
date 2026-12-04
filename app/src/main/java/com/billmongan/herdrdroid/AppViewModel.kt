@@ -8838,7 +8838,7 @@ class AppViewModel internal constructor(
             // 2.2.12: Oh My Pi's Ask and tool approval take only arrows and Enter: typed text in the
             // approval box denies the tool, and the Ask's Other row is answered by typing.
             if (keys == null && (fresh.ompAsk != null || fresh.ompForm != null || !com.billmongan.herdrdroid.herdr.cardMayTypeChoice(fresh, choice))) {
-                report(if (fresh.ompAsk != null || fresh.ompForm != null) "Not sent. Type your answer for this choice." else "The highlighted choice was not visible. Try the current card.")
+                report(if (fresh.ompAsk != null || fresh.ompForm != null || fresh.copilotAsk || fresh.grokAsk) "Not sent. Type your answer for this choice." else "The highlighted choice was not visible. Try the current card.")
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
@@ -9084,6 +9084,9 @@ class AppViewModel internal constructor(
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
             return
         }
+        // 2.2.15: Copilot's "Other" and Grok's write-in row, each by its own verified sequence.
+        if (prompt.copilotAsk) { answerCopilotOther(target, prompt, choice, text, feedback, delivered); return }
+        if (prompt.grokAsk) { answerGrokWriteIn(target, prompt, choice, text, feedback, delivered); return }
         if (target?.pane?.agent == "agy" && choice?.label == "Write-in...") {
             answerAgyWriteIn(target, prompt, choice, text, feedback, delivered)
             return
@@ -9220,6 +9223,124 @@ class AppViewModel internal constructor(
             }
             sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("esc")), next.second, t.connection, remembered = false)
             true
+        }
+    }
+
+    /**
+     * 2.2.15 (card hd2215-copilot-grok-freetext): Copilot's "Other" row. From the captures: the arrows move
+     * the highlight to Other (its rows are unnumbered; a digit only moves it), which draws a second input
+     * box; the text goes into that box; Enter submits it. Enter on Other before the text submits the row
+     * highlighted before it, so it never goes until a fresh read shows the highlight on Other and the box
+     * holding exactly the text. Each step goes under the check of the read just before it; the receipt is
+     * the transcript's "└ <field>: <text>" under the newest "● Asked user" row.
+     */
+    private fun answerCopilotOther(target: CardTarget?, prompt: Prompt, choice: Choice?, rawText: String,
+        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        val text = rawText.trim()
+        fun refuse(why: String) { flash(why); feedback?.invoke(why) }
+        if (choice == null || choice !in prompt.choices || !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label)) {
+            refuse("Not sent. Choose Other to type an answer."); return
+        }
+        if (text.isEmpty() || text.any(Char::isISOControl)) { refuse("Not sent. Type one line of text."); return }
+        if (text == com.billmongan.herdrdroid.herdr.COPILOT_OTHER_PLACEHOLDER ||
+            (prompt.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, prompt.freeTextMax))) {
+            refuse(FREE_TEXT_TOO_LONG); return
+        }
+        fun same(shown: Prompt, candidate: Prompt) = candidate.copilotAsk &&
+            cardAnswerStillFits(shown.copy(copilotOtherInput = null, freeTextMax = 0), candidate.copy(copilotOtherInput = null, freeTextMax = 0))
+        var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+        var note: String? = null
+        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback, refusal = { note }) { h, t, fresh ->
+            val id = t.pane.id
+            if (choice !in fresh.choices) return@answerCardInput false
+            if (!fresh.copilotOtherInput.isNullOrEmpty()) { note = FREE_TEXT_FIELD_HOLDS_TEXT; return@answerCardInput false }
+            var live = fresh
+            var proof = guard
+            if (live.selected != choice.keys || live.copilotOtherInput == null) {
+                val move = com.billmongan.herdrdroid.herdr.moveKeys(live, choice)?.takeIf { it.isNotEmpty() } ?: return@answerCardInput false
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(move), proof, t.connection, remembered = false)
+                delay(300)
+                val moved = t.freshAnswerGuarded(h, prompt, fits = ::same) ?: return@answerCardInput false
+                if (moved.first.selected != choice.keys || moved.first.copilotOtherInput != "") return@answerCardInput false
+                live = moved.first
+                proof = moved.second
+            }
+            if (live.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, live.freeTextMax)) {
+                note = FREE_TEXT_TOO_LONG; return@answerCardInput false
+            }
+            sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false), proof, t.connection, remembered = false)
+            delay(300)
+            val typed = t.freshAnswerGuarded(h, prompt, fits = ::same)
+            if (typed == null || typed.first.selected != choice.keys || typed.first.copilotOtherInput != text) {
+                note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
+            }
+            sendCheckedCardInput(h, t.server, id, typed.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), typed.second, t.connection, remembered = false)
+            repeat(8) {
+                delay(300)
+                val after = com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(h.readStyledViewport(id, t.connection))
+                if (com.billmongan.herdrdroid.herdr.copilotAskReceipt(after, text)) return@answerCardInput true
+            }
+            note = FREE_TEXT_NO_RECEIPT
+            readPane(id)
+            false
+        }
+    }
+
+    /**
+     * 2.2.15 (card hd2215-copilot-grok-freetext): Grok's write-in row. From the captures: "z" opens the
+     * field ("z (●) ❯"), the text goes in, and Enter submits it. A digit there would be typed into the
+     * field, so no digit is ever sent while it is open ([com.billmongan.herdrdroid.herdr.menuKeys]). Each
+     * step goes under the check of the read just before it; the text is read back in the field before
+     * Enter, and the receipt is the dialog (and Grok's "Waiting for answers" row) gone.
+     */
+    private fun answerGrokWriteIn(target: CardTarget?, prompt: Prompt, choice: Choice?, rawText: String,
+        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        val text = rawText.trim()
+        fun refuse(why: String) { flash(why); feedback?.invoke(why) }
+        if (choice == null || choice !in prompt.choices || choice.keys != com.billmongan.herdrdroid.herdr.GROK_WRITE_IN) {
+            refuse("Not sent. Choose Type your answer here to type an answer."); return
+        }
+        if (text.isEmpty() || text.any(Char::isISOControl)) { refuse("Not sent. Type one line of text."); return }
+        if (text == com.billmongan.herdrdroid.herdr.GROK_WRITE_IN_LABEL || text == "❯" ||
+            (prompt.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, prompt.freeTextMax))) {
+            refuse(FREE_TEXT_TOO_LONG); return
+        }
+        fun same(shown: Prompt, candidate: Prompt) = candidate.grokAsk &&
+            cardAnswerStillFits(shown.copy(grokWriteIn = null, selected = null, freeTextMax = 0), candidate.copy(grokWriteIn = null, selected = null, freeTextMax = 0))
+        var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+        var note: String? = null
+        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback, refusal = { note }) { h, t, fresh ->
+            val id = t.pane.id
+            if (choice !in fresh.choices) return@answerCardInput false
+            if (!fresh.grokWriteIn.isNullOrEmpty()) { note = FREE_TEXT_FIELD_HOLDS_TEXT; return@answerCardInput false }
+            var live = fresh
+            var proof = guard
+            if (live.grokWriteIn == null) {
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("z")), proof, t.connection, remembered = false)
+                delay(300)
+                val opened = t.freshAnswerGuarded(h, prompt, fits = ::same) ?: return@answerCardInput false
+                if (opened.first.grokWriteIn != "" || opened.first.selected != choice.keys) return@answerCardInput false
+                live = opened.first
+                proof = opened.second
+            }
+            if (live.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, live.freeTextMax)) {
+                note = FREE_TEXT_TOO_LONG; return@answerCardInput false
+            }
+            sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false), proof, t.connection, remembered = false)
+            delay(300)
+            val typed = t.freshAnswerGuarded(h, prompt, fits = ::same)
+            if (typed == null || typed.first.grokWriteIn != text || typed.first.selected != choice.keys) {
+                note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
+            }
+            sendCheckedCardInput(h, t.server, id, typed.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), typed.second, t.connection, remembered = false)
+            repeat(8) {
+                delay(300)
+                val after = com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(h.readStyledViewport(id, t.connection))
+                if (com.billmongan.herdrdroid.herdr.grokAskAnswered(after, typed.first.question)) return@answerCardInput true
+            }
+            note = FREE_TEXT_NO_RECEIPT
+            readPane(id)
+            false
         }
     }
 
@@ -10293,7 +10414,8 @@ class AppViewModel internal constructor(
                 if (keys != null) {
                     input = com.billmongan.herdrdroid.herdr.CardInput.Keys(keys)
                 } else if (!a.isKey && choice != null && !now.openCodePermission && now.openCodeQuestionFrame == null &&
-                    !now.hermesClarify && !now.museQuota && !now.claudeAsk && now.claudeCheckboxAction == null) {
+                    !now.hermesClarify && !now.museQuota && !now.claudeAsk && now.claudeCheckboxAction == null &&
+                    !now.copilotAsk && !now.grokAsk) {
                     input = com.billmongan.herdrdroid.herdr.CardInput.Text(choice.keys, choice.pressEnter)
                 } else {
                     refuse("The active option could not be verified.")
@@ -12887,6 +13009,11 @@ internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer 
 internal const val CURRENT_CARD_NOTE = "Choose an answer on the current card."
 internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
 internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
+/** 2.2.15: refusals and notes of the Copilot "Other" and Grok write-in answers. */
+internal const val FREE_TEXT_TOO_LONG = "That answer is too long for the answer field or matches its placeholder. Shorten or rephrase it and try again."
+internal const val FREE_TEXT_FIELD_HOLDS_TEXT = "Not sent. The answer field already holds text: clear it in the terminal first."
+internal const val FREE_TEXT_NOT_READ_BACK = "Not submitted. The typed text could not be read back in the answer field, so Enter was not pressed; check the terminal."
+internal const val FREE_TEXT_NO_RECEIPT = "Sent, but the agent's receipt was not seen yet. Check the terminal before answering again."
 
 /** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */
 internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: tap Show the whole command first."
