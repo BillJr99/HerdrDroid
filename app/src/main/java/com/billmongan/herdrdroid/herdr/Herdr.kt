@@ -4066,13 +4066,20 @@ fun detectAgentError(text: String): String? = agentErrorLines(text)?.first
 /** [detectAgentError]'s summary with the lines that named the error, or null. */
 private fun agentErrorLines(text: String): Pair<String, List<String>>? {
     val all = text.lines().filter { it.isNotBlank() }.takeLast(12)
+    // 2.2.13: the rows (indexes in `all`) that follow a blank row; a blank row always ends your message.
+    val afterBlank = HashSet<Int>()
+    run {
+        val skip = (text.lines().count { it.isNotBlank() } - 12).coerceAtLeast(0)
+        var n = 0; var blank = false
+        for (r in text.lines()) { if (r.isBlank()) { blank = true; continue }; if (n >= skip && blank) afterBlank += n - skip; blank = false; n++ }
+    }
     val found = linkedSetOf<String>()
     val lines = mutableListOf<String>()
     var carry = false
     var inYourTurn = false
     var prevLen = 0
     val screenWidth = text.lines().maxOfOrNull { it.trimEnd().length } ?: 0
-    for (raw in all) {
+    for ((idx, raw) in all.withIndex()) {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
         if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; inYourTurn = false; continue }
         val l = stripResultGutter(raw.trim().trim('│', '┃', '|', ' ').trim())
@@ -4083,7 +4090,9 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
         // (the widest row on screen is the width) and the next word would not have fitted on it. A banner right
         // after a short user line ("> hello" then "  HTTP 429 Too Many Requests") is the agent's, not yours.
         val firstWord = l.substringBefore(' ').length
-        val continuesYours = inYourTurn && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw.trimStart()) &&
+        // Round 3 (codex): a blank row ends your message, and a row that opens like a banner (a capital, a digit: "HTTP 429",
+        // "402 Payment Required", "Out of credits") is never taken as the lowercase middle of your sentence.
+        val continuesYours = inYourTurn && idx !in afterBlank && l.firstOrNull()?.isLowerCase() == true && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw.trimStart()) &&
             !AGENT_GLYPH.containsMatchIn(raw.trimStart()) && prevLen + 1 + firstWord > screenWidth
         val mine = YOUR_LINE.containsMatchIn(l) || continuesYours
         inYourTurn = mine
