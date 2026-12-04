@@ -105,4 +105,22 @@ class QuotaFalseAlarm2213Test {
             assertNotNull(banner, detectAgentError(screen("> hello", "", banner)))
         }
     }
+
+    // Round 3 (codex BLOCK be4a1364): a near-width user row must not mask a later indented quota error.
+    private val nearWidthUser = "> " + "a".repeat(56)
+
+    @Test fun nearWidthUserRowDoesNotMaskABannerAcrossABlankRow() {
+        for (banner in listOf("  HTTP 429 Too Many Requests", "  402 Payment Required", "  Out of credits"))
+            assertNotNull(banner, detectAgentError(screen(nearWidthUser, "", banner)))
+    }
+
+    @Test fun nearWidthUserRowDoesNotMaskAnAdjacentBanner() {
+        for (banner in listOf("  HTTP 429 Too Many Requests", "  402 Payment Required", "  Out of credits"))
+            assertNotNull(banner, detectAgentError(screen(nearWidthUser, banner)))
+    }
+
+    @Test fun aBlankRowEndsYourWrappedText() {
+        val s = screen("> Openai says that the api key for the account I gave me is", "", "  out of credits for api", "")
+        assertNotNull(detectAgentError(s))
+    }
 }
