@@ -1,11 +1,11 @@
-   ◆ Watch bug-report dockrun until it exits… 32s                                                                2h53m ⇣60.1k [stop]
+   ◆ Watch bug-report run until it exits… 32s                                                                2h53m ⇣60.1k [stop]
 
    ▾ Tasks 1
-   ⁙ Run Rerun offline companion unit tests on laptop                                                                          1m05s
+   ⁙ Run Rerun offline companion unit tests on the test host                                                                      1m05s
 
   ┃
-  ┃  ›  Watch bug-report dockrun until it exits
-  ┃  │ EXIT=/tmp/lode-bugreport-dockrun.exit
+  ┃  ›  Watch bug-report run until it exits
+  ┃  │ EXIT=/tmp/sample-bugreport-run.exit
   ┃  │ while [ ! -f "$EXIT" ]; do
   ┃  │   sleep 45
   ┃  │ done
