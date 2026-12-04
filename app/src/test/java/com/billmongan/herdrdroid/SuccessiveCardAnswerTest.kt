@@ -3817,6 +3817,13 @@ class SuccessiveCardAnswerTest {
                     sent += "prompt:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     ok("")
                 }
+                // 2.2.15 (hd2215-auto-recover): herdr's own prompt for any agent, when a test opts in.
+                command.contains("'agent' 'prompt' 'p1' ") && acceptAgentPrompt -> {
+                    sent += "prompt:" + command.substringAfter("'p1' ").removeSurrounding("'")
+                    afterSend?.let { frame = it }
+                    afterPrompt?.invoke()
+                    ok("")
+                }
                 command.contains("'pane' 'run' 'p1' ") -> {
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     sent += "enter"
@@ -3864,6 +3871,10 @@ class SuccessiveCardAnswerTest {
         } else if (!ansiRows) frame else frame.lineSequence().joinToString("\n") {
             if (it.startsWith("$ ")) "$it\u001B[44m  \u001B[0m" else it
         }
+
+        /** 2.2.15: `agent prompt` for any agent is accepted (recorded as "prompt:TEXT"); [afterPrompt] runs after it. */
+        var acceptAgentPrompt = false
+        var afterPrompt: (() -> Unit)? = null
 
         /** A raw agent_status for the live pane (e.g. one herdr does not report), over [statusNow]. */
         var agentStatusRaw: String? = null
