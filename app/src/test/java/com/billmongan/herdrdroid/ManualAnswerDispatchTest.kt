@@ -119,9 +119,16 @@ class ManualAnswerDispatchTest {
         val release = dispatch.tryAcquire(key)!!
         val choice = Choice("Yes", "1", true)
         val prompt = Prompt("Continue?", listOf(choice))
+        // 2.2.14: a tap waits for a busy lane (bounded) instead of failing at once; shortened here.
+        vm.answerLaneWaitMs = 300
         try {
             try {
                 vm.answerChoice(paneId, prompt, choice) // The card supplies no feedback callback.
+                shadowOf(Looper.getMainLooper()).idle()
+                assertNotEquals("not refused at once", "Another input is already being sent to this pane.", vm.notice)
+                assertTrue("waiting for the lane", vm.answerInFlight(paneId))
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+                // The lane stayed busy past the wait: refused then, nothing queued, the lane still the holder's.
                 assertEquals("Another input is already being sent to this pane.", vm.notice)
                 assertFalse(vm.answerInFlight(paneId))
                 assertEquals(0, vm.queuedCount)

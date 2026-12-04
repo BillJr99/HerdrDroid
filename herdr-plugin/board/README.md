@@ -99,8 +99,10 @@ plugin.
   losslessly. A card created by the plugin also has `incarnation`, a random
   identifier; a card without one counts as incarnation `legacy`. A card created
   again under the ID of a removed card has `reincarnated: true`. Card IDs match
-  `[a-z0-9][a-z0-9.-]{0,79}`. The statuses are `backlog`, `todo`, `doing`,
-  `review`, `waiting`, `waiting-on-user`, `blocked` and `done`. `info` also returns `status_labels`, the display text per status (`waiting-on-user` is shown as "Needs User"); the stored and API values are unchanged.
+  `[a-z0-9][a-z0-9.-]{0,79}`. The statuses are `backlog`, `doing`, `review`,
+  `waiting`, `waiting-on-user`, `blocked` and `done` (a card an older plugin stored as
+  `todo` is read and counted as `backlog`, and is stored as `backlog` on its next
+  edit). `info` also returns `status_labels`, the display text per status (`waiting-on-user` is shown as "Needs User"); the stored and API values are unchanged.
 - **Timestamps.** `created`, `updated` and each note's `at` are ISO 8601 with a
   UTC offset, with either seconds or microseconds. A note is exactly
   `{"at": ..., "by": ..., "text": ...}`.

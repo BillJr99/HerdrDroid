@@ -63,10 +63,9 @@ class TallQuestion2213UiTest {
                 onShowTerminal = { shown++ })
         }
         noTruncationUi()
-        // 2.2.13 (Codex review 2, finding 1): a genuinely clipped Ask says plainly, next to Show terminal, that
-        // part of the question is above what the app can read, even while the scan callback is wired.
+        // The incomplete card reports the clipped content and keeps explicit navigation available.
         rule.onNodeWithTag("card-review-note").assertIsDisplayed()
-        rule.onNodeWithText(com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE).assertIsDisplayed()
+        rule.onNodeWithText("Part of this question is above what the app can read.").assertIsDisplayed()
         rule.onNodeWithText("Show terminal").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, shown) }
     }
@@ -82,7 +81,7 @@ class TallQuestion2213UiTest {
                     onScanTallAsk = { }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> })
             }
         }
-        rule.onNodeWithText(com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Part of this question is above what the app can read.").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun realTallReviewEntryInQuestionsListShowsItsWholeTextInAScrollAreaWithoutButtons() {

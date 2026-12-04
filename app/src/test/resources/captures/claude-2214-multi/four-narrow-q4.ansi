@@ -1,0 +1,24 @@
+─────────────────────────────────────────────────────────────────
+←  ☒ Setup  ☒ Details  ☒ Preview [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Notes [0m ✔ Submit  →
+
+[0m[2m│ [0m[1mHow much note text should accompany each fictional widget [0m
+[0m[2m│[0m [0m[1mreport entry? (A sample note such as "Recalibrated sensor (lot [0m
+[0m[2m│ [0m[1mB): no action needed." shows the expected style.) Choose the [0m
+[0m[2m│[0m [0m[1mnote length the fixture should use for each row.[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1. [0m[38;2;78;186;101mShort note[0m [0m[38;2;78;186;101m✔[0m
+     [0m[38;2;153;153;153mAttach a single brief sentence to each entry, which keeps [0m
+     [0m[38;2;153;153;153mrows compact and makes the table easy to scan at a glance.[0m
+  [0m[38;2;153;153;153m2. [0mFull note
+     [0m[38;2;153;153;153mAttach a multi-sentence note to each entry, including cause,[0m
+     [0m[38;2;153;153;153maction taken, and follow-up owner, so rows wrap and test [0m
+     [0m[38;2;153;153;153mheight.[0m
+  [0m[38;2;153;153;153m3. [0mSkip note
+     [0m[38;2;153;153;153mLeave the note column empty for every entry, which isolates [0m
+     [0m[38;2;153;153;153mthe table layout from any text wrapping or overflow [0m
+     [0m[38;2;153;153;153mbehavior.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

@@ -73,6 +73,114 @@ class QuestionConfirmVm222Test {
         assertTrue(card()!!.readingQuestion)
     }
 
+    @Test fun webMobileLongTwoOptionAskRendersWhenRecentAndStatusLag() = runBlocking {
+        f.askAgent = "claude"
+        f.askStatus = "idle"
+        f.vm.refreshPanes()
+        f.screens["ask"] = "A previous assistant reply with no question."
+        f.visibleScreens["ask"] = checkNotNull(javaClass.getResource(
+            "/screens/claude/captured-2214-robust/webmobile-long-question.ansi"
+        )).readText()
+        f.vm.openPane("ask")
+        repeat(2) { f.vm.readPane("ask") }
+        val shown = checkNotNull(card()) { "The live WebMobile Ask did not render in Chat" }
+        assertTrue(shown.claudeAsk)
+        assertFalse(shown.terminalReview)
+        assertTrue(shown.question.contains("every field visible on a small screen."))
+        assertEquals(listOf("Keep compact layout", "Use extended layout", "Type something.", "Chat about this"),
+            shown.choices.map { it.label })
+        assertEquals(listOf("Reuse the current sample layout.", "Show all sample fields."),
+            shown.choices.take(2).map { it.description })
+    }
+
+    @Test fun claudeChatRecoversLongQuestionAtWideWidth() = runBlocking {
+        staleClaudeAsk("long-three-wide", listOf("Summary only", "Summary and details", "Include examples"))
+    }
+
+    @Test fun claudeChatRecoversLongQuestionAtNarrowWidth() = runBlocking {
+        staleClaudeAsk("long-three-narrow", listOf("Summary only", "Summary and details", "Include examples"))
+    }
+
+    @Test fun claudeChatRecoversAllCheckboxOptions() = runBlocking {
+        staleClaudeAsk("multi-four-narrow", listOf("Title", "Summary", "Example rows", "Totals"))
+    }
+
+    @Test fun claudeChatRecoversSideBySidePreviewAtWideWidth() = runBlocking {
+        staleClaudeAsk("preview-two-wide", listOf("Compact card", "Detailed card"))
+    }
+
+    @Test fun claudeChatRecoversSideBySidePreviewAtNarrowWidth() = runBlocking {
+        staleClaudeAsk("preview-two-narrow", listOf("Plain list", "Small table"), status = "done")
+    }
+
+    @Test fun claudeChatDiscardsQuestionFromReplacementTerminal() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "idle")
+        f.liveAskTerminal = "new-terminal"
+        repeat(2) { f.vm.readPane("ask") }
+        assertTrue("A replacement terminal cannot offer choices on this visit", card()?.choices.isNullOrEmpty())
+    }
+
+    @Test fun claudeChatPrefersTheCurrentViewportToAnOlderChoiceList() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "working")
+        f.screens["ask"] = full
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertEquals("Summary only", card()?.choices?.firstOrNull()?.label)
+    }
+
+    @Test fun claudeChatDropsAnAnsweredAskThatRemainsInRecentOutput() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "idle")
+        val active = checkNotNull(f.visibleScreens["ask"])
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertEquals("Summary only", card()?.choices?.firstOrNull()?.label)
+        f.screens["ask"] = active
+        f.visibleScreens["ask"] = "──────────\n❯ \n──────────"
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertTrue(card()?.choices.isNullOrEmpty())
+    }
+
+    @Test fun claudeChatKeepsAnIdentifiableClippedAskFromTheLiveViewport() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "idle")
+        val clipped = checkNotNull(javaClass.getResource(
+            "/screens/claude/captured-2.1.332-single-long-question-clipped/screen.ansi"
+        )).readText()
+        f.visibleScreens["ask"] = clipped
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertTrue(f.vm.paneText.contains("more lines"))
+        assertTrue(card()?.choices.isNullOrEmpty())
+    }
+
+    private suspend fun openWithStaleClaudeRecent(name: String, status: String) {
+        f.askAgent = "claude"
+        f.askStatus = status
+        f.vm.refreshPanes()
+        f.screens["ask"] = "A previous assistant reply with no question."
+        f.visibleScreens["ask"] = checkNotNull(javaClass.getResource("/captures/claude-2214/$name.ansi")).readText()
+        f.vm.openPane("ask")
+    }
+
+    private suspend fun staleClaudeAsk(name: String, labels: List<String>, status: String = "idle") {
+        openWithStaleClaudeRecent(name, status)
+        f.vm.readPane("ask")
+        assertTrue("$name offered choices before confirmation", card()?.choices.isNullOrEmpty())
+        f.vm.readPane("ask")
+        val shown = checkNotNull(card()) { "$name did not become a chat question" }
+        assertTrue("$name is not a Claude question", shown.claudeAsk)
+        assertFalse("$name fell back to Terminal", shown.terminalReview)
+        val actual = shown.choices.take(labels.size)
+        assertEquals(name, labels, actual.map { it.label.removePrefix("[ ] ") })
+        assertEquals(name, name.startsWith("multi"), shown.multi)
+        if (shown.multi) assertEquals(name, "Submit", shown.claudeCheckboxAction?.label)
+        if (name.startsWith("long-three")) {
+            assertTrue(name, shown.question.contains("Which version should this demonstration fixture contain?"))
+            assertTrue(name, actual.all { !it.description.isNullOrBlank() })
+            assertTrue(name, actual[1].description.orEmpty().contains("Widget A"))
+        }
+    }
+
     @Test fun historyRecordsOnlyAConfirmedQuestion() = runBlocking {
         f.screens["ask"] = full
         f.vm.openPane("ask")
@@ -172,6 +280,10 @@ class QuestionConfirmVm222Test {
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override var connection: Any? = Any()
         val screens = mutableMapOf<String, String>()
+        val visibleScreens = mutableMapOf<String, String>()
+        var askAgent = "gemini"
+        var askStatus = "blocked"
+        var liveAskTerminal = "t1"
 
         /** Hermes's gateway reports a wait (for no particular stored conversation). */
         fun hermesWaiting() = state("hermesLiveStates", listOf(com.billmongan.herdrdroid.hermes.HermesLiveState(null, "waiting")))
@@ -186,16 +298,21 @@ class QuestionConfirmVm222Test {
 
         override suspend fun bulk(command: String): ExecResult {
             if (!(command.contains("'pane' 'list'") && command.contains("'tab' 'list'"))) return ok("")
-            return ok("""{"result":{"panes":[${pane("ask", "gemini", "blocked", "t1")},${pane("hermes", "hermes", "idle", "t2")}]}}
+            return ok("""{"result":{"panes":[${pane("ask", askAgent, askStatus, "t1")},${pane("hermes", "hermes", "idle", "t2")}]}}
                 |@@herdrdroid-tabs@@
                 |{"result":{"tabs":[]}}
             """.trimMargin())
         }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if (command == "'/fixture/herdr' 'pane' 'get' 'ask'") {
+                return ok("""{"result":{"pane":${pane("ask", askAgent, askStatus, liveAskTerminal)}}}""")
+            }
             val m = Regex("""^'/fixture/herdr' 'pane' 'read' '([^']+)' '--source' '(visible|recent)'.*$""").matchEntire(command)
                 ?: return ok("")
-            return ok(screens[m.groupValues[1]] ?: "Idle")
+            val id = m.groupValues[1]
+            val visible = visibleScreens[id].takeIf { m.groupValues[2] == "visible" }
+            return ok(visible ?: screens[id] ?: "Idle")
         }
 
         private fun pane(id: String, agent: String, status: String, terminal: String) =

@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,7 +31,7 @@ class ClaudeRecoveredAskUi2212Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    @Test fun recoveredClaudeAskCardShowsDescriptionsAndOpensTerminalForCustomAnswer() {
+    @Test fun recoveredClaudeAskCardShowsDescriptionsAndOffersCustomAnswer() {
         val visible = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-ask3-long/tab1-60x21.visible.txt")).readText()
         val history = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-ask3-long/tab1-60x21.recent.txt")).readText()
             .replaceFirst(" ☐ Storage ", "\u001B[0m\u001B[38;2;0;0;0m\u001B[48;2;177;185;249m ☐ Storage \u001B[0m")
@@ -41,7 +40,6 @@ class ClaudeRecoveredAskUi2212Test {
         assertTrue(prompt.recoveredClaudeAsk)
         assertFalse(prompt.terminalReview)
 
-        var terminalOpened = 0
         rule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 PromptQuestion(prompt, agent = "Claude", screen = rebuilt)
@@ -51,7 +49,6 @@ class ClaudeRecoveredAskUi2212Test {
                     onChoice = {},
                     onKey = {},
                     onTypeAnswer = {},
-                    onShowTerminal = { terminalOpened++ },
                     optionNotes = CardFormat.optionNotes(rebuilt, prompt.choices),
                 )
             }
@@ -59,13 +56,7 @@ class ClaudeRecoveredAskUi2212Test {
 
         rule.onNodeWithText("Local SQLite file").assertExists()
         rule.onNodeWithText("Stores everything in one file", substring = true).assertExists()
-        rule.onAllNodesWithText("moves there, then you type your answer", substring = true).fetchSemanticsNodes().let {
-            assertTrue("recovered typed choice must not claim cursor moves to type", it.isEmpty())
-        }
-        rule.onNodeWithText("opens Terminal", substring = true).assertExists()
-        rule.onNodeWithText("Open Terminal to enter a custom answer.", substring = true).assertExists()
-        rule.onNodeWithText("Type your answer").performScrollTo().performClick()
-        assertEquals(1, terminalOpened)
+        rule.onNodeWithText("Type your answer").performScrollTo().assertExists()
     }
 
     @Test fun singleLongQuestionRendersHeaderChipFullQuestionAndAllFourDescriptionsInChatCard() {
