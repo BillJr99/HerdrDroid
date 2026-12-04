@@ -1,0 +1,47 @@
+                                                      ▒▒  ██                  █
+                                                          ██       v19.3.0
+
+                               Tip: Say `orchestrate` in your message to drive a multi-phase task with
+                                           parallel subagents - watch it glow as you type
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Update Available
+ New version 19.4.3 is available. Run: omp update
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Connected to MCP server: mcpproxy.
+
+
+ Use your ask tool to ask me which color I prefer: Red, Green or Blue. Wait for my answer.
+
+
+╭─── ? Ask ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Which color do you prefer?                                                                                                       │
+│    (no answer)                                                                                                                    │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+▲ Ask
+Ask interrupted by message
+
+
+ purple
+
+
+ Purple it is.
+
+
+ Ask me again with the ask tool: which animal, Cat, Dog or Fox. Wait.
+
+╭─ Ask ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Which animal do you prefer?                                                                                                       │
+│   ○ Cat                                                                                                                           │
+│   ○ Dog                                                                                                                           │
+│   ○ Fox                                                                                                                           │
+│ ❯ ○ Other:                                                                                                                        │
+│                                                                                                                                   │
+│   Submit                                                                                                                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Asking preferred animal                                                                        🎨 COLOR: Ask which color I prefer
+ ❓ 31s > ◑ GPT-6 Astra > 📁 …kspace/outputs/sample-captures/omp/work ▶──3%────────────────────────────────╎┃───────────────────1.1M─
+╰─
