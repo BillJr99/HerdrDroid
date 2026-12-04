@@ -10,7 +10,7 @@ or-neon
   ▄▀▀      ▀▀▄
 
   Antigravity CLI 1.5.24
-  user@example.orguser (Google AI Ultra)
+  someone@mail.example (Google AI Ultra)
   Orchestrator (Neon)
   ~/work/sample/captures-for-the-tests-herework/agy
 
