@@ -1251,7 +1251,7 @@ class SuccessiveCardAnswerTest {
         vm.answerChoice("p1", card, submit, target = checkNotNull(vm.paneTextTarget))
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals("only the first Down", listOf("down"), sent)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent."))
+        assertEquals("The current answer field could not be verified. Wait for the card to refresh and try again.", vm.notice)
     }
 
     /** Grok's re-review: OpenCode's own-answer row: the digit, then the text and Enter, each under the check. */
