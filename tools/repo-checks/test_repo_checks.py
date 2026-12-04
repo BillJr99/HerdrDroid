@@ -261,6 +261,31 @@ class SizeAndModes(Base):
         self.assertEqual(r.returncode, 1)
         self.assertIn("b.txt:1: [ip/rfc1918-ip]", r.stdout)
 
+    def test_all_rev_reads_that_revisions_config(self):
+        """--all --rev R takes the allowlist from R's tree, not the working tree (another branch, or none)."""
+        d = self.repo({"fx/a.txt": "x " + EM + " y\n"},
+                      {"allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
+        sh(d, "git", "commit", "-qm", "one")
+        rev = sh(d, "git", "rev-parse", "HEAD").stdout.strip()
+        # The working tree moves to a commit with no configuration at all.
+        sh(d, "git", "rm", "-q", ".repo-checks.json")
+        sh(d, "git", "commit", "-qm", "two")
+        self.assertFalse(os.path.exists(os.path.join(d, ".repo-checks.json")))
+        self.assertEqual(self.kit(d, "--all").returncode, 1)
+        r = self.kit(d, "--all", "--rev", rev)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1 allowlisted", r.stdout)
+        # And a working-tree configuration never covers a revision that has none.
+        write(d, {".repo-checks.json": json.dumps({"allowlist": [
+            {"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})})
+        sh(d, "git", "add", "-A")
+        sh(d, "git", "commit", "-qm", "three")
+        sh(d, "git", "rm", "-q", ".repo-checks.json")
+        sh(d, "git", "commit", "-qm", "four")
+        write(d, {".repo-checks.json": json.dumps({"allowlist": [
+            {"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})})
+        self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)
+
 
 class Hook(Base):
     def test_install_blocks_and_chains(self):
