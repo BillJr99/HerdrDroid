@@ -1,0 +1,44 @@
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which color would you like?
+  ┃  a very large striped jungle cat from far
+  ┃  away India
+  ┃
+
+     Got it-you went with "a very large striped
+     jungle cat from far away India" (a tiger!).
+     Let me know what you'd like to do next.
+
+     Build · llmproxy flagship free (default) ·
+     34.9s · 286.1 tok/s
+
+  ┃
+  ┃  Use your write tool to create the file /
+  ┃  var/tmp/zz-oc-probe.txt with content hi.
+  ┃
+
+     + 1 edit
+
+     Created /var/tmp/zz-oc-probe.txt with
+     content hi.
+
+     Build · llmproxy flagship free (default) ·
+     10.7s · 157.7 tok/s
+
+  ┃
+  ┃  Run the shell command: sudo -n true
+  ┃
+
+     + 1 command
+
+     Build · llmproxy flagship free (default) ·
+     31.6s · 162.7 tok/s · interrupted
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · llmproxy flagship free (default)
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  …/o…/sample-captures/opencode/work  19.7K (15%)

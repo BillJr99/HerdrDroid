@@ -442,8 +442,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // in Chat it answers a typed row, or waits behind the question. The "Reading it..." and couldn't-read
             // cards and a stale blocked status no longer hold it: the send reads the pane first and holds only
             // for a dialog really on screen.
+            // 2.2.15: the opening preview no longer holds it (up to 15 s): a card read from the preview is not
+            // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
-                holdForAgent = waitingForHermes || openingPreview != null, displayedServer = draftServer, terminal = terminalFrame)
+                holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
+                preview = openingPreview != null)
             if (route != AppViewModel.ComposerRoute.SENT) return
             // A slash command answers on the screen (a menu, a sign-in code), not in the agent's log,
             // so show the screen and the keys to move through it.
@@ -1235,11 +1238,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // herdr's agent prompt reaches a working agent, so a message sent now steers it.
                 steerLabel = if (!fullTerminal && pane?.agent != null && !typingAnswer && prompt == null) "Steer" else null,
                 onQueueWhenIdle = if (!fullTerminal && !typingAnswer && !usageBlocksInput && pane != null) ({
-                    val behindQuestion = prompt != null || openingPreview != null || vm.hasPendingQuestion(pane)
-                    if (vm.enqueue(paneId, normalMessage.trim(), behindQuestion = behindQuestion,
-                            displayedPane = pane, displayedServer = draftServer)) {
-                        vm.clearComposerDraft(paneId)
-                    }
+                    // 2.2.15: behind a question only when Send would hold too (a confirmed live question card).
+                    vm.queueComposerWhenIdle(pane, normalMessage, questionCard, preview = openingPreview != null,
+                        displayedServer = draftServer)
                 }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
