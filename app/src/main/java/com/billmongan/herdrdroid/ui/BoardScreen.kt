@@ -421,7 +421,7 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
     val initial = remember(card) { (texts.associateWith { card?.data?.string(it).orEmpty() } +
         lists.associateWith { card?.data?.strings(it).orEmpty().joinToString("\n") }) }
     val values = remember(card) { mutableStateMapOf<String, String>().apply { putAll(initial) } }
-    var status by remember(card) { mutableStateOf(card?.status ?: "todo") }
+    var status by remember(card) { mutableStateOf(card?.status ?: "backlog") }
     var selecting by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
