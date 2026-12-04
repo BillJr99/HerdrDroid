@@ -8796,11 +8796,24 @@ class AppViewModel internal constructor(
                 return true
             }
             val previous = prompt.claudeWriteIn
-            var touched = false
+            // Write phases. A phase is marked when its send returned, or threw something that does not
+            // prove nothing was typed (an uncertain delivery). A definite refusal (the card check
+            // refused or failed before any key) marks nothing, so recovery never acts on a state that
+            // only somebody else's edit could have produced.
+            var clearSent = false
+            var pasteSent = false
+            fun refusedBeforeInput(e: Exception) = e is com.billmongan.herdrdroid.herdr.CardChanged ||
+                e is com.billmongan.herdrdroid.herdr.CardCheckFailed || e is HermesSessionUnconfirmed
+            suspend fun phase(input: com.billmongan.herdrdroid.herdr.CardInput, mark: () -> Unit) {
+                try { send(input) } catch (e: kotlinx.coroutines.CancellationException) { mark(); throw e }
+                catch (e: Exception) { if (!refusedBeforeInput(e)) mark(); throw e }
+                mark()
+            }
             val differs = "Not sent. The answer field may have changed; check the terminal before answering."
             // Restore or refuse. Only states our own writes can account for are touched (the previous
             // answer, our replacement, or an emptied field); anything else is somebody else's text.
             suspend fun restore(): String {
+                if (!clearSent) return "Not sent. Nothing was changed; check the terminal before answering."
                 if (!foreground || !t.isCurrent(h)) return differs
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
                     candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
@@ -8812,7 +8825,7 @@ class AppViewModel internal constructor(
                 proof = checked
                 val now = nfc(live.claudeWriteIn)
                 if (now == nfc(previous)) return "Not sent. The previous answer is unchanged."
-                if (now == text) {
+                if (now == text && pasteSent) {
                     send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u")))
                     if (!verify(null)) return differs
                 } else if (now != null) {
@@ -8832,23 +8845,22 @@ class AppViewModel internal constructor(
                     send(com.billmongan.herdrdroid.herdr.CardInput.Keys(keys))
                     if (!verify(previous)) return@answerCardInput false
                 }
-                touched = true
-                send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u")))
+                phase(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u"))) { clearSent = true }
                 if (!verify(null)) return@answerCardInput fail()
-                send(com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false))
+                phase(com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false)) { pasteSent = true }
                 if (!verify(text)) return@answerCardInput fail()
                 enterSent = true
                 send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")))
-                touched = false
+                clearSent = false
                 true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
                 // Enter may have gone through; do not touch the field. Earlier uncertain writes are reported.
-                if (touched && !enterSent) fail() else throw e
+                if (clearSent && !enterSent) fail() else throw e
                 false
             } catch (e: Exception) {
-                if (!touched) throw e
+                if (!clearSent) throw e
                 fail()
             }
         }
