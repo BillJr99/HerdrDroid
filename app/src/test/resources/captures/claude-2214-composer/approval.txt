@@ -1,0 +1,47 @@
+  ⎿  · Which size do you want? (S / M / L)
+     · Which toppings do you want? (Ham / Egg)
+
+❯ Say hello in one word.
+
+● Hello
+
+✻ Sautéed for 0s · done 5:20 AM
+
+❯ Run the shell command: ls -la in your cwd, using the Bash tool.
+
+  Listed 1 directory
+
+● The working directory (~/work) is empty. ls -la shows only the . and ..
+  entries.
+
+✻ Churned for 2s · done 5:20 AM
+
+❯ Use the Write tool to create probe.txt containing the word hi.
+
+● Write(probe.txt)
+  ⎿  Wrote 1 line to probe.txt
+      1 hi
+
+● I created probe.txt in the working directory. It contains the word hi.
+
+✻ Crunched for 2s · done 5:20 AM
+
+❯ Use the Bash tool to run exactly: sudo -n true
+
+  Checking for passwordless sudo access
+  ⎿  $ sudo -n true
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Check for passwordless sudo access
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ sudo -n true
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Rule Bash(sudo:*) from user settings says to ask.
+ /permissions to update rules
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt

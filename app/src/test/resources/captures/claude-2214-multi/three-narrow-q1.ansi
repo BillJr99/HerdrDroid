@@ -1,0 +1,22 @@
+─────────────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Output  [0m☐ Fields  ☐ Sort  ✔ Submit  →
+
+[0m[1mHow should each catalogue entry be laid out on the page?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSingle column list[0m
+     [0m[38;2;153;153;153mEach entry stacks vertically in one column, so every field [0m
+     [0m[38;2;153;153;153mreads top to bottom and the page stays easy to scan on [0m
+     [0m[38;2;153;153;153mnarrow screens.[0m
+  [0m[38;2;153;153;153m2.[0m Two column grid
+     [0m[38;2;153;153;153mEntries sit side by side in a grid, which fits more items [0m
+     [0m[38;2;153;153;153mper page but shortens the room available for each entry's [0m
+     [0m[38;2;153;153;153msummary.[0m
+  [0m[38;2;153;153;153m3. [0mPrinted booklet
+     [0m[38;2;153;153;153mEntries are arranged for double-sided printing with page [0m
+     [0m[38;2;153;153;153mnumbers, so the catalogue can be handed out as a physical [0m
+     [0m[38;2;153;153;153mdocument.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

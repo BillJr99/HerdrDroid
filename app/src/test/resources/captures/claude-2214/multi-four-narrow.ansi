@@ -1,0 +1,25 @@
+─────────────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Fields [0m ✔ Submit  →
+
+[0m[2m│[0m [0m[1mWhich fictional fields should appear in the sample export [0m
+[0m[2m│[0m [0m[1m(choose all that apply)?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[ ] [0m[38;2;177;185;249mTitle[0m
+         [0m[38;2;153;153;153mA short fictional heading for the sample export, such as[0m
+         [0m[38;2;153;153;153mSample Widget Report for Region North.[0m
+  [0m[38;2;153;153;153m2.[0m [ ] Summary
+         [0m[38;2;153;153;153mA brief fictional overview paragraph describing the [0m
+         [0m[38;2;153;153;153msample totals and the period they cover.[0m
+  [0m[38;2;153;153;153m3.[0m [ ] Example rows
+         [0m[38;2;153;153;153mA few fictional sample rows, such as Order 1001 for [0m
+         [0m[38;2;153;153;153mWidget A or Order 1002 for Widget B, shown in the detail[0m
+         [0m[38;2;153;153;153mblock.[0m
+  [0m[38;2;153;153;153m4.[0m [ ] Totals
+         [0m[38;2;153;153;153mFictional sums for the sample rows, such as 1,200 units [0m
+         [0m[38;2;153;153;153mfor Widget A and 850 units for Widget B.[0m
+  [0m[38;2;153;153;153m5. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

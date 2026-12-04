@@ -1,0 +1,17 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Output [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Fields [0m ☐ Sort  ✔ Submit  →
+
+[0m[1mWhich fields should appear for each catalogue entry?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;78;186;101m[✔][0m [0m[38;2;177;185;249mName[0m
+         [0m[38;2;153;153;153mThe title of the fictional item, shown in bold at the top of its entry so readers can find it quickly.[0m
+  [0m[38;2;153;153;153m2. [0m[ ] Summary
+         [0m[38;2;153;153;153mA short paragraph describing what the fictional item is and why someone in its world would care about it.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Example
+         [0m[38;2;153;153;153mOne sample use or scenario that shows the fictional item in action, helping readers picture how it works.[0m
+  [0m[38;2;153;153;153m4. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mNext[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

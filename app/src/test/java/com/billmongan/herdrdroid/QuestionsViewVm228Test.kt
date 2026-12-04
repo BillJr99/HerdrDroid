@@ -19,6 +19,7 @@ import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -255,7 +256,7 @@ class QuestionsViewVm228Test {
         assertTrue(sent.isEmpty())
         assertEquals(0, cardChecks)
         // 2.2.8 (Grok lane): never "the question changed": the card shows what is on screen now.
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun aScreenChangedAfterTheLastReadIsRefusedOnTheComputer() = fixture {
@@ -265,7 +266,7 @@ class QuestionsViewVm228Test {
         assertTrue(sent.isEmpty())
         assertEquals(1, cardChecks)
         assertEquals(1, cardChecksRefused)
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun anOccupantChangeAfterTheListSendsNothing() = fixture {
@@ -277,7 +278,7 @@ class QuestionsViewVm228Test {
         assertTrue(sent.isEmpty())
         assertEquals("never sent to the computer", 0, cardChecks)
         assertEquals("no retry: not even a fresh read", gets, paneGets)
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertEquals("the entry says why", "Not sent. Another agent or session is in this pane now.",
             vm.questionsFeed.entries.single().note)
         // And the list starts that pane again rather than keep the old buttons.
@@ -401,8 +402,9 @@ class QuestionsViewVm228Test {
         // The target is another pane's.
         vm.answerChoice("p2", p, p.choices.first(), target = e.target as AppViewModel.CardTarget, feedback = { notes += it })
         settle()
-        assertEquals(listOf("Not sent. Refresh the question or open the terminal to answer.",
-            "Not sent. Refresh the question or open the terminal to answer.", "Not sent. The question belongs to another pane."), notes)
+        assertEquals(listOf("The current answer field could not be verified. Wait for the card to refresh and try again.",
+            "The current answer field could not be verified. Wait for the card to refresh and try again.",
+            "Not sent. The question belongs to another pane."), notes)
         // No server open.
         state("current", null)
         vm.answerChoice("p1", p, p.choices.first(), target = e.target as AppViewModel.CardTarget, feedback = feedbackFor(e))

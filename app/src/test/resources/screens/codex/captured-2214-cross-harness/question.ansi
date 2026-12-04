@@ -1,0 +1,14 @@
+[0m[1m[2m[38;2;238;238;238m[48;2;68;68;68m› [0m[38;2;238;238;238m[48;2;68;68;68mUse request_user_input again to ask which animal: cat, dog, fox.[0m[48;2;68;68;68m                                                                    [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m [0m[48;2;68;68;68m                                                                                                                                     [0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mWhich animal do you prefer?[0m
+ 
+  [0m[1m[7m› 1. Cat                [0m[7mChoose cat.[0m[1m[7m                                                                                               [0m
+    2. Dog                [0m[2mChoose dog.[0m
+    3. Fox                [0m[2mChoose fox.[0m
+    4. None of the above  [0m[2mOptionally, add details in notes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer[0m[2m | [0m[1mesc[0m to interrupt
+ 

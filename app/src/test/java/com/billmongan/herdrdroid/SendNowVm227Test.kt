@@ -255,12 +255,17 @@ class SendNowVm227Test {
      * 2.2.8 (Codex's review 1): a message sent while a question card is open waits, bound to the pane's
      * occupant. Once the question is answered it goes, once, to that occupant.
      */
-    @Test fun aMessageQueuedBehindACardGoesOnceAfterTheCard() = fixture("claude", working.replace("esc to interrupt", "")) {
+    @Test fun aMessageQueuedBehindACardGoesOnceAfterTheCard() = fixture("claude",
+        checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()) {
+        // 2.2.14: a real dialog on screen holds it (herdr's blocked status alone, with the empty composer
+        // back and no dialog, no longer does: see ComposerUnblock2214Test).
         status(Status.NEEDS_YOU)
         shown()
         vm.enqueue("p1", "after the question", behindQuestion = true, displayedPane = vm.pane("p1"), displayedServer = vm.current?.id)
         repeat(2) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)); Thread.sleep(5) }
         assertTrue("held while the question is open", writes.isEmpty())
+        frame = working.replace("esc to interrupt", "")
+        shown()
         status(Status.IDLE)
         drainUntil { writes.isNotEmpty() }
         repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)); Thread.sleep(5) }

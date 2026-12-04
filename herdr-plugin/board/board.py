@@ -23,10 +23,10 @@ SETUP_NONCE_FILE = ".board-setup-nonce"
 VERSION = "1.1.0"
 AUTHOR_NAME = "William Mongan"
 AUTHOR_EMAIL = "1581249+BillJr99@users.noreply.github.com"
-STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
-# Stores written by plugin 1.0.x hold this status. It is read as the new one and never written; a card is
-# normalized when it is next edited, so serving an old store rewrites nothing.
-LEGACY_STATUSES = {"waiting-on-bill": "waiting-on-user"}
+STATUSES = ("backlog", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
+# Stores written by older plugins hold these statuses. Each is read as the current one and never written; a card
+# is normalized when it is next edited, so serving an old store rewrites nothing.
+LEGACY_STATUSES = {"waiting-on-bill": "waiting-on-user", "todo": "backlog"}
 # What a person sees for each status key. The keys above stay the stored and API values.
 STATUS_LABELS = {"waiting": "Waiting", "waiting-on-user": "Needs User", "blocked": "Blocked"}
 

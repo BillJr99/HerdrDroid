@@ -1,0 +1,47 @@
+
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/work
+
+
+❯ Use the AskUserQuestion tool to ask me which color I prefer: red, green or blue (3 options, header Color). Then wait for my answer
+  and reply with just the choice.
+
+● Answered Claude's questions:
+  ⎿  · Which color do you prefer? → purple
+
+● Purple
+
+✻ Sautéed for 2s · done 5:19 AM
+
+❯ Use AskUserQuestion to ask which animal I prefer: cat, dog, fox. Reply with just the choice.
+
+● Answered Claude's questions:
+  ⎿  · Which animal do you prefer? → Dog
+
+● Dog
+
+✻ Churned for 2s · done 5:19 AM
+
+❯ Use AskUserQuestion to ask 2 questions at once: (1) size: S, M, L; (2) toppings: ham, egg (multiSelect). Then wait.
+
+● Declined to answer Claude's questions:
+  ⎿  · Which size do you want? (S / M / L)
+     · Which toppings do you want? (Ham / Egg)
+
+❯ Say hello in one word.
+
+● Hello
+
+✻ Sautéed for 0s · done 5:20 AM
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

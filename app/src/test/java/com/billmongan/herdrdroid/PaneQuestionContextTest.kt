@@ -132,7 +132,7 @@ class PaneQuestionContextTest {
         agent = "codex", frame = "codex/synthetic-2.0/truncated-command-approval.txt",
         items = listOf(reply),
     ) {
-        rule.onNodeWithText("This preview is incomplete.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("The app couldn't verify all the details needed to answer this question.").assertIsDisplayed() // 2.2.14 card note
         rule.onNodeWithText("Your answer").assertDoesNotExist()
         rule.onNodeWithText("Yes, proceed (y)").assertDoesNotExist()
         rule.onNodeWithText("Type answer").assertDoesNotExist()
