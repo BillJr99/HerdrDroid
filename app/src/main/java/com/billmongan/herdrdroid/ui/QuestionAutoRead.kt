@@ -1,5 +1,12 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.UNREAD_SCREEN
 
@@ -74,4 +81,21 @@ internal object QuestionAutoRead {
             "The app read this question ${PAUSES_MS.size} times by itself and it has not settled. It stopped reading " +
                 "by itself: Refresh question reads it again, Show terminal shows the pane."
     }
+}
+
+/**
+ * The automatic reads of [p] as the Chat card runs them ([QuestionAutoRead]): restarts for each new card (a read that
+ * changes the card starts over, and a verified card is not read again), and returns the reads made so far.
+ * [key] names the pane; [enabled] is false for the opening preview.
+ */
+@Composable
+internal fun rememberQuestionAutoReads(p: Prompt, key: Any?, enabled: Boolean, read: suspend () -> Unit): Int {
+    val wanted = QuestionAutoRead.wanted(p)
+    val currentRead by rememberUpdatedState(read)
+    var reads by remember(key, p.question, p.terminalReview, p.readingQuestion, p.unreadQuestion, p.topOffScreen, p.region) { mutableStateOf(0) }
+    LaunchedEffect(key, p.question, p.terminalReview, p.readingQuestion, p.unreadQuestion, p.topOffScreen, p.region, enabled) {
+        if (!enabled || !wanted) return@LaunchedEffect
+        QuestionAutoRead.run(stillWanted = { true }, read = { currentRead() }, done = { reads = it })
+    }
+    return reads
 }

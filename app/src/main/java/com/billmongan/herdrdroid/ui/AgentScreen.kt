@@ -565,10 +565,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Refresh question shows only after the first reads, as a secondary fallback; after the last read the
             // card says the app stopped reading by itself.
             val autoReadWanted = QuestionAutoRead.wanted(p)
-            var autoReads by remember(paneId, p.question, p.terminalReview, p.readingQuestion, p.unreadQuestion, p.topOffScreen, p.region) { mutableStateOf(0) }
-            LaunchedEffect(paneId, p.question, p.terminalReview, p.readingQuestion, p.unreadQuestion, p.topOffScreen, p.region, openingPreview == null) {
-                if (pane == null || openingPreview != null || !autoReadWanted) return@LaunchedEffect
-                QuestionAutoRead.run(stillWanted = { true }, read = { vm.readPane(paneId, forceLive = true) }, done = { autoReads = it })
+            val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && openingPreview == null) {
+                vm.readPane(paneId, forceLive = true)
             }
             PromptCard(
                 p,
