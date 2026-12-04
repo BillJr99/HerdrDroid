@@ -1,0 +1,21 @@
+  ┃
+
+     + 1 read
+
+     → Asked 4 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Size  Theme  Chart  Refresh  Submit
+  ┃
+  ┃  What size should the card be?
+  ┃
+  ┃  1. Small
+  ┃     One row.
+  ┃  2. Large
+  ┃     Four rows.
+  ┃  3. Type your own answer
+  ┃
+  ┃  ⇆ tab  ↑↓ select  enter confirm  esc dismiss
+  ┃

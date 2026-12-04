@@ -1,0 +1,52 @@
+{
+ "harness": "opencode",
+ "kind": "question",
+ "question_text": "Which checks should run on every pull request? You may pick several.",
+ "options": [
+  "Unit tests",
+  "Lint",
+  "Leak scan",
+  "Release build"
+ ],
+ "option_descriptions": [
+  "Fast tests for each module.",
+  "Style and static checks.",
+  "Scans for secrets and host names.",
+  "Builds the signed package, slow."
+ ],
+ "multi": null,
+ "multi_select": true,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type your own answer"
+ ],
+ "all_questions": [
+  {
+   "question": "Which checks should run on every pull request? You may pick several.",
+   "options": [
+    "Unit tests",
+    "Lint",
+    "Leak scan",
+    "Release build"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   true,
+   true
+  ]
+ }
+}

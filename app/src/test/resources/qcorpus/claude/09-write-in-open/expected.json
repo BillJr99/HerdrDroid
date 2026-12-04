@@ -1,0 +1,48 @@
+{
+ "harness": "claude",
+ "kind": "question",
+ "question_text": "Which pet should the mascot be?",
+ "options": [
+  "Cat",
+  "Dog",
+  "Fish"
+ ],
+ "option_descriptions": [
+  "Quiet and independent.",
+  "Loyal and loud.",
+  "Calm, needs a tank."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type something.",
+  "Chat about this"
+ ],
+ "all_questions": [
+  {
+   "question": "Which pet should the mascot be?",
+   "options": [
+    "Cat",
+    "Dog",
+    "Fish"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   true
+  ]
+ }
+}

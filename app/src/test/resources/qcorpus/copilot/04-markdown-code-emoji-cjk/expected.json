@@ -1,0 +1,47 @@
+{
+ "harness": "copilot",
+ "kind": "question",
+ "question_text": "Which output style do you want for the report? Note `inline code` and **bold** here.",
+ "options": [
+  "`--json` flag",
+  "Emoji summary 🚀✅",
+  "日本語レポート"
+ ],
+ "option_descriptions": [
+  "Prints **machine** output: `{\"ok\": true, \"count\": 3}` on one line.",
+  "Short lines such as 🚀 deploy ✅ tests ❌ lint.",
+  "テストは全て成功しました。中文说明：构建成功。"
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Other (type your answer)"
+ ],
+ "all_questions": [
+  {
+   "question": "Which output style do you want for the report? Note `inline code` and **bold** here.",
+   "options": [
+    "`--json` flag",
+    "Emoji summary 🚀✅",
+    "日本語レポート"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   true
+  ]
+ }
+}

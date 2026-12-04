@@ -665,7 +665,11 @@ class Herdr internal constructor(
     /** Bounded history from the same connection as the live card, without a visible-read fallback. */
     internal suspend fun readCardHistory(paneId: String, lines: Int, connection: Any): String? =
         if (core) null else try {
-            runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = connection)
+            val styled = runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = connection)
+            // 2.2.15: a styled read short of [lines] may still lack rows the plain read has ([mergeHistoryReads]).
+            if (styled.lines().size >= lines - 1) styled
+            else mergeHistoryReads(styled, runNow(cmd("pane", "read", paneId, "--source", "recent", "--lines", lines.toString(),
+                "--format", "text"), timeoutSeconds = 5, expectedConnection = connection))
         } catch (e: HerdrError) {
             if (e.exit == -2) throw e
             null
@@ -4829,7 +4833,11 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
     if (inset < 0 || raw[last].substring(0, inset).isNotBlank()) return null
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
-    val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }
+    val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }.toMutableList()
+    // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
+    // hint's word under its key ("↑↓ select  enter        esc dismiss" over "             submit"), so the
+    // footer spans two rows and no footer matched. Put each wrapped word back after the key above it.
+    if (last > 0) openCodeWrappedFooter(rows[last - 1], rows[last])?.let { rows[last - 1] = it; rows[last] = "┃"; last-- }
     // 2.2.13 (Bill: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
     // 2.4.3 draws the working folder at the right of the frame's last row, under the dialog's footer
     // hint ("┃      ~/dir"). Without the getting-started column (whose folder row is stripped with it)
@@ -4839,6 +4847,24 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
     if (above != null && OPENCODE_FOLDER_ROW.matches(rows[last]) && rows[above].startsWith("┃  ") &&
         rows[above].removePrefix("┃  ").let { OPENCODE_QUESTION_FOOTER.matches(it) || OPENCODE_QUESTION_EDIT_FOOTER.matches(it) }) last = above
     return OpenCodeFrame(rows, last, (lines.size - 80).coerceAtLeast(0))
+}
+
+/**
+ * [upper] and [lower] joined when [lower] holds only the wrapped words of [upper]'s footer hints, each starting in
+ * the column of a hint in [upper]; the joined row matches the question footer. Null otherwise.
+ */
+private fun openCodeWrappedFooter(upper: String, lower: String): String? {
+    if (!upper.startsWith("┃  ") || !lower.startsWith("┃ ") || lower.isBlank()) return null
+    val items = Regex("""\S+(?: \S+)*""").findAll(upper, 1).map { it.range.first to it.value }.toMutableList()
+    val words = Regex("""\S+""").findAll(lower, 1).toList()
+    if (words.isEmpty() || items.size < 2) return null
+    for (w in words) {
+        val i = items.indexOfFirst { it.first == w.range.first }
+        if (i < 0) return null
+        items[i] = items[i].first to items[i].second.let { v -> if (' ' in v) return null else "$v ${w.value}" }
+    }
+    val joined = "┃  " + items.joinToString("  ") { it.second }
+    return joined.takeIf { OPENCODE_QUESTION_FOOTER.matches(it.removePrefix("┃  ")) }
 }
 
 /** OpenCode 2.4.3's folder row inside a dialog frame: the gutter, then only a folder far to the right. */
@@ -4938,12 +4964,38 @@ private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt?
     val rows = frame.rows
     val footer = frame.footer
     if (!rows[footer].startsWith("┃  ")) return null
+    // 2.2.15: the frame's option rows ("1. Cat" and the rows under it), listed on a review card so the question
+    // reads whole in the chat even when it is answered in Terminal.
+    fun shownOptions(): List<QBlock> {
+        val inner = rows.take(footer).map { if (it.startsWith("┃")) it.removePrefix("┃").removePrefix("  ") else "" }
+        val first = inner.indexOfFirst { OPENCODE_QUESTION_OPTION.matches(it) }
+        if (first < 0) return emptyList()
+        val out = mutableListOf<String>()
+        for (r in inner.drop(first)) {
+            if (OPENCODE_QUESTION_OPTION.matches(r)) out += r.trim() else if (r.isNotBlank() && out.isNotEmpty()) out[out.lastIndex] += " - " + r.trim()
+        }
+        return out.map { QBlock(QKind.TEXT, it) }
+    }
+    // An open answer row ("enter submit  esc close"): the typed text goes through Terminal; the question, to read.
+    if (OPENCODE_QUESTION_EDIT_FOOTER.matches(rows[footer].removePrefix("┃  "))) {
+        val inner = rows.take(footer).map { if (it.startsWith("┃")) it.removePrefix("┃").trim() else "" }
+        val title = inner.indexOfLast { it == "Questions" }
+        val firstOpt = inner.indexOfFirst { OPENCODE_QUESTION_OPTION.matches(it) }
+        if (title < 0 || firstOpt <= title) return null
+        val question = inner.subList(title + 1, firstOpt).filter(String::isNotEmpty).joinToString(" ").ifBlank { return null }
+        return Prompt(question, emptyList(), terminalReview = true, openCodeForm = true,
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, question)) + shownOptions()))
+    }
     val (tabs, selection, enter) = OPENCODE_QUESTION_FOOTER.matchEntire(rows[footer].removePrefix("┃  "))
         ?.destructured ?: return null
     // Keep legacy, glyph-focused confirm fixtures on their existing arrow/Enter path.
     if (tabs.isEmpty() && selection.isNotEmpty() && enter == "confirm") return null
     var whole: QuestionParts? = null
-    fun review(question: String = "OpenCode has a question") = Prompt(question, emptyList(), terminalReview = true, openCodeForm = true, parts = whole)
+    fun review(question: String = "OpenCode has a question") = Prompt(question, emptyList(), terminalReview = true, openCodeForm = true,
+        parts = (whole ?: QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, question)))).let { w ->
+            shownOptions().takeIf { it.isNotEmpty() && w.blocks.none { b -> OPENCODE_QUESTION_OPTION.matches(b.text.trim()) } }
+                ?.let { w.copy(blocks = w.blocks + it) } ?: w
+        })
     // A tabbed form whose tab and focus are not proven is still a card with its question (below).
     if (tabs.isNotEmpty()) openCodeTabbedQuestion(frame, styled, enter)?.let { return it }
 
@@ -5228,6 +5280,8 @@ private val CODEX_QUESTION_NUMBERED = Regex("""^(\s*)([›❯]?)\s*(\d{1,2})\.\s
 private val CODEX_QUESTION_PROGRESS = Regex("""Question [1-9]\d*/[1-9]\d*(?: \([1-9]\d* unanswered\))?(?: · auto-resolves in .+)?""")
 private val CODEX_QUESTION_SUBMIT = Regex("""[^\s|]+(?: [^\s|]+){0,2} to submit (?:answer|all)""")
 private val CODEX_QUESTION_CONTINUATION = Regex("""←/→ to navigate questions|⌃p / ⌃n change question|\S+ to interrupt""")
+/** A Codex question footer hint on its own row (a narrow pane): "tab to add notes", "esc to interrupt". */
+private val CODEX_QUESTION_HINT_ROW = Regex("""^(?:tab|n|\S+) to (?:add notes|interrupt|clear notes)$|^←/→ to navigate questions$""")
 private val CODEX_QUESTION_OPTION = Regex("""(?:›\s+|[0-9]+\.\s).*""")
 private const val CODEX_UNANSWERED_TITLE = "Submit with unanswered questions?"
 private const val CODEX_UNANSWERED_FOOTER = "Press enter to confirm or esc to go back"
@@ -5360,7 +5414,17 @@ internal fun hasCodexInputActivity(text: String): Boolean {
 
 private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall]\s*$""")
 
+/**
+ * The card for [text]. 2.2.15 (Bill: "It still doesn't render all questions"): a Claude card answered in Terminal
+ * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
+ */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
+    val p = detectPromptDrawn(text, blocked, agent, version) ?: return null
+    return if (agent.equals("claude", true) && p.terminalReview && p.choices.isEmpty() && !p.topOffScreen)
+        withDrawnOptions(p, stripAnsi(sanitizeLivePaneText(text))).withSpanOf(p) else p
+}
+
+private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     if (isLiveApprovalReconstruction(text)) return rebuiltLiveApproval(text, blocked, agent, version)
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
     val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
@@ -5465,9 +5529,12 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         if (openCodePermissionRan(plain)) return null
     }
     // 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok working under its own rows.
+    // 2.2.15: Grok's ask dialog is the screen's bottom (its own bottom row last), so a working row above it
+    // ("◆ Waiting for answers ...") does not hide it.
+    if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
-    if (agent.equals("grok", true)) grokAskQuestion(plain)?.let { return it }
+    if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -5476,7 +5543,10 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         styled = if (agent.equals("claude", true)) text else null,
     )
     if (p != null && agent.equals("grok", true)) return grokApproval(plain, p)
+    if (p != null && agent.equals("agy", true) && !p.terminalReview) agyClippedQuestion(plain)?.let { return it }
     if (p != null && agent.equals("vibe", true) && !p.vibeRelease) return vibeStyledSelection(text, p)
+    if (p != null && agent.equals("claude", true) && claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) < 0 &&
+        p.terminalReview && p.choices.isEmpty()) return withDrawnOptions(p, plain).withSpanOf(p)
     if (p != null && agent.equals("claude", true)) {
         val askRows = withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)
         val askFooter = claudeAskFooterStart(askRows)
@@ -5484,11 +5554,13 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         val clippedTop = askFooter > 0 && CLAUDE_SINGLE_CLIP_COUNT.matches(askRows[askFooter - 1].trim()) &&
             askRows.take(askFooter).none(::claudeAskTab)
         if (ask) return if (clippedTop || (p.selected == null && !claudeAskHasFocusedAction(askRows)))
-            p.copy(choices = emptyList(), claudeCheckboxAction = null, terminalReview = true,
-                topOffScreen = clippedTop || p.topOffScreen, region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
-        else p.copy(claudeAsk = true).withSpanOf(p)
+            (if (clippedTop) p.copy(choices = emptyList(), claudeCheckboxAction = null, terminalReview = true) else p.reviewKeepingOptions(askRows.take(askFooter)))
+                .copy(topOffScreen = clippedTop || p.topOffScreen, region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
+        else (if (p.terminalReview && p.choices.isEmpty()) p.reviewKeepingOptions(askRows.take(askFooter)) else p)
+            .copy(claudeAsk = true).withSpanOf(p)
     }
-    return p ?: if (agent.equals("claude", true)) null else clippedDialogReview(plain, agent)
+    return p ?: if (agent.equals("claude", true)) null
+        else (if (agent.equals("vibe", true)) vibeScrolledAsk(plain) else null) ?: clippedDialogReview(plain, agent)
 }
 
 private val GROK_THINKING_PANEL = Regex("""^\s*┃\s*◆\s+Thinking(?:…|\.\.\.)?\s*$""")
@@ -5980,7 +6052,14 @@ private fun detectPlainPrompt(
                 var focusedCount = 0
                 var lastContentCol = -1
                 var valid = true
-                for (rIdx in firstOpt until footer) {
+                // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
+                // hint on its own row ("tab to add notes" over "enter to submit answer"); hint rows above the
+                // submit row end the options, they are not option text.
+                val optEnd = (firstOpt until footer).firstOrNull { at ->
+                    (at until footer).all { rows[it].isBlank() || CODEX_QUESTION_HINT_ROW.matches(rows[it].trim()) } &&
+                        rows[at].isNotBlank()
+                } ?: footer
+                for (rIdx in firstOpt until optEnd) {
                     val line = rows[rIdx]
                     if (line.isBlank()) continue
                     val om = CODEX_QUESTION_NUMBERED.matchEntire(line)
@@ -6036,7 +6115,12 @@ private fun detectPlainPrompt(
                     }
                 }
             }
-            return Prompt(question, emptyList(), terminalReview = true, codexQuestion = true, parts = parts)
+            // 2.2.15: the review still lists the option rows Codex shows, so the question reads whole in the chat.
+            val shownOptions = if (confirmation || head < 0) emptyList() else (firstOpt until footer).map { rows[it].trim() }
+                .filter { it.isNotEmpty() && !CODEX_QUESTION_HINT_ROW.matches(it) }
+            val listed = shownOptions.takeIf { o -> o.any { CODEX_QUESTION_NUMBERED.matches(it) } }
+                ?.let { o -> (parts ?: questionParts(listOf(QLine(question)))).let { it.copy(blocks = it.blocks + o.map { r -> QBlock(QKind.TEXT, r.removePrefix("› ")) }) } }
+            return Prompt(question, emptyList(), terminalReview = true, codexQuestion = true, parts = listed ?: parts)
         }
         detectClippedCodexQuestion(rows)?.let { return it }
     }

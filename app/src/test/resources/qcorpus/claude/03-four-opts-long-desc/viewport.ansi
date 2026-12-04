@@ -1,0 +1,38 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mgiven as JSON in the file [0m[48;2;55;55;55m                              [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcase-03-four-opts-long-desc.json in this folder. Read [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthe file first, then pass its header, question, label [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mand description strings EXACTLY unchanged as the tool [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55marguments (no extra prefixes or words). Do not answer [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mit yourself and do nothing else until I answer.[0m[48;2;55;55;55m         [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+──────────────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Cache [0m
+  
+[0m[1mWhich cache layout should the nightly job use?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mNamed volume[0m
+     [0m[38;2;153;153;153mDetailed note 1: this choice affects the nightly job,[0m
+     [0m[38;2;153;153;153mthe weekly rebuild and the disk budget on the build [0m
+     [0m[38;2;153;153;153mhost, so please read the whole description before you[0m
+     [0m[38;2;153;153;153mpick.[0m
+  [0m[38;2;153;153;153m2.[0m Rebuild nightly
+     [0m[38;2;153;153;153mDetailed note 2: this choice affects the nightly job,[0m
+     [0m[38;2;153;153;153mthe weekly rebuild and the disk budget on the build [0m
+     [0m[38;2;153;153;153mhost, so please read the whole description before you[0m
+     [0m[38;2;153;153;153mpick.[0m
+  [0m[38;2;153;153;153m3.[0m Remote cache
+     [0m[38;2;153;153;153mDetailed note 3: this choice affects the nightly job,[0m
+     [0m[38;2;153;153;153mthe weekly rebuild and the disk budget on the build [0m
+     [0m[38;2;153;153;153mhost, so please read the whole description before you[0m
+     [0m[38;2;153;153;153mpick. It needs a small server kept running.[0m
+  [0m[38;2;153;153;153m4. [0mVolume wiped Sundays
+     [0m[38;2;153;153;153mDetailed note 4: this choice affects the nightly job,[0m
+     [0m[38;2;153;153;153mthe weekly rebuild and the disk budget on the build [0m
+     [0m[38;2;153;153;153mhost, so please read the whole description before you[0m
+     [0m[38;2;153;153;153mpick.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

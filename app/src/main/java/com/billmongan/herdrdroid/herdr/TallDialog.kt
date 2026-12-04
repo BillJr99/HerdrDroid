@@ -161,25 +161,48 @@ internal fun extendFramedDialogStyled(screen: String, history: String, blocked: 
 }
 
 /**
+ * 2.2.15: herdr 0.9.5's styled history read (`--source recent --format ansi`) of a Claude pane held only the
+ * screen in every tall-question capture, while the plain read of the same moment (`--format text`) still held
+ * the rows above it, the dialog's top among them (captures/hd2215-tall: 4 of 16). The plain rows above, then
+ * the styled rows, when the styled read is exactly the bottom of the plain one; else [styled] unchanged.
+ */
+internal fun mergeHistoryReads(styled: String, plain: String): String {
+    val (sPlain, sRaw) = styledScreenRows(styled)
+    val p = screenRows(plain)
+    if (sPlain.isEmpty() || p.size <= sPlain.size) return styled
+    val bare = sPlain.map { it.replace(TAB_CURRENT_MARK.toString(), "") }
+    if (p.takeLast(bare.size) != bare) return styled
+    return (p.dropLast(bare.size) + sRaw).joinToString("\n")
+}
+
+/**
  * [screen] with its tall Claude dialog completed from history when that can be proven, else
  * [screen] unchanged (its card keeps [CLAUDE_TOP_OFF_NOTE]). [read] returns the pane's recent output
  * of that many lines, or null when it can't be read.
  */
 internal suspend fun completeTallDialog(screen: String, blocked: Boolean, version: String?, read: suspend (Int) -> String?): String =
-    completeTallDialogStyled(screen, blocked, version, read)?.plain ?: screen
+    completeTallDialogStyled(screen, blocked, version, read = read)?.plain ?: screen
 
-internal suspend fun completeTallDialogStyled(screen: String, blocked: Boolean, version: String?, read: suspend (Int) -> String?): RebuiltTallDialog? {
+internal suspend fun completeTallDialogStyled(
+    screen: String, blocked: Boolean, version: String?,
+    /** 2.2.15: the pending AskUserQuestion call from Claude's log, used when the history lacks the dialog's top. */
+    ask: LoggedAsk? = null,
+    read: suspend (Int) -> String?,
+): RebuiltTallDialog? {
     val cleanScreen = sanitizeStyledLivePaneText(screen)
     val base = detectPrompt(cleanScreen, blocked, "claude", version) ?: return null
     if (!base.topOffScreen) return null
     for (n in TALL_DIALOG_READS) {
+        // A failed read is not "no more history": the log is not used in its place.
         val history = read(n) ?: return null
-        if (history.isBlank()) return null
+        if (history.isBlank()) break
         extendFramedDialogStyled(screen, history, blocked, version)?.let { return it }
         // The pane has no more history than this.
-        if (screenRows(history).size < n - 1) return null
+        if (screenRows(history).size < n - 1) break
     }
-    return null
+    if (ask == null || !base.terminalReview) return null
+    val drawn = claudeAskLogHistory(screen, ask) ?: return null
+    return extendFramedDialogStyled(screen, drawn, blocked, version)
 }
 
 /**

@@ -1,0 +1,22 @@
+  prefixes or words). Put all 4 questions in ONE call of the tool, as
+  separate entries of the questions list. Do not answer it yourself and do
+  nothing else until I answer.
+────────────────────────────────────────────────────────────────────────────
+
+⏵ Read 68 lines from case-07-four-questions.json
+                                                                             ▁
+■ Asking 4 questions                                                         █
+
+⢀⣀ User input required… (5s Esc/Ctrl+C to interrupt)
+┌────────────────────────────────────────────────────────────────────────────┐
+│  Size    Theme    Chart    Refresh                                         │
+│                                                                            │
+│ What size should the card be?                                              │
+│                                                                            │
+│   1. Small - One row.                                                      │
+│   2. Large - Four rows.                                                    │
+│   3. Type your answer...                                                   │
+│                                                                            │
+│ Tab/←→ switch tab  ↑↓/jk navigate  Enter select  Esc cancel                │
+└────────────────────────────────────────────────────────────────────────────┘
+…/workspace/outputs/probe-question-corpus0/_work/vibe ⧉  usage ▁ 1% · ctx ▁ 7%

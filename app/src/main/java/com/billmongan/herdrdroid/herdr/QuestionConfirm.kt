@@ -1366,7 +1366,24 @@ internal fun claudeClippedAskReview(text: String): Prompt? {
 }
 
 /** Keep an identifiable Claude dialog readable without making unconfirmed choices actionable. */
-internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? {
+/**
+ * [claudeReviewPreviewDrawn], and 2.2.15 (Bill: "It still doesn't render all questions"): a review with no options of
+ * its own lists the numbered rows Claude draws under the question, so the question reads whole in the chat.
+ */
+internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? =
+    claudeReviewPreviewDrawn(text, parsed, maxRows)?.let { p -> if (p.shownParts().details.size > 1) p else withDrawnOptions(p, text, maxRows) }
+
+/** 2.2.15: [p], a review with no options of its own, listing the numbered rows drawn under its question's last row. */
+internal fun withDrawnOptions(p: Prompt, text: String, maxRows: Int = 80): Prompt {
+    if (!p.terminalReview || p.choices.isNotEmpty() || p.topOffScreen) return p
+    val rows = withoutClaudeChromeUnderDialog(stripAnsi(text)).lines().takeLast(maxRows)
+    // Only the rows under the question's own last row: never a numbered list in the chat above it.
+    val tail = p.question.trim().takeLast(24)
+    val from = if (tail.length < 8) -1 else rows.indexOfLast { tail in it.replace(Regex("\\s+"), " ") || it.trimEnd().endsWith(tail.takeLast(12)) }
+    return if (from >= 0) p.reviewKeepingOptions(rows.drop(from + 1)) else p
+}
+
+internal fun claudeReviewPreviewDrawn(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? {
     val rows = withoutClaudeChromeUnderDialog(stripAnsi(text)).lines().takeLast(maxRows)
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last < 0) return null

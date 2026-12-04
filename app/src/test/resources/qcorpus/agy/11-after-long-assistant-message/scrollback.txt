@@ -1,0 +1,324 @@
+
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.5.24
+  user@example.com (Google AI Ultra)
+  Orchestrator (Neon)
+  ~/Projects/sample/probe-dirs0/hd2215-que
+stion-corpus/_work/agy
+
+───────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-01-long-question-2opt.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged
+  as the tool arguments (no extra
+  prefixes or words). Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+○ Thought for 30.3s (Corpus output sc...)
+● Explored 1 file (case-01-long-quest...)
+● Explored 1 file (ctrl+o to expand)
+
+? Before I touch the release pipeline I
+need one decision about how the nightly
+build should handle its dependency cache.
+Today the job takes about 47 minutes and
+31 of those are spent downloading the
+same packages again. A named volume is
+fast but can grow past 12 GB on the build
+host, a clean rebuild is slow but always
+reproducible, and the weekly full rebuild
+on Sundays stays exactly as it is
+whichever way you decide. Which caching
+strategy should the nightly job use from
+now on?
+(skipped)
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+───────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-02-three-opts-long-desc.json in
+  this folder. Read the file first, then
+  pass its header, question, label and
+  description strings EXACTLY unchanged
+  as the tool arguments (no extra
+  prefixes or words). Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+○ Thought for 16.3s (Filenames sugges...)
+● Explored 1 file (ctrl+o to expand)
+
+? Which release strategy should we use
+for the next version?
+(skipped)
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+───────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-03-four-opts-long-desc.json in
+  this folder. Read the file first, then
+  pass its header, question, label and
+  description strings EXACTLY unchanged
+  as the tool arguments (no extra
+  prefixes or words). Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+● Explored 1 file (ctrl+o to expand)
+
+? Which cache layout should the nightly
+job use?
+(skipped)
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+───────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-04-markdown-code-emoji-cjk.json in
+  this folder. Read the file first, then
+  pass its header, question, label and
+  description strings EXACTLY unchanged
+  as the tool arguments (no extra
+  prefixes or words). Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+○ Thought for 3.7s (Extracting exact...)
+● Explored 1 file (ctrl+o to expand)
+
+? Which output style do you want for the
+report? Note `inline code` and **bold**
+here.
+(skipped)
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+───────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-06-two-questions.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged
+  as the tool arguments (no extra
+  prefixes or words). Put all 2 questions
+  in ONE call of the tool, as separate
+  entries of the questions list. Do not
+  answer it yourself and do nothing else
+  until I answer.
+
+● Explored 1 file (ctrl+o to expand)
+
+? What size should the new dashboard card
+be?
+(skipped)
+? Which theme should the dashboard card
+use?
+>  questions in ONE call of the tool, as
+separate entries of the questions list.
+Do not answer it yourself and do nothing
+else until I answer.
+
+  Got it - I've recorded your responses
+  and will wait for your next
+  instruction.
+
+───────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-09-write-in-open.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged
+  as the tool arguments (no extra
+  prefixes or words). Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+● Explored 1 file (ctrl+o to expand)
+
+? Which pet should the mascot be?
+> Cat - Quiet and independent.
+
+  Got it - you chose Cat - Quiet and
+  independent. Let me know when you'd
+  like to continue.
+
+───────────────────────────────────────
+> -reask-in-place.json in this folder.
+  Read the file first, then pass its
+  header, question, label and description
+  strings EXACTLY unchanged as the tool
+  arguments (no extra prefixes or words).
+  The file holds two questions but ask
+  them ONE AT A TIME in two separate
+  calls: the first alone, and after I
+  answer, immediately the second alone.
+  Do not answer it yourself and do
+  nothing else until I answer.
+
+● Ran (ls -1 /home/user/Documents/wor...)
+● Explored 1 file (ctrl+o to expand)
+
+? First question: should the build use
+caching?
+> Yes - Use the cache.
+
+? Second question: which cache backend
+should it use, a local disk volume or a
+remote server, given the answer above?
+(skipped)
+
+  Got it - you answered Yes - Use the
+  cache. for the first question and
+  skipped the second. Let me know when
+  you'd like to continue.
+
+───────────────────────────────────────
+> First write a plain-text numbered list
+  of 25 software engineering practices,
+  one sentence each, as your normal reply
+  text. Then, in the same turn, call the
+  ask-user tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given
+  as JSON in the file
+  case-11-after-long-assistant-message.js
+  on
+  in this folder. Read the file first,
+  then pass its header, question, label
+  and description strings EXACTLY
+  unchanged as the tool arguments (no
+  extra prefixes or words). Do not answer
+  it yourself and do nothing else until I
+  answer.
+
+○ Thought for 8.7s (Target file conta...)
+● Explored 1 file (ctrl+o to expand)
+
+
+  1. Keep commits small and focused so
+  reviewers can understand every change
+  quickly.
+  2. Run fast continuous integration
+  checks on every pull request to catch
+  regressions early.
+  3. Use feature flags to separate code
+  deployment from user-facing feature
+  release.
+  4. Write automated unit tests that
+  verify behavior rather than
+  implementation details.
+  5. Maintain integration tests for
+  critical boundaries between services
+  and storage layers.
+  6. Enforce consistent code formatting
+  with automated tools to eliminate
+  style debates.
+  7. Run static analysis and linters in
+  CI to catch common bugs before code
+  review.
+  8. Review pull requests promptly with
+  clear, constructive, and actionable
+  feedback.
+  9. Write clear commit messages that
+  explain why a change was made rather
+  than only what changed.
+  10. Keep dependencies up to date on a
+  regular cadence to reduce security
+  and upgrade risk.
+  11. Pin build and dependency versions
+  so builds remain reproducible across
+  machines.
+  12. Automate deployments so releases
+  are repeatable and do not rely on
+  manual checklists.
+  13. Design database migrations to be
+  backward-compatible so rollbacks stay
+  safe.
+  14. Emit structured logs with
+  correlation identifiers to make
+  production debugging straightforward.
+  15. Collect metrics and traces on key
+  latency, error, and saturation
+  signals.
+  16. Set alerts on user-facing
+  symptoms rather than noisy low-level
+  causes.
+  17. Conduct blameless postmortems
+  after incidents to turn failures into
+  durable improvements.
+  18. Document architecture decisions
+  briefly when they are made so future
+  engineers know the trade-offs.
+  19. Keep configuration outside source
+  code and store secrets in a dedicated
+  secret manager.
+  20. Apply the principle of least
+  privilege to all service accounts,
+  tokens, and network rules.
+  21. Handle timeouts, retries, and
+  backoff explicitly on every external
+  restores periodically rather than
+  assuming they work.
+  25. Delete dead code and obsolete
+  flags promptly so the codebase stays
+  easy to navigate.
+
+? Which of the practices above should we
+adopt first?
+
+Question
+──────────────────────────────────────────
+
+Question 1/1: Which of the practices above
+should we adopt first?
+
+> 1. Small commits - Easier review.
+  2. Fast CI - Short feedback loops.
+  3. Feature flags - Ship dark.
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                 Orchestrator

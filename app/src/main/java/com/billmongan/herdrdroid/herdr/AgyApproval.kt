@@ -295,3 +295,23 @@ internal fun agyFileAccess(screen: String): Prompt? {
         selected = focused.singleOrNull(), parts = parts, letterKeys = true,
         approvalIdentity = frame.joinToString("\n"), agyFileAccess = true)
 }
+
+private val AGY_QUESTION_HEAD = Regex("""^Question [1-9]\d*/[1-9]\d*: \S""")
+
+/**
+ * 2.2.15 (Bill: "It still doesn't render all questions"): agy's question picker always opens its question with
+ * "Question N/M: ". A picker at the bottom whose "Question N/M:" row is not on the screen has its start above
+ * it (a long question on a short pane): its rows, read only, never a card with the question's tail as its text.
+ */
+internal fun agyClippedQuestion(screen: String): Prompt? {
+    val rows = stripAnsi(screen).lines().takeLast(80).map(String::trimEnd).filter(String::isNotBlank)
+    val hint = rows.takeLast(3).indexOfLast { it.trim() == QUESTION_PICKER_HINT }.takeIf { it >= 0 } ?: return null
+    val footer = rows.size - 3.coerceAtMost(rows.size) + hint
+    if (rows.take(footer).any { AGY_QUESTION_HEAD.containsMatchIn(it.trim()) }) return null
+    val options = rows.take(footer).count { QUESTION_PICKER_ROW.matches(it.trim()) }
+    if (options < 2) return null
+    val title = "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it."
+    val shown = rows.subList((footer - 30).coerceAtLeast(0), footer)
+    return Prompt(title, emptyList(), region = shown + rows[footer], terminalReview = true, topOffScreen = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title)) + shown.map { QBlock(QKind.TEXT, it.trim()) }))
+}
