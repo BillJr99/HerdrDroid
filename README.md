@@ -218,7 +218,7 @@ HerdrDroid checks each connected server for the [Herdr Board plugin](herdr-plugi
 When it finds the plugin, that server has its own Board view and appears in **All**. The drawer
 shows **Board** when at least one server provides a board or offers to set one up.
 
-- **Board columns (2.2.13).** The Board now shows one column per state (backlog, to do, doing, review,
+- **Board columns (2.2.13, 2.2.14).** The Board now shows one column per state (backlog, doing, review,
   waiting, waiting on user, blocked, done), side by side. Swipe sideways to move between columns; the next
   column peeks in at the edge. Each column scrolls up and down and its header shows the state and how many
   cards it holds. Each card shows its title (two lines), owner, next step (two lines, muted), when it was
@@ -767,6 +767,7 @@ To keep a new test class safe:
 - **Claude questions found in Chat.** When the recent output misses a Claude question that the screen shows, Chat reads the live screen and shows the card, including wide and narrow layouts, side-by-side previews and questions with two to four tabs.
 - **Typed answers checked.** A custom answer typed for Claude's "Type something" row is read back before Enter, and the answer counts as sent only when Claude shows its own receipt. A checkbox write-in stays checked, and Submit is a separate tap.
 - **Typed text kept when the question changes.** If the question changes or closes before an answer lands, the typed text stays in the box and the card refreshes for another tap.
+- **One queue column.** The board has one queue column, Backlog; cards an older app or plugin filed as "todo" show under Backlog, and a new card starts there.
 
 ### 2.2.13
 

@@ -38,7 +38,7 @@ internal fun boardStatusLabel(key: String): String = when (if (key == LEGACY_WAI
 /** The status a 2.2.12 app and a pre-1.1.0 plugin called "waiting-on-user". */
 internal const val LEGACY_WAITING_STATUS = "waiting-on-bill"
 
-/** The status earlier apps and plugins called "backlog"; the second column was retired in 2.2.14. */
+/** The second queue column ("todo") earlier apps and plugins used; 2.2.14 files those cards under "backlog". */
 internal const val LEGACY_TODO_STATUS = "todo"
 
 /** Rewrites a legacy status in place, so a cached or fetched card shows and filters as the current one. */
