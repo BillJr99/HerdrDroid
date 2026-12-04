@@ -935,6 +935,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
         sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) }
             ?.let { ErrorBanner(it) { vm.dismissSendNotice(paneId) } }
+        // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
+        if (pane?.isProbe != true) vm.recoveryNoteFor(paneId)?.let {
+            Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        }
         // 2.1.5: cross-server cards from frames the agent rendered in this chat (2.2.0: kept to a
         // share of the window, so the message box below always fits).
         if (!live) CrossServerPanel(vm, paneId)
