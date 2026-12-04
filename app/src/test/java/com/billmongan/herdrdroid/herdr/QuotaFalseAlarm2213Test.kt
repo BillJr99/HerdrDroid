@@ -71,4 +71,56 @@ class QuotaFalseAlarm2213Test {
         for (row in listOf("  ⎿  429", "  ⎿  Upstream test expected status 429, got 200", "  ⎿  checked 402 HTTP routes"))
             assertNull(row, detectAgentError(screen("● Running the tests", row)))
     }
+
+    // 2.2.13 (Bill, 2026-12-03): his own typed "out of credits" raised a red card.
+    @Test fun yourOwnMessageAboutCreditsIsNotAnError() {
+        for (user in listOf("> Openai says out of credits for api", "› Openai says out of credits for api", "❯ Openai says out of credits for api")) {
+            val s = screen(user, "", "● Understood, checking the balance.")
+            assertNull(user, detectAgentError(s))
+            assertNull(user, agentErrorNotice(s, "claude", "Claude"))
+        }
+    }
+
+    @Test fun yourWrappedMessageIsNotAnErrorOnItsSecondRow() {
+        // The user turn wraps; the second row opens with "out of credits" and used to match the error lead.
+        for (mark in listOf(">", "›", "❯")) {
+            val s = screen("$mark Openai says that the api key for the account I gave me is", "  out of credits for api", "", "● On it.")
+            assertNull(mark, detectAgentError(s))
+            assertNull(mark, agentErrorNotice(s, "claude", "Claude"))
+        }
+    }
+
+    @Test fun aRealErrorAfterYourMessageStillRaisesTheCard() {
+        val s = screen("> Openai says out of credits for api", "  please check", "  ⎿  API Error: 402 {\"error\":{\"message\":\"Your credit balance is too low\"}}")
+        assertTrue(detectAgentError(s).orEmpty(), detectAgentError(s)?.contains("out of credits") == true)
+        val b = screen("> hello", "", "Out of credits", "")
+        assertNotNull(detectAgentError(b))
+        val c = screen("> hello", "● Trying", "  HTTP 429 Too Many Requests")
+        assertNotNull(detectAgentError(c))
+    }
+
+    @Test fun aBannerRightAfterAShortUserLineStillRaisesTheCard() {
+        for (banner in listOf("  HTTP 429 Too Many Requests", "  402 Payment Required", "  Out of credits")) {
+            assertNotNull(banner, detectAgentError(screen("> hello", banner)))
+            assertNotNull(banner, detectAgentError(screen("> hello", "", banner)))
+        }
+    }
+
+    // Round 3 (codex BLOCK be4a1364): a near-width user row must not mask a later indented quota error.
+    private val nearWidthUser = "> " + "a".repeat(56)
+
+    @Test fun nearWidthUserRowDoesNotMaskABannerAcrossABlankRow() {
+        for (banner in listOf("  HTTP 429 Too Many Requests", "  402 Payment Required", "  Out of credits"))
+            assertNotNull(banner, detectAgentError(screen(nearWidthUser, "", banner)))
+    }
+
+    @Test fun nearWidthUserRowDoesNotMaskAnAdjacentBanner() {
+        for (banner in listOf("  HTTP 429 Too Many Requests", "  402 Payment Required", "  Out of credits"))
+            assertNotNull(banner, detectAgentError(screen(nearWidthUser, banner)))
+    }
+
+    @Test fun aBlankRowEndsYourWrappedText() {
+        val s = screen("> Openai says that the api key for the account I gave me is", "", "  out of credits for api", "")
+        assertNotNull(detectAgentError(s))
+    }
 }
