@@ -755,6 +755,27 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
     }
 
+    // 2.2.13 round 6 (Codex BLOCK d51b6bc3): a write permit revoked at admission sent nothing, so it
+    // must not mark the phase as sent, even when the app is back in the foreground before recovery.
+    @Test fun claudeWriteInRevokedClearAdmissionLeavesAnInterveningNativeClearAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        onAdmit = { n -> if (n == 2) { frame = focused.replace("Violet sample", "Type something."); revokeNextAdmission() } }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down"), sent)
+        assertFalse(messages.any { it.contains("put back") })
+    }
+
+    @Test fun claudeWriteInRevokedPasteAdmissionLeavesAnInterveningReplacementDraftAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        onAdmit = { n -> if (n == 3) { frame = focused.replace("Violet sample", "Orange sample"); revokeNextAdmission() } }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u"), sent)
+        assertEquals(1, messages.size)
+        assertTrue(messages.single().contains("other text"))
+    }
+
     @Test fun claudeWriteInDecomposedTextIsMeasuredAndVerifiedAsComposed() = fixture("claude", claudeWriteIn("back")) {
         val card = shown()
         val decomposed = "x\u0301".repeat(card.claudeWriteInMax / 2 + 1)
@@ -3143,6 +3164,28 @@ class SuccessiveCardAnswerTest {
         var cardChecksRefused = 0
         /** Runs as the check on the computer starts: what changed between the card's last read and the keys. */
         var beforeCheck: (() -> Unit)? = null
+        /** Runs as a guarded write waits for admission, with its 1-based count (the send lane's own order). */
+        var onAdmit: ((Int) -> Unit)? = null
+        private var admits = 0
+        override suspend fun beforeAdmit(command: String, expectedConnection: Any?) { admits++; onAdmit?.invoke(admits) }
+
+        /** The app's foreground flag reads false once, at the next write admission, then true again. */
+        private class DenyOnce : MutableState<Boolean> {
+            var held = true
+            var deny = false
+            override var value: Boolean
+                get() { if (deny) { deny = false; return false }; return held }
+                set(v) { held = v }
+            override fun component1() = value
+            override fun component2(): (Boolean) -> Unit = { held = it }
+        }
+        private val denyOnce = DenyOnce()
+        /** The next write's admission is refused (permit revoked) while the app is back in the foreground by recovery. */
+        fun revokeNextAdmission() {
+            if (!denyInstalled) { field("foreground\$delegate").set(vm, denyOnce); denyInstalled = true }
+            denyOnce.deny = true
+        }
+        private var denyInstalled = false
         var beforeDraftCheck: (() -> Unit)? = null
         var afterKeys: ((String) -> String?)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
