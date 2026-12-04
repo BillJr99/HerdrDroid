@@ -8802,7 +8802,7 @@ class AppViewModel internal constructor(
             // only somebody else's edit could have produced.
             var clearSent = false
             var pasteSent = false
-            fun refusedBeforeInput(e: Exception) = com.billmongan.herdrdroid.herdr.refusedBeforeInput(e) ||
+            fun refusedBeforeInput(e: Exception) = com.billmongan.herdrdroid.herdr.writeRefusedBeforeInput(e) ||
                 e is HermesSessionUnconfirmed
             suspend fun phase(input: com.billmongan.herdrdroid.herdr.CardInput, mark: () -> Unit) {
                 try { send(input) } catch (e: kotlinx.coroutines.CancellationException) { mark(); throw e }

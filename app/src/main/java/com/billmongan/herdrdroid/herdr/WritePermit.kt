@@ -36,7 +36,7 @@ internal class WriteRevoked : Exception("Not sent: the send was cancelled before
  * changed, sign-in refused). A [DeliveryUncertain], a link failure after the start, a timeout or any
  * unknown error is not one of these: the write may have reached the pane.
  */
-internal fun refusedBeforeInput(e: Throwable): Boolean = e is CardChanged || e is CardCheckFailed ||
+internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged || e is CardCheckFailed ||
     e is WriteRevoked || e is OccupantChanged ||
     e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.UnconfirmedHostKey ||
     e is com.billmongan.herdrdroid.ssh.HostKeyChanged || e is com.billmongan.herdrdroid.ssh.AuthRejected
