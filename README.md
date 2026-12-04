@@ -761,9 +761,12 @@ To keep a new test class safe:
 ### 2.2.14
 
 - **Typing is never refused behind a question that is not there.** The "Reading it..." card, the could-not-read card and a pane herdr still marks as waiting after its question closed no longer hold the message box; the message goes at once, and a question really on screen still holds it. A confirmed question with a typed-answer row takes chat text as the answer.
-- **Terminal view typing.** Text sent from the Terminal view while a question shows is typed into the pane without Enter.
+- **Terminal view typing.** Text sent from the Terminal view is pasted into the pane without Enter, whether or not a question shows; Enter stays a separate key.
 - **Answers wait instead of failing.** A tap on a question card, Yes and No included, no longer fails with "Another input is already being sent to this pane" while the app is checking a held message or reading a tall question; it waits a few seconds and is sent once.
 - **Keys during a tall question read.** Terminal keys pressed while the app reads a tall question wait for the read to finish and go once, only if the same question and highlighted row are still on screen.
+- **Claude questions found in Chat.** When the recent output misses a Claude question that the screen shows, Chat reads the live screen and shows the card, including wide and narrow layouts, side-by-side previews and questions with two to four tabs.
+- **Typed answers checked.** A custom answer typed for Claude's "Type something" row is read back before Enter, and the answer counts as sent only when Claude shows its own receipt. A checkbox write-in stays checked, and Submit is a separate tap.
+- **Typed text kept when the question changes.** If the question changes or closes before an answer lands, the typed text stays in the box and the card refreshes for another tap.
 
 ### 2.2.13
 
