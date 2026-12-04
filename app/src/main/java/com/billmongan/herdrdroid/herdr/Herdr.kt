@@ -1953,6 +1953,8 @@ data class Prompt(
     internal val grokAsk: Boolean = false,
     /** 2.2.15: Grok's write-in field: null while closed, "" once "z" opened it empty, else its text. */
     internal val grokWriteIn: String? = null,
+    /** 2.2.15: Grok's "[1/2]" step in a multi-question ask (this question, of how many); null for one question. */
+    internal val grokStep: Pair<Int, Int>? = null,
     /** 2.2.15: the longest typed answer (in columns) that fits its one-row field on this width; 0 when unknown. */
     internal val freeTextMax: Int = 0,
 ) {
@@ -3315,7 +3317,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…| here)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3476,8 +3478,9 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.grokAsk) return listOf(choice.keys).takeIf {
         choice in prompt.choices && prompt.grokWriteIn == null && choice.keys.length == 1 && choice.keys[0] in '1'..'9' }
     // 2.2.15: Enter on Copilot's empty "Other" row submits the row highlighted before it: that row is
-    // only ever answered by typing into the box it opens, never tapped.
-    if (prompt.copilotAsk && isTypedAnswerChoice(choice.label)) return null
+    // only ever answered by typing into the box it opens, never tapped. While that box is open, no row is
+    // tapped either (review finding 5: no capture shows what the arrows and Enter do there).
+    if (prompt.copilotAsk && (prompt.copilotOtherInput != null || isCopilotOtherRow(prompt, choice))) return null
     if (prompt.claudeModelControl) return claudeModelKeys(prompt, choice)
     if (prompt.claudeExitControl) return claudeExitKeys(prompt, choice)
     if (prompt.openCodeForm) {
@@ -3522,7 +3525,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
     // 2.2.15: Grok's write-in opens with its own "z" key, never by moving (AppViewModel.answerGrokWriteIn).
     if (prompt.grokAsk) null
     // 2.2.15: Copilot's "Other": the arrows only, from the highlight read; the text goes next, Enter after it.
-    else if (prompt.copilotAsk && isTypedAnswerChoice(choice.label))
+    else if (isCopilotOtherRow(prompt, choice))
         menuKeys(prompt.copy(copilotAsk = false), choice)?.dropLast(1)?.takeIf { keys -> keys.all { it == "up" || it == "down" } }
     else if (prompt.ompAsk != null && isTypedAnswerChoice(choice.label)) menuKeys(prompt.copy(ompAsk = null), choice)?.dropLast(1)
     else menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
@@ -5395,11 +5398,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         copilotPermissionMode(plain)?.let { return it }
         copilotAfterPermissionMode(plain)?.let { return detectPlainPrompt(it, blocked, agent, version) }
         // 2.2.15: the ask_user dialog, also with the highlight on "Other" and its input box drawn under it.
-        copilotAskUser(plain)?.let { view ->
-            val p = detectPlainPrompt(view.dialog, blocked, agent, version)
-            if (p != null && !p.terminalReview && p.choices.isNotEmpty())
-                return p.copy(copilotAsk = true, copilotOtherInput = view.input, freeTextMax = view.max).withSpanOf(p)
-        }
+        copilotAskUser(plain)?.let { return it.prompt }
     }
     if (agent.equals("grok", true)) grokPrivacyOverlay(plain)?.let { return it }
     if (agent.equals("agy", true)) {
@@ -7219,6 +7218,11 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
     val at = (0..plain.size - n).filter { i -> (0 until n).all { plain[i + it] == d.rows[it] } }
     val top = at.singleOrNull() ?: return null
     for ((o, c) in d.options.zip(options)) {
+        // 2.2.15: Copilot's ask_user rows carry no numbers either: the row is the option's own label.
+        if (p.copilotAsk) {
+            if (copilotOptionLabel(plain[top + o]) != c.label) return null
+            continue
+        }
         // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
         if (p.ompApproval) {
             if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null

@@ -4,10 +4,14 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.GROK_WRITE_IN
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.cardGuardScreen
+import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardRegion
+import com.billmongan.herdrdroid.herdr.grokAskQuestion
 import com.billmongan.herdrdroid.herdr.copilotAskReceipt
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.grokAskAnswered
+import com.billmongan.herdrdroid.herdr.isCopilotOtherRow
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.moveKeys
@@ -87,13 +91,13 @@ class FreeText2215Test {
         val p = card("grok", "02-question")
         assertTrue(p.grokAsk)
         assertEquals("Which color do you prefer?", p.question)
-        assertEquals(listOf("Red", "Green", "Blue", "Type your answer here"), p.choices.map { it.label })
+        assertEquals(listOf("Red", "Green", "Blue", "Type your answer…"), p.choices.map { it.label })
         assertEquals(listOf("Prefer red", "Prefer green", "Prefer blue", null), p.choices.map { it.description })
         assertEquals(listOf("1", "2", "3", GROK_WRITE_IN), p.choices.map { it.keys })
         assertNull(p.grokWriteIn)
         // A digit selects and submits its row at once (keys.md); the write-in row is only typed into.
         assertEquals(listOf("2"), menuKeys(p, p.choice("Green")))
-        val write = p.choice("Type your answer here")
+        val write = p.choice("Type your answer")
         assertTrue(isTypedAnswerChoice(write.label))
         assertNull(menuKeys(p, write))
         assertNull(moveKeys(p, write))
@@ -116,12 +120,12 @@ class FreeText2215Test {
     @Test fun grokOtherQuestionAndReceipt() {
         val q3 = card("grok", "08-q3")
         assertEquals("Which fruit do you prefer?", q3.question)
-        assertEquals(listOf("Apple", "Pear", "Plum", "Type your answer here"), q3.choices.map { it.label })
-        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "05-after")), "Which color do you prefer?"))
-        assertFalse(grokAskAnswered(stripAnsi(screen("grok", "04-typed")), "Which color do you prefer?"))
+        assertEquals(listOf("Apple", "Pear", "Plum", "Type your answer…"), q3.choices.map { it.label })
+        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "05-after"))))
+        assertFalse(grokAskAnswered(stripAnsi(screen("grok", "04-typed"))))
         // Right after a submit Grok shows "Waiting for response" under its composer: the dialog is gone, the answer taken.
-        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "09-pressed-2")), "Which fruit do you prefer?"))
-        assertFalse("the dialog is still open", grokAskAnswered(stripAnsi(screen("grok", "08-q3")), "Which fruit do you prefer?"))
+        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "09-pressed-2"))))
+        assertFalse("the dialog is still open", grokAskAnswered(stripAnsi(screen("grok", "08-q3"))))
         assertTrue(detectPrompt(screen("grok", "09-pressed-2"), blocked = false, agent = "grok")?.grokAsk != true)
     }
 
@@ -203,7 +207,7 @@ class FreeText2215Test {
         } }
         afterText = screen("grok", "04-typed")
         var delivered = false
-        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer here"), "purple") { delivered = true }
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("z", "text:purple", "enter"), sent)
         assertTrue(vm.notice, delivered)
@@ -215,7 +219,7 @@ class FreeText2215Test {
         afterKeys = { keys -> if (keys == "z") screen("grok", "03-pressed-z") else null }
         afterText = screen("grok", "03-pressed-z")
         var delivered = false
-        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer here"), "purple") { delivered = true }
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("z", "text:purple"), sent)
         assertFalse(delivered)
@@ -233,6 +237,281 @@ class FreeText2215Test {
         val prompt = shown()
         answer(prompt, index = 3)
         assertEquals(emptyList<String>(), sent)
+    }
+
+    // ---- Review of 5a4cd5fc (hd2215-review-claude.md), one regression test per finding ----
+
+    // Finding 1a: Copilot's "○ Asking user … 18s" clock ticks above the dialog; the guard is the dialog's own rows.
+    @Test fun f1CopilotGuardIgnoresTheAskingClock() {
+        val raw = screen("copilot", "07-q2")
+        val p = card("copilot", "07-q2")
+        assertNotNull("the dialog rows guard the card", cardRegion(raw, p))
+        val guard = cardGuardScreen(raw, p, "copilot")
+        assertTrue(guard.startsWith("r:"))
+        assertTrue("one second later", cardGuardScreenMatches(raw.replace(" 18s", " 19s"), guard, "copilot"))
+        assertFalse("a changed option still refuses", cardGuardScreenMatches(raw.replace("Fox", "Fix"), guard, "copilot"))
+        val on = card("copilot", "08-on-other")
+        assertNotNull("also with the Other box drawn", cardRegion(screen("copilot", "08-on-other"), on))
+    }
+
+    @Test fun f1CopilotAnswerGoesThroughWhileTheClockTicks() = fixture("copilot", "07-q2") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> when (keys) {
+            "down down down" -> screen("copilot", "08-on-other")
+            "enter" -> screen("copilot", "10-after-tiger")
+            else -> null
+        } }
+        afterText = screen("copilot", "09-typed-direct")
+        // Every check on the computer sees the clock one tick on from the app's read.
+        beforeCheck = { frame = frame.replace(" 18s", " 28s").replace(" 19s", " 29s").replace(" 20s", " 30s") }
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
+        assertTrue(vm.notice, delivered)
+    }
+
+    // Finding 1b: the box already holds exactly the answer (an earlier try stopped before Enter): Enter alone.
+    @Test fun f1CopilotBoxHoldingTheAnswerTakesEnterOnly() = fixture("copilot", "09-typed-direct") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> if (keys == "enter") screen("copilot", "10-after-tiger") else null }
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertTrue(vm.notice, delivered)
+    }
+
+    @Test fun f1CopilotBoxHoldingOtherTextIsLeftAlone() = fixture("copilot", "09-typed-direct") {
+        readSelectedPane()
+        val prompt = shown()
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "lion") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+    }
+
+    @Test fun f1GrokFieldHoldingTheAnswerTakesEnterOnly() = fixture("grok", "04-typed") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> if (keys == "enter") screen("grok", "05-after") else null }
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertTrue(vm.notice, delivered)
+    }
+
+    // Finding 2: Enter went and the question moved on with no exact receipt: the draft is consumed (delivered).
+    @Test fun f2CopilotMovedOnWithoutTheReceiptStillCountsAsSent() = fixture("copilot", "07-q2") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> when (keys) {
+            "down down down" -> screen("copilot", "08-on-other")
+            "enter" -> screen("copilot", "02-question")
+            else -> null
+        } }
+        afterText = screen("copilot", "09-typed-direct")
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
+        assertTrue(delivered)
+        assertEquals(FREE_TEXT_NO_RECEIPT, vm.notice)
+    }
+
+    @Test fun f2CopilotEnterThatDidNotTakeKeepsTheDraft() = fixture("copilot", "09-typed-direct") {
+        readSelectedPane()
+        val prompt = shown()
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertFalse(delivered)
+        assertEquals(FREE_TEXT_STILL_SHOWN, vm.notice)
+    }
+
+    @Test fun f2GrokNextQuestionCountsAsSent() = fixture("grok", "02-question") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> when (keys) {
+            "z" -> screen("grok", "03-pressed-z")
+            "enter" -> screen("grok", "08-q3")
+            else -> null
+        } }
+        afterText = screen("grok", "04-typed")
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("z", "text:purple", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    // Finding 3: a second question's rows in the gutter: no card keys.
+    @Test fun f3GrokTwoQuestionsInTheGutterGiveNoKeys() {
+        val plain = stripAnsi(screen("grok", "02-question"))
+        assertNotNull(grokAskQuestion(plain))
+        val rows = plain.lines().toMutableList()
+        val at = rows.indexOfFirst { it.trimStart().startsWith("┃") && it.contains("Which color do you prefer?") }
+        assertTrue(at > 0)
+        rows.addAll(at, listOf("  ┃  Which animal do you prefer?", "  ┃  1 (●) Cat", "  ┃  z (○) Type your answer here"))
+        val two = rows.joinToString("\n")
+        assertNull(grokAskQuestion(two))
+        assertTrue(detectPrompt(two, blocked = true, agent = "grok")?.grokAsk != true)
+        val radioRows = plain.lines().toMutableList()
+        radioRows[at] = radioRows[at] + " (●)"
+        val radio = radioRows.joinToString("\n")
+        assertNull(grokAskQuestion(radio))
+    }
+
+    // Finding 4: an option the model wrote that looks like a typed row keeps its 2.2.14 tap keys.
+    @Test fun f4CopilotModelWrittenRowIsTappedAsBefore() {
+        val plain = stripAnsi(screen("copilot", "07-q2")).replace("   Fox", "   None of the above")
+        val p = checkNotNull(detectPrompt(plain, blocked = true, agent = "copilot"))
+        assertTrue(p.copilotAsk)
+        val none = p.choice("None of the above")
+        assertFalse(isCopilotOtherRow(p, none))
+        assertEquals(listOf("down", "down", "enter"), menuKeys(p, none))
+        assertNull(menuKeys(p, p.choice("Other")))
+        assertTrue(isCopilotOtherRow(p, p.choice("Other")))
+    }
+
+    // Finding 5: no row is tapped while the Other box is open.
+    @Test fun f5CopilotNoTapsWhileTheBoxIsOpen() {
+        val on = card("copilot", "08-on-other")
+        on.choices.forEach { assertNull(it.label, menuKeys(on, it)) }
+    }
+
+    @Test fun f5CopilotTapOnCatWithTheBoxOpenSendsNothing() = fixture("copilot", "08-on-other") {
+        readSelectedPane()
+        val prompt = shown()
+        answer(prompt, index = 0)
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    // Finding 6: "Type your answer here" is a typed row only as Grok's own write-in row.
+    @Test fun f6TypeYourAnswerHereIsGrokOnly() {
+        assertFalse(isTypedAnswerChoice("Type your answer here"))
+        val p = card("grok", "02-question")
+        assertTrue(isTypedAnswerChoice(p.choices.last().label))
+        assertEquals(GROK_WRITE_IN, p.choices.last().keys)
+    }
+
+    // Finding 7: the receipt is the dialog gone with no new one; its scrollback mode is not a receipt.
+    @Test fun f7GrokReceiptNeedsNoDialogAtAll() {
+        assertTrue(grokAskAnswered(stripAnsi(screen("grok", "05-after"))))
+        assertFalse("the next question", grokAskAnswered(stripAnsi(screen("grok", "08-q3"))))
+        assertFalse("the dialog in scrollback mode", grokAskAnswered(stripAnsi(screen("grok", "10-after-esc"))))
+    }
+
+    // ---- 2215 additions: real captures of Grok's two-question ask and Copilot's narrow, wrapped screens ----
+
+    private val longAnswer = "a very large striped jungle cat from far away India that hunts alone at night near rivers"
+
+    @Test fun grokTwoQuestionsReadStepByStep() {
+        val q1 = card("grok", "21-narrow-multi-q1")
+        assertEquals("Question 1/2: Which color do you want?", q1.question)
+        assertEquals(1 to 2, q1.grokStep)
+        assertEquals(listOf("red", "green", "blue", "Type your answer…"), q1.choices.map { it.label })
+        assertEquals(listOf("2"), menuKeys(q1, q1.choice("green")))
+        assertNotNull(cardRegion(screen("grok", "21-narrow-multi-q1"), q1))
+        val q2 = card("grok", "22-after-2")
+        assertEquals("Question 2/2: Which animal do you want?", q2.question)
+        assertEquals(2 to 2, q2.grokStep)
+        val typed = card("grok", "24-q2-typed")
+        assertEquals("tiger", typed.grokWriteIn)
+        assertEquals(q2.choices, typed.choices)
+        assertTrue("both answers in, the dialog gone", grokAskAnswered(stripAnsi(screen("grok", "25-after-enter"))))
+        assertFalse(grokAskAnswered(stripAnsi(screen("grok", "22-after-2"))))
+    }
+
+    @Test fun grokTwoQuestionsDigitOnTheFirst() = fixture("grok", "21-narrow-multi-q1") {
+        readSelectedPane()
+        val prompt = shown()
+        answer(prompt, index = 1)
+        assertEquals(listOf("2"), sent)
+    }
+
+    @Test fun grokTwoQuestionsWriteInOnTheLastSubmitsOnce() = fixture("grok", "22-after-2") {
+        readSelectedPane()
+        val prompt = shown()
+        val opened = screen("grok", "24-q2-typed").replace("tiger", "     ")
+        afterKeys = { keys -> when (keys) {
+            "z" -> opened
+            "enter" -> screen("grok", "25-after-enter")
+            else -> null
+        } }
+        afterText = screen("grok", "24-q2-typed")
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("z", "text:tiger", "enter"), sent)
+        assertTrue(vm.notice, delivered)
+    }
+
+    @Test fun grokTwoQuestionsNoTypedAnswerBeforeTheLast() = fixture("grok", "21-narrow-multi-q1") {
+        readSelectedPane()
+        val prompt = shown()
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Type your answer"), "purple") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+        assertEquals(GROK_TYPE_ON_LAST, vm.notice)
+    }
+
+    @Test fun copilotNarrowDialogWithWrappedFooterAndCheckMark() {
+        val q = card("copilot", "30-narrow-question")
+        assertTrue(q.copilotAsk)
+        assertEquals("Which animal do you choose?", q.question)
+        assertEquals(listOf("cat", "dog", "fox", "Other (type your answer)"), q.choices.map { it.label })
+        assertEquals("1", q.selected)
+        assertNotNull(cardRegion(screen("copilot", "30-narrow-question"), q))
+        val typed = card("copilot", "31-narrow-typed")
+        assertEquals("the ✓ row is still cat", q.choices, typed.choices)
+        assertEquals("4", typed.selected)
+        assertEquals("tiger", typed.copilotOtherInput)
+        assertTrue(copilotAskReceipt(stripAnsi(screen("copilot", "32-narrow-receipt")), "tiger"))
+    }
+
+    @Test fun copilotWrappedBoxAndWrappedReceipt() {
+        val long = card("copilot", "33-narrow-long-typed")
+        assertEquals(listOf("cat", "dog", "Other (type your answer)"), long.choices.map { it.label })
+        assertEquals(longAnswer, long.copilotOtherInput)
+        assertTrue(copilotAskReceipt(stripAnsi(screen("copilot", "34-narrow-long-receipt")), longAnswer))
+        assertFalse(copilotAskReceipt(stripAnsi(screen("copilot", "34-narrow-long-receipt")), "a very large striped jungle cat from"))
+    }
+
+    @Test fun copilotNarrowOtherMovesTypesAndSubmitsOnce() = fixture("copilot", "30-narrow-question") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> when (keys) {
+            "down down down" -> screen("copilot", "31-narrow-typed").replace("❯ tiger", "❯ Type your answer...")
+            "enter" -> screen("copilot", "32-narrow-receipt")
+            else -> null
+        } }
+        afterText = screen("copilot", "31-narrow-typed")
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
+        assertTrue(vm.notice, delivered)
+        assertTrue("the receipt was read: no unconfirmed note", vm.notice != FREE_TEXT_NO_RECEIPT)
+    }
+
+    @Test fun copilotLongWrappedAnswerTakesEnterAndReadsTheWrappedReceipt() = fixture("copilot", "33-narrow-long-typed") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> if (keys == "enter") screen("copilot", "34-narrow-long-receipt") else null }
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), longAnswer) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertTrue(vm.notice, delivered)
+        assertTrue(vm.notice != FREE_TEXT_NO_RECEIPT)
     }
 
     private fun fixture(agent: String, name: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

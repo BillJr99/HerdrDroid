@@ -104,7 +104,7 @@ class HarnessKeys2214Test {
         val p = card("grok", "02-question")
         assertTrue(p.grokAsk)
         assertEquals(listOf("1"), menuKeys(p, p.key("1")))
-        val write = p.choice("Type your answer here")
+        val write = p.choice("Type your answer")
         assertTrue(isTypedAnswerChoice(write.label))
         assertNull(menuKeys(p, write))
         assertNull(moveKeys(p, write))

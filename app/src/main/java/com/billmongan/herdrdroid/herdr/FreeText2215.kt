@@ -17,70 +17,145 @@ package com.billmongan.herdrdroid.herdr
 /** The placeholder Copilot draws in its empty Other box; never typed as an answer (it can't be read back). */
 const val COPILOT_OTHER_PLACEHOLDER = "Type your answer..."
 
-private val COPILOT_ASK_FOOTER = Regex("""^↑/↓ select · enter accept · ctrl\+d decline · esc cancel$""")
+/** The label of Copilot's own write-in row, the dialog's last option. */
+const val COPILOT_OTHER_LABEL = "Other (type your answer)"
+
+private const val COPILOT_FOOTER_TEXT = "↑/↓ select · enter accept · ctrl+d decline · esc cancel"
 private val COPILOT_ASK_RULE = Regex("""^─{20,}$""")
-private val COPILOT_OTHER_BELOW = Regex("""^(\s*❯\s+Other) \(type your answer below\)$""")
 private val COPILOT_INPUT_ROW = Regex("""^❯(?: (.*))?$""")
+/** An option row: one space, then "❯" (highlight), "✓" (the row chosen before moving to Other) or a space, a space, the label. */
+private val COPILOT_OPTION_ROW = Regex("""^ ([❯✓ ]) (\S.*)$""")
+private const val COPILOT_HEAD = "Copilot needs information."
 
 /**
- * The ask_user dialog as the generic parser reads it ([dialog]: the rows down to the rule under its
- * footer, the focused "Other (type your answer below)" row read as the "Other (type your answer)" row it
- * was before the move, so it is the same option), and what the Other box holds ([input]; null when no
- * box is drawn). [max]: the longest answer, in columns, that fits the box's one row.
+ * 2.2.15: Copilot's ask_user dialog as one card ([prompt]) and what its Other box holds ([input]: null
+ * when no box is drawn, "" for the "Type your answer..." placeholder, else the typed text, its wrapped
+ * rows joined by single spaces).
  */
-internal data class CopilotAskView(val dialog: String, val input: String?, val max: Int)
+internal data class CopilotAskView(val prompt: Prompt, val input: String?)
 
+/**
+ * 2.2.15 (card hd2215-copilot-grok-freetext; review findings 1, 4, 5): the dialog read whole, from the rule
+ * above "Copilot needs information." down to its footer ("↑/↓ select · enter accept · ctrl+d decline · esc
+ * cancel", on one row or wrapped onto two on a narrow pane) and the rule under it, and, with the highlight
+ * on Other, the input box under that (a rule, "❯ text" and its wrapped rows, a rule). The options are the
+ * unnumbered rows right above the footer (" ❯ cat", "   dog", " ✓ cat"); the rows between the head and
+ * them are the question (its "Animal:" field and any description). Keys "1".."n" in screen order; the
+ * focused "Other (type your answer below)" row is the same "Other (type your answer)" option. The card's
+ * guard is these dialog rows only ([Prompt.dialogRows]), so the "○ Asking user … 18s" clock drawn above
+ * the rule, ticking every second, never refuses a step. Anything else: null (no card from here).
+ */
 internal fun copilotAskUser(plain: String): CopilotAskView? {
     val rows = plain.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }
-    val footer = rows.indexOfLast { COPILOT_ASK_FOOTER.matches(it.trim()) }
-    if (footer < 0) return null
-    val under = rows.drop(footer + 1)
-    if (under.isEmpty() || !COPILOT_ASK_RULE.matches(under[0].trim())) return null
-    val below = (0 until footer).filter { COPILOT_OTHER_BELOW.matches(rows[it]) }
-    return when (under.size) {
-        // No Other box: the dialog as it is, the highlight elsewhere.
-        1 -> if (below.isEmpty()) CopilotAskView(rows.joinToString("\n"), null, 0) else null
-        // The box: a rule, one "❯ …" row, a rule, directly under the dialog's own rule; the focused Other row above.
-        4 -> {
-            if (below.size != 1 || !COPILOT_ASK_RULE.matches(under[1].trim()) || !COPILOT_ASK_RULE.matches(under[3].trim())) return null
-            val box = COPILOT_INPUT_ROW.matchEntire(under[2].trim()) ?: return null
-            val typed = box.groupValues[1].trim()
-            val dialog = rows.take(footer + 2).mapIndexed { i, r ->
-                if (i == below.single()) COPILOT_OTHER_BELOW.replace(r) { it.groupValues[1] + " (type your answer)" } else r
-            }
-            CopilotAskView(dialog.joinToString("\n"), if (typed == COPILOT_OTHER_PLACEHOLDER) "" else typed,
-                maxOf(0, under[1].trim().length - 3))
-        }
-        else -> null
+    // The footer: whole on one row, or its start on one row and the rest on the next.
+    var footer = -1
+    var footerEnd = -1
+    for (i in rows.indices.reversed()) {
+        val t = rows[i].trim()
+        if (t == COPILOT_FOOTER_TEXT) { footer = i; footerEnd = i; break }
+        if (i + 1 < rows.size && t.startsWith("↑/↓ select · enter accept") &&
+            (t + " " + rows[i + 1].trim()) == COPILOT_FOOTER_TEXT) { footer = i; footerEnd = i + 1; break }
     }
+    if (footer < 0) return null
+    val under = rows.drop(footerEnd + 1)
+    if (under.isEmpty() || !COPILOT_ASK_RULE.matches(under[0].trim())) return null
+    var input: String? = null
+    var boxWidth = 0
+    if (under.size > 1) {
+        // The Other box: a rule, "❯ …", its wrapped rows (indented), a rule, and nothing under it.
+        if (under.size < 4 || !COPILOT_ASK_RULE.matches(under[1].trim()) || !COPILOT_ASK_RULE.matches(under.last().trim())) return null
+        val box = under.subList(2, under.size - 1)
+        val first = COPILOT_INPUT_ROW.matchEntire(box[0].trim()) ?: return null
+        if (box.drop(1).any { !it.startsWith("  ") || it.isBlank() }) return null
+        val typed = (listOf(first.groupValues[1]) + box.drop(1)).joinToString(" ") { it.trim() }.trim()
+        input = if (typed == COPILOT_OTHER_PLACEHOLDER) "" else typed
+        boxWidth = under[1].trim().length
+    }
+    // The options: the option-shaped rows right above the footer (one blank row between them in the captures).
+    var lastOption = footer
+    while (lastOption - 1 >= 0 && footer - lastOption < 2 && rows[lastOption - 1].isBlank()) lastOption--
+    var firstOption = lastOption
+    while (firstOption - 1 >= 0 && COPILOT_OPTION_ROW.matches(rows[firstOption - 1])) firstOption--
+    if (firstOption == lastOption) return null
+    val head = (firstOption - 1 downTo 0).firstOrNull { rows[it].trim() == COPILOT_HEAD } ?: return null
+    if (head == 0 || !COPILOT_ASK_RULE.matches(rows[head - 1].trim())) return null
+    val asked = (head + 1 until firstOption).map { rows[it].trim() }.filter { it.isNotEmpty() }
+    if (asked.isEmpty()) return null
+    val marks = (firstOption until lastOption).map { COPILOT_OPTION_ROW.matchEntire(rows[it])!! }
+    val labels = marks.map { copilotOptionLabel(it.groupValues[2]) }
+    val focused = marks.indices.filter { marks[it].groupValues[1] == "❯" }
+    if (focused.size != 1) return null
+    val other = labels.last() == COPILOT_OTHER_LABEL && marks.last().groupValues[2].trim() == "Other (type your answer below)"
+    // The box is drawn exactly while the highlight is on Copilot's own Other row.
+    if ((input != null) != (other && focused.single() == labels.lastIndex)) return null
+    val q = asked.indexOfFirst { it.endsWith("?") }.let { if (it < 0) 0 else it }
+    val question = asked.take(q + 1).joinToString(" ")
+    val choices = labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }
+    val p = Prompt(question, choices, selected = (focused.single() + 1).toString(),
+        parts = questionParts(asked.map { QLine(it) }),
+        copilotAsk = true, copilotOtherInput = input,
+        freeTextMax = if (boxWidth > 0) maxOf(0, (boxWidth - 3) * 3) else 0)
+    p.dialogRows = DialogRows((head..footerEnd).map { cardRegionRow(rows[it]) }, (firstOption until lastOption).map { it - head })
+    return CopilotAskView(p, input)
 }
 
-private val COPILOT_ASKED_ROW = Regex("""^[●○] Ask(?:ed|ing) user\b.*$""")
-private val COPILOT_RECEIPT_ROW = Regex("""^└ [^:]{1,80}: (.*)$""")
+/**
+ * 2.2.15 (review finding 4): Copilot's own "Other" row only: the dialog's last option with exactly that label.
+ * An option the model wrote ("None of the above", "Something else") is an ordinary row, tapped as in 2.2.14.
+ */
+internal fun isCopilotOtherRow(p: Prompt, c: Choice?): Boolean =
+    p.copilotAsk && c != null && c == p.choices.lastOrNull() && c.label == COPILOT_OTHER_LABEL
+
+/** An option row's label as the card shows it ("❯ " or "✓ " dropped; the focused "(type your answer below)" as Other). */
+internal fun copilotOptionLabel(row: String): String {
+    val t = row.trim().removePrefix("❯").removePrefix("✓").trim()
+    return if (t == "Other (type your answer below)") COPILOT_OTHER_LABEL else t
+}
+
+private val COPILOT_ASKED_ROW = Regex("""^[●○✗] Ask(?:ed|ing) user\b.*$""")
+private val COPILOT_RECEIPT_ROW = Regex("""^(\s*)└ [^:]{1,80}: (.*)$""")
+
+/** Text compared as typed and as read back: runs of whitespace as one space, ends trimmed. */
+internal fun freeTextNorm(s: String): String = s.trim().replace(Regex("""\s+"""), " ")
 
 /**
  * Copilot's receipt for a typed answer: the dialog gone, and under the newest "● Asked user …" row (the
- * newest ask, answered: never an older one above an open "○ Asking user") the row "└ <field>: [text]".
+ * newest ask, answered: never an older one above an open "○ Asking user") the row "└ <field>: [text]",
+ * its wrapped rows (indented deeper than the "└") joined back on.
  */
 internal fun copilotAskReceipt(plain: String, text: String): Boolean {
     if (copilotAskUser(plain) != null) return false
-    val rows = plain.lines().map { it.trim() }
-    val at = rows.indexOfLast { COPILOT_ASKED_ROW.matches(it) }
-    if (at < 0 || !rows[at].startsWith("● ")) return false
-    val next = rows.drop(at + 1).firstOrNull { it.isNotEmpty() } ?: return false
-    return COPILOT_RECEIPT_ROW.matchEntire(next)?.groupValues?.get(1)?.trim() == text
+    val rows = plain.lines().map { it.trimEnd() }
+    val at = rows.indexOfLast { COPILOT_ASKED_ROW.matches(it.trim()) }
+    if (at < 0 || !rows[at].trim().startsWith("● ")) return false
+    val r = (at + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return false
+    val m = COPILOT_RECEIPT_ROW.matchEntire(rows[r]) ?: return false
+    val indent = m.groupValues[1].length
+    val parts = mutableListOf(m.groupValues[2])
+    var i = r + 1
+    while (i < rows.size && rows[i].isNotBlank() && rows[i].length - rows[i].trimStart().length > indent) { parts += rows[i]; i++ }
+    return freeTextNorm(parts.joinToString(" ")) == freeTextNorm(text)
 }
 
 /** The card's key for Grok's write-in row: never a key to press ([menuKeys] gives none for it). */
 const val GROK_WRITE_IN = "grok:z"
 const val GROK_WRITE_IN_LABEL = "Type your answer here"
+/**
+ * The write-in row as the card shows it (review finding 6): a label [isTypedAnswerChoice] already takes as a
+ * typed row, so no other harness's "Type your answer here" row changes meaning.
+ */
+const val GROK_WRITE_IN_CARD_LABEL = "Type your answer…"
 
-private val GROK_ASK_BOTTOM = Regex("""^(?:Tab:next answer\s+│\s+Esc:scrollback\s+│\s+Shift\+x:dismiss(?:\s+│\s+\S.*)?|Enter:submit\s+│\s+Esc:back)$""")
-private val GROK_ASK_FOOTER = Regex("""^↑/↓ navigate · y copy\s+Enter:(?:submit|edit)$""")
+private val GROK_ASK_BOTTOM = Regex("""^(?:Tab:next answer\s+│\s+Esc:scrollback(?:\s+│\s+\S.*)?|Enter:submit\s+│\s+Esc:back)$""")
+/** The footer row: "[1/2] " on a multi-question ask, "y copy" on a wide pane; Enter selects (not the last question), submits or edits. */
+private val GROK_ASK_FOOTER = Regex("""^(?:\[([1-9])/([1-9])]\s+)?↑/↓ navigate(?: · y copy)?\s+Enter:(?:submit|edit|select)$""")
 private val GROK_ASK_GUTTER = Regex("""^\s*┃""")
 private val GROK_ASK_OPTION = Regex("""^([1-9]) \(([○●])\) (\S.*)$""")
 private val GROK_ASK_WRITE_IN = Regex("""^z \(([○●])\) (.*)$""")
 private val GROK_WAITING_ROW = Regex("""^◆ Waiting for answers:""")
+private val GROK_ASK_RADIO = Regex("""\([○●]\)""")
+/** Any of the ask dialog's own bottom rows, also in its scrollback mode ("Tab:question …"). */
+private val GROK_ASK_ANY_BOTTOM = Regex("""^Tab:next answer\b|Shift\+x:dismiss|Enter:submit\s+│\s+Esc:back|^Tab:question\b""")
 
 /**
  * Grok's ask dialog, whole: the "┃" gutter from the question down to its "↑/↓ navigate · y copy" footer,
@@ -101,7 +176,9 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     val texts = (top until end).filter { inner(it).isNotEmpty() }
     if (texts.size < 4) return null
     val footer = texts.last()
-    if (!GROK_ASK_FOOTER.matches(inner(footer))) return null
+    val foot = GROK_ASK_FOOTER.matchEntire(inner(footer)) ?: return null
+    val step = foot.groupValues[1].takeIf { it.isNotEmpty() }?.let { it.toInt() to foot.groupValues[2].toInt() }
+    if (step != null && (step.second < 2 || step.first > step.second)) return null
     val writeAt = texts[texts.size - 2]
     val write = GROK_ASK_WRITE_IN.matchEntire(inner(writeAt)) ?: return null
     // The options: the rows right above the write-in row, numbered 1..n in order, with no gap.
@@ -113,6 +190,10 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     if (options.map { it.groupValues[1] } != (1..options.size).map(Int::toString)) return null
     val question = texts.filter { it < first }
     if (question.isEmpty()) return null
+    // Review finding 3: a second question's rows (an option, a write-in row, a radio) above this one's options,
+    // or a second write-in row: the digit's target can't be told, so no card keys.
+    if (question.any { i -> inner(i).let { GROK_ASK_OPTION.matches(it) || it.startsWith("z (") || GROK_ASK_RADIO.containsMatchIn(it) } }) return null
+    if ((top until end).count { inner(it).startsWith("z (") } != 1) return null
     val writeFocused = write.groupValues[1] == "●"
     val writeText = write.groupValues[2]
     val field: String? = when {
@@ -126,20 +207,24 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     val choices = options.map { m ->
         val parts = m.groupValues[3].split(Regex("""\s{2,}"""), limit = 2)
         Choice(parts[0].trim(), m.groupValues[1], false, description = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() })
-    } + Choice(GROK_WRITE_IN_LABEL, GROK_WRITE_IN, false)
+    } + Choice(GROK_WRITE_IN_CARD_LABEL, GROK_WRITE_IN, false)
     val zCol = rows[writeAt].indexOf("z (")
     val max = if (zCol < 0) 0 else maxOf(0, rows[footer].length - (zCol + "z (●) ❯ ".length) - 1)
     val qFirst = question.first()
-    return Prompt(question.joinToString(" ") { inner(it) }, choices, selected = focused.singleOrNull(),
-        numberKeys = true, grokAsk = true, grokWriteIn = field, freeTextMax = max).also {
+    val asked = question.joinToString(" ") { inner(it) }
+    return Prompt(step?.let { "Question ${it.first}/${it.second}: $asked" } ?: asked, choices, selected = focused.singleOrNull(),
+        numberKeys = true, grokAsk = true, grokWriteIn = field, grokStep = step, freeTextMax = max).also {
         it.dialogRows = DialogRows((qFirst..footer).map { i -> cardRegionRow(rows[i]) }, optionRows.map { i -> i - qFirst })
     }
 }
 
-/** Grok's receipt for a submitted answer: no ask dialog for [question] and no "◆ Waiting for answers" row left. */
-internal fun grokAskAnswered(plain: String, question: String): Boolean {
-    if (grokAskQuestion(plain)?.question == question) return false
-    return plain.lines().none { GROK_WAITING_ROW.containsMatchIn(it.trim()) }
+/**
+ * Grok's receipt for a submitted answer (review finding 7): the dialog gone and no new one: no ask dialog at
+ * all, no "◆ Waiting for answers" row and none of the dialog's bottom rows (its scrollback mode included).
+ */
+internal fun grokAskAnswered(plain: String): Boolean {
+    if (grokAskQuestion(plain) != null) return false
+    return plain.lines().none { GROK_WAITING_ROW.containsMatchIn(it.trim()) || GROK_ASK_ANY_BOTTOM.containsMatchIn(it.trim()) }
 }
 
 /** Whether [text] fits a one-row field of [max] columns (non-ASCII counted as two columns, to be safe). */
