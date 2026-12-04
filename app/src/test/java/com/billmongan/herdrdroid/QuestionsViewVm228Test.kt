@@ -200,6 +200,29 @@ class QuestionsViewVm228Test {
         "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
     )).readText()
 
+    private fun grokCapture(name: String): String = checkNotNull(javaClass.getResource("/captures/grok-4.7-2213/$name")).readText()
+
+    /** 2.2.13 (Bill: "won't render in herdrdroid"): the two real Grok 4.7 boxes listed in Questions, confirmed by two reads. */
+    @Test fun grokPermissionRuleBoxIsAReadyQuestionAndAnswersWithEnter() = fixture("grok", grokCapture("grok-prompt-permission-rule.txt")) {
+        val e = readEntry()
+        assertEquals(EntryState.READY, e.state)
+        assertTrue("two reads confirmed it", visibleReads >= 2)
+        val prompt = checkNotNull(e.prompt)
+        assertTrue(prompt.choices.any { it.label == "Yes, proceed" } && prompt.choices.any { it.label.startsWith("No, reject") })
+        answer(e)
+        assertEquals(listOf("enter"), sent)
+        assertEquals(1, cardChecks)
+    }
+
+    @Test fun grokAutoReviewBoxIsAReadyQuestionWithItsCommandClipped() = fixture("grok", grokCapture("grok-prompt-auto-review.txt")) {
+        val e = readEntry()
+        assertEquals(EntryState.READY, e.state)
+        assertTrue("two reads confirmed it", visibleReads >= 2)
+        val prompt = checkNotNull(e.prompt)
+        assertTrue(prompt.clipped)
+        assertTrue(prompt.choices.any { it.label == "Yes, proceed" })
+    }
+
     @Test fun anEntryNeedsTheQuestionsViewOpen() = fixture {
         vm.screen = Screen.Home
         shadowOf(Looper.getMainLooper()).idle()
