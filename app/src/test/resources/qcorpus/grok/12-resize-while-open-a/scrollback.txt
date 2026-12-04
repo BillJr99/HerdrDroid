@@ -1,0 +1,21 @@
+
+  ~/D/w/o/h/_wo… 41k / 256k │ [Dashboard]
+
+     ❯ Call the ask-user (ask   3:32 PM
+       user a question) tool
+
+   ◆ Waiting for ans…   13s ⇣41.5k [stop]
+
+  ┃
+  ┃  Before I touch the release…
+  ┃
+  ┃
+  ┃  1 (○) Named volume     Fast, but
+  ┃                         the volume
+  ┃                         can grow
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  ↑/↓ navigate        Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback

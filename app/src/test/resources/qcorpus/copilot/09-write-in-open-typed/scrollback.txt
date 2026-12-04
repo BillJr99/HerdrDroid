@@ -1,0 +1,22 @@
+ [Current]  Sessions   Issues  →
+
+ ○ Asking user Which pet should the m… 7s ┃
+                                          ┃
+───────────────────────────────────────────
+ Copilot needs information.
+ Which pet should the mascot be?
+
+ Pet:
+ Quiet and independent.
+   Cat
+   Dog
+   Fish
+ ❯ Other (type your answer below)
+
+ ↑/↓ select · enter accept · ctrl+d
+ decline · esc cancel
+───────────────────────────────────────────
+───────────────────────────────────────────
+❯ a fluffy red panda with a very long
+  name
+───────────────────────────────────────────

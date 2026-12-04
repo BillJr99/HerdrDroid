@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "question": "Which color should the status badge use?",
+   "header": "Color",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Blue (Recommended)",
+     "description": "Matches the existing theme."
+    },
+    {
+     "label": "Green",
+     "description": "Signals success more strongly."
+    },
+    {
+     "label": "Orange",
+     "description": "Stands out on dark backgrounds."
+    }
+   ]
+  }
+ ]
+}

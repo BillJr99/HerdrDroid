@@ -1,0 +1,38 @@
+[0m[1m[38;2;255;130;4m  [0m[1mgiven as JSON in the file[0m                     
+[0m[1m[38;2;255;130;4m  [0m[1mcase-03-four-opts-long-desc.json in this folder. Read[0m 
+[0m[1m[38;2;255;130;4m  [0m[1mthe file first, then pass its header, question, label[0m 
+[0m[1m[38;2;255;130;4m  [0m[1mand description strings EXACTLY unchanged as the tool[0m 
+[0m[1m[38;2;255;130;4m  [0m[1marguments (no extra prefixes or words). Do not answer[0m
+[0m[1m[38;2;255;130;4m  [0m[1mit yourself and do nothing else until I answer.[0m       
+[0m[2m────────────────────────────────────────────────────────[0m
+                                                        
+[0m[38;5;2m⏵[0m [0m[1m[2m[38;5;4mRead[0m [0m[2m27 lines from case-03-four-opts-long-desc.json[0m   
+                                                         [0m[38;5;4m▆[0m
+■ [0m[1m[2m[38;5;4mAsking[0m [0m[2mWhich cache layout should the nightly job use?  [0m[38;5;4m█[0m
+                                                       
+[0m[38;2;255;130;4m⠖ [0m [0m[38;2;255;130;4mUser input required[0m[38;2;255;175;1m… [0m[2m(3s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m    
+[0m[2m┌────────────────────────────────────────────────────────┐[0m
+[0m[2m│[0m [0m[1m[38;5;4mWhich cache layout should the nightly job use?[0m         [0m[2m│[0m
+[0m[2m│[0m                                                        [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7m  1. Named volume - Detailed note 1: this choice       [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7maffects the nightly job, the weekly rebuild and the    [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7mdisk budget on the build host, so please read the      [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7mwhole description before you pick.                     [0m[2m│[0m
+[0m[2m│[0m   2. Rebuild nightly - Detailed note 2: this choice    [0m[2m│[0m
+[0m[2m│[0m affects the nightly job, the weekly rebuild and the    [0m[2m│[0m
+[0m[2m│[0m disk budget on the build host, so please read the      [0m[2m│[0m
+[0m[2m│[0m whole description before you pick.                     [0m[2m│[0m
+[0m[2m│[0m   3. Remote cache - Detailed note 3: this choice       [0m[2m│[0m
+[0m[2m│[0m affects the nightly job, the weekly rebuild and the    [0m[2m│[0m
+[0m[2m│[0m disk budget on the build host, so please read the      [0m[2m│[0m
+[0m[2m│[0m whole description before you pick. It needs a small    [0m[2m│[0m
+[0m[2m│[0m server kept running.                                   [0m[2m│[0m
+[0m[2m│[0m   4. Volume wiped Sundays - Detailed note 4: this      [0m[2m│[0m
+[0m[2m│ [0mchoice affects the nightly job, the weekly rebuild and [0m[2m│[0m
+[0m[2m│[0m the disk budget on the build host, so please read the  [0m[2m│[0m
+[0m[2m│[0m whole description before you pick.                     [0m[2m│[0m
+[0m[2m│[0m   5. [0m[2mType your answer...[0m                               [0m[2m│[0m
+[0m[2m│ [0m                                                       [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4m↑↓/jk[0m[2m navigate  [0m[1m[38;5;4mEnter[0m[2m select  [0m[1m[38;5;4mEsc[0m[2m cancel[0m               [0m[2m│[0m
+[0m[2m└────────────────────────────────────────────────────────┘[0m
+[0m[2m…question-corpus/_work/vibe[0m ⧉        [0m[2musage [0m[38;5;15m[48;5;8m▁[0m[2m 1% · ctx [0m[38;5;15m[48;5;8m▁[0m[2m 7%[0m
