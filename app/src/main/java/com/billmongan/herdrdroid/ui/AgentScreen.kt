@@ -305,6 +305,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     // What runs under this agent (subagents, background tasks, processes), every 5 seconds.
     LaunchedEffect(paneId) {
+        if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
         while (true) {
             if (vm.inFront) vm.refreshWork(paneId)
             kotlinx.coroutines.delay(5_000)
@@ -314,7 +315,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Terminal text and its key target come from the same occupant-checked read.
     val screenView = !structured && !live
     val backgroundAvailable = pane?.let {
-        com.billmongan.herdrdroid.herdr.backgroundSupport(it.agent, it.agentName) == null
+        com.billmongan.herdrdroid.herdr.backgroundSupport(it.agent, it.agentName, manual = true) == null
     } == true
     val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
         commandScreen != null || menu && backgroundAvailable || paneId in vm.backgroundingPanes
@@ -514,6 +515,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 agent = pane?.agentName ?: "The agent",
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
+                carried = vm.carriedAnswerFor(paneId, p),
                 sending = vm.answerInFlight(paneId),
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
@@ -535,7 +537,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onTypeAnswer = { answerDraft = CardAnswerDraft(shownTarget, p, null) },
                 // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
                 onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c,
-                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else "") },
+                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty()) },
                 // The terminal is always one tap away from a card, on every agent (1.4.2).
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
@@ -555,6 +557,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
+        // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
+        PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         val questionCoversDraft = prompt != null || status == Status.NEEDS_YOU
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
@@ -606,6 +610,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             dismissButton = { TextButton(onClick = { vm.cancelSendNow() }) { Text("Cancel") } },
         )
     }
+    // 2.2.13 (Bill, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
+    ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
 
     // Bill (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
     // one the app can't show whole or reach only says why, and has no Confirm.
@@ -672,7 +678,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 server = vm.current?.name,
                 model = if (!live && identity.known) headerModelText else null,
                 modifier = Modifier.weight(1f).padding(start = 10.dp),
-                status = if (vm.link == Link.CONNECTED && identity.known) look(status, pane?.backgroundBusy == true).label else null,
+                status = if (vm.link == Link.CONNECTED && identity.known) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
                 statusInk = look(status).ink,
                 compact = keyboardUp,
                 quota = pane?.quotaReading?.takeIf { vm.link == Link.CONNECTED },
@@ -726,8 +732,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.work[paneId]?.takeUnless { pane?.isProbe == true }?.let { w ->
                 runningPill(w, pane?.agent, vm.endedProcs[paneId].orEmpty().size)?.let { RunningPillChip(vm, paneId, it) }
             }
-            // 2.2.12: how much of the context window is in use, hidden while unknown.
-            vm.contextFor(pane)?.takeUnless { pane?.isProbe == true }?.let { ContextPie(it.percent, Modifier.padding(horizontal = 4.dp), it.window) }
+            // 2.2.12/2.2.13: compact context pie (tap for "context NN%" tooltip), hidden while unknown.
+            vm.contextFor(pane, terminalFrame)?.let {
+                ContextPie(it.percent, Modifier.padding(horizontal = 2.dp), it.window, resetKey = paneId)
+            }
             // Everything else lives in one menu, so the header stays readable on a phone.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
@@ -776,6 +784,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         text = { Text("Background task (Ctrl+B)") },
                         enabled = terminalFrame?.live?.id == paneId,
                         onClick = { menu = false; vm.backgroundTerminalTask(paneId, terminalFrame) },
+                    )
+                    // 2.2.13: Claude Code's Ctrl+Enter (send now: moves a running task to the background); same checks, one key.
+                    if (!live && backgroundAvailable && pane?.agent.equals("claude", true)) DropdownMenuItem(
+                        text = { Text("Ctrl+Enter (Claude send now)") },
+                        enabled = terminalFrame?.live?.id == paneId,
+                        onClick = { menu = false; vm.ctrlEnterTerminalTask(paneId, terminalFrame) },
                     )
                     if (!live && pane?.agent != null) DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; closingSession = true })
                     if (structured && vm.transcriptItems.isNotEmpty()) {
@@ -855,6 +869,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 onRestart = { text -> vm.requestWarningRestart(paneId, text) },
                 onAction = { warning -> vm.runPaneWarningAction(paneId, warning, ::openWarningTerminal) },
+                onCancelQueued = vm::cancelQueuedWarningAction,
                 onGuidance = { guidance ->
                     warningGuidance = guidance
                     openWarningTerminal()
@@ -1799,46 +1814,6 @@ internal fun CardOrTerminalBar(showingTerminal: Boolean, agent: String, onBackTo
     }
 }
 
-@Composable
-private fun RescanQuestionAction(
-    primary: Boolean,
-    sending: Boolean,
-    scanning: Boolean,
-    scanNote: String?,
-    onRescan: () -> Unit,
-) {
-    val label = if (scanning) "Reading the whole question…" else "Read the whole question"
-    if (primary) {
-        Text(
-            if (scanning) "Reading the whole question (temporarily moving terminal focus)…"
-            else "This Claude question is taller than the terminal window. Tapping Read the whole question temporarily moves focus inside the dialog to scan it.",
-            color = Palette.Muted,
-            fontSize = 12.5.sp,
-        )
-        Button(
-            enabled = !sending && !scanning,
-            onClick = onRescan,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-scan-tall"),
-        ) {
-            Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        }
-    } else {
-        OutlinedButton(
-            enabled = !sending && !scanning,
-            onClick = onRescan,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().testTag("card-scan-tall"),
-        ) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-    }
-    scanNote?.let { note ->
-        Text(note, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-scan-note"))
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PromptCard(
@@ -1860,6 +1835,8 @@ internal fun PromptCard(
     scanningTallAsk: Boolean = false,
     scanNote: String? = null,
     onScanTallAsk: (() -> Unit)? = null,
+    /** 2.2.13: the label of the answer tapped before the question changed; that option is marked for one tap. */
+    carried: String? = null,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     Surface(
@@ -1871,9 +1848,11 @@ internal fun PromptCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
+                // 2.2.13 (Bill: show agents' update prompts as their own card type): an update prompt says so.
                 Text(if (readOnlyPreview) "Preview" else if (sending) "Checking and sending…"
+                    else if (p.updateAvailable) "Update available"
                     else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer", color = Palette.OrangeInk,
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("card-title"))
                 // 2.2.8: a quiet mark that the card now shows what is on screen, with fresh buttons.
                 if (updated) Text("Updated", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.testTag("card-updated"))
@@ -1884,30 +1863,29 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            // 2.2.13 (Bill: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
+            if (carried != null && p.choices.count { it.label == carried } == 1)
+                Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
+                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.terminalReview) {
-                val isPrimaryClaudeScan = onScanTallAsk != null &&
-                    agent.startsWith("Claude", ignoreCase = true) && p.topOffScreen && !p.unreadQuestion && !p.readingQuestion
-                if (isPrimaryClaudeScan) {
-                    RescanQuestionAction(primary = true, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = onScanTallAsk!!)
-                } else {
-                    Text(when {
-                        p.hermesClarify -> "Answer this Hermes question in Terminal."
-                        p.codexQuestion -> "Answer this Codex question in Terminal."
-                        // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
-                        p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
-                        // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
-                        p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
-                        // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
-                        p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
-                        agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
-                        else -> "This preview is incomplete. Open the terminal to review the full command before answering."
-                    },
-                        color = Palette.Muted, fontSize = 12.5.sp)
-                    onScanTallAsk?.let {
-                        RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
-                    }
-                }
+                // 2.2.13: a question taller than the terminal shows whole (or as much as the app read, scrollable)
+                // in the question above; when part of it is above what the app can read, the card says so plainly
+                // next to Show terminal. No "taller than the terminal" note, no Read button.
+                Text(when {
+                    p.hermesClarify -> "Answer this Hermes question in Terminal."
+                    p.codexQuestion -> "Answer this Codex question in Terminal."
+                    // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
+                    p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
+                    // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
+                    p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
+                    // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
+                    p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
+                    agent.startsWith("Claude", ignoreCase = true) && p.topOffScreen -> com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE
+                    agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
+                    else -> "This preview is incomplete. Open the terminal to review the full command before answering."
+                },
+                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -1925,9 +1903,6 @@ internal fun PromptCard(
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-expand"),
                 ) { Text("Show the whole command (Ctrl+F)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                onScanTallAsk?.let {
-                    RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
-                }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -1945,9 +1920,6 @@ internal fun PromptCard(
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Return to the session (Esc)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                onScanTallAsk?.let {
-                    RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
-                }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -2042,7 +2014,9 @@ internal fun PromptCard(
                     }
                     // The highlighted row (the one Enter picks) is the blue one, not always the first.
                     // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
-                    val first = if (p.claudeExitControl) c.keys == "3"
+                    val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
+                    val first = if (carriedHere) c.label == carried
+                        else if (p.claudeExitControl) c.keys == "3"
                         else c.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission })
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c)
                     val nativeBox = shownLabel.take(3).takeIf {
@@ -2131,9 +2105,6 @@ internal fun PromptCard(
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
             } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
-            onScanTallAsk?.let {
-                RescanQuestionAction(primary = false, sending = sending, scanning = scanningTallAsk, scanNote = scanNote, onRescan = it)
-            }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +

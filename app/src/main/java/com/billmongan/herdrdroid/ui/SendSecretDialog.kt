@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.SecretTarget
+import kotlinx.coroutines.delay
 
 /** The open pane's "⋯" menu item that opens [SendSecretDialog]. */
 const val SEND_SECRET_ITEM = "Send a secret…"
@@ -51,10 +53,21 @@ const val SEND_SECRET_ITEM = "Send a secret…"
 /** 2.2.7 Send a secret, wired to the view model: the open pane is the default target. */
 @Composable
 fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
-    val targets = remember { vm.secretTargets() }
+    // 2.2.13: the list is read again while the dialog is open, so Hermes's conversations appear once they load.
+    var targets by remember { mutableStateOf(vm.secretTargets()) }
+    var hermesNote by remember { mutableStateOf(vm.secretHermesNote()) }
+    val initial = remember { targets.firstOrNull { it.serverId == vm.current?.id && it.paneId == paneId } ?: targets.firstOrNull() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_500)
+            targets = vm.secretTargets()
+            hermesNote = vm.secretHermesNote()
+        }
+    }
     SendSecretDialog(
         targets = targets,
-        initial = targets.firstOrNull { it.serverId == vm.current?.id && it.paneId == paneId } ?: targets.firstOrNull(),
+        initial = initial,
+        hermesNote = hermesNote,
         busy = vm.secretBusy,
         onSendText = { t, label, bytes -> vm.sendSecret(t, label, bytes) },
         onSendFile = { t, label, uri -> vm.sendSecretFile(t, label, uri) },
@@ -78,14 +91,25 @@ fun SendSecretDialog(
     onDismiss: () -> Unit,
     /** Another secret is still being saved: Save waits, and the dialog says why (nothing is dropped). */
     busy: Boolean = false,
+    /** 2.2.13: why "Hermes (Telegram)" is not an Agent choice, shown under the drop-downs; null when it is or needs no note. */
+    hermesNote: String? = null,
 ) {
     var asFile by remember { mutableStateOf(false) }
     var secret by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<Pair<Uri, String>?>(null) }
-    var target by remember { mutableStateOf(initial) }
-    var choosing by remember { mutableStateOf(false) }
+    // 2.2.13: two drop-downs, Agent then Session. The destination the user chose is kept as that exact target (its
+    // connection and occupant). A refreshed list never retargets it: when it vanishes or is replaced (a reconnect, a
+    // reused pane id) Save is off and the user must choose again (codex REVIEW2213SD BLOCK 1).
+    var agentChoice by remember { mutableStateOf(initial?.agentLabel) }
+    var chosen by remember { mutableStateOf(initial) }
+    val picks = secretPicks(targets, agentChoice, chosen)
+    val target = picks.target
+    // The first listing with nothing chosen yet pins its first destination, once.
+    LaunchedEffect(picks.target) { if (chosen == null && picks.target != null) chosen = picks.target }
+    var choosingAgent by remember { mutableStateOf(false) }
+    var choosingSession by remember { mutableStateOf(false) }
     var noPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -116,7 +140,7 @@ fun SendSecretDialog(
                 onDispose { view.importantForAutofill = before }
             }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path goes into the message box.",
+                Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path goes into the message box (or, for Hermes, is sent as a reply).",
                     color = Palette.Muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !asFile, onClick = { asFile = false }, label = { Text("Text") })
@@ -158,15 +182,33 @@ fun SendSecretDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (busy) Text(SECRET_BUSY_TEXT, color = MaterialTheme.colorScheme.error)
-                // The pane list opens in place, inside this secure dialog, not as a separate popup window.
-                TextButton(onClick = { choosing = !choosing }, enabled = targets.size > 1) {
-                    Text("For: " + (target?.let { "${it.paneLabel} on ${it.serverLabel}" } ?: "no pane is open") + if (targets.size > 1) (if (choosing) "  ▴" else "  ▾") else "")
+                // Both lists open in place, inside this secure dialog, not as separate popup windows.
+                Text("Send it to", color = Palette.Muted, fontSize = 13.sp)
+                TextButton(
+                    onClick = { choosingAgent = !choosingAgent; choosingSession = false }, enabled = picks.agents.size > 1,
+                    modifier = Modifier.semantics { contentDescription = "Agent" },
+                ) {
+                    Text("Agent: " + (picks.agent ?: "none available") + if (picks.agents.size > 1) (if (choosingAgent) "  \u25b4" else "  \u25be") else "")
                 }
-                if (choosing) targets.filter { it != target }.forEach { t ->
-                    TextButton(onClick = { target = t; choosing = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text("${t.paneLabel} on ${t.serverLabel}", modifier = Modifier.fillMaxWidth())
+                if (choosingAgent) picks.agents.filter { it != picks.agent }.forEach { a ->
+                    TextButton(onClick = {
+                        agentChoice = a; chosen = targets.firstOrNull { it.agentLabel == a }; choosingAgent = false
+                    }, modifier = Modifier.fillMaxWidth()) { Text(a, modifier = Modifier.fillMaxWidth()) }
+                }
+                TextButton(
+                    onClick = { choosingSession = !choosingSession; choosingAgent = false }, enabled = secretSessionMenuEnabled(picks),
+                    modifier = Modifier.semantics { contentDescription = "Session" },
+                ) {
+                    Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (secretSessionMenuEnabled(picks)) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
+                }
+                if (choosingSession) picks.sessions.filter { it.key != target?.key }.forEach { t ->
+                    TextButton(onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text(secretSessionLine(t), modifier = Modifier.fillMaxWidth())
                     }
                 }
+                if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                hermesNote?.let { Text(it, color = Palette.Muted, fontSize = 13.sp) }
             }
         },
         confirmButton = {
@@ -185,6 +227,47 @@ fun SendSecretDialog(
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
     )
 }
+
+/**
+ * 2.2.13 (codex rereview BLOCK 3): the Session menu opens when there is more than one session, and also when the pinned
+ * destination was lost and even one session remains under the agent: that one is offered for the user to pick explicitly
+ * (never selected for them), so the choice can be made again without dismissing the secret entry.
+ */
+internal fun secretSessionMenuEnabled(picks: SecretPicks): Boolean =
+    picks.sessions.size > 1 || (picks.lost && picks.sessions.isNotEmpty())
+
+/** 2.2.13: shown when no agent session is open anywhere, so there is nowhere to send the path. */
+const val NO_SECRET_DESTINATION_TEXT = "No agent session is open to send the path to."
+
+/** 2.2.13: shown when the destination the user chose went away or changed (it is never swapped for another). */
+const val SECRET_DESTINATION_LOST_TEXT = "The session you chose is no longer available, or it reconnected. Choose it again; nothing was saved."
+
+/** What the two drop-downs show: the agents, the chosen agent's sessions, and the target that Save uses ([lost]: the chosen one is gone). */
+internal data class SecretPicks(
+    val agents: List<String>, val agent: String?, val sessions: List<SecretTarget>, val target: SecretTarget?, val lost: Boolean = false,
+)
+
+/**
+ * 2.2.13: the Agent and Session choices for [targets]. With nothing [chosen] yet, the agent is [agentChoice]
+ * (else the first) and the target its first session. Once [chosen], that exact target is kept for as long as
+ * the refreshed list still holds the same destination (same connection and occupant); if not, [SecretPicks.target]
+ * is null and [SecretPicks.lost] is set. It never falls back to another session.
+ */
+internal fun secretPicks(targets: List<SecretTarget>, agentChoice: String?, chosen: SecretTarget?): SecretPicks {
+    val listed = targets.map { it.agentLabel }.distinct()
+    if (chosen == null) {
+        val agent = agentChoice?.takeIf { it in listed } ?: listed.firstOrNull()
+        val sessions = targets.filter { it.agentLabel == agent }
+        return SecretPicks(listed, agent, sessions, sessions.firstOrNull())
+    }
+    val agent = chosen.agentLabel
+    val agents = if (agent in listed) listed else listed + agent
+    val same = targets.firstOrNull { it.key == chosen.key }?.let { chosen.isSameDestination(it) } == true
+    return SecretPicks(agents, agent, targets.filter { it.agentLabel == agent }, chosen.takeIf { same }, lost = !same)
+}
+
+/** A session's line: a pane's name on its server, or a Hermes conversation on the server that runs Hermes. */
+internal fun secretSessionLine(t: SecretTarget): String = "${t.paneLabel} on ${t.serverLabel}"
 
 /** 2.2.7: shown while another secret is still being saved; Save waits, nothing is dropped. */
 const val SECRET_BUSY_TEXT = "Another secret is still being saved. Save becomes available when it is done; what you typed stays here."

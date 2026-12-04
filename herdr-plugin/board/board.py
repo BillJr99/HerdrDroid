@@ -20,10 +20,22 @@ import uuid
 
 PLUGIN_ID = "herdrdroid.board"
 SETUP_NONCE_FILE = ".board-setup-nonce"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 AUTHOR_NAME = "William Mongan"
 AUTHOR_EMAIL = "1581249+BillJr99@users.noreply.github.com"
-STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-bill", "blocked", "done")
+STATUSES = ("backlog", "todo", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
+# Stores written by plugin 1.0.x hold this status. It is read as the new one and never written; a card is
+# normalized when it is next edited, so serving an old store rewrites nothing.
+LEGACY_STATUSES = {"waiting-on-bill": "waiting-on-user"}
+# What a person sees for each status key. The keys above stay the stored and API values.
+STATUS_LABELS = {"waiting": "Waiting", "waiting-on-user": "Needs User", "blocked": "Blocked"}
+
+
+def status_label(key):
+    key = LEGACY_STATUSES.get(key, key)
+    return STATUS_LABELS.get(key) or key.replace("-", " ").replace("_", " ").capitalize()
+
+
 CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 OPAQUE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
@@ -177,6 +189,25 @@ class Board:
             self.rev = current.decode().strip() if current else None
             yield
 
+    @contextlib.contextmanager
+    def adopted(self):
+        """Read an adopted store without writing it: the lock file is opened only if it exists (a store that
+        lacks one is locked through its folder instead), and an unfinished checkout is left for the first
+        write, which repairs it as usual."""
+        if self.root.is_symlink() or not (self.root / ".git").is_dir() or not (self.root / ".board-id").is_file():
+            raise Failure("store_error", "The adopted Board store could not be verified.")
+        try:
+            descriptor = os.open(self.root / ".board.lock", os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH)
+            current = self.git("rev-parse", "--verify", "HEAD", optional=True)
+            self.rev = current.decode().strip() if current else None
+            yield
+        finally:
+            os.close(descriptor)
+
     def mirror_pending(self):
         marker = self.root / ".board-mirror"
         return marker.exists() and marker.read_bytes() == b"pending\n"
@@ -248,7 +279,10 @@ class Board:
             content = stream.read(size)
             if len(content) != size or stream.read(1) != b"\n":
                 raise Failure("store_error", "Could not read a complete Board card.")
-            result.append(json.loads(content))
+            card = json.loads(content)
+            if isinstance(card, dict) and card.get("status") in LEGACY_STATUSES:
+                card["status"] = LEGACY_STATUSES[card["status"]]
+            result.append(card)
         return result
 
     def card(self, ident, rev=None):
@@ -538,7 +572,7 @@ class Board:
             for card in self.card_snapshots(with_revs=False):
                 counts[card["status"]] += 1
             return {"version": VERSION, "interface_version": 1, "store_id": self.store_id(), "counts": counts,
-                    "frozen": self.frozen()}
+                    "status_labels": {key: status_label(key) for key in STATUSES}, "frozen": self.frozen()}
         if command in {"freeze", "thaw"}:
             # Held under the write lock, so a freeze waits for in-flight writes and every later write sees it.
             marker = self.root / ".board-freeze"
@@ -615,6 +649,10 @@ def config_dir():
     if result.returncode or not path.is_absolute():
         raise Failure("unavailable", "The Board plugin directory could not be located.")
     return path
+
+
+ADOPT_MARKER_FILE = ".board-setup-adopt"
+READ_COMMANDS = frozenset({"startup", "locate", "info", "list", "get", "changes", "wait", "history"})
 
 
 def read_setup_nonce(directory):
@@ -716,6 +754,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         setup_nonce = read_setup_nonce(Path(__file__).resolve().parent)
+        adopt_marker = (Path(__file__).resolve().parent / ADOPT_MARKER_FILE).is_file()
         if setup_nonce is not None and args.store:
             raise Failure("setup_refused", "This Board installation uses its Herdr-assigned store.")
         if setup_nonce is not None and args.command == "startup":
@@ -743,7 +782,12 @@ def main(argv=None):
                 time.sleep(min(0.2, remaining))
                 continue
             write = args.command in {"startup", "create", "update", "note", "move", "remove", "freeze", "thaw"}
-            with board.locked(write=write, setup_nonce=setup_nonce if args.command == "startup" else None):
+            # An installation that adopted an existing store never writes it on startup or a read:
+            # only a command that changes a card repairs, locks for writing or creates files there.
+            safe = adopt_marker and args.command in READ_COMMANDS
+            scope = board.adopted() if safe else board.locked(
+                write=write, setup_nonce=setup_nonce if args.command == "startup" else None)
+            with scope:
                 board.verify_store(data.get("expected_store_id"))
                 if args.command == "locate":
                     payload = {"plugin_root": str(Path(__file__).resolve().parent), "store": str(root)}

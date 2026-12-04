@@ -31,6 +31,7 @@ class QuestionsFeed(
     private val inFlight: (QuestionSource) -> Boolean,
     /** The most a single pane's read may take before it counts as failed (a slow server never holds the others). */
     private val readTimeoutMs: Long = READ_TIMEOUT_MS,
+    private val onPublished: (List<QuestionEntry>, List<QuestionEntry>) -> Unit = { _, _ -> },
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val clock = clock
@@ -156,7 +157,11 @@ class QuestionsFeed(
 
     private fun publish() {
         val next = aggregator.entries()
-        if (next != entries) entries = next
+        val previous = entries
+        if (next != previous) {
+            onPublished(previous, next)
+            entries = next
+        }
     }
 
     companion object {

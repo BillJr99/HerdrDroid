@@ -5,11 +5,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
 import com.billmongan.herdrdroid.AppViewModel
 
 @Composable
 internal fun ConnectedBoardScreen(vm: AppViewModel) {
     val store = vm.boardStore
+    val context = LocalContext.current
     val state by store.state.collectAsState()
     val sources = vm.servers.filter { vm.boardAvailable(it.id) }.map { server ->
         val endpoint = vm.readyBoardEndpoint(server.id)
@@ -35,5 +37,10 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
         onNote = { server, card, text -> edit(server) { store.queueNote(server, card, text) } },
         onResolve = { server, token, keep -> edit(server) { store.resolve(server, token, keep) } },
         handleBack = !vm.drawerOpen,
+        setupRows = vm.boardSetupRows(),
+        onSetup = vm::confirmBoardSetup,
+        onDismissSetup = vm::dismissBoardSetupStatus,
+        columns = BoardViewPrefs.columns(context),
+        onColumns = { BoardViewPrefs.setColumns(context, it) },
     )
 }

@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 import time
 import urllib.parse
@@ -901,6 +902,23 @@ def opencode(cwd, cur):
             blobs.setdefault(mid, []).append((h, mime, size))
     except Exception:
         pass
+    # 2.2.13 (Bill: OpenCode's question "doesn't render in chat view"): OpenCode 2.4.3 keeps an assistant
+    # message's text, reasoning and tool calls (the question tool among them) as rows of session_part, in
+    # order, and leaves the message's own "content" empty. Read them for the messages read here.
+    parts = {}
+    try:
+        ids = [r[0] for r in rows if r[1] == "assistant"]
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            for mid, part in c.execute(
+                    "select message_id, data from session_part where session_id = ? and message_id in (%s) "
+                    "order by message_id, ordinal" % ",".join("?" * len(chunk)), [sid] + chunk):
+                try:
+                    parts.setdefault(mid, []).append(json.loads(part))
+                except Exception:
+                    pass
+    except Exception:
+        pass
     c.close()
     items = []
     last = start
@@ -919,7 +937,7 @@ def opencode(cwd, cur):
                                   "mime": (f.get("mime") if isinstance(f, dict) else None) or "application/octet-stream",
                                   "name": os.path.basename(fp), "user": True})
         elif typ == "assistant":
-            for i, b in enumerate(d.get("content") or []):
+            for i, b in enumerate(d.get("content") or parts.get(mid) or []):
                 k = "oc%s.%d" % (mid, i)
                 bt = b.get("type")
                 if bt == "text" and (b.get("text") or "").strip():
@@ -1231,6 +1249,292 @@ def muse_live(path):
         return False
 
 
+# ---- Antigravity CLI (agy) ------------------------------------------------------------------------
+# 2.2.13 (Bill approved reading agy's chat history for its chat view; card hd2213-agy-question). ONLY these
+# files are read: ~/.gemini/antigravity-cli/conversation_summaries.db (which conversation belongs to the folder),
+# conversations/<id>.db (its steps). Never history.jsonl, the sign-in token, settings or ~/.gemini/config.
+# Every open goes through [AgyDb] (codex review 08b1cae6): no path pins, no links, no file outside the store.
+AGY_DIR = (".gemini", "antigravity-cli")
+AGY_USER, AGY_MODEL, AGY_RESULT = 14, 15, 132
+
+
+def pb_varint(b, i):
+    shift = out = 0
+    while True:
+        c = b[i]
+        i += 1
+        out |= (c & 0x7f) << shift
+        shift += 7
+        if c < 0x80:
+            return out, i
+
+
+def pb_fields(b):
+    """A protobuf message's fields as (number, wire type, value): varints as ints, the rest as bytes. [] if malformed."""
+    out, i = [], 0
+    try:
+        while i < len(b):
+            key, i = pb_varint(b, i)
+            num, wire = key >> 3, key & 7
+            if wire == 0:
+                v, i = pb_varint(b, i)
+            elif wire == 1:
+                v, i = b[i:i + 8], i + 8
+            elif wire == 5:
+                v, i = b[i:i + 4], i + 4
+            elif wire == 2:
+                n, i = pb_varint(b, i)
+                v, i = b[i:i + n], i + n
+            else:
+                return []
+            out.append((num, wire, v))
+    except IndexError:
+        return []
+    return out
+
+
+def pb_get(b, path):
+    """Every value at [path] (a list of field numbers) under message [b]."""
+    cur = [b]
+    for num in path:
+        cur = [v for m in cur if isinstance(m, (bytes, bytearray)) for (n, _, v) in pb_fields(m) if n == num]
+    return cur
+
+
+def pb_text(b, path):
+    """The first text at [path], or None."""
+    for v in pb_get(b, path):
+        if isinstance(v, (bytes, bytearray)):
+            try:
+                return v.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+    return None
+
+
+def agy_parent(name):
+    """Return an owned parent descriptor and basename for an approved database, or (None, None)."""
+    parts = name.split("/")
+    if parts != ["conversation_summaries.db"] and not (
+        len(parts) == 2 and parts[0] == "conversations" and parts[1].endswith(".db")
+        and SAFE_ID.fullmatch(parts[1][:-3])
+    ):
+        return None, None
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = None
+    try:
+        fd = os.open("/", flags)
+        root = os.path.abspath(os.path.join(HOME, *AGY_DIR))
+        for part in root.strip("/").split("/") + parts[:-1]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd, parts[-1]
+    except OSError:
+        if fd is not None:
+            os.close(fd)
+        return None, None
+
+
+def agy_exists(name):
+    parent, leaf = agy_parent(name)
+    if parent is None:
+        return False
+    try:
+        return stat.S_ISREG(os.stat(leaf, dir_fd=parent, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+    finally:
+        os.close(parent)
+
+
+def agy_copy(parent, src, dst, *, nonempty=False):
+    """Copy the regular file [src] to [dst] through a no-follow descriptor whose identity matches the checked file.
+    False when it is gone, a link, or was replaced between the check and the open."""
+    try:
+        before = os.stat(src, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode) or (nonempty and not before.st_size):
+            return False
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (before.st_dev, before.st_ino):
+            return False
+        with os.fdopen(os.dup(fd), "rb") as fin, open(dst, "wb") as fout:
+            while True:
+                chunk = fin.read(1 << 20)
+                if not chunk:
+                    break
+                fout.write(chunk)
+        return True
+    finally:
+        os.close(fd)
+
+
+class AgyDb:
+    """Snapshot an approved database and its WAL; SQLite opens only the private copy."""
+
+    def __init__(self, name):
+        self.name = name
+        self.snapshot = None
+        self.conn = None
+
+    def __enter__(self):
+        from tempfile import TemporaryDirectory
+        parent, leaf = agy_parent(self.name)
+        if parent is None:
+            return None
+        try:
+            self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            copy = os.path.join(self.snapshot.name, "c.db")
+            if not agy_copy(parent, leaf, copy):
+                self.__exit__()
+                return None
+            # gemini-secret-narrow: read the approved database's WAL read-only, never create or write it.
+            agy_copy(parent, leaf + "-wal", copy + "-wal", nonempty=True)
+            self.conn = sqlite3.connect(copy, timeout=3)
+            return self.conn
+        except BaseException:
+            self.__exit__()
+            raise
+        finally:
+            os.close(parent)
+
+    def __exit__(self, *exc):
+        try:
+            if self.conn is not None:
+                self.conn.close()
+                self.conn = None
+        finally:
+            if self.snapshot is not None:
+                self.snapshot.cleanup()
+                self.snapshot = None
+
+
+def agy_conversation(cwd):
+    """The agy conversation id for [cwd]: the pinned id in the history view (an id only, never a path), herdr's
+    session id ([LIVE]) when it names a conversation, else the newest conversation whose workspace is [cwd] in
+    conversation_summaries.db."""
+    pin = PIN.get("pin_sid") or PIN.get("pin")
+    if pin:
+        # 2.2.13 (codex review 08b1cae6): a pin is a conversation id, checked like any other; a path is refused.
+        return pin if isinstance(pin, str) and SAFE_ID.fullmatch(pin) and agy_exists("conversations/%s.db" % pin) else None
+    sid = LIVE.get("sid")
+    if sid and SAFE_ID.fullmatch(sid) and agy_exists("conversations/%s.db" % sid):
+        return sid
+    try:
+        with AgyDb("conversation_summaries.db") as c:
+            if c is None:
+                return None
+            rows = c.execute("select conversation_id, workspace_uris from conversation_summaries "
+                             "order by last_modified_time desc limit 200").fetchall()
+    except Exception:
+        return None
+    want = "file://" + urllib.parse.quote(cwd)
+    for cid, uris in rows:
+        try:
+            folders = json.loads(uris or "[]")
+        except Exception:
+            continue
+        if (want in folders or ("file://" + cwd) in folders) and SAFE_ID.fullmatch(cid or "") and agy_exists("conversations/%s.db" % cid):
+            return cid
+    return None
+
+
+def agy(cwd, cur):
+    """Antigravity CLI 1.5 (2.2.13): conversations/<id>.db, table steps (idx, step_type, metadata, step_payload),
+    protobuf. Your message: step 14, text at 19.2. The model's turn: step 15, its text at 20.1, its thinking at 20.3
+    and each tool call at 20.7 (1 id, 2 name, 3 arguments JSON). A tool's result: step 132, the call at 5.4.1 and its
+    output at 140.2.1. Each step's time is metadata 1 (seconds, nanoseconds). ask_question's arguments carry
+    {"questions":[{"question", "options":[...], "is_multi_select"}]} and its output the answers ("A1: ...").
+    Only [AgyDb] opens agy's files; the cursor holds the conversation id ("agy"), not a path."""
+    cid = agy_conversation(cwd)
+    if not cid:
+        return None
+    reset = cur.get("agy") != cid
+    start = 0 if reset else int(cur.get("idx", 0))
+    more = False
+    with AgyDb("conversations/%s.db" % cid) as c:
+        if c is None:
+            return None
+        if reset:
+            top = c.execute("select max(idx) from steps").fetchone()[0] or 0
+            start = max(0, top - FIRST_ROWS)
+            more = start > 0
+        rows = c.execute("select idx, step_type, metadata, step_payload from steps where idx >= ? order by idx", (start,)).fetchall()
+    items, last = [], start
+    for idx, typ, meta, pl in rows:
+        last = max(last, idx)
+        pl = bytes(pl or b"")
+        k = "ag%d" % idx
+        n = len(items)
+        if typ == AGY_USER:
+            user_items(k, pb_text(pl, [19, 2]) or pb_text(pl, [19, 3, 1]) or "", items)
+        elif typ == AGY_MODEL:
+            think = pb_text(pl, [20, 3])
+            if think and think.strip():
+                items.append({"k": k + ".t", "t": "think", "text": think})
+            text = pb_text(pl, [20, 1])
+            if text and text.strip():
+                items.append({"k": k + ".x", "t": "text", "text": text})
+            for i, call in enumerate(pb_get(pl, [20, 7])):
+                name = pb_text(call, [2]) or "tool"
+                args = pb_text(call, [3])
+                try:
+                    args = json.loads(args) if args else {}
+                except Exception:
+                    args = {"input": args}
+                if name == "ask_question":
+                    name = "AskUserQuestion"
+                    args = agy_question_args(args)
+                items.append(tool_item("%s.c%d" % (k, i), pb_text(call, [1]), name, args))
+        elif typ == AGY_RESULT:
+            out = pb_text(pl, [140, 2, 1])
+            ref = pb_text(pl, [5, 4, 1])
+            if out is not None and ref:
+                if pb_text(pl, [5, 4, 2]) == "ask_question":
+                    out = agy_answers(pb_text(pl, [5, 4, 3]), out)
+                items.append(result_item(k + ".r", ref, out, False))
+        t = pb_get(bytes(meta or b""), [1])
+        secs = [v for (num, _, v) in pb_fields(t[0]) if num == 1] if t else []
+        if secs and isinstance(secs[0], int):
+            for it in items[n:]:
+                it.setdefault("ts", secs[0] * 1000)
+    return {"cur": {"agy": cid, "idx": last}, "reset": reset, "more": more, "items": items, "title": None}
+
+
+def agy_question_args(args):
+    """Split each agy option into its label and description for AskUserQuestion."""
+    out = []
+    for q in (args.get("questions") or []) if isinstance(args, dict) else []:
+        if not isinstance(q, dict):
+            continue
+        opts = []
+        for o in q.get("options") or []:
+            label, _, desc = str(o).partition(" \u2014 ")
+            opts.append({"label": label.strip(), "description": desc.strip()})
+        out.append({"question": q.get("question") or "", "header": "", "options": opts,
+                    "multiSelect": bool(q.get("is_multi_select"))})
+    return {"questions": out}
+
+
+def agy_answers(args, out):
+    """Convert agy's numbered answer lines to AskUserQuestion's question-to-label pairs."""
+    try:
+        qs = [q.get("question") or "" for q in json.loads(args or "{}").get("questions") or []]
+    except Exception:
+        return out
+    pairs = []
+    for line in (out or "").splitlines():
+        m = re.match(r"^A(\d+):\s*(.*)$", line)
+        if m and 0 < int(m.group(1)) <= len(qs):
+            label = m.group(2).partition(" \u2014 ")[0].strip()
+            pairs.append('"%s"="%s"' % (qs[int(m.group(1)) - 1].replace('"', "'"), label.replace('"', "'")))
+    return "User has answered your questions: " + ", ".join(pairs) if pairs else out
+
+
 def muse(cwd, cur):
     """Muse Code 1.4.20 (1.4.5): ~/.local/share/muse/sessions/<y>/<m>/<d>/<id>/session.jsonl, one
     event per line: {"payload_type", "payload", "recorded_at" (microseconds), ...}. The chat is in
@@ -1422,6 +1726,9 @@ def live_session(agent, cwd, pane, hsid):
         except Exception:
             row = None
         return {"sid": hsid, "db": db, "how": "herdr"} if row else None
+    elif agent == "agy":
+        # 2.2.13: herdr's agy session id is the conversation's id (conversations/<id>.db); agy() reads it.
+        return {"sid": hsid, "how": "herdr"} if agy_exists("conversations/%s.db" % hsid) else None
     if ref and os.path.isfile(ref):
         return {"ref": ref, "sid": hsid, "how": "herdr"}
     return None
@@ -1453,7 +1760,7 @@ def reader_kind(agent):
 
 
 READERS = {"claude": claude, "codex": codex, "pi": pi, "omp": omp, "grok": grok, "copilot": copilot,
-           "opencode": opencode, "hermes": hermes, "vibe": vibe, "kiro": kiro, "muse": muse}
+           "opencode": opencode, "hermes": hermes, "vibe": vibe, "kiro": kiro, "muse": muse, "agy": agy}
 
 
 def fetch_image(path, off, idx):
@@ -1660,7 +1967,7 @@ def mask_args(args):
 
 
 def proc_table():
-    """Own processes: pid -> (ppid, start ticks, CPU ticks, session ID, controlling tty)."""
+    """Own processes: pid -> (ppid, start ticks, CPU ticks, session ID, controlling tty, PGID)."""
     uid = os.getuid()
     procs = {}
     for d in os.listdir("/proc"):
@@ -1674,7 +1981,7 @@ def proc_table():
             rest = st[st.rindex(")") + 2:].split()
             if rest[0] in ("Z", "X"):
                 continue
-            procs[int(d)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]), int(rest[3]), int(rest[4]))
+            procs[int(d)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]), int(rest[3]), int(rest[4]), int(rest[2]))
         except Exception:
             continue
     return procs
@@ -1727,7 +2034,7 @@ def pane_procs(pane, table=None, pids=None):
     out = []
 
     def walk(pid, depth):
-        ppid, start, cpu, sid, tty = mine[pid]
+        ppid, start, cpu, sid, tty, *more = mine[pid]
         age = max(0.0, up - start / hz)
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
@@ -1739,8 +2046,10 @@ def pane_procs(pane, table=None, pids=None):
                 rss_kb = int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
         except Exception:
             rss_kb = 0
+        parent = table.get(ppid)
         row = {"pid": pid, "ppid": ppid, "depth": depth, "cmd": mask_args(args) or "?",
-                    "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty,
+                    "name": os.path.basename(args[0]) if args else "?", "sid": sid, "tty": tty, "pgid": more[0] if more else 0,
+                    "parent_pgid": parent[5] if parent and len(parent) > 5 else 0,
                     "age": int(age), "cpu": round(100.0 * (cpu / hz) / age, 1) if age > 1 else 0.0, "rss": rss_kb}
         shell = claude_shell_command(args)
         if shell is not None:
@@ -1933,7 +2242,7 @@ def pane_work(pane, agent, cwd, session=""):
 # HELPER in Work.kt.
 HELPER_RE = re.compile(
     r"language[-_ ]?server|langserver|\blsp\b|pyright|pylsp|gopls|rust-analyzer|clangd|jdtls|tsserver|"
-    r"eslint_d|biome|\bmcp\b|mcp[-_]|[-_]mcp\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|daemon",
+    r"eslint_d|biome|\bmcp\b|mcp[-_]|[-_]mcp\b|mcpproxy|watchman|ssh-agent|gpg-agent|dbus-|app-server|codex-code-mode-host|daemon",
     re.I)
 
 
@@ -1968,6 +2277,10 @@ def active_shells(procs, agent):
         for p in procs:
             if p["ppid"] in bun and detached(p, "kiro-cli"):
                 runtime.update((p["ppid"], p["pid"]))
+            elif p["pid"] in bun and "/kiro-cli/bun" in p.get("cmd", ""):
+                runtime.add(p["pid"])
+            elif p["ppid"] in bun and p["name"] == "node" and "/kiro-cli/node" in p.get("cmd", ""):
+                runtime.update((p["ppid"], p["pid"]))
     out = []
     for p in procs:  # tree order: a parent comes before its children
         if p["pid"] in runtime and p["ppid"] in parents:
@@ -1976,6 +2289,24 @@ def active_shells(procs, agent):
             parents.add(p["pid"])
             out.append(p)
     return out
+
+
+def count_jobs(rows):
+    """Count top-level jobs, using a distinct PGID even after its leader exits.
+
+    Siblings inheriting their parent's PGID are separate jobs. If the parent group
+    is unknown, keep the conservative live-leader rule for older rows.
+    """
+    pids = {p["pid"] for p in rows}
+    keys = set()
+    for p in rows:
+        if p["ppid"] in pids:
+            continue
+        g = p.get("pgid")
+        parent_g = p.get("parent_pgid")
+        dedicated = g and (g != parent_g if parent_g else g in pids)
+        keys.add(("g", g) if dedicated else ("p", p["pid"]))
+    return len(keys)
 
 
 def work_counts(panes):
@@ -2001,7 +2332,7 @@ def work_counts(panes):
         pids = by_pane.get(pane, set())
         try:
             procs, _ = pane_procs(pane, table, pids)
-            shells[pane] = len(active_shells(procs, agent))
+            shells[pane] = count_jobs(active_shells(procs, agent))
         except Exception:
             shells[pane] = 0
         if agent == "claude" and cwd:

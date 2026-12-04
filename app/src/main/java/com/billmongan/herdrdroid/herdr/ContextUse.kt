@@ -95,6 +95,130 @@ internal fun contextDescription(percent: Double, window: Long? = null): String {
     return "Context window ${Math.round(percent)} percent$of in use$note"
 }
 
+/** A token quantity such as "202K", "82.4k", "1M", or "500000", parsed to a whole token count. */
+internal fun parseTokenSize(text: String): Long? {
+    val t = text.trim()
+    val unit = t.lastOrNull()?.lowercaseChar()
+    val mult = when (unit) {
+        'k' -> 1_000.0
+        'm' -> 1_000_000.0
+        else -> 1.0
+    }
+    val numText = if (unit == 'k' || unit == 'm') t.dropLast(1) else t
+    val n = numText.toDoubleOrNull() ?: return null
+    val total = n * mult
+    return if (total.isFinite() && total >= 1.0 && total <= 1e9) Math.round(total) else null
+}
+
+private val HERMES_CTX_TOKENS = Regex("""~?(\d+(?:\.\d+)?[KkMm]?)/(\d+(?:\.\d+)?[KkMm])(?=\s*(?:[·│]|$))""")
+private val HERMES_CTX_BAR = Regex("""\[[^\]]*]\s*~?(\d+(?:\.\d+)?)%""")
+private val HERMES_CTX_COMPACT = Regex("""☤\s+\S[^·│]*[·│]\s*~?(\d+(?:\.\d+)?)%\s*(?:[·│]|$)""")
+private val OMP_CTX_GAUGE = Regex("""▶[─━╶╴╎┃.\u2026\s]*?(\d+(?:\.\d+)?)%[─━╶╴╎┃.\u2026\s]*?(\d+(?:\.\d+)?[KkMm])[─━\s]*$""")
+private val PI_CTX_USAGE = Regex("""(?<!CH)\b(\d+(?:\.\d+)?)%/(\d+(?:\.\d+)?[KkMm])\b""")
+private val VIBE_CTX_TOKENS = Regex("""·\s*ctx\s+[▏▎▍▌▋▊▉█░▓▒\s]*(\d+(?:\.\d+)?[KkMm]?)/(\d+(?:\.\d+)?[KkMm])\b""", RegexOption.IGNORE_CASE)
+private val VIBE_CTX_COMPACT = Regex("""·\s*ctx\s+[▏▎▍▌▋▊▉█░▓▒\s]*(\d+(?:\.\d+)?)%(?:\s|$)""", RegexOption.IGNORE_CASE)
+private val KIRO_CTX_GAUGE = Regex("""·\s*[◔◕◑◐○●]\s*(\d+(?:\.\d+)?)%(?:\s|$)""")
+private val OPENCODE_CTX_USAGE = Regex("""\b\d+(?:\.\d+)?[KkMm]?\s*\((\d+(?:\.\d+)?)%\)\s+ctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * 2.2.13: context window usage read directly from the visible footer of agents that print it
+ * (Hermes, Kiro, Mistral Vibe, Pi, Oh My Pi, OpenCode), for panes whose snapshot row is missing
+ * or stale or while connecting to a server without a snapshot file.
+ */
+internal fun footerContext(agent: String?, screen: String, now: Long): ContextReading? {
+    val kind = ruleAgent(agent) ?: return null
+    val lines = stripAnsi(screen).lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(10)
+    if (lines.isEmpty()) return null
+    for (line in lines.asReversed()) {
+        val hit: Pair<Double, Long?>? = when (kind) {
+            "hermes" -> if ('☤' in line) {
+                val tokMatch = HERMES_CTX_TOKENS.find(line)
+                val win = tokMatch?.groupValues?.get(2)?.let(::parseTokenSize)
+                val barPct = HERMES_CTX_BAR.find(line)?.groupValues?.get(1)?.toDoubleOrNull()
+                val compactPct = if (barPct == null) HERMES_CTX_COMPACT.find(line)?.groupValues?.get(1)?.toDoubleOrNull() else null
+                val pct = barPct ?: compactPct ?: tokMatch?.let { m ->
+                    val rawUsed = m.groupValues[1]
+                    val usedNum = rawUsed.toDoubleOrNull()
+                    val used = if (usedNum == 0.0) 0.0 else parseTokenSize(rawUsed)?.toDouble()
+                    if (used != null && win != null && win > 0L) used / win * 100.0 else null
+                }
+                pct?.let { it to win }
+            } else null
+            "omp" -> if ('▶' in line) {
+                OMP_CTX_GAUGE.find(line)?.let { m ->
+                    val pct = m.groupValues[1].toDoubleOrNull()
+                    val win = parseTokenSize(m.groupValues[2])
+                    if (pct != null && win != null) pct to win else null
+                }
+            } else null
+            "pi" -> {
+                val usage = if ('↑' in line || '↓' in line) PI_CTX_USAGE.find(line) else null
+                if (usage != null) {
+                    val pct = usage.groupValues[1].toDoubleOrNull()
+                    val win = parseTokenSize(usage.groupValues[2])
+                    if (pct != null && win != null) pct to win else null
+                } else if ('▶' in line && line.trimStart().startsWith("π")) {
+                    OMP_CTX_GAUGE.find(line)?.let { m ->
+                        val pct = m.groupValues[1].toDoubleOrNull()
+                        val win = parseTokenSize(m.groupValues[2])
+                        if (pct != null && win != null) pct to win else null
+                    }
+                } else null
+            }
+            "vibe" -> {
+                val tok = VIBE_CTX_TOKENS.find(line)
+                if (tok != null) {
+                    val rawUsed = tok.groupValues[1]
+                    val used = if (rawUsed.toDoubleOrNull() == 0.0) 0.0 else parseTokenSize(rawUsed)?.toDouble()
+                    val win = parseTokenSize(tok.groupValues[2])
+                    if (used != null && win != null && win > 0L) (used / win * 100.0) to win else null
+                } else {
+                    VIBE_CTX_COMPACT.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null }
+                }
+            }
+            "kiro", "kiro-cli" -> KIRO_CTX_GAUGE.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null }
+            "opencode" -> OPENCODE_CTX_USAGE.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null }
+            else -> null
+        }
+        if (hit != null && hit.first.isFinite() && hit.first in 0.0..100.0) {
+            return ContextReading(hit.first, now, hit.second)
+        }
+    }
+    return null
+}
+
+/**
+ * Combines the server snapshot map with live footer context from [screen]. A live footer reading
+ * supplies the freshest percentage when [screenReadAt] is positive and newer than the snapshot.
+ * An unstamped footer can fill missing context. Probe panes never report context.
+ */
+internal fun resolveContext(
+    pane: Pane?,
+    snapshotMap: Map<String, ContextReading>,
+    screen: String,
+    now: Long,
+    screenReadAt: Long = now,
+): ContextReading? {
+    if (pane == null || pane.isProbe) return null
+    val rawSnapshot = when {
+        pane.tabLabel.isNotBlank() -> snapshotMap[pane.tabLabel]
+            ?: snapshotMap.entries.firstOrNull { it.key.equals(pane.tabLabel, ignoreCase = true) }?.value
+        !pane.agent.isNullOrBlank() -> snapshotMap.entries.firstOrNull { it.key.equals(pane.agent, ignoreCase = true) }?.value
+        else -> null
+    }
+    val snapshot = contextFresh(rawSnapshot, now)
+    val live = footerContext(pane.agent, screen, screenReadAt)
+    return if (live != null && (snapshot == null || (screenReadAt > 0L && live.at > snapshot.at)))
+        live.copy(window = live.window ?: snapshot?.window) else snapshot
+}
+
+/**
+ * The screen text that may supply a footer context reading: only text from a pane read that succeeded.
+ * While the latest read failed, do not use retained text as evidence of current context.
+ */
+internal fun contextScreenEvidence(readProblem: String?, screen: String): String =
+    if (readProblem == null) screen else ""
+
 /** A reading is shown only while it is recent; an old one reads as unknown. */
 internal fun contextFresh(reading: ContextReading?, now: Long): ContextReading? =
     reading?.takeIf { now - it.at <= CONTEXT_STALE_MILLIS }

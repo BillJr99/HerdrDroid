@@ -1,4 +1,5 @@
 """Synthetic process trees and transcripts, with no access to live agent sessions."""
+import io
 import json
 import tempfile
 import time
@@ -38,12 +39,53 @@ class BackgroundWork(unittest.TestCase):
                     patch.object(reader, "proc_table", return_value={}),
                     patch.object(reader, "pane_procs", side_effect=[(working, set()), (idle, set())]),
                 ):
-                    self.assertEqual({"p": 2}, reader.work_counts([("p", agent, "", "")])["busy"])
+                    self.assertEqual({"p": 1}, reader.work_counts([("p", agent, "", "")])["busy"])
                     self.assertEqual({"p": 0}, reader.work_counts([("p", agent, "", "")])["busy"])
                 explicit_agent = proc(9, 3, 3, parent['name'])
                 self.assertEqual([9], [p['pid'] for p in reader.active_shells(idle + [explicit_agent], agent)])
             self.assertEqual([], reader.active_shells([shell, unrelated], ""))
             self.assertEqual([], reader.active_shells([shell, dict(launcher, cmd='bash -c opencode')], "opencode"))
+
+    def test_jobs_count_once_per_top_level_job_and_pipeline(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            one = [proc(6, 4, 5, "sh"), proc(7, 6, 6, "sleep")]
+            self.assertEqual(1, reader.count_jobs(one))
+            pipe = [dict(proc(6, 4, 5, "cat"), pgid=6), dict(proc(7, 4, 5, "grep"), pgid=6),
+                    dict(proc(8, 4, 5, "wc"), pgid=6)]
+            self.assertEqual(1, reader.count_jobs(pipe))
+            two = [proc(6, 4, 5, "sh"), proc(7, 6, 6, "sleep"), proc(9, 4, 5, "sh"), proc(10, 9, 6, "sleep")]
+            self.assertEqual(2, reader.count_jobs(two))
+            inherited = [dict(proc(6, 4, 5, "sh"), pgid=4), dict(proc(9, 4, 5, "sh"), pgid=4)]
+            self.assertEqual(2, reader.count_jobs(inherited))
+            self.assertEqual(0, reader.count_jobs([]))
+
+    def test_leaderless_pipeline_counts_once_but_codex_inherited_launches_stay_separate(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            # pid -> (ppid, start ticks, cpu ticks, sid, tty, pgid), after dead rows are dropped.
+            table = {2: (0, 1, 0, 2, 0, 2), 4: (2, 1, 0, 2, 0, 2)}
+            names = {2: b"bash", 4: b"codex", 6: b"cat", 7: b"grep", 8: b"wc", 9: b"sh", 10: b"sh"}
+
+            def proc_file(path, mode="r"):
+                if path == "/proc/uptime":
+                    return io.StringIO("100 100")
+                _, _, pid, name = path.split("/")
+                return io.BytesIO(names[int(pid)] + b"\0") if name == "cmdline" else io.StringIO("0 0")
+
+            with (patch.object(reader, "proc_table", return_value=table),
+                  patch.object(reader, "pane_of", return_value="p"),
+                  patch.object(reader, "open", side_effect=proc_file, create=True)):
+                for pids, expected in [((6, 7, 8), 1), ((7, 8), 1), ((7, 8, 9), 2), ((9, 10), 2)]:
+                    with self.subTest(pids=pids):
+                        for pid in names.keys() - {2, 4}:
+                            table.pop(pid, None)
+                        table.update({pid: (4, 2, 0, 2, 0, 6 if pid < 9 else 2) for pid in pids})
+                        rows = reader.pane_work("p", "codex", "")["active_procs"]
+                        self.assertEqual(list(pids), [p["pid"] for p in rows])
+                        self.assertEqual([2] * len(pids), [p["parent_pgid"] for p in rows])
+                        counts = reader.work_counts([("p", "codex", "", "")])
+                        self.assertEqual({"p": expected}, counts["shells"])
 
     def test_recent_agent_child_counts_but_helpers_and_old_orphans_do_not(self):
         with tempfile.TemporaryDirectory() as home:
@@ -54,6 +96,22 @@ class BackgroundWork(unittest.TestCase):
                      proc(7, 99, 0, "sh", 30), proc(8, 7, 1, "sleep", 30)]
             self.assertEqual([3, 4], [p["pid"] for p in reader.active_shells(procs, "codex")])
             self.assertEqual([], reader.active_shells(procs[:2] + procs[4:], "codex"))
+            code_mode = dict(proc(9, 2, 2, "codex-code-mode-host", 8),
+                             cmd="/home/user/.codex/packages/standalone/bin/codex-code-mode-host --listen grpc+stdio://")
+            self.assertEqual([], reader.active_shells(procs[:2] + [code_mode], "codex"))
+
+    def test_kiro_v3_bundled_runtime_is_ignored_while_real_shells_count(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            shell = proc(1, 0, 0, "bash")
+            launcher = proc(2, 1, 1, "python3")
+            kiro = dict(proc(3, 2, 2, "kiro-cli"), cmd="kiro-cli chat --agent work --resume")
+            bun = dict(proc(4, 3, 3, "bun"), cmd="/home/user/.local/share/kiro-cli/bun --no-env-file")
+            node = dict(proc(5, 4, 4, "node"), sid=5, tty=0, cmd="/home/user/.local/share/kiro-cli/node --experimental-wasm-modules")
+            idle = [shell, launcher, kiro, bun, node]
+            self.assertEqual([], reader.active_shells(idle, "kiro"))
+            working = idle + [dict(proc(6, 5, 5, "bash"), cmd="bash -c pytest -q")]
+            self.assertEqual([6], [p["pid"] for p in reader.active_shells(working, "kiro")])
 
     def test_subagent_zero_requires_a_readable_metadata_directory(self):
         with tempfile.TemporaryDirectory() as home:

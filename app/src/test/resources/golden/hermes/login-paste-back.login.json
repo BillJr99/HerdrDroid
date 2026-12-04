@@ -1,0 +1,8 @@
+{
+  "flow": "PASTE_BACK",
+  "url": "https://claude.ai/oauth/authorize?q=PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_",
+  "deviceCode": null,
+  "loginCommand": null,
+  "cancelKey": "C-c",
+  "source": "probe: hermes auth add anthropic --type oauth --no-browser (standalone; link query replaced, wrapped as captured)"
+}

@@ -2,7 +2,20 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,9 +58,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.boardStatusLabel
 import com.billmongan.herdrdroid.board.BoardDetail
 import com.billmongan.herdrdroid.board.BoardEdit
 import com.billmongan.herdrdroid.board.BoardServer
+import com.billmongan.herdrdroid.board.BoardSetupKind
+import com.billmongan.herdrdroid.board.BoardSetupStatus
+import com.billmongan.herdrdroid.board.boardSetupConfirmation
 import com.billmongan.herdrdroid.board.boardStatuses
 import com.billmongan.herdrdroid.board.string
 import com.billmongan.herdrdroid.board.stringArray
@@ -59,6 +76,14 @@ import org.json.JSONObject
 internal data class BoardSource(
     val id: String, val label: String, val online: Boolean = false, val refreshing: Boolean = false,
     val lastSync: Long? = null, val error: String? = null,
+)
+
+/** 2.2.13: a saved server with no ready board, its state ([kind]) and the setup it offers. */
+internal data class BoardSetupRow(
+    val id: String, val label: String, val user: String, val kind: BoardSetupKind,
+    val status: BoardSetupStatus? = null, val actionable: Boolean = kind.mode != null,
+    /** The connection this offer was made over; a confirmation runs only while it is still the current one. */
+    val connection: Any? = null,
 )
 
 private data class BoardSelection(val server: String, val id: String)
@@ -88,7 +113,14 @@ internal fun BoardScreen(
     onNote: (String, BoardCard, String) -> Unit,
     onResolve: (String, String, Boolean) -> Unit,
     handleBack: Boolean = true,
+    setupRows: List<BoardSetupRow> = emptyList(),
+    onSetup: (BoardSetupRow) -> Unit = {},
+    onDismissSetup: (String) -> Unit = {},
+    columns: Boolean = true,
+    onColumns: (Boolean) -> Unit = {},
 ) {
+    var showColumns by remember(columns) { mutableStateOf(columns) }
+    var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
@@ -98,6 +130,10 @@ internal fun BoardScreen(
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
     val ids = sources.map { it.id }
+    // Keep an existing board visible while the server's setup probe catches up.
+    val boardIds = servers.mapTo(mutableSetOf()) { it.id }
+    val visibleSetupRows = setupRows.filter { it.id !in boardIds || it.status != null }
+    val refreshIds = (ids + visibleSetupRows.map { it.id }).distinct()
     val destinations = sources.filter { state[it.id]?.replaced != true }
     val index = (servers.indexOfFirst { it.id == tab } + 1)
     val selectedBoard = active?.let { state[it.server] }
@@ -140,7 +176,7 @@ internal fun BoardScreen(
                         }
                     }
                 }
-                IconButton(onClick = { onRefresh(ids) }, enabled = ids.isNotEmpty(), modifier = Modifier.testTag("board-refresh")) {
+                IconButton(onClick = { onRefresh(refreshIds) }, enabled = refreshIds.isNotEmpty(), modifier = Modifier.testTag("board-refresh")) {
                     Icon(Icons.Filled.Refresh, "Refresh boards", tint = Palette.Muted)
                 }
             }
@@ -175,14 +211,19 @@ internal fun BoardScreen(
                         })
                     }
                 }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { showColumns = !showColumns; onColumns(showColumns) },
+                    modifier = Modifier.testTag("board-view-toggle"),
+                ) { Text(if (showColumns) "List view" else "Column view") }
             }
             PullToRefreshBox(
                 isRefreshing = sources.any { it.refreshing },
-                onRefresh = { if (ids.isNotEmpty()) onRefresh(ids) },
+                onRefresh = { if (refreshIds.isNotEmpty()) onRefresh(refreshIds) },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(Modifier.fillMaxSize().testTag("board-list")) {
-                    if (sources.isEmpty()) item { BoardText("No servers have the Board plugin.") }
+                    if (sources.isEmpty() && visibleSetupRows.isEmpty()) item { BoardText("No servers have the Board plugin.") }
                     sources.forEach { source ->
                         val board = state[source.id]
                         item(key = source.id + ":heading") {
@@ -195,26 +236,63 @@ internal fun BoardScreen(
                             key = { source.id + ":edit:" + it.token }) { edit ->
                             PendingBoardEdit(edit, discardOnly = board?.replaced == true) { keep -> onResolve(source.id, edit.token, keep) }
                         }
-                        val cards = board?.cards?.values.orEmpty()
-                            .filter { filter == null || it.status == filter }
-                            .sortedWith(compareBy<BoardCard> { boardStatuses.indexOf(it.status) }.thenBy { it.title.lowercase() })
-                        if (cards.isEmpty()) item { BoardText("No cards in this view.") }
-                        items(cards, key = { source.id + ":card:" + it.id }) { row ->
-                            Column(Modifier.fillMaxWidth().clickable { navigation = listOf(BoardSelection(source.id, row.id)) }) {
-                                BoardText(row.title, bold = true)
-                                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(statusLabel(row.status), color = statusColor(row.status))
-                                    if (row.owner.isNotBlank()) Text(row.owner, color = Palette.Muted)
-                                    if (board?.edits.orEmpty().any { it.id == row.id && it.issue != null })
-                                        Text("Review pending edit", color = Palette.OrangeInk)
+                        if (!showColumns) {
+                            val cards = board?.cards?.values.orEmpty()
+                                .filter { filter == null || it.status == filter }
+                                .sortedWith(compareBy<BoardCard> { boardStatuses.indexOf(it.status) }.thenBy { it.title.lowercase() })
+                            if (cards.isEmpty()) item { BoardText("No cards in this view.") }
+                            items(cards, key = { source.id + ":card:" + it.id }) { row ->
+                                Column(Modifier.fillMaxWidth().clickable { navigation = listOf(BoardSelection(source.id, row.id)) }) {
+                                    BoardText(row.title, bold = true)
+                                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(statusLabel(row.status), color = statusColor(row.status))
+                                        if (row.owner.isNotBlank()) Text(row.owner, color = Palette.Muted)
+                                        if (board?.edits.orEmpty().any { it.id == row.id && it.issue != null })
+                                            Text("Review pending edit", color = Palette.OrangeInk)
+                                    }
+                                    HorizontalDivider()
                                 }
-                                HorizontalDivider()
                             }
+                        }
+                    }
+                    if (showColumns && sources.isNotEmpty()) {
+                        val entries = sources.flatMap { source ->
+                            val board = state[source.id]
+                            board?.cards?.values.orEmpty().filter { filter == null || it.status == filter }.map {
+                                BoardColumnEntry(source.id, source.label.takeIf { sources.size > 1 }, it,
+                                    board?.edits.orEmpty().any { edit -> edit.id == it.id && edit.issue != null })
+                            }
+                        }
+                        item(key = "columns") {
+                            BoardColumns(entries, Modifier.fillParentMaxHeight(0.92f).fillMaxWidth()) { server, id ->
+                                navigation = listOf(BoardSelection(server, id))
+                            }
+                        }
+                    }
+                    if (tab == null || servers.isEmpty()) {
+                        if (visibleSetupRows.isNotEmpty()) item(key = "setup:heading") {
+                            BoardText("Servers without a board", bold = true)
+                        }
+                        items(visibleSetupRows, key = { "setup:" + it.id }) { row ->
+                            BoardSetupItem(row, onAction = { confirmingSetup = row }, onDismiss = { onDismissSetup(row.id) })
                         }
                     }
                 }
             }
         }
+    }
+    confirmingSetup?.let { row ->
+        AlertDialog(
+            onDismissRequest = { confirmingSetup = null },
+            title = { Text((row.kind.action ?: "Set up a board") + "?") },
+            text = { Text(boardSetupConfirmation(row.kind, row.label, row.user)) },
+            confirmButton = {
+                TextButton(onClick = { confirmingSetup = null; onSetup(row) }, modifier = Modifier.testTag("board-setup-confirm")) {
+                    Text(row.kind.action ?: "Set up board")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmingSetup = null }) { Text("Cancel") } },
+        )
     }
     editor?.takeIf { state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
         BoardCardEditor(target.card, onDismiss = { editor = null }) { fields ->
@@ -381,19 +459,131 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
 }
 
 private fun fieldLabel(key: String) = key.replace('_', ' ').replaceFirstChar { it.uppercase() }
-private fun statusLabel(key: String) = fieldLabel(key.replace('-', ' '))
+private fun statusLabel(key: String) = boardStatusLabel(key)
 
 @Composable
 private fun statusColor(status: String) = when (status) {
     "doing", "review" -> Palette.Blue
-    "waiting", "waiting-on-bill" -> Palette.OrangeInk
+    "waiting", "waiting-on-user" -> Palette.OrangeInk
     "blocked" -> Palette.Red
     "done" -> Palette.Green
     else -> Palette.Muted
 }
 
 @Composable
+private fun BoardSetupItem(row: BoardSetupRow, onAction: () -> Unit, onDismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("board-setup-row-${row.id}")) {
+        BoardText(row.label, bold = true)
+        Text(row.kind.label, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            .testTag("board-setup-state-${row.id}"))
+        val status = row.status
+        if (status != null) {
+            BoardText(status.message)
+            if (!status.running) TextButton(onClick = onDismiss, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Dismiss") }
+        } else if (row.actionable && row.kind.action != null) {
+            TextButton(onClick = onAction, modifier = Modifier.padding(horizontal = 8.dp).testTag("board-setup-${row.id}")) {
+                Text(row.kind.action)
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+@Composable
 private fun BoardText(value: String, bold: Boolean = false) {
     Text(value, color = Palette.Ink, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
+}
+
+/** One card as the column view needs it: where it lives, an optional server label, and its pending-edit flag. */
+internal data class BoardColumnEntry(val server: String, val serverLabel: String?, val card: BoardCard, val reviewPending: Boolean)
+
+/** Statuses to show as columns: the plugin's order first, then any unknown status that has cards. */
+internal fun boardColumnStatuses(entries: List<BoardColumnEntry>): List<String> {
+    val present = entries.mapTo(mutableSetOf()) { it.card.status }
+    return boardStatuses.filter { it in present } + present.filter { it !in boardStatuses }.sorted()
+}
+
+/** 2.2.13: one column per status, side by side; the next column peeks in so it is clear the row scrolls. */
+@Composable
+internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = Modifier, onOpen: (String, String) -> Unit) {
+    val statuses = boardColumnStatuses(entries)
+    if (statuses.isEmpty()) {
+        BoardText("No cards in this view.")
+        return
+    }
+    BoxWithConstraints(modifier) {
+        val width = (maxWidth / 1.2f).coerceAtLeast(240.dp)
+        LazyRow(
+            Modifier.fillMaxSize().testTag("board-columns")
+                .semantics { contentDescription = "Board columns, ${statuses.size} states, scroll sideways" },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(statuses, key = { it }) { status ->
+                val cards = entries.filter { it.card.status == status }
+                    .sortedWith(compareByDescending<BoardColumnEntry> { it.card.data.string("updated").orEmpty() }
+                        .thenBy { it.card.title.lowercase() })
+                Column(
+                    Modifier.width(width).fillMaxHeight().background(Palette.BlueSoft, RoundedCornerShape(12.dp))
+                        .padding(8.dp).testTag("board-column-$status")
+                        .semantics { contentDescription = "${statusLabel(status)} column, ${cards.size} cards" },
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(statusLabel(status), color = statusColor(status), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(cards.size.toString(), color = Palette.Muted, modifier = Modifier.testTag("board-column-count-$status"))
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(cards, key = { it.server + ":" + it.card.id }) { entry -> BoardCardTile(entry, onOpen) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> Unit) {
+    val card = entry.card
+    val next = card.data.string("next").orEmpty()
+    val updated = card.data.string("updated").orEmpty().replace('T', ' ').take(16)
+    val waits = card.waitingOn.size
+    Card(
+        onClick = { onOpen(entry.server, card.id) },
+        colors = CardDefaults.cardColors(containerColor = Palette.Card),
+        border = BorderStroke(1.dp, Palette.Line),
+        modifier = Modifier.fillMaxWidth().testTag("board-card-${card.id}")
+            .semantics { contentDescription = "${card.title}, ${statusLabel(card.status)}" + (if (card.owner.isNotBlank()) ", owner ${card.owner}" else "") + (entry.serverLabel?.let { ", on $it" } ?: "") },
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(card.title, color = Palette.Ink, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (card.owner.isNotBlank()) BoardChip(card.owner, Palette.Blue)
+                entry.serverLabel?.let { BoardChip(it, Palette.Muted) }
+            }
+            if (next.isNotBlank()) Text(next, color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (card.status == "blocked") BoardChip("Blocked", Palette.Red)
+                else if (card.status.startsWith("waiting") || waits > 0) BoardChip(if (waits > 0) "Waiting on $waits" else "Waiting", Palette.OrangeInk)
+                if (entry.reviewPending) BoardChip("Review pending edit", Palette.OrangeInk)
+                if (updated.isNotBlank()) Text(updated, color = Palette.Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoardChip(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(text, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.border(1.dp, color, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+}
+
+/** 2.2.13: the remembered Board view (columns by default). */
+internal object BoardViewPrefs {
+    private const val FILE = "board_view"
+    fun columns(context: android.content.Context): Boolean =
+        context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).getBoolean("columns", true)
+    fun setColumns(context: android.content.Context, value: Boolean) {
+        context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).edit().putBoolean("columns", value).apply()
+    }
 }

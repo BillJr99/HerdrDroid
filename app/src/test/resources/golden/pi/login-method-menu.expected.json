@@ -1,0 +1,10 @@
+{
+  "harness": "pi",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (probe: pi 1.6.0 /login method menu (no link yet)); parsed by LoginScreen2213Test, not by the question corpus"
+}

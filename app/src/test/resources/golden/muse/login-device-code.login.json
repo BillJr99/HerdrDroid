@@ -1,0 +1,8 @@
+{
+  "flow": "DEVICE_CODE",
+  "url": "https://auth.meta.com/oauth/device/?code=ABCD-EFGH",
+  "deviceCode": "ABCD-EFGH",
+  "loginCommand": null,
+  "cancelKey": "C-c",
+  "source": "probe: muse login (standalone)"
+}

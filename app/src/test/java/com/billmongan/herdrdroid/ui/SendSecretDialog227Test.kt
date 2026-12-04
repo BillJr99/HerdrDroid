@@ -54,9 +54,10 @@ class SendSecretDialog227Test {
         rule.onAllNodes(SemanticsMatcher("shows the secret") { n ->
             n.config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text?.contains("s3cr3t-value") == true
         }, useUnmergedTree = true).assertCountEquals(0)
-        rule.onNodeWithText("For: Claude on Mini", substring = true).performClick()
-        rule.onNodeWithText("Hermes on Lab").performClick()
-        rule.onNodeWithText("For: Hermes on Lab", substring = true).assertExists()
+        rule.onNodeWithText("Agent: Claude", substring = true).performClick()
+        rule.onNodeWithText("Hermes").performClick()
+        rule.onNodeWithText("Agent: Hermes", substring = true).assertExists()
+        rule.onNodeWithText("Session: Hermes on Lab", substring = true).assertExists()
         rule.onNodeWithText("Save on server").performClick()
         rule.runOnIdle {
             assertEquals(there, sent!!.first)

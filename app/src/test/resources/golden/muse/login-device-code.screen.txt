@@ -1,0 +1,6 @@
+$ muse login
+Open this page to sign in:
+  https://auth.meta.com/oauth/device/?code=ABCD-EFGH
+confirm this code matches:
+  ABCD-EFGH
+Press Enter to open it in your browser:

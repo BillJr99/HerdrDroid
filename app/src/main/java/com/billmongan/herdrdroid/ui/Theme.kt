@@ -260,8 +260,8 @@ fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light
 
 data class StatusLook(val label: String, val ink: Color, val bg: Color, val tile: Color)
 
-fun look(status: Status, backgroundBusy: Boolean = false) = when (status) {
-    Status.NEEDS_YOU -> StatusLook("Needs you", Palette.OrangeInk, Palette.OrangeSoft, Palette.OrangeTile)
+fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false) = when (status) {
+    Status.NEEDS_YOU -> StatusLook(if (updatePrompt) "Update waiting" else "Needs you", Palette.OrangeInk, Palette.OrangeSoft, Palette.OrangeTile)
     Status.WORKING -> StatusLook(if (backgroundBusy) "Busy" else "Working", Palette.Blue, Palette.BlueSoft, Palette.BlueTile)
     Status.DONE -> StatusLook("Done", Palette.Green, Palette.GreenSoft, Palette.Gray)
     Status.IDLE -> StatusLook("Idle", Palette.Muted, Palette.Gray, Palette.Gray)
@@ -269,8 +269,8 @@ fun look(status: Status, backgroundBusy: Boolean = false) = when (status) {
 }
 
 @Composable
-fun StatusPill(status: Status, backgroundBusy: Boolean = false) {
-    val l = look(status, backgroundBusy)
+fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false) {
+    val l = look(status, backgroundBusy, updatePrompt)
     Text(
         l.label,
         color = l.ink,

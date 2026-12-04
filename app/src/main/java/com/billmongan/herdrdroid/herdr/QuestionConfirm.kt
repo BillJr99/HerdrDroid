@@ -515,6 +515,9 @@ private fun buildClaudeAskPrompt(
     val previewMode = preview != null || "n to add notes" in footerText
     if ("n to add notes" in footerText && preview == null) return review()
     val focused: ParsedAskOption
+    var writeIn: String? = null
+    var writeInFocused = false
+    var writeInMax = 0
     val combined = if (previewMode) {
         if (parsedBefore.size !in 2..5) return review()
         val nums = parsedBefore.mapNotNull { it.key.toIntOrNull() }
@@ -555,8 +558,20 @@ private fun buildClaudeAskPrompt(
             label = afterMatch.groupValues[3].trimEnd(),
         )
         val nums = all.mapNotNull { it.key.toIntOrNull() }
-        if (all.size !in 4..6 || nums != (1..all.size).toList() ||
-            all.takeLast(2).map { it.label } != listOf("Type something.", "Chat about this")) return review()
+        if (all.size !in 4..6 || nums != (1..all.size).toList() || all.last().label != "Chat about this") return review()
+        val custom = parsedBefore.last()
+        val nativeEditor = custom.focused && "ctrl+g to edit" in footerText
+        writeInFocused = nativeEditor
+        if (custom.label != "Type something.") {
+            val checked = parts.tabs.any { it.current && it.done } && custom.label.endsWith(" ✔")
+            if ((!checked && !nativeEditor) || custom.descParts.isNotEmpty() ||
+                beforeRule.last().index != custom.rowIndex) return review()
+            val value = if (checked) custom.label.removeSuffix(" ✔").trimEnd() else custom.label
+            if (value.isBlank() || value.any(Char::isISOControl) || custom.lastLabelRowLen >= claudeAskWrapWidth(window) - 1) return review()
+            writeIn = value
+            writeInMax = (claudeAskWrapWidth(window) - 9).coerceAtLeast(1)
+            custom.label = "Type something."
+        }
         focused = all.filter { it.focused }.singleOrNull() ?: return review()
         all
     }
@@ -572,6 +587,9 @@ private fun buildClaudeAskPrompt(
         parts = parts,
         claudeAsk = true,
         preview = preview,
+        claudeWriteIn = writeIn,
+        claudeWriteInFocused = writeInFocused,
+        claudeWriteInMax = writeInMax,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), combined.map { opt -> opt.rowIndex + optionRowOffset })
     }
@@ -608,12 +626,14 @@ internal fun claudeGutteredTabAsk(
     if (!recovered && parsedTabs.isEmpty() && body.firstOrNull()?.value?.startsWith("│ ") == true) {
         val gutterRows = body.takeWhile { it.value.startsWith("│") }
         if (gutterRows.any {
-                it.value.trim() == "│" || it.value.removePrefix("│ ").trimStart().startsWith("```") ||
+                // 2.2.13: a bare "│" row is a blank line inside the question (a paragraph break), not a
+                // reason to refuse the dialog: only a code fence or an indented block still is.
+                it.value.removePrefix("│ ").trimStart().startsWith("```") ||
                     it.value.startsWith("│     ")
             }) return null
     }
     val question = if (body.firstOrNull()?.value?.startsWith("│ ") == true) {
-        body.takeWhile { it.value.startsWith("│ ") }
+        body.takeWhile { it.value.startsWith("│ ") || it.value.trimEnd() == "│" }
     } else {
         body.takeWhile {
             !CLAUDE_TABBED_CHOICE.matches(it.value) && !CLAUDE_DIALOG_TOP_RULE.matches(it.value) &&
@@ -1288,4 +1308,41 @@ internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 8
         shownLabels.filterNot(knownDetails::contains).map { QBlock(QKind.TEXT, it) }
     return Prompt(parsed?.question ?: heading, emptyList(), region = body,
         terminalReview = true, parts = parts.copy(blocks = blocks))
+}
+
+/**
+ * Terminal columns a one-line string occupies: East Asian wide and fullwidth forms and emoji take 2,
+ * combining marks and zero-width format characters 0, everything else 1. Used to refuse a Claude write-in
+ * edit whose replacement could wrap or clip and so not be read back (2.2.13).
+ */
+internal fun terminalColumns(text: String): Int {
+    var cols = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        i += Character.charCount(cp)
+        val type = Character.getType(cp)
+        cols += when {
+            type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() ||
+                type == Character.FORMAT.toInt() -> 0
+            cp in 0x1100..0x115F || cp in 0x2E80..0x303E || cp in 0x3041..0x33FF || cp in 0x3400..0x4DBF ||
+                cp in 0x4E00..0x9FFF || cp in 0xA000..0xA4CF || cp in 0xAC00..0xD7A3 || cp in 0xF900..0xFAFF ||
+                cp in 0xFE30..0xFE6F || cp in 0xFF00..0xFF60 || cp in 0xFFE0..0xFFE6 || cp >= 0x1F000 ||
+                cp in 0x20000..0x3FFFD || cp in 0x2600..0x27BF -> 2
+            else -> 1
+        }
+    }
+    return cols
+}
+
+/**
+ * The row budget a Claude write-in edit spends: the larger of the UTF-16 units the parser counts and the
+ * terminal columns (marks and format characters, which some renderers widen, charged one more each).
+ */
+internal fun claudeWriteInUnits(text: String): Int {
+    val marks = text.codePoints().filter {
+        val t = Character.getType(it)
+        t == Character.NON_SPACING_MARK.toInt() || t == Character.ENCLOSING_MARK.toInt() || t == Character.FORMAT.toInt()
+    }.count().toInt()
+    return maxOf(text.length, terminalColumns(text) + marks)
 }

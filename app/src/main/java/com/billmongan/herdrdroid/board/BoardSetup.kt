@@ -13,6 +13,68 @@ internal val boardSetupFiles = listOf("board.py", "herdr-plugin.toml", "README.m
 
 internal data class BoardInventory(val installed: Boolean, val root: String?)
 
+/** 2.2.13: what board_setup.py runs. CREATE sends no argument, as 2.2.12 did. */
+internal enum class BoardSetupMode(val wire: String?) { CREATE(null), ADOPT("adopt"), INITIALIZE("initialize") }
+
+/** 2.2.13: the state of a server that has no ready board, as the Board page shows it, and its action. */
+internal enum class BoardSetupKind(val label: String, val action: String?, val mode: BoardSetupMode?) {
+    NO_PLUGIN("No Board plugin", "Install plugin and create board", BoardSetupMode.CREATE),
+    RETRY("Board setup did not finish", "Retry Board setup", BoardSetupMode.CREATE),
+    PLUGIN_NO_BOARD("Plugin installed, no board", "Create board", BoardSetupMode.INITIALIZE),
+    EXISTING_STORE("Existing board found", "Use existing board", BoardSetupMode.ADOPT),
+    UNVERIFIED("Board data was found but could not be verified. Review it on the server.", null, null),
+    CORE("This connection uses the herdr-core backend, which cannot run Herdr plugins. " +
+        "Switch the server to the herdr backend in its settings to set up a board.", null, null),
+    OFFLINE("Not connected. Connect to this server to check for a board.", null, null),
+    CHECKING("Checking for a board…", null, null),
+}
+
+internal data class BoardProbe(
+    val plugin: String, val store: String, val cards: Int?, val retry: Boolean, val setupFolder: Boolean,
+)
+
+/** The read-only reply of `board_setup.py probe`. */
+internal fun parseBoardProbe(reply: JSONObject): BoardProbe {
+    check(reply.opt("ok") == true) { "The server's Board state could not be read." }
+    val plugin = reply.getString("plugin")
+    val store = reply.getString("store")
+    check(plugin in setOf("none", "disabled", "enabled")) { "Invalid Board probe." }
+    check(store in setOf("none", "empty", "valid", "invalid")) { "Invalid Board probe." }
+    val cards = (reply.opt("cards") as? Int)?.also { check(it >= 0) { "Invalid Board probe." } }
+    return BoardProbe(plugin, store, cards, reply.opt("retry") == true, reply.opt("setup_folder") == true)
+}
+
+/** Which row and action the Board page offers for [probe]. [ownRetry]: this app's own setup left a
+ *  disabled registration that a confirmed retry may re-enable. */
+internal fun boardSetupKind(probe: BoardProbe, ownRetry: Boolean = false): BoardSetupKind = when {
+    probe.plugin == "disabled" && (ownRetry || probe.retry && probe.setupFolder) -> BoardSetupKind.RETRY
+    probe.plugin != "none" -> BoardSetupKind.PLUGIN_NO_BOARD
+    probe.retry -> BoardSetupKind.RETRY
+    probe.store == "valid" -> BoardSetupKind.EXISTING_STORE
+    probe.store == "invalid" -> BoardSetupKind.UNVERIFIED
+    else -> BoardSetupKind.NO_PLUGIN
+}
+
+/** 2.2.13: a confirmation may run only the offer the person saw. It is current when the server still offers the
+ *  same kind of setup (so the same mode and wording) over the same connection. */
+internal fun boardSetupStillOffered(
+    offered: BoardSetupKind, offeredConnection: Any?, current: BoardSetupKind?, currentConnection: Any?,
+): Boolean = offered.mode != null && current == offered && offeredConnection != null && currentConnection === offeredConnection
+
+/** The confirmation text for [kind] on [label] as [user]. */
+internal fun boardSetupConfirmation(kind: BoardSetupKind, label: String, user: String): String = when (kind.mode) {
+    BoardSetupMode.ADOPT ->
+        "Install and enable the Board plugin bundled with this app for $label as $user, and use the board " +
+            "already stored on that server. The plugin files go to $BOARD_SETUP_FOLDER. The existing board's " +
+            "cards and history are kept as they are; nothing is overwritten or reinitialized."
+    BoardSetupMode.INITIALIZE ->
+        "Enable the Board plugin already installed on $label (if it is disabled) and ask Herdr to create its " +
+            "board, as $user. Existing files and boards are preserved."
+    else ->
+        "Install and enable the Board plugin bundled with this app for $label as $user. The plugin files go to " +
+            "$BOARD_SETUP_FOLDER. Herdr creates a new board in its plugin state folder. Existing files and boards are preserved."
+}
+
 internal fun parseBoardInventory(response: JSONObject): BoardInventory {
     check(!response.has("error")) { "Invalid Board plugin inventory." }
     val plugins = response.getJSONObject("result").getJSONArray("plugins")
@@ -57,6 +119,7 @@ internal class BoardSetup(
     private val verify: suspend (String) -> Unit,
     private val pause: suspend () -> Unit = { delay(500) },
     private val allowDisabledRetry: Boolean = false,
+    private val mode: BoardSetupMode = BoardSetupMode.CREATE,
 ) {
     suspend fun run(progress: (BoardSetupStatus) -> Unit): BoardSetupStatus {
         var step = "Checking Herdr and its plugin inventory"
@@ -71,7 +134,9 @@ internal class BoardSetup(
             checkConnection()
             val before = inventory()
             checkConnection()
-            if (before.installed && (!allowDisabledRetry || before.root != null)) {
+            if (mode == BoardSetupMode.INITIALIZE) {
+                if (!before.installed) return BoardSetupStatus("The Board plugin is no longer registered on this server.")
+            } else if (before.installed && (!allowDisabledRetry || before.root != null)) {
                 return BoardSetupStatus("The Board plugin is already registered on this server.")
             }
             step = "Checking storage and installing the bundled plugin"
@@ -106,7 +171,8 @@ internal class BoardSetup(
             }
             completed = steps.values.toList()
             val installedRoot = reply.getString("root")
-            check(installedRoot.startsWith("/") && installedRoot.endsWith(BOARD_SETUP_FOLDER.removePrefix("~")))
+            check(installedRoot.startsWith("/") && (mode == BoardSetupMode.INITIALIZE ||
+                installedRoot.endsWith(BOARD_SETUP_FOLDER.removePrefix("~"))))
             step = "Verifying the initialized board"
             report()
             val verified = withTimeoutOrNull(15_000) {
@@ -128,7 +194,9 @@ internal class BoardSetup(
                 }
                 false
             }
-            BoardSetupStatus(summary(if (verified == true) "Verified the board. Open Board to use it."
+            val adopted = (reply.opt("cards") as? Int)?.takeIf { mode == BoardSetupMode.ADOPT }
+            BoardSetupStatus(summary(if (verified == true) adopted?.let { "Verified the existing board ($it cards). Open Board to use it." }
+                ?: "Verified the board. Open Board to use it."
                 else "The board did not become ready. Check the plugin on the server."))
         } catch (c: CancellationException) {
             throw c

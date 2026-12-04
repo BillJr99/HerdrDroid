@@ -56,7 +56,8 @@ class BoardInstallerTest(unittest.TestCase):
         if verb == ("plugin", "config-dir", setup.PLUGIN_ID):
             self.settings.mkdir(exist_ok=True)
             return str(self.settings)
-        if verb[:3] == ("plugin", "link", "--enabled"):
+        if verb[:2] == ("plugin", "link"):
+            self.assertEqual(verb, ("plugin", "link", str(self.target)))  # no option before the path (herdr 0.9.5)
             self.assertEqual(tuple(self.target.joinpath(name).read_text() for name in setup.FILES), setup.FILES)
             self.assertRegex((self.target / setup.SETUP_NONCE_FILE).read_text(), r"^[0-9a-f]{32}\n$")
             self.entry = {"plugin_id": setup.PLUGIN_ID, "enabled": True, "plugin_root": str(self.target)}
@@ -106,7 +107,7 @@ class BoardInstallerTest(unittest.TestCase):
 
     def test_copies_verified_files_and_invokes_native_initialization(self):
         self.assertEqual(self.install(), {"ok": True, "root": str(self.target)})
-        self.assertIn(("herdr", "plugin", "link", "--enabled", str(self.target)), self.commands)
+        self.assertIn(("herdr", "plugin", "link", str(self.target)), self.commands)
         self.assertIn(("herdr", "plugin", "action", "invoke", "initialize", "--plugin", setup.PLUGIN_ID), self.commands)
         self.assertEqual([command[-1] for command in self.commands[-3:-1]], ["locate", "info"])
 
@@ -152,7 +153,7 @@ class BoardInstallerTest(unittest.TestCase):
         self.assertFalse(any("link" in command for command in self.commands))
 
     def test_upload_failure_moves_only_its_stage(self):
-        def fail(stage, files, nonce):
+        def fail(stage, files, nonce, *marker):
             (stage / "first-file").write_text("incomplete")
             raise OSError("sample failure")
 

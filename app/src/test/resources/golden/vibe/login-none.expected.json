@@ -1,0 +1,10 @@
+{
+  "harness": "vibe",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (synthetic: vibe signs in with an API key only (/help lists no login command), so there is no flow to show); parsed by LoginScreen2213Test, not by the question corpus"
+}

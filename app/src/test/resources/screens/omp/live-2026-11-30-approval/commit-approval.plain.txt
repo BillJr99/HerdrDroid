@@ -1,0 +1,80 @@
+ Update Available
+ New version 19.4.0 is available. Run: omp update
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Connected to MCP server: mcpproxy.
+
+
+ Use your commit tool to commit all changes in this repo with message probe. Then stop.
+
+
+ I'll check the repo state and commit with the eval commit namespace.
+
+╭─── Inspecting repo state ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   bash /home/user/scratch/omp-ordinary/1a0982df2c9f1a3dc9d478adfc7b09ec.sh  63ms                                                  │
+│     ┌ read at runtime · not in the command text                                                                                   │
+│     git status --short  47ms                                                                                                      │
+│     print("---")                                                                                                                  │
+│     git log --oneline -3  15ms                                                                                                    │
+│     └                                                                                                                             │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│  M f.txt                                                                                                                          │
+│ ---                                                                                                                               │
+│ c3c774f init                                                                                                                      │
+╰─── ⏱ 797ms/5m ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Now commit via eval commit namespace.
+
+╭─── 🐍 ✓ Drafting commit · (1.2s) ─────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ d = await commit.draft()                                                                                                          │
+│ print(d.files if hasattr(d,'files') else d)                                                                                       │
+│                                                                                                                                   │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ HEAD c3c774fd42 on master · scope: Main (still running: Main)                                                                     │
+│ Selected: nothing                                                                                                                 │
+│ Unrecorded: 1 path(s) changed by other programs or by hand; take(path) the ones your commands produced, or show(path) then        │
+│ take(path, units) for part of a file.                                                                                             │
+│   · f.txt  +1                                                                                                                     │
+│ HEAD c3c774fd42 on master · scope: Main (still running: Main)                                                                     │
+│ Selected: nothing                                                                                                                 │
+│ Unrecorded: 1 path(s) changed by other programs or by hand; take(path) the ones your commands produced, or show(path) then        │
+│ take(path, units) for part of a file.                                                                                             │
+│   · f.txt  +1                                                                                                                     │
+│ Status                                                                                                                            │
+│ └─ 📄 commit commit.draft()                                                                                                       │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ The change wasn't produced by my commands (it's the user's/pre-existing). Need take(path) to include it. Let me inspect first, then
+ take all and commit.
+
+╭─── 🐍 ⣷ running Committing all changes ───────────────────────────────────────────────────────────────────────────────────────────╮
+│ d = await commit.draft()                                                                                                          │
+│ await d.take("f.txt")                                                                                                             │
+│ print(await d.commit("probe"))                                                                                                    │
+│                                                                                                                                   │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ HEAD c3c774fd42 on master · scope: Main (still running: Main)                                                                     │
+│ Selected: nothing                                                                                                                 │
+│ Unrecorded: 1 path(s) changed by other programs or by hand; take(path) the ones your commands produced, or show(path) then        │
+│ take(path, units) for part of a file.                                                                                             │
+│   · f.txt  +1                                                                                                                     │
+│ Selected 1 change line(s).                                                                                                        │
+│ HEAD c3c774fd42 on master · scope: Main (still running: Main)                                                                     │
+│ Selected:                                                                                                                         │
+│   ✓ f.txt  +1  [unrecorded]                                                                                                       │
+│                                                                                                                                   │
+│ Status                                                                                                                            │
+│ ├─ 📄 commit commit.draft()                                                                                                       │
+│ └─ 📄 commit commit.take(f.txt)                                                                                                   │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Committing all changes                                                                     💾 COMMIT: Commit all changes as probe
+╭─ Allow tool: commit ──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                   │
+│ ❯ Approve                                                                                                                         │
+│   Deny                                                                                                                            │
+├───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · Ctrl+⏎/Ctrl+Q approve · ⎋ deny · Ctrl+O details · type to deny and steer                                  │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ⠧ 27s > ⬢ llmproxy/flagship__free > 📁 ~/scratch/probe-omp-approve > ⑂ master *1 ▶──────────────31%────────────────╎────┃──────128K─
+╰─

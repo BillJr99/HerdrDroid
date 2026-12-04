@@ -1,0 +1,47 @@
+
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · REMOTE docs/rounds/ move: REMOTE Claude replied that it accepted the move but has NOT started it, because it is paused for [0m
+     [0m[38;2;153;153;153mquota until Thu 12/3 3:00 AM ET (your 12/2 pause). It will do it after that unless you say otherwise. Your narrow 'do it now [0m
+     [0m[38;2;153;153;153mdespite the pause' exception had already reached its relay folder, but it didn't act on it. What do you want? (Wait until [0m
+     [0m[38;2;153;153;153mThursday (Recommended) / Re-send: do it now)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q01.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · omp now has its own 'llmproxy' provider, and a test omp session shows Opus 5.5 at 1M context through it. Retiring the old [0m
+     [0m[38;2;153;153;153mproviders hit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder[0m
+     [0m[38;2;153;153;153m(whose config I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other [0m
+     [0m[38;2;153;153;153mcompat-* provider in omp. pi keeps its own copy, so pi is not affected. What should happen? (Uninstall it from omp (Recommended)[0m
+     [0m[38;2;153;153;153m/ Keep it, just unused)[0m
+     [0m[38;2;153;153;153m· omp's 'llama.cpp' provider is built into omp itself and is added automatically, so it can't be removed by config (only [0m
+     [0m[38;2;153;153;153mshadowed by defining a provider with the same name). Nothing points at it any more. What do you want? (Leave it, unused [0m
+     [0m[38;2;153;153;153m(Recommended) / Shadow it with a dead entry)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q02.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ compat plugin [0m ☐ llama.cpp  ✔ Submit  →
+
+[0m[2m│[0m [0m[1m[38;2;255;255;255momp now has its own 'llmproxy' provider, and a test omp session shows Opus 5.5 at 1M context through it. Retiring the old providers[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mhit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder (whose [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mconfig I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other compat-* [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mprovider in omp. pi keeps its own copy, so pi is not affected. What should happen?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mUninstall it from omp (Recommended)[0m
+     [0m[38;2;153;153;153mRemove the pi-openai-compat plugin from omp only (moved to ~/scratch with a PROVENANCE line, so it can be restored); omp then [0m
+     [0m[38;2;153;153;153mlists only llmproxy (plus built-ins). pi untouched.[0m
+  [0m[38;2;153;153;153m2.[0m Keep it, just unused
+     [0m[38;2;153;153;153mLeave the plugin installed; AGENTS.md and the scripts already point omp at llmproxy/... only.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

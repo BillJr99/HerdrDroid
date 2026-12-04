@@ -113,7 +113,8 @@ class ClaudeRecoveredAskVm2212Test {
         val entry = vm.questionsFeed.entries.single()
         assertTrue("plain forged tab mark must keep entry in terminal review", entry.prompt?.terminalReview == true)
         assertNull("plain forged tab mark must not get an answerable target", entry.target)
-        assertTrue(sent.isEmpty())
+        // 2.2.13: the Questions list scans a clipped Ask by itself, so guarded scan arrows (and nothing else) may go out.
+        assertTrue("only the guarded scan's arrows: $sent", sent.all { it == "up" || it == "down" })
     }
 
     @Test fun realPaired60x21AnsiCapturesStayReviewWhenClippedAndAnswerSubmit() = fixture {

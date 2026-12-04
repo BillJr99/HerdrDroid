@@ -153,7 +153,7 @@ fun TabsScreen(vm: AppViewModel) {
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
                         vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)?.let { target ->
                             DropdownMenuItem(
-                                text = { Text("Set up a board on this server") },
+                                text = { Text((target.kind.action ?: "Set up a board") + " on this server") },
                                 onClick = { menu = false; boardSetupConfirmation = target },
                             )
                         }
@@ -166,7 +166,7 @@ fun TabsScreen(vm: AppViewModel) {
                             onClick = { menu = false; confirmStopAll = true },
                         )
                         // 2.2.12 (Bill): Board and Questions above Settings, which is last.
-                        if (vm.hasBoard) DropdownMenuItem(text = { Text("Board") }, onClick = { menu = false; vm.openBoard() })
+                        if (vm.boardPageAvailable) DropdownMenuItem(text = { Text("Board") }, onClick = { menu = false; vm.openBoard() })
                         DropdownMenuItem(text = { Text("Questions") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })
                     }
@@ -277,17 +277,12 @@ fun TabsScreen(vm: AppViewModel) {
     boardSetupConfirmation?.let { target ->
         AlertDialog(
             onDismissRequest = { boardSetupConfirmation = null },
-            title = { Text("Set up a board?") },
+            title = { Text((target.kind.action ?: "Set up a board") + "?") },
             text = {
-                Text(
-                    "Install and enable the Board plugin bundled with this app for ${target.server.label} " +
-                        "as ${target.server.user}. The plugin files go to " +
-                        com.billmongan.herdrdroid.board.BOARD_SETUP_FOLDER +
-                        ". Herdr creates a new board in its plugin state folder. Existing files and boards are preserved.",
-                )
+                Text(com.billmongan.herdrdroid.board.boardSetupConfirmation(target.kind, target.server.label, target.server.user))
             },
             confirmButton = {
-                TextButton(onClick = { boardSetupConfirmation = null; vm.setUpBoard(target) }) { Text("Set up board") }
+                TextButton(onClick = { boardSetupConfirmation = null; vm.setUpBoard(target) }) { Text(target.kind.action ?: "Set up board") }
             },
             dismissButton = { TextButton(onClick = { boardSetupConfirmation = null }) { Text("Cancel") } },
         )
@@ -351,7 +346,7 @@ internal fun PaneCard(
                         modifier = Modifier.weight(1f),
                     )
                     warningCount?.let { PaneWarningBadge(it) }
-                    StatusPill(p.status, p.backgroundBusy)
+                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt)
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }

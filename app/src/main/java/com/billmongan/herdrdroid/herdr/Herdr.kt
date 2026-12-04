@@ -50,6 +50,8 @@ data class Pane(
      */
     val openCodeStaleBlock: Boolean = false,
     val quotaReading: PaneQuotaReading? = null,
+    /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
+    val updatePrompt: Boolean = false,
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")
@@ -341,7 +343,8 @@ class Herdr internal constructor(
         // done or idle, so those panes are read in the same round trip and marked for display only.
         herdrStates = list.associate { it.id to it.status }
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
-        val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU }
+        val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
+            updateReadable(list)
         val marked = if (askable.isEmpty()) list else {
             val tails = runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
             // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
@@ -933,12 +936,24 @@ class Herdr internal constructor(
      */
     internal suspend fun sendBackgroundKey(
         paneId: String, step: BackgroundStep, viewport: String, occupant: String, connection: Any, permit: WritePermit? = null,
+        key: String = Backgrounding.KEY, composerRegion: String? = null,
     ): Boolean {
         if (core || viewport.isBlank()) return false
-        val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)}"
+        // 2.2.13: Claude's running row and spinner tick every second, so a byte-exact viewport can never
+        // match a second read; its check compares the running task's identity instead (Send now (interrupt):
+        // the queued messages Claude shows).
+        val task = when (step) {
+            BackgroundStep.CLAUDE -> claudeRunningTask(viewport) ?: return false
+            BackgroundStep.CLAUDE_QUEUED -> claudeQueuedIdentity(viewport) ?: return false
+            else -> null
+        }
+        val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)}" +
+            (task?.let { " " + sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "") +
+            (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")
         val full = occupantCheckCommand(paneId, occupant) + " && " + check + " && " +
-            exactViewportCheck(paneId, viewport, requireBottom = true) + " && echo $OCCUPANT_PASSED_MARK && " +
-            cmd("pane", "send-keys", paneId, Backgrounding.KEY)
+            (if (task == null) exactViewportCheck(paneId, viewport, requireBottom = true) + " && " else "") +
+            "echo $OCCUPANT_PASSED_MARK && " +
+            cmd("pane", "send-keys", paneId, key)
         val r = runWriteResult(full, connection, permit)
         if (r.exit == 0) return true
         val lines = r.out.lines().map { it.trim() }
@@ -1032,9 +1047,10 @@ class Herdr internal constructor(
         return if (terminalId != null) terminalId == now.terminalId else sessionId != null && cwd == now.cwd
     }
 
-    private fun exactViewportCheck(paneId: String, viewport: String, requireBottom: Boolean = false): String {
+    internal fun exactViewportCheck(paneId: String, viewport: String, requireBottom: Boolean = false, requireIdle: Boolean = false): String {
         val digest = sha256Hex(viewport.toByteArray(Charsets.UTF_8))
-        return "$PY -c ${shq(EXACT_VIEWPORT_CHECK)} $herdr ${shq(paneId)} ${shq(digest)}" + if (requireBottom) " bottom" else ""
+        return "$PY -c ${shq(EXACT_VIEWPORT_CHECK)} $herdr ${shq(paneId)} ${shq(digest)}" +
+            (if (requireBottom || requireIdle) " bottom" else "") + if (requireIdle) " idle" else ""
     }
 
     /** Draft keys only after the host compares the app's last ANSI viewport byte for byte. */
@@ -1061,7 +1077,7 @@ class Herdr internal constructor(
         val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
         val command = checkedWarningCommand(after, viewport, warning) ?: return false
-        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
         val send = cmd("pane", "run", pane.id, command)
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
         if (result.exit == 0) return true
@@ -1070,8 +1086,45 @@ class Herdr internal constructor(
         return false
     }
 
+    /** What a sign-in card asks of the pane. The code goes with Enter; the command is the harness's own; cancel is its key. */
+    internal enum class LoginAction { CODE, COMMAND, CANCEL }
+
+    /**
+     * 2.2.13: one sign-in step, sent to [pane] only while its screen still shows the same sign-in flow
+     * ([shown], read again here) and the occupant and screen are byte for byte what this read saw. The
+     * typed text is a credential when [action] is CODE: it is never logged or put in an error, and a
+     * failure says only that the pane could not be checked. True when it went; false when nothing was
+     * typed; [DeliveryUncertain] (fixed text) when it may have gone.
+     */
+    internal suspend fun submitLoginAction(
+        pane: Pane, action: LoginAction, text: String?, shown: LoginPrompt, connection: Any, allowed: () -> Boolean,
+    ): Boolean {
+        if (core || !allowed()) return false
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return false
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return false
+        val now = detectLogin(after.agent, stripAnsi(viewport)) ?: return false
+        if (!now.sameAs(shown)) return false
+        val typed = when (action) {
+            LoginAction.CODE -> text?.trim()?.takeIf { now.flow == LoginFlow.PASTE_BACK && loginCodeIsSendable(it) } ?: return false
+            LoginAction.COMMAND -> now.loginCommand?.takeIf { now.flow == LoginFlow.SIGNED_OUT || now.flow == LoginFlow.TOKEN_EXPIRED } ?: return false
+            LoginAction.CANCEL -> null
+        }
+        val cancelKey = if (action == LoginAction.CANCEL) now.cancelKey ?: return false else null
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
+        val send = if (typed != null) cmd("pane", "run", pane.id, typed) else cmd("pane", "send-keys", pane.id, cancelKey!!)
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, WritePermit(allowed))
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+            throw DeliveryUncertain("The sign-in step may have gone through.")
+        return false
+    }
+
     /** Called only from a user tap while the caller holds the pane's dispatch lane. */
-    internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean): PaneWarningResult {
+    internal suspend fun readPaneWarnings(pane: Pane, connection: Any, allowed: () -> Boolean,
+        canOpen: () -> Boolean): PaneWarningResult {
         if (core) return PaneWarningResult.Unavailable("Open in terminal to read.")
         fun current() = connectionIdentity === connection && allowed()
         return try {
@@ -1088,9 +1141,10 @@ class Herdr internal constructor(
                 },
                 send = { frame, key ->
                     sendCheckedDraftKeys(pane.id, listOf(key), frame.viewport, frame.occupant, connection,
-                        WritePermit(::current), requireBottom = true)
+                        WritePermit { current() && (key != "f2" || canOpen()) }, requireBottom = true)
                 },
                 pause = { delay(100) },
+                canOpen = canOpen,
             )
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
@@ -1460,9 +1514,21 @@ class Herdr internal constructor(
         return parseBoardInventory(JSONObject(result.out))
     }
 
-    internal suspend fun installBoardPlugin(connection: Any, script: String, bundle: ByteArray): JSONObject {
+    /** 2.2.13: the read-only `board_setup.py probe` (plugin registration and any Board store on disk). */
+    internal suspend fun probeBoardSetup(connection: Any, script: String): JSONObject {
         check(!core)
-        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}"
+        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)} probe"
+        val result = commands?.input(command, ByteArray(0), connection) ?: ssh.execInputNow(command, ByteArray(0), 30, connection)
+        if (result.exit != 0) throw HerdrError("The Board state could not be read. Check Python 3.12 on the server.", result.exit)
+        return JSONObject(result.out)
+    }
+
+    internal suspend fun installBoardPlugin(
+        connection: Any, script: String, bundle: ByteArray,
+        mode: com.billmongan.herdrdroid.board.BoardSetupMode = com.billmongan.herdrdroid.board.BoardSetupMode.CREATE,
+    ): JSONObject {
+        check(!core)
+        val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}" + (mode.wire?.let { " $it" } ?: "")
         val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
         if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
@@ -1852,6 +1918,8 @@ data class Prompt(
     internal val recoveredClaudeAsk: Boolean = false,
     internal val recoveredClippedApproval: Boolean = false,
     internal val vibeRelease: Boolean = false,
+    /** 2.2.13: the agent's own "update available" prompt (Codex's, Vibe's release dialog): an "Update available" card. */
+    val updateAvailable: Boolean = false,
     /** Codex's startup hook trust or hook browser review screen. */
     internal val codexHooksReview: Boolean = false,
     /** Right-hand preview text for Claude Ask options, when one is shown on screen. */
@@ -1860,6 +1928,10 @@ data class Prompt(
     internal val ompApproval: Boolean = false,
     /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
     internal val ompForm: OmpAsk.FormState? = null,
+    val claudeWriteIn: String? = null,
+    internal val claudeWriteInFocused: Boolean = false,
+    /** Longest replacement the parser can read back on this screen width; 0 when unknown. */
+    internal val claudeWriteInMax: Int = 0,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
@@ -2086,6 +2158,8 @@ private val CLAUDE_GUTTER_ROW = Regex("""^ {0,2}│(?: (.*))?$""")
  * the pane's history read back to [TALL_DIALOG_MAX_LINES] lines still does not reach it ([completeTallDialog]).
  */
 internal const val CLAUDE_TOP_OFF_NOTE = "Part of this command is above what the app can read; Show terminal to see it."
+/** 2.2.13: what a Claude question card says when part of the question is above what the app can read. */
+internal const val CLAUDE_QUESTION_TOP_OFF_NOTE = "Part of this question is above what the app can read; Show terminal to see it."
 /** The same, when the whole command shows but the dialog's title and description scrolled off. */
 internal const val CLAUDE_TITLE_OFF_NOTE = "Part of this dialog is above what the app can read; Show terminal to see it."
 
@@ -2475,7 +2549,7 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
         "describe a task for a new session",
     ),
     "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
-    "kiro" to setOf("ask a question or describe a task ↵"),
+    "kiro" to setOf("ask a question or describe a task ↵", "ask a question, or describe a task ↵"),
     "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
         // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
         "type 1/2/3, or use ↑/↓ then Enter"),
@@ -2498,10 +2572,96 @@ private val STYLED_HINTS: Map<String, Set<String>> = mapOf(
     ),
 )
 
-private fun isStyledHint(agent: String?, text: String): Boolean {
+/**
+ * 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
+ * drawn in the agent's placeholder style ([placeholderStyled]) AND is one of that agent's own placeholder phrases. Text
+ * in that style that is not a known phrase is a draft (a theme may draw typed text faint or in the same grey); a known
+ * phrase in any other style is typing. Sources (the installed programs, 2026-11-30):
+ *  - claude 2.1.332 (binary, function vUa): `Try "<example>"`, eight templates; the file is the user's frequently
+ *    edited file name or `<filepath>`. Also [COMPOSER_HINTS] (queued-message and background-session prompts).
+ *  - codex 0.172.0 (binary string table): "Ask Codex to do anything", "Ask a follow-up question", "Resuming session...",
+ *    "Forking session..." (the strings stored with the composer placeholder).
+ *  - muse 1.4.25 (binary tip table, tip text only): the 23 composer tips below; the golden shows two of them.
+ *  - kiro 3 (tui.js): "ask a question or describe a task" with or without the comma, then the enter glyph, and its
+ *    planner, tangent and sessions variants.
+ *  - hermes: [COMPOSER_HINTS] and [STYLED_HINTS] (locales/en.yaml placeholders).
+ */
+private val MUSE_TIPS: Set<String> = setOf(
+    "Type @ to search and insert workspace file paths",
+    "Start a message with ! to run a shell command yourself",
+    "Paste an image with Ctrl+V \u2014 file paths and URLs work too",
+    "Press Alt+V to dictate instead of typing",
+    "Tab queues or steers while a run is active",
+    "Press ? on an empty composer to see keyboard shortcuts",
+    "Press Ctrl+O to expand collapsed tool output",
+    "/side asks a quick question without touching this thread",
+    "/fork branches the conversation from the latest point",
+    "/goal pins a session objective with a progress bar",
+    "/resume reopens a past session (--last for the latest)",
+    "Ask to 'use a workflow' to fan out parallel agents on big tasks",
+    "Say 'use a workflow' to fan out agents on big tasks",
+    "Ask to monitor a running build or log and get pinged on changes",
+    "/agent opens the subagent command center",
+    "/tasks shows workflows, subagents and terminals in one place",
+    "/loop 10m <prompt> schedules a recurring prompt",
+    "Ctrl+B sends the selected task to the background queue",
+    "/skills browses ready-made skills for repeatable procedures",
+    "/plugins marketplace installs new commands and skills",
+    "/effort adjusts reasoning depth vs speed",
+    "/usage shows this session's token usage",
+    "/export saves the conversation to a text file",
+)
+
+/** A file named in Claude's `Try "..."` examples: the user's frequently edited file (a path, no spaces or quotes) or the literal `<filepath>`. */
+private val CLAUDE_FILE = """(?:<filepath>|[\w.@+~/-]{1,120})"""
+
+/**
+ * Kiro 3's composer placeholder, built from the forms tui.js draws and nothing else (2026-11-30, function bCi and the
+ * prompt default), once for each of its three glyph sets (unicode, ascii and plain) as `[enter, small dot, left arrow]`:
+ *  - the default `ask a question, or describe a task <enter>` (with the comma);
+ *  - `ask a question or describe a task <enter>`, with `<dot> <left> for sessions` after it when sessions are on;
+ *  - the planner's `ask a question or describe a task <enter> <dot> exit plan mode: shift+tab`;
+ *  - the tangent's `ask a question or describe a task <dot> /tangent to go back <dot> /tangent ls to view` (no enter glyph);
+ *  - a session pane's `/ for commands, <left> for sessions, ? for keys`.
+ * No free suffix: any other words after the phrase are typing.
+ */
+private val KIRO_GLYPHS = listOf(
+    Triple("\u21B5", "\u00B7", "\u2190"),
+    Triple("enter", ".", "<-"),
+    Triple("Enter", "|", "left"),
+)
+private val KIRO_PLACEHOLDERS: List<Regex> = KIRO_GLYPHS.flatMap { (enter, dot, left) ->
+    val d = Regex.escape(dot); val l = Regex.escape(left); val en = Regex.escape(enter)
+    listOf(
+        Regex("^ask a question, or describe a task $en$"),
+        Regex("^ask a question or describe a task $en(?: $d $l for sessions)?$"),
+        Regex("^ask a question or describe a task $en $d exit plan mode: shift\\+tab$"),
+        Regex("^ask a question or describe a task $d /tangent to go back $d /tangent ls to view$"),
+        Regex("^/ for commands, $l for sessions, \\? for keys$"),
+    )
+}
+
+private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
+    "claude" to listOf(
+        Regex("""^Try "(?:fix lint errors|fix typecheck errors|how do I log an error\?|create a util logging\.py that(?:\u2026|\.\.\.)?)"$"""),
+        Regex("""^Try "(?:how does $CLAUDE_FILE work\?|refactor $CLAUDE_FILE|write a test for $CLAUDE_FILE|edit $CLAUDE_FILE to(?:\u2026|\.\.\.)?)"$"""),
+    ),
+    "codex" to listOf(
+        Regex("""^(?:Resuming|Forking) session(?:\u2026|\.\.\.)?$"""),
+        // Codex's older example prompt, from the repo's captures and tests (Release146Test, PaneDraftTest; "Find and fix a bug in @filename" is in Release146Test); not in the 0.172.0 binary.
+        Regex("""^(?:Explain this codebase|Find and fix a bug in @filename)$"""),
+    ),
+    "kiro" to KIRO_PLACEHOLDERS,
+)
+
+/** True when [text] is one of [agent]'s own placeholder phrases ([COMPOSER_HINTS], [STYLED_HINTS], [MUSE_TIPS], [PLACEHOLDER_PATTERNS]). */
+internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
     val key = agent?.lowercase() ?: return false
     val norm = text.trim().replace(Regex("""\s+"""), " ")
-    return norm in COMPOSER_HINTS[key].orEmpty() || norm in STYLED_HINTS[key].orEmpty()
+    if (norm.isEmpty()) return false
+    if (norm in COMPOSER_HINTS[key].orEmpty() || norm in STYLED_HINTS[key].orEmpty()) return true
+    if (key == "muse" && norm in MUSE_TIPS) return true
+    return PLACEHOLDER_PATTERNS[key].orEmpty().any { it.matches(norm) }
 }
 
 /**
@@ -2538,7 +2698,9 @@ fun inputLineOf(screen: String, agent: String? = null, menuWrite: Boolean = fals
     if (typed.isEmpty()) return ""
     // A row read with its styles is judged only by how it is drawn: the same words as a known hint
     // in normal type are typing (from Grok's review). The hint list is for plain reads.
-    if (raw.contains('\u001B')) return if (isPlaceholderText(raw, typed, agent)) "" else typed
+    // 2.2.13: a Claude box of several rows is never empty, whatever its first row is drawn like (composerDraftOf counts the rows).
+    if (raw.contains('\u001B')) return if (isPlaceholderText(raw, typed, agent) &&
+        !(agent.equals("claude", ignoreCase = true) && composerDraftOf(screen, agent) != null)) "" else typed
     return if (isComposerHint(agent, typed)) "" else typed
 }
 
@@ -2727,21 +2889,28 @@ private val DRAFT_NOT_INPUT = Regex("""^[\s │┃|]*(?:[>❯›»]\s*(?:\d{1,2
 /** The prompt glyph at column 0, as Codex and other unboxed agents draw it. */
 private val DRAFT_LEAD_AT_ZERO = Regex("""^[>❯›»][\s ]*""")
 /** A row of a command or suggestion list ("/clear  Clear the conversation", "@src/main.kt"). */
+private val DRAFT_MENU_DESC = Regex("""[/@][\w.:/-]+\s{2,}\S""")
+private val DRAFT_MENU_SELECTOR = Regex("""^[\s │┃|]*[❯›>▸▶]\s*[/@]""")
 private val DRAFT_MENU_ROW = Regex("""^[\s │┃|❯›>▸▶]*[/@][\w.:/-]+(\s{2,}\S.*)?[\s │┃|]*$""")
 
 /** [text], a piece of the stripped [raw] row, without a ghost suggestion at its end (styled reads only). */
-private fun withoutGhost(raw: String, text: String, from: Int, agent: String?): String {
+private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, multiRow: Boolean = false): String {
     if (!raw.contains('\u001B') || text.isEmpty()) return text
     val chars = styledChars(raw)
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != raw.replace(ANSI_SEQ, "")) return text
     val start = plain.indexOf(text, from).takeIf { it >= 0 } ?: return text
-    val hermes = agent?.lowercase() == "hermes"
     var keep = text.length
     while (keep > 0) {
         val c = chars[start + keep - 1]
-        if (c.ch.isWhitespace() || c.faint || c.grey || (hermes && c.italic)) keep-- else break
+        if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
+    // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
+    // Claude's faint suggestion is the exception (Bill, "Claude-only exception"): a trailing faint run after normal text is never typed text (a wholly faint row is kept, so a multi-row box stays a draft).
+    // 2.2.13: a placeholder shows only in an empty one-row box, so in a box of several rows a wholly styled row (nothing normal
+    // before it) is never stripped, whatever it says: the rows are counted before any hint is taken out.
+    if (keep < text.length && multiRow && keep == 0) return text
+    if (keep < text.length && !(agent?.lowercase() == "claude" && keep > 0) && !isPlaceholderPhrase(agent, text.substring(keep))) return text
     return text.substring(0, keep).trimEnd()
 }
 
@@ -2783,7 +2952,14 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val barAt = if (frame) content.indexOfFirst { it == '│' || it == '┃' || it == '|' } else -1
         val indent = leadLen - (barAt + 1)
         // Suggestion or command rows (a popup under the text) are not the draft, nor counted for Backspace.
-        val more = rest.filterNot { DRAFT_MENU_ROW.matches(rows[it]) }.map { i ->
+        // 2.2.13: the box's rows are counted from what is drawn, before any placeholder or ghost text is taken out of them.
+        // 2.2.13 (codex rereview4 BLOCK 1): a path or @ mention on a continuation line ("/tmp/project", "@README.md") also
+        // matches DRAFT_MENU_ROW, so a menu-shaped row is dropped only with independent evidence of a menu: a
+        // description column, a selector glyph, or a second menu-shaped row. Otherwise it is draft text and counts.
+        val menuShaped = rest.count { DRAFT_MENU_ROW.matches(rows[it]) }
+        fun menuEvident(i: Int): Boolean = DRAFT_MENU_ROW.matches(rows[i]) &&
+            (menuShaped >= 2 || DRAFT_MENU_DESC.containsMatchIn(rows[i]) || DRAFT_MENU_SELECTOR.containsMatchIn(rows[i]))
+        fun cellOf(i: Int): Triple<Int, String, Int> {
             var t = rows[i].trimEnd()
             var at = 0
             if (frame) {
@@ -2792,15 +2968,22 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
                 if (t.isNotEmpty() && t.last() in "│┃|") t = t.dropLast(1)
             }
             val pad = minOf(t.takeWhile { it == ' ' || it == ' ' }.length, indent)
-            withoutGhost(rawRows[i], t.drop(pad).trimEnd(), at + pad, agent)
-        }.dropLastWhile { it.isBlank() }
-        if (more.all { it.isBlank() }) {
+            return Triple(i, t.drop(pad).trimEnd(), at + pad)
+        }
+        val cells = rest.filterNot { menuEvident(it) }.map { cellOf(it) }
+        // 2.2.13 (codex rereview5 BLOCK 1): any box with more than one content row is a draft, full stop. A row taken out as
+        // menu text still counts as a row, so two continuation lines that look like a menu ("@README.md" then "/tmp/project",
+        // or a mention followed by two spaces and prose) cannot leave a wholly faint first row as the one-row exception. The
+        // single-faint-row exception applies only to exactly one row with nothing else in the box.
+        val multiRow = rest.any { cellOf(it).second.isNotBlank() }
+        val more = cells.map { (i, t, from) -> withoutGhost(rawRows[i], t, from, agent, multiRow) }.dropLastWhile { it.isBlank() }
+        if (!multiRow && more.all { it.isBlank() }) {
             // A placeholder shows only in an empty box, so it is judged on a one-row draft only.
             if (rawTyped.isEmpty()) return null
             if (raw.contains('\u001B')) { if (isPlaceholderText(raw, rawTyped, agent)) return null }
             else if (isComposerHint(agent, rawTyped)) return null
         }
-        val typed = withoutGhost(raw, rawTyped, leadLen, agent)
+        val typed = withoutGhost(raw, rawTyped, leadLen, agent, multiRow)
         val text = (listOf(typed) + more).joinToString("\n").trim('\n')
         if (text.isBlank()) return null
         return ComposerDraft(text, bounded, menu)
@@ -2906,7 +3089,7 @@ internal fun composerBoxStart(screen: String, agent: String?): Int? {
 }
 
 /** One character of a styled row and how it is drawn (1.4.6). */
-internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false)
+internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1)
 
 /** A colour that reads as grey: the three channels within 28 of each other, of middle brightness. */
 private fun greyRgb(r: Int, g: Int, b: Int): Boolean =
@@ -2928,6 +3111,10 @@ internal fun styledChars(row: String): List<Styled> {
     var colored = false
     // Reverse video (SGR 7): how Kiro draws its cursor block (2.1.2).
     var reverse = false
+    // The exact 24-bit foreground (r shl 16 or g shl 8 or b), -1 when it is not one (2.2.13).
+    var rgb = -1
+    // The 256-colour palette index of the foreground (38;5;n), -1 when it is not one (2.2.13).
+    var idx = -1
     var background = emptyList<Int>()
     var i = 0
     while (i < row.length) {
@@ -2939,20 +3126,20 @@ internal fun styledChars(row: String): List<Styled> {
                 var k = 0
                 while (k < ps.size) {
                     when (val c = ps[k]) {
-                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; background = emptyList() }
+                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
                         2 -> faint = true
                         22 -> faint = false
                         3 -> italic = true
                         23 -> italic = false
                         7 -> reverse = true
                         27 -> reverse = false
-                        39 -> { grey = false; colored = false }
-                        in 30..37 -> { grey = false; colored = true }
-                        90 -> { grey = true; colored = true }
-                        in 91..97 -> { grey = false; colored = true }
+                        39 -> { grey = false; colored = false; rgb = -1; idx = -1 }
+                        in 30..37 -> { grey = false; colored = true; rgb = -1; idx = -1 }
+                        90 -> { grey = true; colored = true; rgb = -1; idx = -1 }
+                        in 91..97 -> { grey = false; colored = true; rgb = -1; idx = -1 }
                         38 -> {
-                            if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; k += 4 }
-                            else if (ps.getOrNull(k + 1) == 5 && k + 2 < ps.size) { grey = grey256(ps[k + 2]); colored = true; k += 2 }
+                            if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; rgb = (ps[k + 2] shl 16) or (ps[k + 3] shl 8) or ps[k + 4]; idx = -1; k += 4 }
+                            else if (ps.getOrNull(k + 1) == 5 && k + 2 < ps.size) { grey = grey256(ps[k + 2]); colored = true; rgb = -1; idx = ps[k + 2]; k += 2 }
                         }
                         in 40..47, in 100..107 -> background = listOf(c)
                         49 -> background = emptyList()
@@ -2968,10 +3155,23 @@ internal fun styledChars(row: String): List<Styled> {
             i = m.range.last + 1
             continue
         }
-        out += Styled(row[i], faint, italic, grey, background, colored, reverse)
+        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx)
         i++
     }
     return out
+}
+
+/**
+ * 2.2.13: [c] is drawn in [agent]'s own placeholder style, as observed in the 2026-11-30 captures: faint (SGR 2: Claude
+ * Code, Codex), Hermes's italic, Muse's exactly 103,108,116 and Kiro's exactly 158,158,158. No other grey is a
+ * placeholder, because a theme may draw typed text in one (a draft in 150 or 170 grey is a draft).
+ */
+internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || when (agent?.lowercase()) {
+    // Hermes draws its example prompts in gold (palette 136), italic in most skins.
+    "hermes" -> c.italic || c.idx == 136
+    "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)
+    "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
+    else -> false
 }
 
 /**
@@ -2981,9 +3181,8 @@ internal fun styledChars(row: String): List<Styled> {
  * (Claude Code and Codex draw theirs with SGR 2) or in a grey colour (Kiro's 158,158,158), or, for
  * Hermes, italic (its gold italic examples). Text with any character in normal type is typed,
  * so typing followed by a dim suggestion (Claude's ghost text) still holds. A row read without
- * styles is never a placeholder by this test. 2.1.1: an agent's own known hint ([isStyledHint]) that
- * is the whole row, every character in a colour, faint or italic, is one too (Hermes in a skin
- * whose example prompts are not italic); the same words in the default colour are typing.
+ * styles is never a placeholder by this test. 2.2.13: an agent's known phrase counts only in that agent's own placeholder style (the
+ * generic coloured fallback of 2.1.1 is gone: the ordinary foreground colour is not placeholder evidence), or after Kiro's cursor block.
  */
 fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     if (!raw.contains('\u001B') || typed.isEmpty()) return false
@@ -2994,12 +3193,17 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     val leadEnd = INPUT_LEAD.find(plain)?.range?.last?.plus(1) ?: return false
     val start = plain.indexOf(typed, leadEnd)
     if (start < 0) return false
-    val hermes = agent?.lowercase() == "hermes"
     val seen = chars.subList(start, start + typed.length).filter { !it.ch.isWhitespace() }
     if (seen.isEmpty()) return false
-    if (seen.all { it.faint || it.grey || (hermes && it.italic) }) return true
-    if (cursorBeforeHint(chars, leadEnd, start, typed, agent)) return true
-    return isStyledHint(agent, typed) && seen.all { it.colored || it.faint || it.italic }
+    if (seen.all { placeholderStyled(agent, it) } && isPlaceholderPhrase(agent, typed)) return true
+    // 2.2.13 (Bill, 2026-11-30, "Claude-only exception"): Claude Code draws its own free-text prompt suggestion faint
+    // (SGR 2), alone on the row of an otherwise empty box; typed text is normal colour and replaces it. So for Claude only,
+    // a row drawn wholly faint is empty. Any normal-colour character on the row, faint text after normal text, or a
+    // multi-row box (judged by the caller, one row only) is a draft; every other agent keeps the phrase rule above.
+    if (agent?.lowercase() == "claude" && seen.all { it.faint }) return true
+    // 2.2.13: an ordinary foreground colour is not placeholder evidence. Past the harness's own style, only the cursor block
+    // in front of the known hint (Kiro) proves the row empty.
+    return cursorBeforeHint(chars, leadEnd, start, typed, agent)
 }
 
 /**
@@ -3378,6 +3582,13 @@ internal fun screenWatchPanes(list: List<Pane>, herdrStates: Map<String, Status>
  * The panes whose screen [Herdr.panes] reads for a dialog herdr didn't report: Claude panes not
  * already waiting, and OpenCode panes herdr calls done or idle (2.1.2).
  */
+/** 2.2.13: the agents whose own update prompt the pane list marks ("Update waiting"). */
+internal val UPDATE_AGENTS = setOf("codex", "vibe")
+
+/** 2.2.13: Codex and Vibe panes herdr already calls blocked: read only to tell an update prompt from other asks. */
+internal fun updateReadable(list: List<Pane>): List<Pane> =
+    list.filter { it.agent in UPDATE_AGENTS && !it.isProbe && it.status == Status.NEEDS_YOU }
+
 internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
@@ -3407,6 +3618,12 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             }
             return@map p
         }
+        // 2.2.13: herdr already calls it blocked: only the update mark is read from its screen.
+        if (p.status == Status.NEEDS_YOU && p.agent in UPDATE_AGENTS && !p.isProbe) {
+            val t = tails[p.id] ?: return@map p
+            val update = (if (p.agent == "codex") codexNeedsYouReason(t) else vibeNeedsYouReason(t)) == UPDATE_PROMPT_OPEN
+            return@map if (update) p.copy(updatePrompt = true) else p
+        }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         val why = when {
@@ -3414,7 +3631,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "codex" -> codexNeedsYouReason(tail)
             p.agent == "copilot" -> copilotNeedsYouReason(tail) ?: extraScreenNeedsYouReason(tail, p.agent)
-            p.agent == "vibe" -> detectVibeRelease(tail)?.let { "a release dialog is open" }
+            p.agent == "vibe" -> vibeNeedsYouReason(tail)
             isOpenCode(p.agent) -> openCodeNeedsYouReason(tail)
             p.agent == "pi" -> activePiQuestion(tail, null)?.let { "a tool approval is open" }
                 ?: extraScreenNeedsYouReason(tail, p.agent)
@@ -3424,11 +3641,11 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             why == null -> p
             isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
-                p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+                p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status, updatePrompt = why == UPDATE_PROMPT_OPEN)
             }
             else -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; treating it as needs you")
-                p.copy(status = Status.NEEDS_YOU)
+                p.copy(status = Status.NEEDS_YOU, updatePrompt = why == UPDATE_PROMPT_OPEN)
             }
         }
     }
@@ -3531,10 +3748,18 @@ internal fun copilotNeedsYouReason(tail: String): String? {
     return "a permission dialog is open"
 }
 
+/** 2.2.13: the needs-you reason for an agent's own update prompt; the pane then shows "Update waiting". */
+internal const val UPDATE_PROMPT_OPEN = "an update prompt is open"
+
+/** 2.2.13: Vibe's release dialog, read as [detectVibeRelease] reads it (the complete live modal only). */
+internal fun vibeNeedsYouReason(tail: String): String? =
+    detectVibeRelease(tail)?.takeIf { it.vibeRelease }?.let { UPDATE_PROMPT_OPEN }
+
 internal fun codexNeedsYouReason(tail: String): String? {
     val plain = stripAnsi(tail)
     val parsed = detectPrompt(plain, blocked = false, agent = "codex") ?: return null
     return when {
+        parsed.updateAvailable -> UPDATE_PROMPT_OPEN
         parsed.codexQuestion -> "a question dialog is open"
         parsed.codexHooksReview -> "a hooks review dialog is open"
         plain.lines().filter { it.isNotBlank() }.takeLast(6).any { CODEX_FOOTER.matches(it.trim()) } ->
@@ -3847,14 +4072,37 @@ fun detectAgentError(text: String): String? = agentErrorLines(text)?.first
 /** [detectAgentError]'s summary with the lines that named the error, or null. */
 private fun agentErrorLines(text: String): Pair<String, List<String>>? {
     val all = text.lines().filter { it.isNotBlank() }.takeLast(12)
+    // 2.2.13: the rows (indexes in `all`) that follow a blank row; a blank row always ends your message.
+    val afterBlank = HashSet<Int>()
+    run {
+        val skip = (text.lines().count { it.isNotBlank() } - 12).coerceAtLeast(0)
+        var n = 0; var blank = false
+        for (r in text.lines()) { if (r.isBlank()) { blank = true; continue }; if (n >= skip && blank) afterBlank += n - skip; blank = false; n++ }
+    }
     val found = linkedSetOf<String>()
     val lines = mutableListOf<String>()
     var carry = false
-    for (raw in all) {
+    var inYourTurn = false
+    var prevLen = 0
+    val screenWidth = text.lines().maxOfOrNull { it.trimEnd().length } ?: 0
+    for ((idx, raw) in all.withIndex()) {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
-        if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; continue }
-        val l = raw.trim().trim('│', '┃', '|', ' ').trim()
-        val mine = YOUR_LINE.containsMatchIn(l)
+        if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; inYourTurn = false; continue }
+        val l = stripResultGutter(raw.trim().trim('│', '┃', '|', ' ').trim())
+        // 2.2.13 (Bill, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
+        // continues on indented rows with no marker of their own; those rows are still yours, so "out of credits"
+        // opening a wrapped row is not an error.
+        // Only a row that is provably a wrap continuation counts: the row above reaches the screen's right edge
+        // (the widest row on screen is the width) and the next word would not have fitted on it. A banner right
+        // after a short user line ("> hello" then "  HTTP 429 Too Many Requests") is the agent's, not yours.
+        val firstWord = l.substringBefore(' ').length
+        // Round 3 (codex): a blank row ends your message, and a row that opens like a banner (a capital, a digit: "HTTP 429",
+        // "402 Payment Required", "Out of credits") is never taken as the lowercase middle of your sentence.
+        val continuesYours = inYourTurn && idx !in afterBlank && l.firstOrNull()?.isLowerCase() == true && YOUR_CONTINUATION.containsMatchIn(raw) && !RESULT_GUTTER.containsMatchIn(raw.trimStart()) &&
+            !AGENT_GLYPH.containsMatchIn(raw.trimStart()) && prevLen + 1 + firstWord > screenWidth
+        val mine = YOUR_LINE.containsMatchIn(l) || continuesYours
+        inYourTurn = mine
+        prevLen = raw.trimEnd().length
         val marked = !mine && (ERROR_MARK.containsMatchIn(l) || AGENT_OWN_ERROR.containsMatchIn(l) || ERROR_LEAD.containsMatchIn(l))
         var added = false
         if (marked || (carry && !mine)) for ((pattern, summary) in AGENT_ERRORS) if (pattern.containsMatchIn(l)) {
@@ -3989,8 +4237,32 @@ fun agentErrorNotice(screen: String, agent: String?, agentName: String): AgentEr
 private val ERROR_LEAD = Regex("""^\W{0,3}(Rate limit (exceeded|reached)|429 Too Many Requests|Too Many Requests|5\d\d (Internal Server Error|Service Unavailable|Bad Gateway|Gateway Time-?out)|402 Payment Required|Usage limit (reached|exceeded)|Out of credits|Insufficient (credits|balance)|Connection (lost|reset|refused|closed))\b""", RegexOption.IGNORE_CASE)
 
 /** Your own lines: the echo of what you typed, or the input box. */
+private val YOUR_CONTINUATION = Regex("""^\s{2,}\S""")
+/** A row that opens one of the agent's own items (Claude's "●", codex and omp's "•", an error mark): never a continuation of your message. */
+private val AGENT_GLYPH = Regex("""^(●|•|✗|⚠|×|✖|❌|■|‼|!|⏺|✻|✢)""")
 private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
-private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|⎿|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|\b[Ee]rror:|\((HTTP|status) [45]\d\d\)|\bstatus [45]\d\d\b""")
+/**
+ * A line that is an error itself. 2.2.13 (Bill, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
+ * Code's "⎿" is the gutter of every tool result, not an error mark, so a result row is judged by what follows it
+ * ([stripResultGutter]); and "Error:" counts only near the start of the line ("Error: …", "API Error: …",
+ * "stream error: …"), never inside quoted text such as "'reason': 'quota or rate-limit error: │ 402│…'".
+ * Round 2 (codex review): a protocol status that opens the row is still an error ("HTTP 429", "HTTP/2 429",
+ * "status 429", after the gutter too), while "status 4xx" inside a sentence ("expected status 429, got 200") is not.
+ */
+private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|^\W{0,3}(?:[\w.-]+ ){0,2}[Ee]rror:|\((HTTP|status) [45]\d\d\)|$PROTOCOL_STATUS_ROW""")
+/** A row that opens with an HTTP status: "HTTP 429", "HTTP/2 429 Too Many Requests", "HTTP/1.1 402", "status 429". */
+private const val PROTOCOL_STATUS_ROW = """^\W{0,3}(?:HTTP(?:/\d(?:\.\d)?)?|status)\s+[45]\d\d\b"""
+/** Claude Code's tool-result gutter ("  ⎿  …"), dropped before a row is judged. */
+private val RESULT_GUTTER = Regex("""^⎿\s*""")
+private fun stripResultGutter(line: String) = line.replace(RESULT_GUTTER, "")
+
+/**
+ * 2.2.13: an HTTP status [codes] as an error states it: after "HTTP", "status", "code" or "error" ("Error: 402",
+ * "API Error: 429"), at the start of the line ("429 Too Many Requests"), or in parentheses ("Rate limited (429)");
+ * never a bare number such as a line number ("│ 402│", "Read 402 lines").
+ */
+private fun httpStatus(codes: String) =
+    """(?:(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus|\bcode|[Ee]rror)\W{0,3}|^\W{0,3}|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
 /** Messages the agents print on their own line (from their programs' strings, 2026-11-14). */
 private val AGENT_OWN_ERROR = Regex("""^\W{0,3}(You are not logged in|You're not logged in|Not logged in|Please (log|sign) in|Your credit balance is too low|Quota exceeded|Grok is temporarily overloaded|prompt is too long:|Context window exceeded|Compaction failed|Rate limited|Too Many Requests|Service Unavailable|Internal Server Error|Bad Gateway|Token refresh failed|Invalid .{0,40}credentials|Billing error|You've hit your usage limit|Claude usage limit reached|A network error occurred|No model currently qualifies|No '[^']{1,80}' models? (?:is|are) currently available)""", RegexOption.IGNORE_CASE)
 
@@ -4000,14 +4272,14 @@ private val AGENT_ERRORS = listOf(
     Regex("""\bAll \d+ .{0,80}candidate\(?s?\)? failed""") to "every model candidate failed",
     // omp and pi on the llmproxy stack: "Error: Retry budget exhausted after 10 retries: 502 ...".
     Regex("""Retry budget exhausted|Retry failed after \d+ attempts""", RegexOption.IGNORE_CASE) to "retries exhausted",
-    Regex("""Rate limit(ed| exceeded| reached| error)?\b|rate[-_ ]limited|rate_limit_error|\b429\b|Too Many Requests|resource.?exhausted|MODEL_CAPACITY_(EXHAUSTED|EXCEEDED)""", RegexOption.IGNORE_CASE) to "model rate-limited",
+    Regex("""Rate limit(ed| exceeded| reached| error)?\b|rate[-_ ]limited|rate_limit_error|${httpStatus("429")}|Too Many Requests|resource.?exhausted|MODEL_CAPACITY_(EXHAUSTED|EXCEEDED)""", RegexOption.IGNORE_CASE) to "model rate-limited",
     Regex("""usage limit|hit your (usage )?limit|quota (exceeded|exhausted)|QuotaExceeded|limit reached.{0,40}reset|insufficient_quota|exceeded your current quota|message quota exceeded""", RegexOption.IGNORE_CASE) to "usage limit reached",
-    Regex("""credit balance is too low|out of credits|insufficient (credits?|balance|funds)|\b402\b|Payment Required|Billing error|billing_block""", RegexOption.IGNORE_CASE) to "out of credits",
+    Regex("""credit balance is too low|out of credits|insufficient (credits?|balance|funds)|${httpStatus("402")}|Payment Required|Billing error|billing_block""", RegexOption.IGNORE_CASE) to "out of credits",
     Regex("""API Error:?\s*(\d{3}|Overloaded|Request rejected|Connection)""") to "API error",
     Regex("""\b(Provider|Upstream) error|upstream_error|provider returned an? error|Last upstream error|\b5\d\d\b.{0,30}(error|server|gateway|unavailable)|\b(status|HTTP) 5\d\d\b|Internal Server Error|Service Unavailable|Bad Gateway|temporarily unavailable""", RegexOption.IGNORE_CASE) to "provider error",
     Regex("""\b[Oo]verloaded\b|overloaded_error|serverOverloaded""") to "model overloaded",
     Regex("""network error|connection (lost|reset|refused|closed|timed out)|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|could not resolve host""", RegexOption.IGNORE_CASE) to "connection lost",
-    Regex("""not logged in|please (log|sign) ?in|/login\b|re-?authenticate|log ?in again|token (has )?expired|token_expired|invalid (api[_ ]?key|credentials)|\bunauthori[sz]ed\b|\b401\b|\b403\b|\bforbidden\b|authentication failed""", RegexOption.IGNORE_CASE) to "signed out or not allowed",
+    Regex("""not logged in|please (log|sign) ?in|/login\b|re-?authenticate|log ?in again|token (has )?expired|token_expired|invalid (api[_ ]?key|credentials)|\bunauthori[sz]ed\b|${httpStatus("401|403")}|\bforbidden\b|authentication failed""", RegexOption.IGNORE_CASE) to "signed out or not allowed",
     Regex("""context (window|length) (exceeded|exceeds|is full|limit)|exceeds the context window|prompt is too long|maximum context length|context_length_exceeded|too many tokens""", RegexOption.IGNORE_CASE) to "context window full",
 )
 
@@ -4225,7 +4497,15 @@ internal fun openCodeComposerDraft(screen: String): String? {
     return text.ifBlank { null }
 }
 
-private val OPENCODE_PLACEHOLDER = Regex("""^Ask anything(?:\.\.\.|…)(?: "[^"]*")?$""")
+/**
+ * OpenCode's composer placeholder (the 2026-11-30 binary, table `uu`): "Ask anything" with one of its three normal examples,
+ * or "Run a command" with one of its three shell examples (shell mode), each with `...` or an ellipsis; the bare words
+ * show too. Any other quoted text is typing.
+ */
+private val OPENCODE_PLACEHOLDER = Regex(
+    """^(?:Ask anything(?:\.\.\.|\u2026)(?: "(?:Fix a TODO in the codebase|What is the tech stack of this project\?|Fix broken tests)")?""" +
+        """|Run a command(?:\.\.\.|\u2026)(?: "(?:ls -la|git status|pwd)")?)$""",
+)
 
 /**
  * An OpenCode box with nothing typed in it, on the home screen (its grey placeholder) or in a session
@@ -4437,15 +4717,26 @@ private fun openCodeQuestionRows(rows: List<String>): List<String> {
 private fun openCodeFrame(text: String): OpenCodeFrame? {
     val lines = text.lines()
     val raw = openCodeQuestionRows(lines.takeLast(80))
-    val last = raw.indexOfLast { it.trim() != "┃" }
+    var last = raw.indexOfLast { it.trim() != "┃" }
     if (last < 0) return null
     val inset = raw[last].indexOf('┃')
     if (inset < 0 || raw[last].substring(0, inset).isNotBlank()) return null
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
     val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }
+    // 2.2.13 (Bill: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
+    // 2.4.3 draws the working folder at the right of the frame's last row, under the dialog's footer
+    // hint ("┃      ~/dir"). Without the getting-started column (whose folder row is stripped with it)
+    // that row was taken as the footer, so the question was never read. A row holding only a folder,
+    // right of the gutter, directly under a footer hint is not the dialog's.
+    val above = (last - 1 downTo 0).firstOrNull { rows[it].trim() != "┃" }
+    if (above != null && OPENCODE_FOLDER_ROW.matches(rows[last]) && rows[above].startsWith("┃  ") &&
+        rows[above].removePrefix("┃  ").let { OPENCODE_QUESTION_FOOTER.matches(it) || OPENCODE_QUESTION_EDIT_FOOTER.matches(it) }) last = above
     return OpenCodeFrame(rows, last, (lines.size - 80).coerceAtLeast(0))
 }
+
+/** OpenCode 2.4.3's folder row inside a dialog frame: the gutter, then only a folder far to the right. */
+private val OPENCODE_FOLDER_ROW = Regex("""^┃ {20,}(?:~|…|/)\S*$""")
 
 private fun openCodeFormTabs(row: String): List<String>? =
     row.removePrefix("┃  ").split(Regex("""\s{2,}""")).takeIf {
@@ -5276,6 +5567,7 @@ internal fun codexUpdatePrompt(text: String): Prompt? {
         options.map { Choice(it.second, it.first, false) },
         selected = options.single { it.third }.first,
         parts = questionParts(lines),
+        updateAvailable = true,
     ).also { p ->
         val screen = text.lines().takeLast(80)
         p.dialogRows = DialogRows(screen.subList(head, lastRow + 1).map { cardRegionRow(it) }, optionAt.map { it - head })
@@ -5285,7 +5577,7 @@ internal fun codexUpdatePrompt(text: String): Prompt? {
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
 internal val GROK_EXPAND_HINT = Regex("""^(?:…|\.\.\.)\s*ctrl[-+]f to expand$""", RegexOption.IGNORE_CASE)
 private val GROK_RADIO_ROW = Regex("""^\s*[│┃|]?\s*\d{1,2}\s+\([○●]\)\s+\S""")
-private val GROK_UNNUMBERED_ALWAYS = Regex("""^\s*[│┃|]?\s*\([○●]\)\s+(\S.*\(always-approve mode\))\s*[│┃|]?\s*$""")
+internal val GROK_UNNUMBERED_ALWAYS = Regex("""^\s*[│┃|]?\s*\([○●]\)\s+(\S.*\(always-approve mode\))\s*[│┃|]?\s*$""")
 
 /** 2.2.8: the card's key for Grok's unnumbered always-approve row, which the card shows but never sends. */
 const val GROK_ALWAYS_APPROVE = "grok:always-approve"
@@ -5682,6 +5974,10 @@ private fun detectPlainPrompt(
             raw = raw.drop(footer + 1)
             pastDialog = true
         }
+    }
+    if (agent.equals("agy", true)) agyAfterFileDialog(raw)?.let { after ->
+        raw = raw.drop(after)
+        pastDialog = true
     }
     var lines = raw.filter { it.isNotBlank() }.takeLast(40)
     if (lines.isEmpty()) return if (blocked) Prompt("This agent is waiting for you.", emptyList(), region = listOf(UNREAD_SCREEN)) else null
@@ -6553,9 +6849,20 @@ private val CARD_NO_MATCH = "0".repeat(64)
  * isn't proven (two box tops, a row inside it that isn't the box's, no bottom edge), no row is left out.
  * [CARD_SEND_CHECK] and card-check.sh apply exactly these rules.
  */
-private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ ▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+/**
+ * 2.2.13 (Codex review): only the status row's two changing cells (the spinner and the running time) are left
+ * out; the model, folder, Git segment (branch and dirty counts) and the gauge stay in the digest, so a changed
+ * branch or dirty count refuses the send. The second cell is present only while the agent is working. The
+ * same steps in [CARD_SEND_CHECK] and card-check.sh.
+ */
+internal fun cardOmpStatusRow(row: String): String {
+    var rest = row.substringAfter(' ')
+    if (!rest.startsWith("> ")) rest = rest.substringAfter(' ')
+    return "<status> $rest"
+}
 private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
-private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$""")
+private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$""")
 private val CARD_ELAPSED_ROW = Regex("""^╰─+ elapsed [0-9hms.]+ ─+╯$""")
 private val CARD_ELAPSED = Regex("""elapsed [0-9hms.]+""")
 private val CARD_OMP_BOX_TOP = Regex("""^╭─ allow tool: .*╮$""", RegexOption.DOT_MATCHES_ALL)
@@ -6706,7 +7013,7 @@ internal fun cardScreenRows(lines: List<String>, agent: String? = null): List<St
             r == null -> cardTimerLine(line)
             i in r.top..r.bottom -> line
             i == r.elapsed -> CARD_ELAPSED.replaceFirst(line, "elapsed N")
-            i == r.bottom + 1 && CARD_OMP_STATUS.matches(shown[i]) -> "<status>"
+            i == r.bottom + 1 && CARD_OMP_STATUS.matches(shown[i]) -> cardOmpStatusRow(shown[i])
             else -> cardTimerLine(line)
         }
     }
@@ -6958,9 +7265,9 @@ internal val CARD_SEND_CHECK = """
                               b')(?:' + '\ufe0f'.encode('utf-8') + b')?[ \t]*(?:' + '\u276f'.encode('utf-8') + b'|' + '\u203a'.encode('utf-8') + b')(?:[ \t].*)?$')
     HERMES_BOTTOM = re.compile(b'^(?:' + RULE + b')+$')
     HERMES_FOOTER = re.compile('^\u2624 [^ ]+ \u00b7 ~?[0-9][0-9.,]*[km]?/[0-9][0-9.,]*[km]?(?: \u00b7 .*)?$'.encode('utf-8'))
-    OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ ' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
+    OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ (> .* )?' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
     OMP_ASK_TOP = re.compile(r'^╭(?:─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(?:─)*╮$'.encode('utf-8'))
-    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$'.encode('utf-8'))
+    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$'.encode('utf-8'))
     ELAPSED_ROW = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + rb')+ elapsed [0-9hms.]+ (?:' +
                              '\u2500'.encode('utf-8') + b')+' + '\u256f'.encode('utf-8') + b'$')
     # Oh My Pi's approval box (cardScreenRows in Herdr.kt): its rows count as they are.
@@ -7111,7 +7418,10 @@ internal val CARD_SEND_CHECK = """
             elif i == r[2]:
                 out.append(re.sub(rb'elapsed [0-9hms.]+', b'elapsed N', line, count=1))
             elif i == r[1] + 1 and OMP_STATUS.match(t[i]):
-                out.append(b'<status>')
+                rest = t[i].partition(b' ')[2]
+                if not rest.startswith(b'> '):
+                    rest = rest.partition(b' ')[2]
+                out.append(b'<status> ' + rest)
             else:
                 out.append(timer(line, t[i]))
         return out
@@ -7194,20 +7504,27 @@ internal const val UPLOAD_MARKER = "@@herdrdroid-upload@@"
 internal val EXACT_VIEWPORT_CHECK = """
     import hashlib, json, subprocess, sys
     herdr, pane, expected = sys.argv[1:4]
+    flags = sys.argv[4:]
     def at_bottom():
         data = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))
         record = data['result']['pane']
-        return record.get('pane_id') == pane and (record.get('scroll') or {}).get('offset_from_bottom') == 0
+        if record.get('pane_id') != pane:
+            return False
+        # 2.2.13 (codex REVIEW2213LW bd37b2fd BLOCK 2): with the 'idle' flag the pane's own status is read here too,
+        # right before the send, so a transition to Working after the app's read refuses the command.
+        if 'idle' in flags and record.get('agent_status') not in ('idle', 'done'):
+            return False
+        return (record.get('scroll') or {}).get('offset_from_bottom') == 0
 
     try:
-        if len(sys.argv) > 4 and not at_bottom():
+        if flags and not at_bottom():
             print('$CARD_REFUSED_MARK', flush=True)
             sys.exit($CARD_CHANGED_EXIT)
         screen = subprocess.check_output(
             [herdr, 'pane', 'read', pane, '--source', 'visible', '--format', 'ansi'],
             timeout=5,
         )
-        if len(sys.argv) > 4 and not at_bottom():
+        if flags and not at_bottom():
             print('$CARD_REFUSED_MARK', flush=True)
             sys.exit($CARD_CHANGED_EXIT)
     except Exception:

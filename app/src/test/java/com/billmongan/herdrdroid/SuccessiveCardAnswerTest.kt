@@ -205,10 +205,66 @@ class SuccessiveCardAnswerTest {
         assertEquals(CARD_UPDATED_NOTE, vm.notice)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertTrue("the card shows the new command", displayed().question.contains("ls -la build/other"))
+        assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
         // Its fresh buttons answer it.
         beforeCheck = null
         answer(displayed(), index = 0)
         assertEquals(listOf("enter"), sent)
+    }
+
+    /**
+     * 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the question changed before the tap's read. Nothing goes to
+     * the new question by itself; the card shows it, the tapped answer carried over (same label there), and one tap sends it.
+     */
+    @Test fun aChangedQuestionCarriesTheTappedAnswerForOneTap() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val tapped = card.choices[1].label
+        frame = frame.replace("ls -la build/cache", "ls -la build/other")
+        answer(card, index = 1)
+        assertTrue(sent.isEmpty())
+        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertNull(vm.carriedAnswerFor("p1", card))
+        val fresh = displayed()
+        assertTrue(fresh.question.contains("ls -la build/other"))
+        assertEquals(tapped, vm.carriedAnswerFor("p1", fresh))
+        answer(fresh, index = fresh.choices.indexOfFirst { it.label == tapped })
+        assertEquals(1, sent.size)
+        assertNull(vm.carriedAnswerFor("p1", fresh))
+    }
+
+    @Test fun aLaterQuestionWithTheSameLabelsDoesNotInheritCarry() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = frame.replace("ls -la build/cache", "ls -la build/other")
+        answer(card, index = 1)
+        assertEquals(card.choices[1].label, vm.carriedAnswerFor("p1", displayed()))
+        val replacement = frame
+        frame = frame.replace("ls -la build/other", "ls -la build/later")
+        readSelectedPane()
+        readSelectedPane()
+        val later = displayed()
+        assertEquals(card.choices.map { it.label }, later.choices.map { it.label })
+        assertNull(vm.carriedAnswerFor("p1", later))
+        frame = replacement
+        readSelectedPane()
+        assertNull("an identical later approval is a new question", vm.carriedAnswerFor("p1", displayed()))
+        assertTrue(sent.isEmpty())
+    }
+
+    /** 2.2.13: the voice path never says "The question changed. No answer was sent."; it updates the card and sends nothing. */
+    @Test fun aVoiceAnswerThatNoLongerFitsUpdatesTheCardNotARefusal() = fixture("grok", grokScreen("approval-whole.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val heard = mutableListOf<String>()
+        vm.answerChoice("p1", card, card.choices[0], voiceAllowed = { false }, target = checkNotNull(vm.cardTarget("p1")),
+            feedback = { heard += it })
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue(sent.isEmpty())
+        assertTrue(heard.toString(), heard.none { it.contains("The question changed") })
+        assertEquals(listOf(CARD_UPDATED_NOTE), heard)
+        assertEquals("fixture" to "p1", vm.cardUpdatedAt)
+        assertNull("no replacement was verified", vm.carriedAnswerFor("p1", displayed()))
     }
 
     @Test fun agyLongCommandReplacedAtTheSendIsRefused() = fixture(
@@ -246,6 +302,43 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "grok"))
+    }
+
+    /** 2.2.13 (Codex): the ordinary Approve and Deny buttons get the answered-at-the-computer refusal too. */
+    @Test fun ompApproveAnsweredAtTheComputerBetweenTheReadAndTheSendSendsNothingAndRemovesTheCard() =
+        fixture("omp", res("/screens/omp/live-2026-11-30-approval/commit-approval.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        assertTrue(card.ompApproval)
+        val after = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
+        beforeCheck = { frame = after }
+        answer(card, index = 0)
+        assertTrue(sent.isEmpty())
+        assertEquals(1, cardChecksRefused)
+        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
+    }
+
+    @Test fun ompDenyAnsweredAtTheComputerBeforeTheTapIsRefused() =
+        fixture("omp", res("/screens/omp/live-2026-11-30-approval/commit-approval.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
+        answer(card, index = 1)
+        assertTrue(sent.isEmpty())
+        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
+    }
+
+    @Test fun ompApproveAnsweredAtTheComputerBeforeTheTapIsRefusedAndRemovesTheCard() =
+        fixture("omp", res("/screens/omp/live-2026-11-30-approval/commit-approval.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
+        answer(card, index = 0)
+        assertTrue(sent.isEmpty())
+        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
     /** 2.2.8: approve-everything is never one tap, and a clipped command is expanded before it can be answered. */
@@ -416,6 +509,18 @@ class SuccessiveCardAnswerTest {
         assertTrue(delivered)
     }
 
+    @Test fun ompAskWithMillionTokenGaugeCanTypeIntoOther() = fixture("omp", res("/screens/omp/captured-19.3-ask/radio.txt")) {
+        readSelectedPane()
+        val card = displayed()
+        val other = card.choices.single { it.label == "Other: type your own" }
+        val focused = frame.replace("│ ❯ ◉ Green", "│   ◉ Green").replace("│   ○ Other:", "│ ❯ ○ Other:")
+        afterSend = focused
+        afterText = focused.replace("❯ ○ Other: type your own", "❯ ◉ Other: Violet sample").replace("◉ Green", "○ Green")
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, other, "Violet sample") {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down", "text:Violet sample", "enter"), sent)
+    }
+
     /** 2.2.12 (Codex's review of omp-ask2): blank text for Other is refused: nothing is moved or typed. */
     @Test fun ompAskOtherRefusesBlankText() = fixture("omp", ompForm("probe-start.txt")) {
         readSelectedPane()
@@ -500,6 +605,261 @@ class SuccessiveCardAnswerTest {
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, edit, "SHIP") { error("Typed reply sent") }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("ctrl+e ctrl+u"), sent)
+    }
+
+    private fun claudeWriteIn(name: String) = res("/screens/claude/captured-2.1.335-typed-edit/$name.ansi")
+
+    @Test fun claudeRevisitedWriteInRendersThePriorAnswer() {
+        fun card(name: String) = checkNotNull(detectPrompt(claudeWriteIn(name), true, "claude"))
+        assertEquals(null, card("before").claudeWriteIn)
+        assertEquals("Violet sample", card("typed").claudeWriteIn)
+        val revisited = card("back")
+        assertFalse(revisited.terminalReview)
+        assertEquals("Violet sample", revisited.claudeWriteIn)
+        assertEquals("3", revisited.choices.single { it.label == "Type something." }.keys)
+    }
+
+    @Test fun claudeRevisitedWriteInVerifiesClearPasteAndSubmit() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        assertEquals("Violet sample", card.claudeWriteIn)
+        val edit = card.choices.single { it.label == "Type something." }
+        val focused = claudeWriteIn("typed").replace("☐ Color", "☒ Color")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused
+            "ctrl+u" -> focused.replace("Violet sample", "Type something.")
+            else -> null
+        } }
+        afterText = focused.replace("Violet sample", "Orange sample")
+        var delivered = false
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    @Test fun claudeWriteInDoesNotPasteAfterTheFieldFailsToClear() = fixture("claude", claudeWriteIn("typed")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+u"), sent)
+    }
+
+    @Test fun claudeWriteInPlaceholderLiteralSendsNothing() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Type something.") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun claudeWriteInTooLongForTheRowSendsNothing() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        assertTrue(card.claudeWriteInMax in 1..200)
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "x".repeat(card.claudeWriteInMax + 1)) { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun claudeWriteInWideCharactersCountAsTwoColumns() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        val wide = "\u754c".repeat(card.claudeWriteInMax / 2 + 1)
+        assertTrue(wide.length <= card.claudeWriteInMax)
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, wide) { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun claudeWriteInRestoresWhenTheClearIsNotConfirmed() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        val focused = claudeWriteIn("typed").replace("\u2610 Color", "\u2612 Color")
+        afterKeys = { keys -> if (keys == "down down" || keys == "ctrl+u") focused else null }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, "Orange sample") { fail("Edit submitted") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "ctrl+u"), sent)
+    }
+
+    private fun Fixture.writeInFrames(): String {
+        val focused = claudeWriteIn("typed").replace("\u2610 Color", "\u2612 Color")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused
+            "ctrl+u" -> focused.replace("Violet sample", "Type something.")
+            else -> null
+        } }
+        return focused
+    }
+
+    private fun Fixture.runEdit(text: String, messages: MutableList<String>, delivered: () -> Unit = { fail("Edit submitted") }) {
+        val card = shown()
+        val edit = card.choices.single { it.label == "Type something." }
+        vm.answerTyped(vm.cardTarget("p1"), card, edit, text, { messages += it }, delivered)
+        drainWithTime { !vm.answerInFlight("p1") }
+    }
+
+    @Test fun claudeWriteInVerifiedRestoreWhenThePasteIsNotConfirmed() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        val cleared = focused.replace("Violet sample", "Type something.")
+        afterTextFn = { t -> if (t == "Violet sample") focused.replace("Violet sample", t) else cleared }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "text:Violet sample"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    @Test fun claudeWriteInSaysTheFieldMayHaveChangedWhenRestoreFails() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterText = focused.replace("Violet sample", "Type something.")
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The answer field may have changed; check the terminal before answering."), messages)
+    }
+
+    @Test fun claudeWriteInLeavesSomeoneElsesTextAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterText = focused.replace("Violet sample", "Typed elsewhere")
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample"), sent)
+        assertEquals(1, messages.size)
+        assertTrue(messages.single().contains("other text"))
+    }
+
+    @Test fun claudeWriteInRefusedEnterReportsTheRestore() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var checks = 0
+        beforeCheck = { checks++; ansiOverride = if (checks == 4) frame + "\nA new line under the question" else null }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertFalse("enter" in sent)
+        assertEquals(1, messages.size)
+        assertFalse(messages.single().contains("updated"))
+        assertTrue(messages.single().startsWith("Not sent. The "))
+    }
+
+    @Test fun claudeWriteInRefusedPasteReportsTheFieldState() = fixture("claude", claudeWriteIn("back")) {
+        writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; ansiOverride = if (checks >= 3) frame + "\nA new line under the question" else null }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(1, messages.size)
+        assertEquals("Not sent. The answer field may have changed; check the terminal before answering.", messages.single())
+    }
+
+
+    // 2.2.13 round 5 (Codex BLOCK 86a2a55a): recovery acts only on states reachable from a write that
+    // was confirmed or may have reached the pane, never after a definite refusal before any input.
+    @Test fun claudeWriteInRefusedClearLeavesAnInterveningNativeClearAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; if (checks == 2) frame = focused.replace("Violet sample", "Type something.") }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down"), sent)
+        assertFalse(sent.any { it.startsWith("text:") })
+        assertFalse(messages.any { it.contains("put back") })
+    }
+
+    @Test fun claudeWriteInRefusedClearLeavesAnInterveningReplacementDraftAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; if (checks == 2) frame = focused.replace("Violet sample", "Orange sample") }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down"), sent)
+    }
+
+    @Test fun claudeWriteInRefusedPasteLeavesAnInterveningReplacementDraftAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; if (checks == 3) frame = focused.replace("Violet sample", "Orange sample") }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(1, messages.size)
+        assertTrue(messages.single().contains("other text"))
+    }
+
+    @Test fun claudeWriteInRefusedPasteStillRestoresTheFieldItClearedItself() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var checks = 0
+        // The check refuses the paste once (a transient extra row); the recovery read then sees the cleared field.
+        beforeCheck = { checks++; if (checks == 3) { ansiOverride = frame + "\nA new line under the question"; afterGuardedVisibleRead = { ansiOverride = null } } }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Violet sample"), sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    @Test fun claudeWriteInUncertainClearIsStillRestored() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var checks = 0
+        beforeCheck = { checks++; failAfterSend = checks == 2 }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        failAfterSend = false
+        assertEquals(listOf("down down", "ctrl+u", "text:Violet sample"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    @Test fun claudeWriteInUncertainPasteIsClearedAndRestored() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        failNextText = true
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "ctrl+u", "text:Violet sample"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    // 2.2.13 round 6 (Codex BLOCK d51b6bc3): a write permit revoked at admission sent nothing, so it
+    // must not mark the phase as sent, even when the app is back in the foreground before recovery.
+    @Test fun claudeWriteInRevokedClearAdmissionLeavesAnInterveningNativeClearAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        onAdmit = { n -> if (n == 2) { frame = focused.replace("Violet sample", "Type something."); revokeNextAdmission() } }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down"), sent)
+        assertFalse(messages.any { it.contains("put back") })
+    }
+
+    @Test fun claudeWriteInRevokedPasteAdmissionLeavesAnInterveningReplacementDraftAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        onAdmit = { n -> if (n == 3) { frame = focused.replace("Violet sample", "Orange sample"); revokeNextAdmission() } }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u"), sent)
+        assertEquals(1, messages.size)
+        assertTrue(messages.single().contains("other text"))
+    }
+
+    @Test fun claudeWriteInDecomposedTextIsMeasuredAndVerifiedAsComposed() = fixture("claude", claudeWriteIn("back")) {
+        val card = shown()
+        val decomposed = "x\u0301".repeat(card.claudeWriteInMax / 2 + 1)
+        val messages = mutableListOf<String>()
+        runEdit(decomposed, messages)
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(1, messages.size)
+    }
+
+    @Test fun claudeWriteInShortDecomposedTextIsSentComposed() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var delivered = false
+        runEdit("cafe\u0301", mutableListOf()) { delivered = true }
+        assertEquals(listOf("down down", "ctrl+u", "text:caf\u00e9", "enter"), sent)
+        assertTrue(delivered)
     }
 
     /** 2.2.12: Skip: Esc hands the keys to the composer (checked: no focus in the form), then the reply. */
@@ -2698,9 +3058,12 @@ class SuccessiveCardAnswerTest {
         override var connection: Any? = Any()
         val sent = mutableListOf<String>()
         var failAfterSend = false
+        /** The next plain paste reaches the pane but its acknowledgement is lost (an uncertain delivery). */
+        var failNextText = false
         var afterSend: String? = null
         /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
         var afterText: String? = null
+        var afterTextFn: ((String) -> String?)? = null
         var ansiRows = false
         var terminal = "t1"
         var liveScrollOffset = 0
@@ -2869,7 +3232,30 @@ class SuccessiveCardAnswerTest {
         var cardChecksRefused = 0
         /** Runs as the check on the computer starts: what changed between the card's last read and the keys. */
         var beforeCheck: (() -> Unit)? = null
+        /** Runs as a guarded write waits for admission, with its 1-based count (the send lane's own order). */
+        var onAdmit: ((Int) -> Unit)? = null
+        private var admits = 0
+        override suspend fun beforeAdmit(command: String, expectedConnection: Any?) { admits++; onAdmit?.invoke(admits) }
+
+        /** The app's foreground flag reads false once, at the next write admission, then true again. */
+        private class DenyOnce : MutableState<Boolean> {
+            var held = true
+            var deny = false
+            override var value: Boolean
+                get() { if (deny) { deny = false; return false }; return held }
+                set(v) { held = v }
+            override fun component1() = value
+            override fun component2(): (Boolean) -> Unit = { held = it }
+        }
+        private val denyOnce = DenyOnce()
+        /** The next write's admission is refused (permit revoked) while the app is back in the foreground by recovery. */
+        fun revokeNextAdmission() {
+            if (!denyInstalled) { field("foreground\$delegate").set(vm, denyOnce); denyInstalled = true }
+            denyOnce.deny = true
+        }
+        private var denyInstalled = false
         var beforeDraftCheck: (() -> Unit)? = null
+        var afterKeys: ((String) -> String?)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
         var pythonMissing = false
         var pythonChecks = 0
@@ -2959,13 +3345,15 @@ class SuccessiveCardAnswerTest {
                     else ok("@@herdrdroid-text-pasted@@")
                 }
                 command.contains("'pane' 'send-text' 'p1' ") -> {
-                    sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
-                    afterText?.let { frame = it }
-                    ok("")
+                    val pasted = command.substringAfter("'p1' ").removeSurrounding("'")
+                    sent += "text:" + pasted
+                    (afterTextFn?.invoke(pasted) ?: afterText)?.let { frame = it }
+                    if (failNextText) { failNextText = false; ExecResult(1, "", "fixture lost acknowledgement") } else ok("")
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
-                    sent += command.substringAfter("'p1' ").replace("'", "")
-                    afterSend?.let { frame = it }
+                    val keys = command.substringAfter("'p1' ").replace("'", "")
+                    sent += keys
+                    (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
                 }
                 else -> throw AssertionError("Unexpected fixture command: $command")

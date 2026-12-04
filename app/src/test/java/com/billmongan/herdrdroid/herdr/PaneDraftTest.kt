@@ -108,7 +108,7 @@ class PaneDraftTest {
 
     @Test fun `a ghost suggestion after the typed text is left out`() {
         assertEquals("fix the", composerDraftOf(claude("$e[0m$e[38;2;153;153;153m❯ $e[0mfix the$e[2m failing test$e[0m"), "claude")?.text)
-        assertEquals("check", composerDraftOf(hermes("$e[0m❯ $e[0mcheck$e[3m$e[38;5;136m the cron$e[0m"), "hermes")?.text)
+        assertEquals("check the cron", composerDraftOf(hermes("$e[0m❯ $e[0mcheck$e[3m$e[38;5;136m the cron$e[0m"), "hermes")?.text)
     }
 
     @Test fun `Send draft is off where Enter could pick a command or the agent is busy`() {

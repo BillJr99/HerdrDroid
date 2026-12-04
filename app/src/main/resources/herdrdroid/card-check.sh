@@ -364,7 +364,7 @@ END {
   # The volatile status row below one complete, live Ask box (ompAskStatusRow).
   ompask = 0
   if (agent == "3:omp" && f >= 5 && row[f] == "╰─" &&
-      row[f - 1] ~ /^❓ [0-9]+[hms]( ?[0-9]+[hms])?( ?[0-9]+[hms])? > ((⬢|⦸) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%k]|╎|┃)*$/ &&
+      row[f - 1] ~ /^❓ [0-9]+[hms]( ?[0-9]+[hms])?( ?[0-9]+[hms])? > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$/ &&
       index(row[f - 2], "⎋ ") == 1) {
     ab = f - 3
     while (ab >= 1 && row[ab] == "") ab--
@@ -389,7 +389,7 @@ END {
     else if (!bottom) x = timer(x, row[i])
     else if (i >= top && i <= bottom) x = x
     else if (i == elapsed) sub(/elapsed [0-9hms.]+/, "elapsed N", x)
-    else if (i == bottom + 1 && row[i] ~ /^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ ▶─/) x = "<status>"
+    else if (i == bottom + 1 && row[i] ~ /^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─/) { y = row[i]; sub(/^[^ ]+ /, "", y); if (y !~ /^> /) sub(/^[^ ]+ /, "", y); x = "<status> " y }
     else x = timer(x, row[i])
     print x
   }

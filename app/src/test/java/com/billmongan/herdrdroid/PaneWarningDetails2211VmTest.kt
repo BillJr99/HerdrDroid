@@ -58,7 +58,7 @@ class PaneWarningDetails2211VmTest {
         val first = "⚠ Your login expires in 2 days · run /login to renew"
         val next = "⚠ Your login expires in 1 day · run /login to renew"
         seedCount(1, listOf(first))
-        vm.openPaneWarnings(pane.id) { _, _ -> error("A visible warning does not open a panel") }
+        vm.openPaneWarnings(pane.id) { _, _, _ -> error("A visible warning does not open a panel") }
         val warning = vm.paneWarningReview!!.warnings.single()
         assertEquals("Renew login", warning.actionLabel)
         assertTrue(warning.actionGuidance.orEmpty().contains("/login"))
@@ -134,6 +134,33 @@ class PaneWarningDetails2211VmTest {
     }
 
     @Test
+    fun chooseModelSendsOnlyOnExplicitActionAndRechecksTheLiveWarning() = fixture {
+        useClaude()
+        val viewport = checkNotNull(javaClass.getResource("/warnings-2212/claude-model-retirement-60x21.txt")).readText()
+        refreshViewport(viewport)
+        assertEquals(1, vm.warningFor(pane))
+        vm.openPaneWarnings(pane.id)
+        val warning = checkNotNull(vm.paneWarningReview).warnings.single()
+        assertEquals("Choose model", warning.actionLabel)
+        assertTrue(warning.canSubmitAction)
+        assertTrue(writes.isEmpty())
+
+        setLiveViewport(viewport.replace("Feb 19", "Feb 20"))
+        var submitted = 0
+        vm.runPaneWarningAction(pane.id, warning.text) { submitted++ }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, submitted)
+        assertTrue(writes.isEmpty())
+
+        setLiveViewport(viewport)
+        vm.runPaneWarningAction(pane.id, warning.text) { submitted++ }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, submitted)
+        assertEquals("'pane' 'run' 'p1' '/model'", writes.single().substringAfter("'pane' 'run'", "")
+            .let { "'pane' 'run'$it" })
+    }
+
+    @Test
     fun diagnosticRestartGuidanceRequiresAConfirmationAndCurrentOccupant() = fixture {
         show(diagnostic, generic)
         assertFalse(vm.confirmWarningRestart())
@@ -152,7 +179,7 @@ class PaneWarningDetails2211VmTest {
 
     @Test
     fun lateWarningReadDoesNotPaintAReplacedPane() = fixture {
-        vm.openPaneWarnings(pane.id) { _, allowed ->
+        vm.openPaneWarnings(pane.id) { _, allowed, _ ->
             assertTrue(allowed())
             replaceOccupant()
             assertFalse(allowed())
@@ -163,11 +190,157 @@ class PaneWarningDetails2211VmTest {
 
     @Test
     fun unsuccessfulPanelReadShowsItsReason() = fixture {
-        vm.openPaneWarnings(pane.id) { _, _ ->
-            PaneWarningResult.Unavailable("The pane is busy.")
+        vm.openPaneWarnings(pane.id) { _, _, _ ->
+            PaneWarningResult.Unavailable("The warning footer changed. Open in terminal to read.")
         }
-        assertEquals("The pane is busy.", vm.paneWarningReview?.issue)
+        assertEquals("The warning footer changed. Open in terminal to read.", vm.paneWarningReview?.issue)
         assertTrue(vm.paneWarningReview!!.warnings.isEmpty())
+    }
+
+    @Test
+    fun closingAfterF2KeepsTheNativeWarningAndClosesThePanel() = fixture {
+        val initial = "›\n  GPT default · /project\n  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view"
+        val modal = "  Warnings · 1 of 1 · Warning\n\n  $diagnostic\n\n  k keep & next · esc dismiss & close"
+        var viewport = initial
+        val keys = mutableListOf<String>()
+        vm.openPaneWarnings(pane.id) { target, allowed, canOpen ->
+            com.billmongan.herdrdroid.herdr.readCodexWarningPages(target.pane, allowed,
+                { com.billmongan.herdrdroid.herdr.WarningPaneFrame(pane, "occupant", viewport) },
+                { _, key ->
+                    keys += key
+                    if (key == "f2") {
+                        viewport = modal
+                        vm.closePaneWarnings()
+                    } else viewport = initial
+                    true
+                }, {}, canOpen = canOpen)
+        }
+        assertEquals(listOf("f2", "k"), keys)
+        assertNull(vm.paneWarningReview)
+    }
+
+    @Test
+    fun closingDuringInitialReadDoesNotOpenNativePanel() = fixture {
+        val initial = "›\n  GPT default · /project\n  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view"
+        val keys = mutableListOf<String>()
+        val frameReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+        vm.openPaneWarnings(pane.id) { target, allowed, canOpen ->
+            com.billmongan.herdrdroid.herdr.readCodexWarningPages(target.pane, allowed,
+                {
+                    frameReady.await()
+                    com.billmongan.herdrdroid.herdr.WarningPaneFrame(pane, "occupant", initial)
+                }, { _, key -> keys += key; true }, {}, canOpen = canOpen)
+        }
+        assertNotNull(vm.paneWarningReview)
+        vm.closePaneWarnings()
+        frameReady.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(keys.isEmpty())
+        assertNull(vm.paneWarningReview)
+    }
+
+    /**
+     * 2.2.13 (Bill: a codex warning tap said "The pane is busy. Try again when it is idle."): a tap on a busy pane shows
+     * the footer's warning at once and waits; it reads the full text once the pane is idle. Never the busy refusal.
+     */
+    @Test
+    fun aWarningTapOnABusyPaneShowsTheWarningAndReadsItWhenIdle() = fixture {
+        seedCount(1)
+        var busy = true
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ ->
+            reads++
+            if (busy) PaneWarningResult.Busy else PaneWarningResult.Ready(listOf(diagnostic))
+        }
+        val waiting = checkNotNull(vm.paneWarningReview)
+        assertTrue(waiting.waitingForIdle)
+        assertEquals("Codex reported 1 warning.", waiting.summary)
+        assertNull(waiting.issue)
+        assertFalse(waiting.issue.orEmpty().contains("busy"))
+        busy = false
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(listOf(diagnostic), vm.paneWarningReview!!.warnings.map { it.text })
+        assertEquals(2, reads)
+    }
+
+    /** A warning's action on a busy pane is queued (shown, with Cancel), never refused, and Cancel drops it. */
+    @Test
+    fun aWarningActionOnABusyPaneIsQueuedAndCanBeCancelled() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        busy()
+        var submitted = 0
+        vm.runPaneWarningAction(pane.id, warning) { _, _ -> submitted++; true }
+        val queued = checkNotNull(vm.paneWarningReview)
+        assertEquals(warning, queued.queuedAction)
+        assertNull(queued.issue)
+        assertEquals(0, submitted)
+        vm.cancelQueuedWarningAction()
+        assertNull(vm.paneWarningReview!!.queuedAction)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(0, submitted)
+    }
+
+    @Test
+    fun dismissWhileQueuedDoesNotDropTheDispatch() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        busy()
+        var submitted = 0
+        vm.runPaneWarningAction(pane.id, warning) { _, _ -> submitted++; true }
+        vm.dismissPaneWarning(pane.id, warning)
+        assertEquals(warning, vm.paneWarningReview?.queuedAction)
+        assertEquals(warning, vm.paneWarningReview?.warnings?.single()?.text)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(1, submitted)
+        assertNull(vm.paneWarningReview)
+    }
+
+    /** A queued action goes once the pane is idle. */
+    @Test
+    fun aQueuedWarningActionGoesWhenThePaneIsIdle() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        busy()
+        var submitted = 0
+        vm.runPaneWarningAction(pane.id, warning) { _, _ -> submitted++; false }
+        assertEquals(warning, vm.paneWarningReview!!.queuedAction)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(1, submitted)
+    }
+
+    @Test
+    fun aStaleCancelDuringDispatchDoesNotHideUncertainDelivery() = fixture {
+        useClaude()
+        val warning = "⚠ Your login expires in 2 days · run /login to renew"
+        seedCount(1, listOf(warning))
+        vm.openPaneWarnings(pane.id)
+        busy()
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        vm.runPaneWarningAction(pane.id, warning) { _, _ ->
+            finish.await()
+            throw com.billmongan.herdrdroid.herdr.DeliveryUncertain("fixture")
+        }
+        assertEquals(warning, vm.paneWarningReview?.queuedAction)
+        idle()
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(2))
+        assertNull(vm.paneWarningReview?.queuedAction)
+        assertTrue(vm.paneWarningReview?.dispatchingAction == true)
+        vm.cancelQueuedWarningAction()
+        finish.complete(Unit)
+        looper.idle()
+        assertTrue(vm.paneWarningReview?.issue.orEmpty().contains("may have gone through"))
+        assertFalse(vm.paneWarningReview?.dispatchingAction == true)
     }
 
     private class Fixture : Herdr.Commands {
@@ -191,7 +364,7 @@ class PaneWarningDetails2211VmTest {
         }
 
         fun show(vararg texts: String) {
-            vm.openPaneWarnings(pane.id) { _, allowed ->
+            vm.openPaneWarnings(pane.id) { _, allowed, _ ->
                 assertTrue(allowed())
                 PaneWarningResult.Ready(texts.toList())
             }
@@ -199,6 +372,16 @@ class PaneWarningDetails2211VmTest {
 
         fun replaceOccupant() {
             pane = pane.copy(terminalId = "terminal-2")
+            state("panes", listOf(pane))
+        }
+
+        fun busy() {
+            pane = pane.copy(status = Status.WORKING)
+            state("panes", listOf(pane))
+        }
+
+        fun idle() {
+            pane = pane.copy(status = Status.IDLE)
             state("panes", listOf(pane))
         }
 
@@ -213,6 +396,9 @@ class PaneWarningDetails2211VmTest {
         }
 
         private var viewport: String? = null
+        val writes = mutableListOf<String>()
+
+        fun setLiveViewport(text: String) { viewport = text }
 
         fun refreshViewport(text: String) {
             viewport = text
@@ -226,6 +412,10 @@ class PaneWarningDetails2211VmTest {
 
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("'pane' 'run'" in command) {
+                writes += command
+                return ExecResult(0, "", "")
+            }
             val text = checkNotNull(viewport) { "Unexpected command" }
             val data = when {
                 "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",

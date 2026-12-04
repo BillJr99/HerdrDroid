@@ -1,0 +1,31 @@
+user@server2:~/xxxxxxxxxxxxxxxxxxx/agy$ agy --mode auto --model gemini-pro-orchestrator-neon
+
+
+      ▄▀▀▄        Antigravity CLI 1.5.22
+     ▀▀▀▀▀▀       person@example.test. (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Orchestrator (Neon)
+   ▄▀▀    ▀▀▄     ~/xxxxxxxxxxxxxxxxxxx/agy
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Ask me one multiple-choice question using your built-in tool for asking the user a question (not plain chat text): "The release
+  check found 3 stale branches on the build server. What should I do next?" with options "Stop and report (Recommended)" (Leave
+  everything as it is and write a short report of what was found.) and "Clean them up" (Delete the 3 stale branches after making a
+  backup tag for each one.). Then wait for my answer. Do nothing else.
+
+▸ Thought for 9s, 790 tokens
+  Plan mode allows direct execution of clarification queries without exiting. Formulating the prompt structure requires aligning...
+
+? The release check found 3 stale branches on the build server. What should I do next?
+
+Question
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: The release check found 3 stale branches on the build server. What should I do next?
+
+> 1. Stop and report (Recommended) — Leave everything as it is and write a short report of what was found.
+  2. Clean them up — Delete the 3 stale branches after making a backup tag for each one.
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                                                                     Orchestrator · Gemini 4 Neon · high

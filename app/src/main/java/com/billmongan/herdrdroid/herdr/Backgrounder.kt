@@ -107,6 +107,11 @@ internal class Backgrounder(private val agent: String?, private val port: Port, 
 internal enum class BackgroundStep(val check: String) {
     /** Claude Code's "(ctrl+b to run in background)" under a running command. */
     CLAUDE("claude"),
+    /**
+     * 2.2.13 (Bill, 2026-12-01): Claude Code's own send-now key (Ctrl+Enter) for messages it shows as queued while a
+     * turn runs and no task can move. Never pressed by [Backgrounder]; only by Send now (interrupt), after a confirmation.
+     */
+    CLAUDE_QUEUED("claude-queued"),
     /** Grok's "Ctrl+b:send to bg" key hint. */
     GROK("grok"),
     MUSE("muse"),
@@ -187,6 +192,8 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
 /** The step [screen] passes on the computer: the same rules as [BACKGROUND_CHECK], for tests and the fake. */
 internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolean = when (step) {
     BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
+    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
+        claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
     BackgroundStep.MUSE -> backgroundStep("muse", screen) == step
     BackgroundStep.AGY_ARM -> !backgroundDialogShown(screen) && !agyConfirmShown(screen) && agyComposerReady(screen)
@@ -196,39 +203,134 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
 /**
  * Run on the computer just before the background key, in the same command (2.2.8, from Muse's review):
  * reads the pane's visible screen and exits 0 only when it still shows the step's hint ([backgroundCheckPasses]),
- * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step.
+ * 6 with [BACKGROUND_REFUSED_MARK] when it doesn't, 4 when it couldn't read. Arguments: herdr, pane, step, and for claude the sha256 of [claudeRunningTask] and of the whole input box [claudeComposerRegion] (2.2.13).
  */
 internal val BACKGROUND_CHECK = """
-    import re, subprocess, sys
+    import hashlib, re, subprocess, sys
     herdr, pane, step = sys.argv[1:4]
+    want = sys.argv[4] if len(sys.argv) > 4 else None
+    want_box = sys.argv[5] if len(sys.argv) > 5 else None
     try:
-        out = subprocess.check_output([herdr, 'pane', 'read', pane, '--source', 'visible'], timeout=8).decode('utf-8', 'replace')
+        # 2.2.13: the input box is compared with its styles (a muted suggestion and typed text differ only there).
+        args = [herdr, 'pane', 'read', pane, '--source', 'visible'] + (['--format', 'ansi'] if want_box is not None else [])
+        out = subprocess.check_output(args, timeout=8).decode('utf-8', 'replace')
     except Exception:
         sys.exit(4)
-    rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in out.replace('\r', '').split('\n')]
+    if len(sys.argv) > 4:
+        # 2.2.13: the task-identity form still needs the live bottom of the pane, not a scrolled-back view.
+        try:
+            import json
+            rec = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))['result']['pane']
+            # The app refuses a pane that herdr reports as blocked (a pending question) or in any state it can't name.
+            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0 or rec.get('agent_status') not in ('idle', 'working'):
+                print('$BACKGROUND_REFUSED_MARK')
+                sys.exit(6)
+        except SystemExit:
+            raise
+        except Exception:
+            sys.exit(4)
+    raw_rows = out.replace('\r', '').split('\n')
+    rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in raw_rows]
     while rows and not rows[-1].strip():
         rows.pop()
     def tail(n):
         return rows[-n:]
     DIALOG = re.compile(r'Do you want to|Enter to confirm|Esc to cancel|❯\s*\d+\.|Yes, proceed|Allow once|allow tool', re.I)
     RULE = re.compile(r'^[─━]{20,}')
+    BOX_RULE = re.compile(r'[─━]{4,}')
+    TRAIL = re.compile(r'(?:[ \t\u00a0]|\x1b\[0?m)+\Z')
+    # Close and confirm hints of a panel or a question that the one-line DIALOG phrases miss.
+    PANEL = re.compile(r'\b(?:esc|enter|tab)\b[^a-z]{0,6}to (?:close|exit|dismiss|go back|select|amend|confirm|cancel|navigate)|to navigate', re.I)
     def dialog():
         return any(DIALOG.search(r) for r in tail(14))
     def claude():
         box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
+        # The whole input box (2.2.13, Codex review 2), with its styles, as the app saw it: from the prompt row to
+        # the next rule. Kept in step with claudeComposerRegion in ClaudeKeyOffer.kt.
+        end = None
+        if box >= 1 and BOX_RULE.match(rows[box - 1].lstrip()):
+            end = next((j for j in range(box + 1, len(rows)) if BOX_RULE.match(rows[j].lstrip())), None)
+        if end is None:
+            return False
+        region = '\n'.join(TRAIL.sub('', raw_rows[k]) for k in range(box, end))
+        # The app's refusal rules again: no recognized dialog or panel in the last rows, and a short footer under the box.
+        if any(PANEL.search(r) for r in rows[-14:]) or len([r for r in rows[end + 1:] if r.strip()]) > 3:
+            return False
         above = rows[:box] if box >= 0 else rows
         hint = re.compile(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', re.I)
-        running = re.compile(r'Running…|\(\d+(\.\d+)?m?s\)\s*$|\(\d+m \d+s\)\s*$')
+        running = re.compile(r'Running…|\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
+        tail = re.compile(r'\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$')
+        ttail = re.compile(r'\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s\s*$')
+        dollar = re.compile(r'^⎿\s+\$ .+$')
+        idents = []
         for i in range(max(0, len(above) - 40), len(above)):
             r = above[i]
             if not hint.match(r.strip()) or not r.startswith(' '):
                 continue
-            prev = [above[j] for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()]
-            if prev and running.search(prev[0]):
-                return True
-        return False
+            at = next((j for j in range(i - 1, max(0, i - 2) - 1, -1) if above[j].strip()), None)
+            if at is None or not running.search(above[at]):
+                continue
+            first = at
+            while (not dollar.fullmatch(above[first].strip()) and first > 0 and at - first < 8
+                   and above[first].startswith('     ') and above[first - 1].strip()):
+                first -= 1
+            if first < at and dollar.fullmatch(above[first].strip()):
+                idents.append('\n'.join(above[first:at] + [tail.sub('', above[at])]))
+                continue
+            if above[at].startswith('     ') and tail.search(above[at]) and 'Running…' not in above[at] and not dollar.fullmatch(above[at].strip()):
+                return False
+            title = next((above[j] for j in range(at - 1, -1, -1) if above[j].strip()), '')
+            idents.append(tail.sub('', above[at].strip()) + '|' + ttail.sub('', title.strip().lstrip('●⏺ ')))
+        # 2.2.13 (best effort, honest): exactly one running task, the one the app saw (its identity, not the whole
+        # screen: the timer and output tick every second), and the whole input box exactly as the app saw it empty
+        # (rows and styles; a muted suggestion included), so any draft typed since the app's read refuses the key. The key is still sent
+        # in a later command: the race between this read and that key is not closed.
+        if len(idents) != 1:
+            return False
+        if want is not None and hashlib.sha256(idents[0].encode('utf-8')).hexdigest() != want:
+            return False
+        if want_box is not None:
+            if hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
+                return False
+        return True
     def grok():
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
+    def queued():
+        # 2.2.13 (Bill, 2026-12-01): messages Claude holds while a turn runs ("⎿  Queued · ctrl+enter to send now"),
+        # no task with a Ctrl+B hint, the footer's "esc to interrupt", the same queued messages and the same input
+        # box as the app saw. Kept in step with claudeQueuedMessages and claudeTurnRunning in ClaudeKeyOffer.kt.
+        box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
+        if box < 1 or not BOX_RULE.match(rows[box - 1].lstrip()):
+            return False
+        end = next((j for j in range(box + 1, len(rows)) if BOX_RULE.match(rows[j].lstrip())), None)
+        if end is None:
+            return False
+        region = '\n'.join(TRAIL.sub('', raw_rows[k]) for k in range(box, end))
+        if any(PANEL.search(r) for r in rows[-14:]) or len([r for r in rows[end + 1:] if r.strip()]) > 3:
+            return False
+        if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
+            return False
+        above = rows[:box]
+        if any(r.startswith(' ') and re.match(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', r.strip(), re.I) for r in above):
+            return False
+        # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
+        # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
+        names = []
+        for i, r in enumerate(above):
+            if re.match(r'^⎿\s+Queued · ctrl\+enter to send now$', r.strip()):
+                j = i - 1
+                while j >= 0 and j > i - 13 and above[j].startswith('  ') and above[j].strip() and not above[j].lstrip().startswith('❯'):
+                    j -= 1
+                if j < 0 or j <= i - 13 or not above[j].startswith('❯ '):
+                    return False
+                names.append('\n'.join(above[j:i]))
+        if not names:
+            return False
+        if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
+            return False
+        if want_box is not None and hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
+            return False
+        return True
     def muse():
         t = [r.strip() for r in tail(7) if r.strip()][-6:]
         return (len(t) == 6 and
@@ -246,7 +348,7 @@ internal val BACKGROUND_CHECK = """
         at = max([i for i, r in enumerate(t) if r.strip() == '>'], default=-1)
         return 1 <= at < len(t) - 1 and RULE.match(t[at - 1].strip()) is not None and RULE.match(t[at + 1].strip()) is not None
     ok = not dialog() and {
-        'claude': claude, 'grok': grok, 'muse': muse,
+        'claude': claude, 'claude-queued': queued, 'grok': grok, 'muse': muse,
         'agy-arm': lambda: agy_ready() and not agy_confirm(),
         'agy-confirm': agy_confirm,
     }.get(step, lambda: False)()
@@ -263,7 +365,9 @@ internal const val BACKGROUND_REFUSED_EXIT = 6
  * not, why (2.2.8). Null: it can.
  */
 internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolean = false): String? = when (ruleAgent(agent)) {
-    "claude", "grok", "agy" -> null
+    // 2.2.13: Send now and Send immediately never press Ctrl+B for Claude; only the Background button does, once per tap.
+    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send now doesn't press a key for it."
+    "grok", "agy" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
@@ -298,27 +402,56 @@ private val CLAUDE_TOOL_ROW = Regex("""^[●⏺]\s*Bash\((.+?)\)?$""")
 private val CLAUDE_SHELL_COUNT = Regex("""·\s+(\d+) shells?\b""")
 private val CLAUDE_MODE_LINE = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
 private val CLAUDE_HINT_ROW = Regex("""^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$""", RegexOption.IGNORE_CASE)
+/** 2.2.13: the timer a running row ends with: "(4s)", "(12s · 9 lines)", "(1m 3s · 40 lines)". */
+private val CLAUDE_RUN_TIMER = Regex("""\s*\((?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?m?s(?: · [^()]*)?\)\s*$""")
+/** 2.2.13 (Claude Code 2.1.332+): the command on the running row itself, "⎿  $ git status (12s · 9 lines)". */
+private val CLAUDE_DOLLAR_ROW = Regex("""^⎿\s+\$ (.+)$""")
 
 /**
- * The commands Claude Code shows running in the foreground: each one's command row right above its
- * running row and hint ("! sleep 122", "  ⎿  Running… (4s)", "     (ctrl+b to run in background)").
- * A cut command ends in "…".
+ * The commands Claude Code shows running in the foreground. Two shapes, both from captures:
+ *  - 2.2.8 (2.1.330): the command row right above its running row and hint ("! sleep 122", "  ⎿  Running… (4s)",
+ *    "     (ctrl+b to run in background)").
+ *  - 2.2.13 (2.1.332, 2.1.334): the command on the running row, "  ⎿  $ git status (12s · 9 lines)", wrapped onto
+ *    rows indented under it when long, the timer on its last row, the hint under that; the row above is Claude's
+ *    title for it, not the command (Bill, 2026-12-01: the chat showed a `git` command the shell list didn't mark).
+ * A cut command ends in "…". Every hint must give a command, or none is returned (the screen isn't understood).
  */
-internal fun claudeForegroundCommands(screen: String): List<String> {
-    val all = stripAnsi(screen).lines().map { it.trimEnd() }
+internal fun claudeForegroundCommands(screen: String): List<String> = foregroundRows(screen).map { it.command }
+
+private data class ForegroundRow(val command: String, val wrapped: Boolean = false)
+
+private fun foregroundRows(screen: String): List<ForegroundRow> {
+    val all = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
     val box = all.indexOfLast { it.trimStart().startsWith("❯") }
     val rows = if (box >= 0) all.take(box) else all
-    val out = mutableListOf<String>()
+    val out = mutableListOf<ForegroundRow>()
     for (i in rows.indices) {
         if (!CLAUDE_HINT_ROW.matches(rows[i].trim()) || !rows[i].startsWith(" ")) continue
         val running = (i - 1 downTo maxOf(0, i - 2)).firstOrNull { rows[it].isNotBlank() } ?: continue
-        if (!rows[running].contains("Running…") && !Regex("""\(\d+(\.\d+)?m?s\)\s*$""").containsMatchIn(rows[running])) continue
-        val head = (running - 1 downTo maxOf(0, running - 2)).firstOrNull { rows[it].isNotBlank() } ?: continue
-        val r = rows[head].trim()
-        val cmd = CLAUDE_BANG_ROW.matchEntire(r)?.groupValues?.get(1) ?: CLAUDE_TOOL_ROW.matchEntire(r)?.groupValues?.get(1)
-        out += cmd?.trim() ?: return emptyList()
+        if (!rows[running].contains("Running…") && !CLAUDE_RUN_TIMER.containsMatchIn(rows[running])) continue
+        out += dollarCommand(rows, running) ?: run {
+            val head = (running - 1 downTo maxOf(0, running - 2)).firstOrNull { rows[it].isNotBlank() } ?: return emptyList()
+            val r = rows[head].trim()
+            val command = CLAUDE_BANG_ROW.matchEntire(r)?.groupValues?.get(1) ?: CLAUDE_TOOL_ROW.matchEntire(r)?.groupValues?.get(1)
+            ForegroundRow(command?.trim() ?: return emptyList())
+        }
     }
     return out
+}
+
+/** Parse the display text without treating a visual wrap as an exact shell argument boundary. */
+private fun dollarCommand(rows: List<String>, last: Int): ForegroundRow? {
+    // A wrapped command: rows indented deeper than its "⎿" (the timer on the last one), up to 8, under the "⎿  $" row.
+    for (start in last downTo maxOf(0, last - 8)) {
+        val m = CLAUDE_DOLLAR_ROW.matchEntire(rows[start].trim()) ?: run {
+            if (rows[start].isBlank() || !rows[start].startsWith("     ")) return null
+            null
+        } ?: continue
+        val parts = listOf(m.groupValues[1]) + rows.subList(start + 1, last + 1).map { it.trim() }
+        val command = parts.joinToString(" ").replace(CLAUDE_RUN_TIMER, "").trim()
+        return command.takeIf { it.isNotEmpty() }?.let { ForegroundRow(it, wrapped = start != last) }
+    }
+    return null
 }
 
 /** Claude Code's background shell count from its mode row, 0 with the row but no count, null without the row. */
@@ -327,15 +460,15 @@ internal fun claudeBackgroundShellCount(screen: String): Int? {
     return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 }
 
-/** [shell] (Claude's eval'd command) is the command the screen shows as [shown] ("…" at its end: cut). */
-private fun sameCommand(shown: String, shell: String): Boolean {
-    val s = shell.trim()
-    if (shown.endsWith("…")) {
-        val prefix = shown.dropLast(1).trimEnd()
-        return prefix.length >= 6 && s.startsWith(prefix)
-    }
-    return s == shown
+/** The footer's explicit background count ("2 shells"), null when the footer shows none: a hidden count is not read as zero (2.2.13). */
+internal fun claudeBackgroundShellCountShown(screen: String): Int? {
+    val row = stripAnsi(screen).lines().lastOrNull { CLAUDE_MODE_LINE.matches(it.trimEnd()) } ?: return null
+    return CLAUDE_SHELL_COUNT.find(row)?.groupValues?.get(1)?.toIntOrNull()
 }
+
+/** Masked, cut or visually joined text cannot prove a process identity, even with only one wrapper. */
+private fun sameCommand(shown: ForegroundRow, shell: String): Boolean =
+    !shown.wrapped && shown.command == shell && "•••" !in shell && '…' !in shell
 
 /**
  * Where each running shell [procs] runs, by pid, only where it is certain (Bill, 2026-11-25: "figure
@@ -361,7 +494,7 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
     val shells = procs.filter { it.shell != null && (byPid[it.ppid]?.let { parent -> root(parent) } == null) }
     if (shells.isEmpty()) return unknown
     val place = mutableMapOf<Int, RunPlace>()
-    val shown = claudeForegroundCommands(screen)
+    val shown = foregroundRows(screen)
     val fg = mutableSetOf<Int>()
     var certain = true
     for (c in shown) {
@@ -375,3 +508,105 @@ internal fun shellPlaces(agent: String?, screen: String?, procs: List<ProcInfo>,
     backgrounded.filter { it in byPid }.forEach { place[it] = RunPlace.BACKGROUND }
     return procs.associate { p -> p.pid to (root(p)?.let { place[it.pid] } ?: RunPlace.UNKNOWN) }
 }
+
+/**
+ * 2.2.13 ("chat view shows a command running in the foreground, but the shell list does not include it"): the
+ * foreground commands Claude's screen shows ([claudeForegroundCommands], the same rows the chat view shows) that no
+ * listed shell is certain to run (none, or more than one, matches exactly), so the Running under page lists them from
+ * the screen. Empty for other agents, an unread screen, or when each matches exactly one shell.
+ *
+ * Codex review e662bb31: [ScreenCommand.command] is the screen's own text, kept only to match the running task;
+ * the page shows [ScreenCommand.shown], masked by the same rules the computer applies to process command lines
+ * ([maskCommandForPhone]), so a value the process list hides is not shown from the screen instead.
+ */
+internal fun screenOnlyForegroundCommands(agent: String?, screen: String?, procs: List<ProcInfo>): List<ScreenCommand> {
+    if (!agent.equals("claude", true) || screen.isNullOrBlank()) return emptyList()
+    val shells = procs.mapNotNull { it.shell }
+    return foregroundRows(screen).mapIndexedNotNull { index, row ->
+        if (shells.count { sameCommand(row, it) } == 1) null
+        else ScreenCommand(index, row.command, if (row.wrapped) "Wrapped command" else maskCommandForPhone(row.command))
+    }
+}
+
+/** A foreground command read from the screen: [command] to match its task, [shown] to display (masked). */
+internal data class ScreenCommand(val position: Int, val command: String, val shown: String) {
+    val rowKey: String get() = "fg:$position"
+    override fun toString() = shown
+}
+
+private val SECRET_ARG = Regex("""(?i)(token|secret|passw(or)?d|passwd|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)""")
+private val LONG_RANDOM = Regex("""(?<![/\w.-])[A-Za-z0-9_\-+=]{32,}""")
+private val FLAG_ONLY = Regex("""^-{1,2}[\w.-]+$""")
+private val FLAG_VALUE = Regex("""^(-{0,2}[\w.-]+)[=:](.+)$""")
+private val URL_CREDENTIALS = Regex("""://[^/\s:@]+:[^/\s@]+@""")
+private val SHELL_WORD_PART = Regex("""[^\s'"\\]+|'[^']*'|"(?:[^"\\]|\\.)*"|\\.""")
+private val SHELL_WORD = Regex("(?:${SHELL_WORD_PART.pattern})++")
+private val HEADER_VALUE = Regex("""(?i)([\w-]+):\s*(.*)""")
+private val AUTHORIZATION = Regex("""(?i)\bauthorization\s*:""")
+private val EMBEDDED_SECRET_FLAG = Regex("""(?:^|\s)(-{1,2}[\w.-]+)(?=[\s=:]|$)""")
+
+/** Mask complete shell arguments before displaying them. Ambiguous shell expansions have no display label. */
+internal fun maskCommandForPhone(command: String): String {
+    if ('$' in command || '`' in command || '\n' in command || '\r' in command) return "•••"
+    val out = StringBuilder()
+    var hideNext = false
+    var end = 0
+    for (word in SHELL_WORD.findAll(command)) {
+        val gap = command.substring(end, word.range.first)
+        if (gap.any { !it.isWhitespace() }) return "•••"
+        out.append(gap)
+        end = word.range.last + 1
+        val value = SHELL_WORD_PART.findAll(word.value).joinToString("") { part ->
+            when (part.value.first()) {
+                '\'', '"' -> part.value.substring(1, part.value.lastIndex)
+                '\\' -> part.value.substring(1)
+                else -> part.value
+            }
+        }
+        if (hideNext) {
+            out.append("•••")
+            hideNext = false
+            continue
+        }
+        if (FLAG_ONLY.matches(value) && SECRET_ARG.containsMatchIn(value)) {
+            out.append(value)
+            hideNext = true
+            continue
+        }
+        val kv = FLAG_VALUE.matchEntire(value)
+        val header = HEADER_VALUE.matchEntire(value)
+        out.append(when {
+            header != null && SECRET_ARG.containsMatchIn(header.groupValues[1]) -> {
+                if (header.groupValues[2].isBlank()) return "•••"
+                header.groupValues[1] + ": •••"
+            }
+            AUTHORIZATION.containsMatchIn(value) -> "•••"
+            kv != null && SECRET_ARG.containsMatchIn(kv.groupValues[1]) -> kv.groupValues[1] + "=•••"
+            EMBEDDED_SECRET_FLAG.findAll(value).any { SECRET_ARG.containsMatchIn(it.groupValues[1]) } -> "•••"
+            else -> {
+                val plain = LONG_RANDOM.replace(URL_CREDENTIALS.replace(value, "://•••@"), "•••")
+                if (plain != value) plain else LONG_RANDOM.replace(URL_CREDENTIALS.replace(word.value, "://•••@"), "•••")
+            }
+        })
+    }
+    val rest = command.substring(end)
+    if (rest.any { !it.isWhitespace() }) return "•••"
+    out.append(rest)
+    return if (out.length <= 240) out.toString() else out.take(240).toString() + "…"
+}
+
+/**
+ * Review round 2 (codex): the task a Background row names, as [claudeRunningTasks] identifies it, for [command]
+ * (a command [claudeForegroundCommands] read from the same [screen]). Null when the screen doesn't show exactly
+ * one task for it. A row's Background sends only while a fresh read still shows this identity.
+ */
+internal fun claudeTaskForCommand(screen: String, command: String): String? {
+    val commands = claudeForegroundCommands(screen)
+    val tasks = claudeRunningTasks(screen)
+    if (commands.size != tasks.size || commands.count { it == command } != 1) return null
+    return tasks[commands.indexOf(command)]
+}
+
+/** The one foreground command on [screen] that a listed shell's [shell] command matches exactly, or null. */
+internal fun foregroundCommandForShell(screen: String, shell: String): String? =
+    foregroundRows(screen).filter { sameCommand(it, shell) }.singleOrNull()?.command

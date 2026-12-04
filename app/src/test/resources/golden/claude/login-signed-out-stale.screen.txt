@@ -1,0 +1,10 @@
+● Login reached its time limit · Please run /login
+
+❯ /login
+  ⎿  Login successful
+
+● Back to work. The login handler is in auth.py.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts
