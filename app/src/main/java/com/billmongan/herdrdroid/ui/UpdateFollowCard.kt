@@ -129,12 +129,9 @@ internal fun PaneUpdateCard(vm: AppViewModel, paneId: String, agent: String?, ag
     status: com.billmongan.herdrdroid.herdr.Status, onOpenTerminal: () -> Unit) {
     val run = vm.updateRunFor(paneId)
     if (run == null) {
-        val readable = vm.paneReadProblem == null && (status == com.billmongan.herdrdroid.herdr.Status.IDLE ||
-            status == com.billmongan.herdrdroid.herdr.Status.DONE)
-        val notice = androidx.compose.runtime.remember(screenText, agent, readable) {
-            if (readable) com.billmongan.herdrdroid.herdr.AgentUpdates.notice(agent, screenText) else null
+        val notice = androidx.compose.runtime.remember(screenText, agent, status, vm.paneReadProblem, vm.updateNoticesDismissed) {
+            vm.updateNoticeFor(paneId, screenText, status)
         } ?: return
-        if (vm.updateNoticeDismissed(paneId, notice)) return
         UpdateNoticeCard(notice, agentName,
             onRestart = { vm.approveUpdateNotice(paneId, notice) },
             onOpenTerminal = onOpenTerminal,
