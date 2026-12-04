@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.transcript.QPart
 import com.billmongan.herdrdroid.transcript.QState
 import com.billmongan.herdrdroid.transcript.QuestionItem
@@ -11,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,6 +29,8 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 class QuestionParseMore2213Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private val inputs = JSONArray(checkNotNull(javaClass.getResource("/claudecorpus-inputs/q6-recent-1202.json")).readText())
     private val root = File(javaClass.classLoader!!.getResource("claudecorpus")!!.toURI())
     private fun norm(s: String?) = (s ?: "").replace(Regex("\\s+"), " ").trim()
