@@ -29,6 +29,14 @@ class AgentUpdates2215Test {
         assertFalse(AgentUpdates.isApproval("codex", p, p.choices[2]))
     }
 
+    @Test fun codexOfferIsConfirmedByOneCompleteRead() {
+        // The chat's confirmation step: before 2.2.15 this read was unproven (no top edge), so the card stayed "reading".
+        val p = checkNotNull(detectPrompt(stripAnsi(codexOffer), blocked = true, agent = "codex")).forCard()
+        val read = questionRead(stripAnsi(codexOffer), p, "codex", null, blocked = true)
+        assertTrue(read.topped)
+        assertTrue(read.complete)
+    }
+
     @Test fun vibeOfferApprovesOnlyUpdateNow() {
         val p = checkNotNull(detectPrompt(vibeOffer, blocked = true, agent = "vibe"))
         val offer = checkNotNull(AgentUpdates.offer("vibe", p))

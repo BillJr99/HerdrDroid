@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.UpdatePhase
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,10 +34,10 @@ class AgentUpdateVm2215Test {
         vm.updatePollMs = 10
         status(Status.NEEDS_YOU)
         repeat(3) { readSelectedPane() }
-        // The card as the pane shows it (Codex's own update prompt, read from its capture).
-        val card = shown()
+        // The chat's own card lookup, as AgentScreen makes it (no bypass).
+        val card = chatCard(f, "Codex")
         assertTrue(card.question, card.updateAvailable)
-        val target = checkNotNull(vm.cardTarget("p1"))
+        val target = checkNotNull(vm.paneTextTarget)
         afterKeys = { keys ->
             assertEquals("Update now is the highlighted row: Enter only", "enter", keys)
             status(Status.DONE)
@@ -47,6 +48,58 @@ class AgentUpdateVm2215Test {
         assertEquals("sent: $sent; screen now: ${vm.paneText.lines().takeLast(3)}", listOf("enter"), sent)
         card
     }
+
+    /** The card the chat shows: [AppViewModel.questionCardFor] over [AppViewModel.cardParse] of the live read. */
+    private fun chatCard(f: SuccessiveCardAnswerTest.Fixture, agentName: String) =
+        checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), agentName)) { "no chat card for: ${f.vm.paneText.lines().takeLast(6)}" }
+
+    private fun withFixture(agent: String, frame: String, status: Status, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
+        try {
+            f.status(status)
+            repeat(3) { f.readSelectedPane() }
+            f.body()
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    // ---- every offer and notice through the chat's real lookup ----
+
+    @Test fun codexOfferIsAChatUpdateCard() = withFixture("codex", offer, Status.NEEDS_YOU) {
+        val card = chatCard(this, "Codex")
+        assertTrue("root cause: the reads never confirmed Codex's update prompt", card.updateAvailable)
+        assertFalse(card.readingQuestion)
+        assertEquals(listOf("Update now", "Skip", "Skip until next version"), card.choices.map { it.label.substringBefore(" (runs") })
+        assertNotNull(com.billmongan.herdrdroid.herdr.AgentUpdates.offer("codex", card))
+    }
+
+    @Test fun vibeReleaseIsAChatUpdateCard() = withFixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"), Status.NEEDS_YOU) {
+        val card = chatCard(this, "Vibe")
+        assertTrue(card.updateAvailable)
+        assertEquals(listOf("Update now", "Continue with current version"), card.choices.map { it.label })
+        assertNotNull(com.billmongan.herdrdroid.herdr.AgentUpdates.offer("vibe", card))
+    }
+
+    private fun idleWith(footer: String) = (1..12).joinToString("\n") { "earlier output $it" } + "\n\n" + footer
+
+    private fun noticeShows(agent: String, footer: String, restartToApply: Boolean) =
+        withFixture(agent, idleWith(footer), Status.IDLE) {
+            val n = checkNotNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE)) { "no notice for $agent: ${vm.paneText.lines().takeLast(3)}" }
+            assertEquals(agent, n.harness)
+            assertEquals(restartToApply, n.restartToApply)
+            // Not now sets this notice aside; working hides it too.
+            assertNull(vm.updateNoticeFor("p1", vm.paneText, Status.WORKING))
+            vm.dismissUpdateNotice("p1", n)
+            assertNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE))
+        }
+
+    @Test fun claudeNoticeIsAChatCard() = noticeShows("claude", "  ? for shortcuts                    Update installed · restart to apply", true)
+    @Test fun grokNoticeIsAChatCard() = noticeShows("grok", "Update available: v1.0.101. Restart to apply.", true)
+    @Test fun ompNoticeIsAChatCard() = noticeShows("omp", "New version 19.4.0 is available. Run: omp update", false)
+    @Test fun piNoticeIsAChatCard() = noticeShows("pi", "New version 1.8.0 is available. Run `pi update`", false)
+    @Test fun hermesNoticeIsAChatCard() = noticeShows("hermes", "⚠ update available", false)
 
     @Test fun approvalUpdatesFollowsToCompletionAndRestartsOnItsOwnSession() {
         val f = SuccessiveCardAnswerTest.Fixture("codex", offer)
@@ -119,9 +172,9 @@ class AgentUpdateVm2215Test {
                 vm.updatePollMs = 10
                 status(Status.NEEDS_YOU)
                 repeat(3) { readSelectedPane() }
-                val card = shown()
+                val card = chatCard(f, "Codex")
                 afterKeys = { codex("back") }
-                vm.answerChoice("p1", card, card.choices.single { it.label == "Skip" }, target = checkNotNull(vm.cardTarget("p1")))
+                vm.answerChoice("p1", card, card.choices.single { it.label == "Skip" }, target = checkNotNull(vm.paneTextTarget))
                 drainWithTime { !vm.answerInFlight("p1") }
                 assertEquals(1, sent.size)
                 assertFalse(sent.single().contains("agent-start"))

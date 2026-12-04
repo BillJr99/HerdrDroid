@@ -60,6 +60,10 @@ internal fun needsConfirmation(p: Prompt): Boolean =
  * dialog (its settings box).
  */
 internal fun selfFramed(p: Prompt): Boolean =
+    // 2.2.15: an agent's own update prompt is proven by its parser (Codex's: its exact "Update available · X → Y"
+    // heading, the "enter continue · esc skip" footer as the screen's last row and a single highlight; Vibe's: its
+    // exact box). Its heading is no top edge [dialogRead] knows, so before this the chat card never left "reading".
+    p.updateAvailable ||
     p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p == GROK_PRIVACY_PROMPT
 
 /**

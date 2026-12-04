@@ -2706,6 +2706,16 @@ class AppViewModel internal constructor(
     internal fun updateNoticeDismissed(paneId: String, notice: com.billmongan.herdrdroid.herdr.AgentUpdates.Notice): Boolean =
         current?.id?.let { Triple(it, paneId, notice.row) in updateNoticesDismissed } == true
 
+    /**
+     * 2.2.15: the update notice the chat shows for [paneId] from [screenText] (the open pane's live read), or null:
+     * only with no update followed there, the read current, the agent idle or done, and the notice not set aside.
+     */
+    internal fun updateNoticeFor(paneId: String, screenText: String, status: Status): com.billmongan.herdrdroid.herdr.AgentUpdates.Notice? {
+        if (updateRunFor(paneId) != null || paneReadProblem != null || (status != Status.IDLE && status != Status.DONE)) return null
+        val notice = com.billmongan.herdrdroid.herdr.AgentUpdates.notice(pane(paneId)?.agent, screenText) ?: return null
+        return notice.takeUnless { updateNoticeDismissed(paneId, it) }
+    }
+
     internal fun dismissUpdateNotice(paneId: String, notice: com.billmongan.herdrdroid.herdr.AgentUpdates.Notice) {
         val server = current?.id ?: return
         updateNoticesDismissed = updateNoticesDismissed + Triple(server, paneId, notice.row)
