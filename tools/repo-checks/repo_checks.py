@@ -342,11 +342,13 @@ def check_doc_paths(path, text, exists, out):
 def collect(args, repo):
     """(entries, tracked) where entries = [(path, size, bytes or None)].
 
-    Blobs over MAX_SCAN_BYTES are not read; their size still counts for the size budget."""
+    Blobs over MAX_SCAN_BYTES are not read; their size still counts for the size budget. Env-style paths
+    (is_env_file) are classified first, from the path alone: never sized, never sent to the blob reader and
+    never opened; they come back as (path, 0, None) for run() to count as skipped."""
     if args.staged:
         paths = nul_list(git(repo, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"))
-        sizes = index_sizes(repo, paths)
-        small = [p for p in paths if sizes.get(p, 0) <= MAX_SCAN_BYTES]
+        sizes = index_sizes(repo, [p for p in paths if not is_env_file(p)])
+        small = [p for p in paths if not is_env_file(p) and sizes.get(p, 0) <= MAX_SCAN_BYTES]
         data = dict(zip(small, read_batch(repo, [":" + p for p in small])))
         tracked = set(nul_list(git(repo, "ls-files", "-z")))
         return [(p, sizes.get(p, 0), data.get(p)) for p in paths], tracked
@@ -357,19 +359,22 @@ def collect(args, repo):
         b = m.group(3) or "HEAD"
         paths = nul_list(git(repo, "diff", "--name-only", "--diff-filter=ACMR", "-z", args.range))
         sizes = tree_sizes(repo, b)
-        small = [p for p in paths if sizes.get(p, 0) <= MAX_SCAN_BYTES]
+        small = [p for p in paths if not is_env_file(p) and sizes.get(p, 0) <= MAX_SCAN_BYTES]
         data = dict(zip(small, read_batch(repo, ["%s:%s" % (b, p) for p in small])))
         tracked = set(nul_list(git(repo, "ls-tree", "-r", "--name-only", "-z", b)))
         return [(p, sizes.get(p, 0), data.get(p)) for p in paths], tracked
     if args.rev:
         sizes = tree_sizes(repo, args.rev)
         paths = sorted(sizes)
-        small = [p for p in paths if sizes[p] <= MAX_SCAN_BYTES]
+        small = [p for p in paths if not is_env_file(p) and sizes[p] <= MAX_SCAN_BYTES]
         data = dict(zip(small, read_batch(repo, ["%s:%s" % (args.rev, p) for p in small])))
-        return [(p, sizes[p], data.get(p)) for p in paths], set(paths)
+        return [(p, 0 if is_env_file(p) else sizes[p], data.get(p)) for p in paths], set(paths)
     paths = nul_list(git(repo, "ls-files", "-z"))
     entries = []
     for p in paths:
+        if is_env_file(p):
+            entries.append((p, 0, None))
+            continue
         fp = os.path.join(repo, p)
         try:
             if os.path.islink(fp) or not os.path.isfile(fp):

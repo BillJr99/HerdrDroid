@@ -312,6 +312,73 @@ class Hook(Base):
         self.assertIn("skipped", c.stderr)
 
 
+class EnvNeverRead(Base):
+    """PR #31 review 7: env-style paths are classified from the path alone, before any blob read or file open."""
+
+    def load_kit(self):
+        import argparse
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("repo_checks_under_test", KIT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.reads, self.opens = [], []
+        real_batch, real_open = mod.read_batch, open
+
+        def batch(repo, specs):
+            self.reads.extend(specs)
+            return real_batch(repo, specs)
+
+        def opener(path, *a, **k):
+            self.opens.append(str(path))
+            return real_open(path, *a, **k)
+        mod.read_batch = batch
+        mod.open = opener
+        return mod, argparse.Namespace
+
+    def test_env_paths_never_reach_the_blob_reader_or_open(self):
+        p = chr(46) + "en" + "v"
+        env_names = [p, p + ".local", "app/" + p + ".prod"]
+        files = {n: "secret-ish " + ip(10, 9, 9, 9) + "\n" for n in env_names}
+        files.update({p + ".example": "a=1\n", "ok.txt": "fine\n"})
+        d = self.repo(files)
+        sh(d, "git", "add", "-A", "-f")
+        c = sh(d, "git", "commit", "-qm", "base")
+        self.assertEqual(c.returncode, 0, c.stderr)
+        write(d, {n: "changed\n" for n in env_names})
+        write(d, {"ok.txt": "fine again\n"})
+        sh(d, "git", "add", "-A", "-f")
+        mod, NS = self.load_kit()
+        modes = {"staged": NS(staged=True, range=None, rev=None), "rev": NS(staged=False, range=None, rev="HEAD"),
+                 "range": NS(staged=False, range="HEAD~0..HEAD", rev=None), "all": NS(staged=False, range=None, rev=None)}
+        for name, args in modes.items():
+            self.reads.clear()
+            self.opens.clear()
+            entries, _ = mod.collect(args, d)
+            got = {e[0]: e for e in entries}
+            for n in env_names:
+                self.assertFalse(any(r.endswith(":" + n) for r in self.reads), (name, n, self.reads))
+                self.assertFalse(any(o.endswith(os.sep + n.replace("/", os.sep)) for o in self.opens), (name, n, self.opens))
+                if n in got:
+                    self.assertEqual((n, 0, None), got[n], name)
+            if name in ("staged", "rev", "all"):
+                for n in env_names:
+                    self.assertIn(n, got, name)
+        # The ordinary file is still read, so the hooks above did see reads.
+        mod2, _ = self.load_kit()
+        entries, _ = mod2.collect(modes["all"], d)
+        self.assertTrue(any(o.endswith("ok.txt") for o in self.opens))
+        self.assertEqual(b"fine again\n", {e[0]: e for e in entries}["ok.txt"][2])
+
+    def test_env_paths_skipped_end_to_end_in_every_mode(self):
+        p = chr(46) + "en" + "v"
+        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", "b.txt": "x\n"})
+        sh(d, "git", "add", "-A", "-f")
+        sh(d, "git", "commit", "-qm", "base")
+        for args in (["--staged"], ["--all"], ["--all", "--rev", "HEAD"]):
+            r = self.kit(d, *args)
+            self.assertEqual(r.returncode, 0, (args, r.stdout))
+
+
 class ThisRepository(unittest.TestCase):
     def test_config_parses_and_every_entry_has_a_reason(self):
         with open(os.path.join(ROOT, ".repo-checks.json"), encoding="utf-8") as f:
@@ -320,6 +387,17 @@ class ThisRepository(unittest.TestCase):
             self.assertGreaterEqual(len(a["reason"].strip()), 12, a)
         for s in cfg.get("size_budgets", []) + cfg.get("exempt_spans", []):
             self.assertGreaterEqual(len(s["reason"].strip()), 12, s)
+
+    def test_ci_job_is_read_only(self):
+        """PR #31 review 8: the CI job that runs this script has a read token and keeps no checkout credentials."""
+        with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
+            text = f.read()
+        start = text.index("\n  repo-checks:\n")
+        nxt = text.find("\n  build:\n", start)
+        job = text[start:nxt if nxt > 0 else len(text)]
+        self.assertIn("\n    permissions:\n      contents: read\n", job)
+        self.assertNotIn("contents: write", job)
+        self.assertIn("persist-credentials: false", job)
 
 
 if __name__ == "__main__":

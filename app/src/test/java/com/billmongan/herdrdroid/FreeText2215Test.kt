@@ -13,6 +13,8 @@ import com.billmongan.herdrdroid.herdr.copilotAskReceipt
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.grokAskAnswered
 import com.billmongan.herdrdroid.herdr.isCopilotOtherRow
+import com.billmongan.herdrdroid.herdr.isCardTypedRow
+import com.billmongan.herdrdroid.herdr.copilotBoxHolds
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.moveKeys
@@ -607,6 +609,125 @@ class FreeText2215Test {
         answer(prompt, index = 1)
         assertEquals(emptyList<String>(), sent)
         assertFalse(delivered)
+    }
+
+    // ---- Codex's review of PR #31 (49fad94c, BLOCK 8) ----
+
+    /** Sends [text] through a Chat answer draft for [choice]; true once the draft is gone. */
+    private fun SuccessiveCardAnswerTest.Fixture.sendDraft(prompt: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice, text: String): Pair<Boolean, Boolean> {
+        val target = checkNotNull(vm.paneTextTarget)
+        val draft = AppViewModel.ChatAnswerDraft(target, prompt, choice, text)
+        vm.setChatAnswerDraft(target.server, "p1", draft)
+        var delivered = false
+        vm.sendChatAnswerDraft(target, prompt, draft) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        return delivered to (vm.chatAnswerDraft(target.server, "p1") == null)
+    }
+
+    // PR #31 review 1: the read right after an acknowledged Enter fails: the answer is still spent.
+    @Test fun p1CopilotFailedReadAfterEnterSpendsTheAnswer() = fixture("copilot", "08-on-other") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> if (keys == "enter") { afterGuardedVisibleRead = { throw IllegalStateException("read failed after Enter") }; null } else null }
+        afterText = screen("copilot", "09-typed-direct")
+        val (delivered, gone) = sendDraft(prompt, prompt.choice("Other"), "tiger")
+        assertEquals(listOf("text:tiger", "enter"), sent)
+        assertTrue("the Enter went: spent", delivered)
+        assertTrue("the draft is never offered again", gone)
+    }
+
+    @Test fun p1GrokFailedReadAfterEnterSpendsTheAnswer() = fixture("grok", "02-question") {
+        readSelectedPane()
+        val prompt = shown()
+        afterKeys = { keys -> when (keys) {
+            "z" -> screen("grok", "03-pressed-z")
+            "enter" -> { afterGuardedVisibleRead = { throw IllegalStateException("read failed after Enter") }; null }
+            else -> null
+        } }
+        afterText = screen("grok", "04-typed")
+        val (delivered, gone) = sendDraft(prompt, prompt.choice("Type your answer"), "purple")
+        assertEquals(listOf("z", "text:purple", "enter"), sent)
+        assertTrue(delivered)
+        assertTrue(gone)
+    }
+
+    @Test fun p1NoEnterNoSpend() = fixture("copilot", "08-on-other") {
+        readSelectedPane()
+        val prompt = shown()
+        afterText = screen("copilot", "08-on-other")
+        val (delivered, gone) = sendDraft(prompt, prompt.choice("Other"), "tiger")
+        assertEquals(listOf("text:tiger"), sent)
+        assertFalse("no Enter: the answer is kept", delivered)
+        assertFalse(gone)
+    }
+
+    // PR #31 review 2: Send, then When idle with the same answer while it waits for its read-back: queued never.
+    @Test fun p2WhenIdleDuringAnInFlightAnswerIsNotQueued() = fixture("copilot", "07-q2") {
+        readSelectedPane()
+        val card = shown()
+        afterKeys = { keys -> when (keys) {
+            "down down down" -> screen("copilot", "08-on-other")
+            "enter" -> screen("copilot", "10-after-tiger")
+            else -> null
+        } }
+        afterText = screen("copilot", "09-typed-direct")
+        val pane = checkNotNull(vm.pane("p1"))
+        assertEquals(AppViewModel.ComposerRoute.ANSWERING, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
+        assertTrue(vm.answerInFlight("p1"))
+        assertFalse(vm.queueComposerWhenIdle(pane, "tiger", card, preview = false))
+        assertEquals(ANSWER_ALREADY_SENDING, vm.notice)
+        assertEquals(0, vm.queued.size)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
+        assertEquals("nothing queued to send after the question closes", 0, vm.queued.size)
+    }
+
+    // PR #31 review 4: the Chat button and the dispatch both use Copilot's structural Other row.
+    @Test fun p4CopilotModelWrittenRowIsNotATypedRowAndItsTypedAnswerSendsNothing() = fixture("copilot", "07-q2") {
+        frame = frame.replace("   Fox", "   None of the above")
+        readSelectedPane()
+        val prompt = shown()
+        val none = prompt.choice("None of the above")
+        assertTrue("the generic label rule would take it", isTypedAnswerChoice(none.label))
+        assertFalse("the Chat button does not open a field for it", isCardTypedRow(prompt, none))
+        assertTrue(isCardTypedRow(prompt, prompt.choice("Other")))
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, none, "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals("no generic text plus Enter on a Copilot ask", emptyList<String>(), sent)
+        assertFalse(delivered)
+        val grok = card("grok", "02-question")
+        assertTrue("other agents keep the label rule", isCardTypedRow(grok, grok.choice("Type your answer")))
+    }
+
+    // PR #31 review 6: a prefilled box differing only in spacing is not the answer: never submitted.
+    @Test fun p6CopilotPrefilledBoxWithOtherSpacingIsNotSubmitted() = fixture("copilot", "09-typed-direct") {
+        frame = frame.replace("❯ tiger", "❯ big  cat")
+        readSelectedPane()
+        val prompt = shown()
+        assertEquals("big  cat", prompt.copilotOtherInput)
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "big cat") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+        assertEquals(FREE_TEXT_FIELD_HOLDS_TEXT, vm.notice)
+    }
+
+    @Test fun p6CopilotBoxComparisonIsExactExceptProvenWraps() {
+        val one = card("copilot", "09-typed-direct")
+        assertTrue(copilotBoxHolds(one, "tiger"))
+        assertFalse(copilotBoxHolds(one, "tiger "))
+        assertFalse(copilotBoxHolds(one, "Tiger"))
+        val spaced = checkNotNull(detectPrompt(screen("copilot", "09-typed-direct").replace("❯ tiger", "❯ big  cat"), blocked = true, agent = "copilot"))
+        assertFalse(copilotBoxHolds(spaced, "big cat"))
+        assertTrue(copilotBoxHolds(spaced, "big  cat"))
+        // The real wrapped capture: the wrap boundaries are the only places a space may be taken.
+        val wrapped = card("copilot", "33-narrow-long-typed")
+        assertTrue(checkNotNull(wrapped.copilotOtherRows).size > 1)
+        assertTrue(copilotBoxHolds(wrapped, longAnswer))
+        assertFalse(copilotBoxHolds(wrapped, longAnswer.replace("jungle cat", "jungle  cat")))
+        assertFalse(copilotBoxHolds(wrapped, longAnswer.replace(" ", "")))
     }
 
     private fun fixture(agent: String, name: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

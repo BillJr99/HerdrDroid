@@ -1949,6 +1949,8 @@ data class Prompt(
      * "Other": "" for its placeholder, the typed text otherwise; null when the box is not drawn.
      */
     internal val copilotOtherInput: String? = null,
+    /** 2.2.15 (PR #31 review 6): the Other box's rows as drawn (trimmed), when its text wraps over more than one row. */
+    internal val copilotOtherRows: List<String>? = null,
     /** 2.2.15: Grok's ask-user dialog ("1 (○) Red", "z (○) Type your answer here"), read by [grokAskQuestion]. */
     internal val grokAsk: Boolean = false,
     /** 2.2.15: Grok's write-in field: null while closed, "" once "z" opened it empty, else its text. */
