@@ -50,7 +50,7 @@ class SelectedCardLatencyTest {
             }
         }
         rule.onNodeWithText("Share details.").assertIsDisplayed()
-        rule.onNodeWithText("Answer this Codex question in Terminal.").assertIsDisplayed()
+        rule.onNodeWithText("The app couldn't verify all the details needed to answer this question.").assertIsDisplayed() // 2.2.14 card note
         rule.onNodeWithText("Enter").assertDoesNotExist()
         rule.onNodeWithText("Show terminal").performClick()
         rule.runOnIdle { assertTrue(opened) }
