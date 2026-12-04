@@ -3547,6 +3547,17 @@ class SuccessiveCardAnswerTest {
         override var connection: Any? = Any()
         val sent = mutableListOf<String>()
         var failAfterSend = false
+        /** 2.2.15 (PR #31 re-review 2): the next send of exactly these keys loses the link ([dropLinkAfterStart]: after its exec). */
+        var dropLinkOnKeys: String? = null
+        var dropLinkAfterStart = true
+        /** The link is back (the test's reconnect): connected again, no reconnect loop running. */
+        fun reconnected() {
+            (AppViewModel::class.java.getDeclaredField("reconnectJob").apply { isAccessible = true }.get(vm) as? kotlinx.coroutines.Job)?.cancel()
+            state("link", Link.CONNECTED)
+            field("herdr").set(vm, herdrClient)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        private lateinit var herdrClient: Herdr
         /** The next plain paste reaches the pane but its acknowledgement is lost (an uncertain delivery). */
         var failNextText = false
         var afterSend: String? = null
@@ -3569,7 +3580,8 @@ class SuccessiveCardAnswerTest {
         fun completeSpeech() { speechDone?.invoke(); speechDone = null }
 
         init {
-            field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
+            herdrClient = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
+            field("herdr").set(vm, herdrClient)
             state("current", server)
 
             status(Status.NEEDS_YOU)
@@ -3838,6 +3850,20 @@ class SuccessiveCardAnswerTest {
                     sent += "text:" + pasted
                     (afterTextFn?.invoke(pasted) ?: afterText)?.let { frame = it }
                     if (failNextText) { failNextText = false; ExecResult(1, "", "fixture lost acknowledgement") } else ok("")
+                }
+                command.contains("'pane' 'send-keys' 'p1' ") && command.substringAfter("'p1' ").replace("'", "") == dropLinkOnKeys -> {
+                    // 2.2.15 (PR #31 re-review 2): the link drops at these keys, as HerdrSsh reports it (a LinkDown
+                    // with no ExecResult). After the exec went out ([dropLinkAfterStart]) the keys reached the pane
+                    // and the transport had marked the action's SendTrace; before it, nothing was sent.
+                    val keys = checkNotNull(dropLinkOnKeys)
+                    dropLinkOnKeys = null
+                    if (dropLinkAfterStart) {
+                        if (kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.WriteCommand] != null)
+                            kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started = true
+                        sent += keys
+                        (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
+                    }
+                    throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("fixture: link dropped at $keys"))
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "")

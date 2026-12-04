@@ -9306,7 +9306,10 @@ class AppViewModel internal constructor(
                 t.freshAnswerGuarded(h, prompt, fits = ::same)
             }
             val typedProof = typed?.second
-            if (typed == null || typedProof == null || typed.first.selected != choice.keys || !com.billmongan.herdrdroid.herdr.copilotBoxHolds(typed.first, text)) {
+            if (typed == null || typedProof == null || typed.first.selected != choice.keys ||
+                // PR #31 re-review 1: a wrap boundary is accepted only when this send typed the text into the
+                // box it read empty; a prefilled box (ready) must match on one row, exactly.
+                !com.billmongan.herdrdroid.herdr.copilotBoxHolds(typed.first, text, typedHere = !ready)) {
                 note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
             }
             sendSpendingEnter(h, t.server, id, typed.first, typedProof, t.connection, spent)
@@ -9329,11 +9332,26 @@ class AppViewModel internal constructor(
      */
     private suspend fun sendSpendingEnter(h: Herdr, server: String, id: String, fresh: Prompt,
         proof: com.billmongan.herdrdroid.herdr.CardGuard, connection: Any, spent: () -> Unit) {
+        // PR #31 re-review 2: the transport marks a SendTrace just before the Enter's exec request goes out
+        // (HerdrSsh.runMetered). A failure after that mark (a lost acknowledgement, reported as LinkDown with no
+        // ExecResult, a timeout, a cancellation) may come after the Enter reached the pane, so the answer is
+        // spent then too. Only a failure before the mark (the command never started), or the check's own
+        // refusal (CardChanged / CardCheckFailed: nothing typed), leaves the draft for a later Send.
+        // A trace of its own, so the moves and text sent before it don't count; the outer action's trace
+        // (if any) is still told, as the transport would have told it.
+        val outer = kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]
+        val enterTrace = com.billmongan.herdrdroid.ssh.SendTrace()
         try {
-            sendCheckedCardInput(h, server, id, fresh, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), proof, connection, remembered = false)
-        } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
-            spent(); throw e
+            kotlinx.coroutines.withContext(enterTrace) {
+                sendCheckedCardInput(h, server, id, fresh, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), proof, connection, remembered = false)
+            }
+        } catch (e: Throwable) {
+            if (enterTrace.started) outer?.started = true
+            val refusedByCheck = e is com.billmongan.herdrdroid.herdr.CardChanged || e is com.billmongan.herdrdroid.herdr.CardCheckFailed
+            if (e is com.billmongan.herdrdroid.herdr.DeliveryUncertain || enterTrace.started && !refusedByCheck) spent()
+            throw e
         }
+        if (enterTrace.started) outer?.started = true
         spent()
     }
 
@@ -10436,7 +10454,7 @@ class AppViewModel internal constructor(
                     return
                 }
                 if (a.typedRow.isNotEmpty()) {
-                    val row = com.billmongan.herdrdroid.herdr.typedChatPair(now.choices)?.first
+                    val row = com.billmongan.herdrdroid.herdr.typedChatPair(now.choices, now.copilotAsk)?.first
                         ?.takeIf { it.keys == a.typedRow && norm(it.label) == norm(a.label) }
                     if (row == null || now.numberKeys && now.selected != row.keys) {
                         refuse("The typed answer row could not be verified.")
@@ -12898,7 +12916,7 @@ class AppViewModel internal constructor(
         if (question != null && !holdForAgent && target != null && !answerInFlight(pane.id) &&
             !question.terminalReview && !question.recoveredClaudeAsk) {
             // The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one.
-            val typed = if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices)?.first
+            val typed = if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk)?.first
                 ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
                 ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isCardTypedRow(question, it) }.singleOrNull()
             if (typed != null || question.hermesTypedClarify) {
