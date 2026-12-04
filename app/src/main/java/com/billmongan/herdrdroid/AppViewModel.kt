@@ -6093,7 +6093,8 @@ class AppViewModel internal constructor(
         fun dialog(f: TerminalFrame) = detectPrompt(f.text, blocked = false, agent, versionOf(paneId))?.forCard()
         if (shown == null) {
             // Nothing was shown to press against: a key goes only where no dialog is waiting for it.
-            return fresh.takeIf { typing || dialog(it) == null }
+            // grok's review, finding 4: typed text as a key: never into a dialog the user was not shown.
+            return fresh.takeIf { dialog(it) == null }
         }
         if (!com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, fresh.live)) return null
         // codex REREVIEW2213TQ BLOCK 1 still holds: a key never lands on a dialog other than the one shown,
@@ -8671,7 +8672,12 @@ class AppViewModel internal constructor(
         fun matchesReceipt(viewport: String) = if (singleAnswer != null)
             com.billmongan.herdrdroid.herdr.claudeWriteInReceipt(before, singleAnswer, viewport)
         else submit && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, viewport)
-        if (matchesReceipt(priorViewport)) return false
+        // 2.2.14 (grok's review, finding 5): the same answer can already be on screen from before the keys.
+        // Then only a receipt newer than the keys counts: one more "Answered Claude's questions" block.
+        val priorReceipts = if (matchesReceipt(priorViewport))
+            com.billmongan.herdrdroid.herdr.claudeAnswerReceiptCount(priorViewport) else -1
+        fun newReceipt(viewport: String) = matchesReceipt(viewport) &&
+            (priorReceipts < 0 || com.billmongan.herdrdroid.herdr.claudeAnswerReceiptCount(viewport) > priorReceipts)
         val checkbox = choice != before.claudeCheckboxAction && com.billmongan.herdrdroid.herdr.isCheckbox(choice.label)
         val id = pane.id
         repeat(5) { attempt ->
@@ -8683,7 +8689,7 @@ class AppViewModel internal constructor(
             val styled = com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
             val after = detectPrompt(styled, live.status == Status.NEEDS_YOU, live.agent, versionOf(id))
             if (submit || singleAnswer != null) {
-                if (after == null && matchesReceipt(styled)) {
+                if (after == null && newReceipt(styled)) {
                     if (live.status == Status.NEEDS_YOU) {
                         val status = if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw)) Status.WORKING else Status.IDLE
                         val frame = TerminalFrame(this, live, styled, null, System.currentTimeMillis())

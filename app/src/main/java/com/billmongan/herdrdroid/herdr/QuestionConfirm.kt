@@ -1114,6 +1114,10 @@ internal fun claudeReviewAnswers(review: Prompt): List<String>? {
     return expected.map(::claudeAnswerText)
 }
 
+/** How many "Answered Claude's questions:" receipts a viewport shows (2.2.14: a newer one than before the keys). */
+internal fun claudeAnswerReceiptCount(viewport: String): Int =
+    stripUntrustedAnsi(viewport).lines().count { it.trim() in setOf("● Answered Claude's questions:", "⏺ Answered Claude's questions:") }
+
 internal fun claudeWriteInReceipt(prompt: Prompt, value: String, viewport: String): Boolean =
     claudeAnswersReceipt(listOf("${prompt.question} → $value"), viewport)
 

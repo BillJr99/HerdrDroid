@@ -94,13 +94,24 @@ class ComposerRoute2214Test {
     }
 
     @Test fun terminalTextFromAStaleFrameWaitsForAFreshReadAndGoesOnce() = tallFixture {
-        dynamicScreen = { liveAsk }
+        dynamicScreen = { afterCancel }
         vm.screen = Screen.Agent("p1")
         // No frame painted (a tall-Ask scan clears it): the text waits for a fresh verified read.
         vm.sendTerminalText("p1", null, "purple")
         drainUntil { sent.isNotEmpty() || vm.error != null }
         assertNull(vm.error)
         assertEquals(listOf("TEXT:purple"), sent)
+    }
+
+    // grok's review, finding 4: with no frame shown, typed text is held to the rule a key is: the fresh
+    // read showing a dialog the user never saw refuses it, nothing is typed into that question.
+    @Test fun terminalTextWithNoShownFrameIsRefusedWhenTheFreshReadHasADialog() = tallFixture {
+        dynamicScreen = { liveAsk }
+        vm.screen = Screen.Agent("p1")
+        vm.sendTerminalText("p1", null, "purple")
+        drainUntil { sent.isNotEmpty() || vm.error != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        assertTrue("nothing typed: $sent", sent.isEmpty())
     }
 
     @Test fun aCardTapRefusedOnlyAfterTheLaneStaysBusyPastTheWait() = fixture("claude", liveAsk) {

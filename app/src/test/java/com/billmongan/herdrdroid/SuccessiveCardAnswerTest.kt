@@ -885,6 +885,58 @@ class SuccessiveCardAnswerTest {
             assertTrue(delivered)
         }
 
+    // grok's review, finding 3: Chat's composer text on an untabbed "Type something." card (its field not
+    // yet read, claudeWriteIn null) takes the write-in route: move, the text, Enter on Claude's receipt.
+    @Test fun composerTextAnswersAnUntabbedTypeSomethingCardOnce() =
+        fixture("claude", robustClaude("single-question")) {
+            afterKeys = { keys -> when (keys) {
+                "down down down" -> robustClaude("single-focused")
+                "enter" -> robustClaude("single-receipt")
+                else -> null
+            } }
+            afterText = robustClaude("single-typed")
+            val card = confirmedClaudeChatCard()
+            assertNull(card.claudeWriteIn)
+            val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.paneTextTarget, terminalView = false)
+            assertEquals(AppViewModel.ComposerRoute.ANSWERING, route)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down down", "text:purple", "enter"), sent)
+        }
+
+    // grok's review, finding 5: the same answer's receipt already above the dialog from an earlier turn
+    // is not taken as this answer's: only a receipt newer than the keys confirms it.
+    private fun receiptAbove(screen: String) = robustClaude("single-receipt").lines()
+        .let { l -> l.take(l.indexOfFirst { "Saut" in it } + 1) }.joinToString("\n") + "\n" + screen
+
+    @Test fun anOlderMatchingReceiptAboveTheDialogDoesNotConfirmTheAnswer() =
+        fixture("claude", receiptAbove(robustClaude("single-question"))) {
+            afterKeys = { keys -> when (keys) {
+                "down down down" -> receiptAbove(robustClaude("single-focused"))
+                // The dialog closes but no new receipt is drawn yet: only the old one shows.
+                "enter" -> robustClaude("single-receipt")
+                else -> null
+            } }
+            afterText = receiptAbove(robustClaude("single-typed"))
+            var delivered = false
+            sendClaudeOtherDraft(confirmedClaudeChatCard(), "purple") { delivered = true }
+            assertEquals(listOf("down down down", "text:purple", "enter"), sent)
+            assertFalse("the old receipt is not this answer's", delivered)
+        }
+
+    @Test fun aNewReceiptBelowAnOlderMatchingOneConfirmsTheAnswerOnce() =
+        fixture("claude", receiptAbove(robustClaude("single-question"))) {
+            afterKeys = { keys -> when (keys) {
+                "down down down" -> receiptAbove(robustClaude("single-focused"))
+                "enter" -> receiptAbove(robustClaude("single-receipt"))
+                else -> null
+            } }
+            afterText = receiptAbove(robustClaude("single-typed"))
+            var delivered = false
+            sendClaudeOtherDraft(confirmedClaudeChatCard(), "purple") { delivered = true }
+            assertEquals(listOf("down down down", "text:purple", "enter"), sent)
+            assertTrue(delivered)
+        }
+
     @Test fun typedChatDraftSendsOnceAsOrdinaryTextWhenClaudeAskIsGone() =
         fixture("claude", robustClaude("first")) {
             val card = confirmedClaudeChatCard()
