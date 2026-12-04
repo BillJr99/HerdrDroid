@@ -181,9 +181,9 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
         prompt.guardedShortcutApproval || prompt.openCodeForm) return AlertPlan(emptyList(), emptyList())
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
-    val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices)?.first
+    val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
     // 2.2.8: an option the card shows disabled (never sent) is never an alert button.
-    val answers = com.billmongan.herdrdroid.herdr.shownChoices(prompt.choices).filter {
+    val answers = com.billmongan.herdrdroid.herdr.shownChoices(prompt.choices, prompt.copilotAsk).filter {
         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) == null &&
             it.keys != com.billmongan.herdrdroid.herdr.OMP_STEER &&
             it.keys != com.billmongan.herdrdroid.herdr.OmpAsk.SUBMIT &&
@@ -191,7 +191,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
     }.map { c ->
         if (c == merged && reply) return@map AlertButton(com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
-        val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c), c.keys)
+        val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
         val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
             display.take(24).trimEnd()
         AlertButton(title, choice = c)
@@ -207,7 +207,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
     val escSlot = esc ?: answers.firstOrNull { escChoice != null && it.choice == escChoice }
     val rest = answers.filter { it !== escSlot }
     val shown = rest.take(MAX_ALERT_BUTTONS - (if (escSlot != null) 1 else 0))
-    return AlertPlan(shown + listOfNotNull(escSlot), rest.drop(shown.size).map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!), it.choice.keys) })
+    return AlertPlan(shown + listOfNotNull(escSlot), rest.drop(shown.size).map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
 }
 
 /**

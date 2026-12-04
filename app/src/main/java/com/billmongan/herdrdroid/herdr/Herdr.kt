@@ -3415,19 +3415,25 @@ const val TYPED_ANSWER_LABEL = "Type your answer"
 private val CHAT_INSTEAD_LABEL = Regex("""^chat about this\.?$""", RegexOption.IGNORE_CASE)
 private val CHOICE_BOX = Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+""")
 
-/** The typed-answer row and the "Chat about this" row, when [choices] offer exactly one of each (2.1.4). */
-fun typedChatPair(choices: List<Choice>): Pair<Choice, Choice>? {
+/**
+ * The typed-answer row and the "Chat about this" row, when [choices] offer exactly one of each (2.1.4).
+ * 2.2.15 (PR #31 re-review 3): only where the dialog draws that native pair. Copilot's ask_user has no
+ * "Chat about this" row of its own ([copilotAsk]): a row with that label there is one the model wrote, an
+ * ordinary option that is shown and tapped, never merged into Copilot's Other.
+ */
+fun typedChatPair(choices: List<Choice>, copilotAsk: Boolean = false): Pair<Choice, Choice>? {
+    if (copilotAsk) return null
     val chat = choices.filter { CHAT_INSTEAD_LABEL.matches(it.label.trim().replace(CHOICE_BOX, "")) }.singleOrNull() ?: return null
     val typed = choices.filter { it != chat && isTypedAnswerChoice(it.label) }.singleOrNull() ?: return null
     return typed to chat
 }
 
 /** The rows a card or alert shows (2.1.4): [rows] without "Chat about this" when it pairs with a typed row. */
-fun shownChoices(rows: List<Choice>): List<Choice> = typedChatPair(rows)?.let { (_, chat) -> rows.filter { it != chat } } ?: rows
+fun shownChoices(rows: List<Choice>, copilotAsk: Boolean = false): List<Choice> = typedChatPair(rows, copilotAsk)?.let { (_, chat) -> rows.filter { it != chat } } ?: rows
 
 /** What [c] is called on a card or alert (2.1.4): the merged typed row is [TYPED_ANSWER_LABEL], a checkbox kept. */
-fun shownChoiceLabel(rows: List<Choice>, c: Choice): String {
-    if (typedChatPair(rows)?.first != c) return c.label
+fun shownChoiceLabel(rows: List<Choice>, c: Choice, copilotAsk: Boolean = false): String {
+    if (typedChatPair(rows, copilotAsk)?.first != c) return c.label
     val box = CHOICE_BOX.find(c.label.trim())?.value.orEmpty()
     return box + TYPED_ANSWER_LABEL
 }

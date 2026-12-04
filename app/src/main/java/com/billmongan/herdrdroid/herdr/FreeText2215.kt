@@ -68,9 +68,13 @@ internal fun copilotAskUser(plain: String): CopilotAskView? {
         val box = under.subList(2, under.size - 1)
         val first = COPILOT_INPUT_ROW.matchEntire(box[0].trim()) ?: return null
         if (box.drop(1).any { !it.startsWith("  ") || it.isBlank() }) return null
-        val typed = (listOf(first.groupValues[1]) + box.drop(1)).joinToString(" ") { it.trim() }.trim()
+        // PR #31 re-review 1: the box's text as observed. Only the structure is removed: the "❯ " before the
+        // first row and the two-column indent of a wrapped row. A space the user typed at the start stays
+        // (" tiger" is not "tiger"); trailing blanks are not observable in a terminal row.
+        val boxRows = listOf(first.groupValues[1]) + box.drop(1).map { it.removePrefix("  ") }
+        val typed = boxRows.joinToString(" ")
         input = if (typed == COPILOT_OTHER_PLACEHOLDER) "" else typed
-        if (input.isNotEmpty() && box.size > 1) inputRows = (listOf(first.groupValues[1]) + box.drop(1)).map { it.trim() }
+        if (input.isNotEmpty() && box.size > 1) inputRows = boxRows
         boxWidth = under[1].trim().length
     }
     // The options: the option-shaped rows right above the footer (one blank row between them in the captures).
@@ -120,11 +124,18 @@ internal fun isCardTypedRow(p: Prompt, c: Choice): Boolean =
  * 2.2.15 (PR #31 review 6): Copilot's Other box shows exactly [text]. One row: the same characters, spacing
  * included. Wrapped over rows: the rows in order, each wrap boundary either nothing (a word split) or the one
  * space the wrap took; nothing else may differ. Never a whitespace-collapsed match.
+ *
+ * PR #31 re-review 1: a wrap boundary cannot show whether a space was there ("away" / "India" is both
+ * "away India" and "awayIndia"), so the wrapped match is allowed only for [typedHere]: the read-back right
+ * after this app typed [text] into a box it had just read empty. A box that already held text before any
+ * typing (a prefill) must prove the answer on one row; a wrapped prefill is never taken as the answer (the
+ * caller then leaves it untouched and says the field holds text).
  */
-internal fun copilotBoxHolds(p: Prompt, text: String): Boolean {
+internal fun copilotBoxHolds(p: Prompt, text: String, typedHere: Boolean = false): Boolean {
     val input = p.copilotOtherInput ?: return false
     if (input.isEmpty() || text.isEmpty()) return false
     val rows = p.copilotOtherRows?.takeIf { it.size > 1 } ?: return input == text
+    if (!typedHere) return false
     fun from(i: Int, at: Int): Boolean {
         val row = rows[i]
         if (row.isEmpty() || !text.startsWith(row, at)) return false
