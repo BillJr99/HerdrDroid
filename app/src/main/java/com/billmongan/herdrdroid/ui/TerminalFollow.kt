@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import com.billmongan.herdrdroid.herdr.GROK_PRIVACY_PROMPT
+import com.billmongan.herdrdroid.herdr.GROK_ALWAYS_APPROVE
+import com.billmongan.herdrdroid.herdr.GROK_UNNUMBERED_ALWAYS
 import com.billmongan.herdrdroid.herdr.MENU_OPTION_ROW
 import com.billmongan.herdrdroid.herdr.OmpAsk
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -150,9 +152,13 @@ private fun hasValidDialogTail(
         if (between.size > 6) return null
         val lastDesc = prompt.choices.lastOrNull()?.description
         val actionLabel = prompt.claudeCheckboxAction?.label
+        val grokAlwaysRow = if (agent.equals("grok", true) && prompt.choices.any { it.keys == GROK_ALWAYS_APPROVE }) end + 1 else -1
         val allValid = between.all { idx ->
             val line = lines[idx]
             DIALOG_BORDER_ONLY.matches(line) ||
+                // 2.2.13: Grok 4.7's unnumbered always-approve row sits right under the numbered options, outside the
+                // parsed span, in the box's own gutter. Only Grok's own parsed approval (its sentinel choice) may have it.
+                (idx == grokAlwaysRow && GROK_UNNUMBERED_ALWAYS.matches(line) && line.trimStart().let { it.startsWith("┃") || it.startsWith("│") }) ||
                 isDialogFooterRow(line, agent) ||
                 DIALOG_SCROLL_HINT.matches(line.trim()) ||
                 (actionLabel != null && actionLabel in line) ||
