@@ -1,0 +1,28 @@
+[0m[38;2;238;238;238m[48;2;68;68;68m  10-reask-in-place.json in this folder. Read the  [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  file first, then pass its header, question,      [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  label and description strings EXACTLY unchanged  [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  as the tool arguments (no extra prefixes or      [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  words).  The file holds two questions but ask    [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  them ONE AT A TIME in two separate calls: the    [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  first alone, and after I answer, immediately the [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  second alone.  Do not answer it yourself and do  [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  nothing else until I answer.                     [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m                                                   [0m
+ 
+[0m[2m• [0mI’ll read the file, then ask each question in
+  order using its exact wording.
+ 
+[0m[2m    ▸ Read case-10-reask-in-place.json             [0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mFirst question: should the build use caching?[0m
+ 
+  [0m[1m[7m› 1. Yes                [0m[7mUse the cache.[0m[1m[7m         [0m
+    2. No                 [0m[2mAlways rebuild.[0m
+    3. None of the above  [0m[2mOptionally, add details[0m
+                          [0m[2min notes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer
+  [0m[1mesc[0m to interrupt
+ 

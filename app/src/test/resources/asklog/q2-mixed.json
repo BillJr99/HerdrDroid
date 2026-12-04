@@ -1,0 +1,38 @@
+{
+ "questions": [
+  {
+   "question": "Which branch should the fix land on?",
+   "header": "Branch",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "release/2.2.12 (Recommended)",
+     "description": "The current release candidate."
+    },
+    {
+     "label": "main",
+     "description": "Next release."
+    }
+   ]
+  },
+  {
+   "question": "Which platforms should the smoke test cover?",
+   "header": "Platforms",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "Android 14",
+     "description": "Pixel image."
+    },
+    {
+     "label": "Android 15",
+     "description": "Pixel image."
+    },
+    {
+     "label": "Android 16",
+     "description": "Preview image."
+    }
+   ]
+  }
+ ]
+}

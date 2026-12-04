@@ -1,0 +1,47 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                  │
+│  ╭─╮╭─╮                             │  Getting started                                                                           │
+│  ╰─╯╰─╯  Copilot v1.0.120 uses AI.  │  Use the tabs above to explore your sessions and pull requests                             │
+│  █ ▘▝ █  Check for mistakes.        │  /model - Switch models across providers, or use Copilot Fusion                            │
+│   ▔▔▔▔                              │                                                                                            │
+│                                                                                                                                  │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Discover Copilot Fusion                                                                                                          │
+│ Get 30% off Copilot Fusion usage through December 31, 2026.                                                                      │
+│ Click here or enter /model fusion to switch                                                                                      │
+│ ctrl+x → m switch for this session                                                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ❯ Use your ask_user tool to ask me exactly the question in q.txt in this folder, word for word, with exactly the four options 15:00
+   listed there (label and description). Do nothing else until I answer.
+
+ ❯ Thought for 1s
+
+ ● Read q.txt
+
+ ○ Asking user Before I change the release pipeline I need one decision ...                                                      11s
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Copilot needs information.
+ Before I change the release pipeline I need one decision about the nightly build cache. The job takes about 47 minutes today and 31
+ of those are spent re-downloading dependencies. Option A keeps the cache in a named volume, fast but it can grow past 12 GB. Option
+ B rebuilds from scratch each night, slow but clean. Option C uses a remote cache keyed by the lockfile hash, which needs a small
+ server. Option D is a named volume wiped every Sunday. The weekly full rebuild stays as it is whatever you pick. Which one should
+ the nightly job use?
+
+ Choice:
+   Named volume: Fast, but the volume can grow past 12 GB.
+ ❯ Rebuild nightly: Slow but always clean.
+   Remote cache: Needs a small cache server kept running.
+   Volume wiped Sundays: Fast on weekdays, clean once a week.
+   Other (type your answer)
+
+ ↑/↓ select · enter accept · ctrl+d decline · esc cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

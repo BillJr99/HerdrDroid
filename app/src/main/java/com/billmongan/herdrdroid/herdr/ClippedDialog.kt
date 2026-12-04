@@ -110,7 +110,7 @@ internal fun clippedDialogFooter(screen: String, agent: String?): Boolean {
 internal fun clippedDialogReview(screen: String, agent: String?): Prompt? {
     if (!clippedDialogFooter(screen, agent)) return null
     val rows = stripAnsi(screen).lines().dropLastWhile(String::isBlank).takeLast(80)
-    val title = "The beginning of this dialog is cut off. Open Terminal to review it."
+    val title = "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it."
     return Prompt(title, emptyList(), region = rows, terminalReview = true, topOffScreen = true,
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title)) +
             rows.mapNotNull { row ->

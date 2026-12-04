@@ -1,0 +1,75 @@
+ [Current]  Sessions   Issues   Pull requests  →
+
+  ╭─╮╭─╮                                          ┃
+  ╰─╯╰─╯  Copilot v1.0.121 uses AI.               ┃
+  █ ▘▝ █  Check for mistakes.                     ┃
+   ▔▔▔▔                                           ┃
+                                                  ┃
+╭───────────────────────────────────────────────╮ ┃
+│ Discover Copilot Fusion                       │ ┃
+│ Get 30% off Copilot Fusion usage through      │ ┃
+│ December 31, 2026.                            │ ┃
+│ Click here or enter /model fusion to switch   │ ┃
+│ ctrl+x → m switch for this session            │ ┃
+╰───────────────────────────────────────────────╯ ┃
+                                                  ┃
+ ❯ Call the ask_user tool (the built-in     15:41 ┃
+   multiple-choice question tool of this          ┃
+   harness, not an MCP or connector tool)         ┃
+   to ask the user the question(s) given as       ┃
+   JSON in the file                               ┃
+   case-09-write-in-open.json in this             ┃
+   folder. Read the file first, then pass         ┃
+   its header, question, label and                ┃
+   description strings EXACTLY unchanged as       ┃
+   the tool arguments (no extra prefixes or       ┃
+   words). Do not answer it yourself and do       ┃
+   nothing else until I answer.                   ┃
+                                                  ┃
+ ● Read case-09-write-in-open.json                ┃
+                                                  ┃
+ ● Asked user Which pet should the mascot be?  7s ┃
+   └ User cancelled the request.                  ┃
+                                                  ┃
+ ❯ Call the ask_user tool (the built-in     15:41 ┃
+   multiple-choice question tool of this          ┃
+   harness, not an MCP or connector tool)         ┃
+   to ask the user the question(s) given as       ┃
+   JSON in the file                               ┃
+   case-12-resize-while-open.json in this         ┃
+   folder. Read the file first, then pass         ┃
+   its header, question, label and                ┃
+   description strings EXACTLY unchanged as       ┃
+   the tool arguments (no extra prefixes or       ┃
+   words). Do not answer it yourself and do       ┃
+   nothing else until I answer.                   ┃
+                                                  ┃
+ ● Read case-12-resize-while-open.json            ┃
+                                                  ┃
+ ○ Asking user Before I touch the release pi… 24s ┃
+                                                  ┃
+───────────────────────────────────────────────────
+ Copilot needs information.
+ Before I touch the release pipeline I need one
+ decision about how the nightly build should
+ handle its dependency cache. Today the job takes
+ about 47 minutes and 31 of those are spent
+ downloading the same packages again. A named
+ volume is fast but can grow past 12 GB on the
+ build host, a clean rebuild is slow but always
+ reproducible, and the weekly full rebuild on
+ Sundays stays exactly as it is whichever way you
+ decide. Which caching strategy should the nightly
+ job use from now on?
+
+ Cache:
+ Fast, but the volume can grow past 12 GB.
+ Slow but always clean.
+ Needs a small server.
+ ❯ Named volume
+   Rebuild nightly
+   Remote cache
+
+ ↑/↓ select · enter accept · ctrl+d decline · esc
+ cancel
+───────────────────────────────────────────────────

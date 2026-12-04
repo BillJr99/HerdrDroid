@@ -1,0 +1,22 @@
+[0m[1m[2m[38;2;238;238;238m[48;2;68;68;68m› [0m[38;2;238;238;238m[48;2;68;68;68mCall the request_user_input tool (the b… [0m
+  through unchanged.
+ 
+[0m[2m    ▸ Read case-09-write-in-open.json      [0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mWhich pet should the mascot be?[0m
+ 
+  [0m[1m[7m› 1. Cat                [0m[7mQuiet and[0m[1m[7m      [0m
+  [0m[1m[7m                        [0m[7mindependent.[0m[1m[7m   [0m
+    2. Dog                [0m[2mLoyal and loud.[0m
+    3. Fish               [0m[2mCalm, needs a[0m
+                          [0m[2mtank.[0m
+    4. None of the above  [0m[2mOptionally, add[0m
+                          [0m[2mdetails in[0m
+                          [0m[2mnotes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes
+  [0m[1menter[0m to submit answer
+  [0m[1mesc[0m to interrupt
+ 

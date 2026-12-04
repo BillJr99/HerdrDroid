@@ -555,6 +555,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 } else null)
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && !p.readingQuestion && openingPreview == null
+            // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question just do it"):
+            // a card that is not yet the whole, answerable question is read again by itself, a fresh live read
+            // (no keys) after 1, 2 and 4 seconds. Refresh question shows only after those reads, as a fallback.
+            var autoReads by remember(paneId, p.question, p.terminalReview, p.readingQuestion, p.topOffScreen) { mutableStateOf(0) }
+            LaunchedEffect(paneId, p.question, p.terminalReview, p.readingQuestion, p.topOffScreen, openingPreview == null) {
+                if (pane == null || openingPreview != null || !(p.terminalReview || p.readingQuestion)) return@LaunchedEffect
+                for (i in 0 until AUTO_QUESTION_READS) {
+                    kotlinx.coroutines.delay(1000L shl i)
+                    vm.readPane(paneId, forceLive = true)
+                    autoReads = i + 1
+                }
+            }
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
@@ -564,7 +576,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 sending = vm.answerInFlight(paneId),
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
-                onRefreshQuestion = if (canRescan) ({
+                onRefreshQuestion = if (canRescan && autoReads >= AUTO_QUESTION_READS) ({
                     if (p.topOffScreen && pane?.agent == "claude") vm.scanTallClaudeAskForPane(paneId)
                     else questionScope.launch { vm.readPane(paneId, forceLive = true) }
                 }) else null,
@@ -1865,6 +1877,9 @@ internal fun CardOrTerminalBar(showingTerminal: Boolean, agent: String, onBackTo
         }
     }
 }
+
+/** 2.2.15: automatic live reads of a card that is not yet the whole question, before Refresh question is offered. */
+internal const val AUTO_QUESTION_READS = 3
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

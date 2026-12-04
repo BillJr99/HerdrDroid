@@ -1,0 +1,38 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion a multi-select question so several options can[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mbe chosen. Do not answer it yourself and do nothing [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55melse until I answer.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which checks should run on every pull request? You [0m
+     [0m[38;2;153;153;153mmay pick several. (Unit tests / Lint / Leak scan / [0m
+     [0m[38;2;153;153;153mRelease build)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mCall the AskUserQuestion tool (the built-in [0m[48;2;55;55;55m            [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mmultiple-choice question tool of this harness, not an [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mMCP or connector tool) to ask the user the question(s) [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mgiven as JSON in the file case-06-two-questions.json in[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthis folder. Read the file first, then pass its [0m[48;2;55;55;55m        [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mheader, question, label and description strings EXACTLY[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55munchanged as the tool arguments (no extra prefixes or [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwords). Put all 2 questions in ONE call of the tool, as[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mseparate entries of the questions list. Do not answer [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mit yourself and do nothing else until I answer.[0m[48;2;55;55;55m         [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+──────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Size [0m ☐ Theme  ✔ Submit  →
+
+[0m[1mWhat size should the new dashboard card be?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mSmall[0m 
+     [0m[38;2;153;153;153mOne row tall.[0m
+  [0m[38;2;153;153;153m2.[0m Large
+     [0m[38;2;153;153;153mFour rows tall with a chart.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  4. Chat about this
+  
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

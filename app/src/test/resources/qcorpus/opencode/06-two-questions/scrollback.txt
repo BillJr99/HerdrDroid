@@ -1,0 +1,37 @@
+
+     Build · llmproxy flagship free (default) · 19.4s ·
+     69.1 tok/s · interrupted
+
+  ┃
+  ┃  Call the question tool (the built-in multiple-
+  ┃  choice question tool of this harness, not an MCP
+  ┃  or connector tool) to ask the user the question(
+  ┃  s) given as JSON in the file case-06-two-
+  ┃  questions.json in this folder. Read the file
+  ┃  first, then pass its header, question, label and
+  ┃  description strings EXACTLY unchanged as the tool
+  ┃  arguments (no extra prefixes or words). Put all 2
+  ┃  questions in ONE call of the tool, as separate
+  ┃  entries of the questions list. Do not answer it
+  ┃  yourself and do nothing else until I answer.
+  ┃
+
+     + 1 thought, 1 read
+
+     → Asked 2 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Size  Theme  Submit
+  ┃
+  ┃  What size should the new dashboard card be?
+  ┃
+  ┃  1. Small
+  ┃     One row tall.
+  ┃  2. Large
+  ┃     Four rows tall with a chart.
+  ┃  3. Type your own answer
+  ┃
+  ┃  ⇆ tab  ↑↓ select  enter confirm  esc dismiss
+  ┃

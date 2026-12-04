@@ -1,0 +1,81 @@
+user@hostnm2:~/Projects/sample/probe-dirs0/hd2215-
+question-corpus/_work/hermeuser@ho
+────────────────────────────────────────
+❯ Call the clarify tool (the built-in multiple-cho
+ice question tool of this harness, not an MCP or c
+onnector tool) to ask the user the question(s) giv
+en as JSON in the file case-01-long-question-2opt.
+json in this folder. Read the file first, then pas
+s its header, question, label and description stri
+ngs EXACTLY unchanged as the tool arguments (no ex
+tra prefixes or words). Do not answer it yourself
+and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-01-long-question-2opt.json  0.1s
+
+guments (no extra prefixes or words). Do not answe
+r it yourself and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-01-long-question-2opt.json  0.1s
+
+────────────────────────────────────────
+**Checking valid fields**
+∴ Thought for 0s
+────────────────────────────────────────
+
+? Clarify: Before I touch the release pipeline I n
+eed one decision about how the nightly build shoul
+d handle its dependency cache.… → Named volume (Re
+commended)
+
+❓ Clarify Before I touch the release pipeline I n
+eed one decision about how the nightly build shoul
+d handle its dependency cache. Today the job takes
+ about 47 minutes and 31 of those are spent downlo
+ading the same packages again. A named volume is f
+ast but can grow past 12 GB on the build host, a c
+lean rebuild is slow but always reproducible, and
+the weekly full rebuild on Sundays stays exactly a
+s it is whichever way you decide. Which caching st
+rategy should the nightly job use from now on?  4.
+8s
+
+────────────────────────────────────────
+☤ Hermes
+You selected “Named volume.” The clarify tool pres
+erved the question and option labels exactly, but
+it doesn’t accept a header or option descriptions.
+────────────────────────────────────────
+
+─ 20.3s · read 1 file · called 1 tool · 3:24 PM
+
+
+────────────────────────────────────────
+❯ Call the clarify tool (the built-in multiple-cho
+ice question tool of this harness, not an MCP or c
+onnector tool) to ask the user the question(s) giv
+en as JSON in the file case-02-three-opts-long-des
+c.json in this folder. Read the file first, then p
+ass its header, question, label and description st
+rings EXACTLY unchanged as the tool arguments (no
+extra prefixes or words). Do not answer it yoursel
+f and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-02-three-opts-long-desc.json
+╭─ Hermes Agent needs your input ──────────────╮
+│ 1 question                                   │
+│ ▸ Which release strategy should we use for   │
+│   the next version?                          │
+│   ❯ 1. Rolling release (Recommended)         │
+│     2. Weekly train                          │
+│     3. Manual gate                           │
+│     4. Other (type your answer)              │
+╰──────────────────────────────────────────────╯
+
+  ↑/↓ to select, Enter to lock, Tab next question
+── ⠋ ❓ Which release strategy should we use fo...
+?
+ ☤ gpt-6.2-sol · 54s · ~/Projects/sample0001

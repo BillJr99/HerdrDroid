@@ -1,0 +1,27 @@
+
+  ~/D/w/o/h/_work/grok   29k / 256k │ [Dashboard]
+
+
+     ❯ Call the ask-user (ask user a    3:28 PM
+       question) tool (the built-in
+       multiple-choice question …
+
+
+
+
+   ◆ Waiting for answers: Wh…   16s ⇣29.6k [stop]
+
+  ┃
+  ┃  Which checks should run on every pull
+  ┃  request? You may pick several.
+  ┃
+  ┃
+  ┃  1 [ ] Unit tests     Fast tests for each
+  ┃                       module.
+  ┃  2 [ ] Lint           Style and static…
+  ┃  z [ ] Type your answer here
+  ┃
+  ┃  ↑/↓ navigate · y copy       Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback

@@ -1,0 +1,132 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QuestionCaptures
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * 2.2.15 (Bill: "automate rendering"): every question capture's card, as the app builds it
+ * ([QuestionCaptures.pipelineCard]), drawn by the chat's own [PromptCard] on a phone-sized screen. The question's
+ * start and every option must be composed and reachable by scrolling, and no card may be the cut-off card when
+ * the capture's history or Claude's log holds the question (that is checked on the model by QuestionInventory2215Test;
+ * here the drawn title is checked).
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w392dp-h760dp")
+class QuestionCardRender2215UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val OWN_ROWS = setOf("Type something.", "Chat about this", "Other", "Type your answer…", "Type your own answer")
+
+    /**
+     * A short piece of [text] as the card draws it: its first row, up to a run of spaces (where a description
+     * starts), without markdown marks, a leading "N. " or leading marks, at most 20 characters.
+     */
+    private fun probe(text: String): String {
+        val first = text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+            .split(Regex("""\s{2,}""")).first().split(" - ").first()
+            .replace(Regex("""^(\[[ xX✓✔]]\s*)"""), "").replace(Regex("""^\d{1,2}\.\s+"""), "")
+            .replace("`", "").replace("*", "").replace(Regex("""^[^\p{L}\p{N}]+"""), "")
+        return first.take(20).trim()
+    }
+
+    @Test fun everyCaptureCardDrawsItsQuestionAndEveryOption() {
+        val cards = runBlocking {
+            QuestionCaptures.all().mapNotNull { c -> QuestionCaptures.card(c)?.let { c.id to it } }
+        }
+        assertTrue("cards: ${cards.size}", cards.size >= 150)
+        var shown by mutableStateOf<Prompt?>(null)
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                shown?.let {
+                    PromptQuestion(it, agent = "Agent", screen = null)
+                    PromptCard(p = it, agent = "Agent", onChoice = {}, onKey = {}, onTypeAnswer = {}, onShowTerminal = {})
+                }
+            }
+        }
+        val problems = mutableListOf<String>()
+        var drawn = 0
+        for ((id, card) in cards) {
+            // Approvals draw their own button set; this test is about questions.
+            if (card.choices.any { it.label.startsWith("Yes, proceed") } ||
+                card.question.contains("Dangerous Command")) continue
+            rule.runOnIdle { shown = card }
+            rule.waitForIdle()
+            val needles = buildList {
+                card.shownParts().blocks.firstOrNull { it.text.isNotBlank() }?.let { add("question" to probe(it.text)) }
+                // The agents' own typed-answer rows are drawn as the card's answer field, not as an option button.
+                card.choices.filterNot { isTypedAnswerChoice(it.label) || it.label.trim() in OWN_ROWS }.forEach { add("option" to probe(it.label)) }
+            }
+            for ((what, needle) in needles) {
+                if (needle.isEmpty()) continue
+                val nodes = rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)
+                if (nodes.fetchSemanticsNodes().isEmpty()) {
+                    if (problems.isEmpty()) System.err.println("UITREE $id\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
+                    problems += "$id: $what \"$needle\" not drawn"; continue
+                }
+                runCatching { nodes[0].performScrollTo() }
+            }
+            drawn++
+        }
+        if (problems.isNotEmpty()) fail(problems.size.toString() + " problem(s) in $drawn cards:\n" + problems.joinToString("\n"))
+    }
+
+    @Test fun tallClaudeQuestionsFromTheLogDrawWholeWithoutTheCutOffCard() {
+        val tall = runBlocking {
+            QuestionCaptures.all().filter { it.id.startsWith("captures/hd2215-tall/claude/long4") }.map { it.id to QuestionCaptures.card(it)!! }
+        }
+        assertTrue(tall.size >= 5)
+        var shown by mutableStateOf<Prompt?>(null)
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                shown?.let {
+                    PromptQuestion(it, agent = "Claude", screen = null)
+                    PromptCard(p = it, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}, onShowTerminal = {}, onRefreshQuestion = {})
+                }
+            }
+        }
+        for ((id, card) in tall) {
+            rule.runOnIdle { shown = card }
+            rule.waitForIdle()
+            for (needle in listOf("Before I change the release pipeline", "nightly job use?", "Named volume", "Rebuild nightly",
+                    "Remote cache", "Volume, wiped Sundays")) {
+                val nodes = rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)
+                assertTrue("$id: \"$needle\" not drawn", nodes.fetchSemanticsNodes().isNotEmpty())
+                nodes[0].performScrollTo()
+            }
+            assertTrue("$id: cut-off card drawn", rule.onAllNodesWithText("is above the screen and not in the pane", substring = true)
+                .fetchSemanticsNodes().isEmpty())
+            assertTrue("$id: top-off review drawn", rule.onAllNodesWithText("top off screen", substring = true)
+                .fetchSemanticsNodes().isEmpty())
+            // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question"): no review
+            // note, no Refresh question and no Reading state on a question the history or the log holds.
+            assertTrue("$id: review note drawn", rule.onAllNodesWithTag("card-review-note").fetchSemanticsNodes().isEmpty())
+            assertTrue("$id: Refresh question drawn", rule.onAllNodesWithTag("card-refresh-question").fetchSemanticsNodes().isEmpty())
+            assertTrue("$id: Reading drawn", rule.onAllNodesWithText("Reading", substring = true).fetchSemanticsNodes().isEmpty())
+        }
+    }
+}

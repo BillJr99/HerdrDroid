@@ -1,0 +1,29 @@
+
+     ████████████
+        ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+        ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+        ▒▒  ██                  █
+            ██       v19.3.0
+
+
+─────────────────────────────────────────
+ Update Available
+ New version 19.4.4 is available. Run:
+ omp update
+─────────────────────────────────────────
+
+ Connected to MCP server: mcpproxy.
+
+
+ Use your ask tool to ask me exactly the
+ question in q.txt in this folder, word
+ for word, with exactly the four options
+ listed there (label and description).
+ Do nothing else until I answer.
+
+
+ I'll
+
+                             Ask question
+ π > 📁 …work ▶──────28%───────╎─┃──128K─
+╰─

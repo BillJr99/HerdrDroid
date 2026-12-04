@@ -1,0 +1,21 @@
+› Call the request_user_input tool (the b…
+  through unchanged.
+
+    ▸ Read case-09-write-in-open.json
+
+
+  Question 1/1
+  Which pet should the mascot be?
+
+    1. Cat                Quiet and
+                          independent.
+    2. Dog                Loyal and loud.
+    3. Fish               Calm, needs a
+                          tank.
+  › 4. None of the above  Optionally, add
+                          details in
+                          notes (tab)
+
+  tab to add notes
+  enter to submit answer
+  esc to interrupt
