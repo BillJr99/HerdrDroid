@@ -684,6 +684,76 @@ class SuccessiveCardAnswerTest {
         assertEquals("Not sent. The answer field may have changed; check the terminal before answering.", messages.single())
     }
 
+
+    // 2.2.13 round 5 (Codex BLOCK 86a2a55a): recovery acts only on states reachable from a write that
+    // was confirmed or may have reached the pane, never after a definite refusal before any input.
+    @Test fun claudeWriteInRefusedClearLeavesAnInterveningNativeClearAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; if (checks == 2) frame = focused.replace("Violet sample", "Type something.") }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down"), sent)
+        assertFalse(sent.any { it.startsWith("text:") })
+        assertFalse(messages.any { it.contains("put back") })
+    }
+
+    @Test fun claudeWriteInRefusedClearLeavesAnInterveningReplacementDraftAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; if (checks == 2) frame = focused.replace("Violet sample", "Orange sample") }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down"), sent)
+    }
+
+    @Test fun claudeWriteInRefusedPasteLeavesAnInterveningReplacementDraftAlone() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        var checks = 0
+        beforeCheck = { checks++; if (checks == 3) frame = focused.replace("Violet sample", "Orange sample") }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(1, messages.size)
+        assertTrue(messages.single().contains("other text"))
+    }
+
+    @Test fun claudeWriteInRefusedPasteStillRestoresTheFieldItClearedItself() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var checks = 0
+        beforeCheck = { checks++; ansiOverride = if (checks == 3) frame + "\nA new line under the question" else null }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Violet sample"), sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    @Test fun claudeWriteInUncertainClearIsStillRestored() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        var checks = 0
+        beforeCheck = { checks++; failAfterSend = checks == 2 }
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        failAfterSend = false
+        assertEquals(listOf("down down", "ctrl+u", "text:Violet sample"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
+    @Test fun claudeWriteInUncertainPasteIsClearedAndRestored() = fixture("claude", claudeWriteIn("back")) {
+        val focused = writeInFrames()
+        afterTextFn = { t -> focused.replace("Violet sample", t) }
+        failNextText = true
+        val messages = mutableListOf<String>()
+        runEdit("Orange sample", messages)
+        assertEquals(listOf("down down", "ctrl+u", "text:Orange sample", "ctrl+u", "text:Violet sample"), sent)
+        assertFalse("enter" in sent)
+        assertEquals(listOf("Not sent. The previous answer was put back unchanged."), messages)
+    }
+
     @Test fun claudeWriteInDecomposedTextIsMeasuredAndVerifiedAsComposed() = fixture("claude", claudeWriteIn("back")) {
         val card = shown()
         val decomposed = "x\u0301".repeat(card.claudeWriteInMax / 2 + 1)
@@ -2898,6 +2968,8 @@ class SuccessiveCardAnswerTest {
         override var connection: Any? = Any()
         val sent = mutableListOf<String>()
         var failAfterSend = false
+        /** The next plain paste reaches the pane but its acknowledgement is lost (an uncertain delivery). */
+        var failNextText = false
         var afterSend: String? = null
         /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
         var afterText: String? = null
@@ -3164,7 +3236,7 @@ class SuccessiveCardAnswerTest {
                     val pasted = command.substringAfter("'p1' ").removeSurrounding("'")
                     sent += "text:" + pasted
                     (afterTextFn?.invoke(pasted) ?: afterText)?.let { frame = it }
-                    ok("")
+                    if (failNextText) { failNextText = false; ExecResult(1, "", "fixture lost acknowledgement") } else ok("")
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "")
