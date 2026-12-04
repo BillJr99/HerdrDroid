@@ -404,19 +404,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         if (normalMessage.isNotBlank() && pane != null) {
             val text = normalMessage.trim()
-            // A question or approval is open: typing into the pane would land in the dialog (Oh My Pi's
-            // "type to deny and steer", Claude's own answer field), so the message waits in the app's
-            // queue and goes once the question is answered or gone; the note says so.
-            if (waitingForHermes || prompt != null || openingPreview != null || vm.hasPendingQuestion(pane)) {
-                // 2.2.8 (Codex's review 1): bound to the pane's occupant now; another one never gets it.
-                if (vm.enqueue(paneId, text, behindQuestion = true, displayedPane = pane, displayedServer = draftServer)) {
-                    vm.clearComposerDraft(paneId)
-                    vm.flashNote(QUEUED_FOR_QUESTION)
-                }
-                return
-            }
-            // 2.2.7: out of the box now; its draft ends once delivered, and comes back if it never was.
-            vm.sendFromComposer(pane, text)
+            // 2.2.14 (Bill: "refuses input even though no question is active"; Terminal view refused him too):
+            // only a confirmed question card changes where the text goes (see [AppViewModel.sendComposerText]):
+            // in Terminal view it is typed into the pane; in Chat it answers a typed row, or waits behind the
+            // question. The "Reading it..." and couldn't-read cards and a stale blocked status no longer hold
+            // it: the send reads the pane first and holds only for a dialog really on screen.
+            val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
+                holdForAgent = waitingForHermes || openingPreview != null, displayedServer = draftServer, terminal = terminalFrame)
+            if (route != AppViewModel.ComposerRoute.SENT) return
             // A slash command answers on the screen (a menu, a sign-in code), not in the agent's log,
             // so show the screen and the keys to move through it.
             // 2.1.4: not for /btw, whose answer the app reads into the chat and then closes.
@@ -1193,7 +1188,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 else if (typingAnswer) if (vm.answerInFlight(paneId)) "Checking answer…" else "Type your answer"
                 else if (backgroundDrawer) "Close the background drawer to send"
                 else if (waitingForHermes) "Send when Hermes is ready"
-                else if (prompt != null || status == Status.NEEDS_YOU) "Send after answer"
+                else if (questionCard != null && fullTerminal) "Type into the terminal"
+                else if (questionCard != null) "Send after answer"
                 else "Message ${pane?.agentName ?: "this tab"}",
                 // 2.2.8 (Bill: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in

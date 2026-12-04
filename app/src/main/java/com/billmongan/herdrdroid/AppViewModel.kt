@@ -5686,9 +5686,8 @@ class AppViewModel internal constructor(
                 when {
                     link != Link.CONNECTED || h == null -> "the computer isn't connected"
                     pn == null -> "the pane isn't listed just now"
-                    // A question that came up since is answered first, never typed into (1.4.4).
-                    pn.status == Status.NEEDS_YOU && !(h.backend == Backend.TUI &&
-                        (isOpenCode(pn.agent) || pn.agent == "hermes")) -> "a question is open in it; answer it first"
+                    // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the
+                    // read below ([checkedSendBlocked]), so a stale blocked status with the composer back no longer holds it.
                     pendingSends.any { it.isFor(server, p.paneId) && it.waiting && it.at < p.at && it.id != p.id } -> "an earlier message to it is still waiting"
                     else -> {
                         // Let HeldSendRetry handle read failures and propagate cancellation.
@@ -6028,14 +6027,72 @@ class AppViewModel internal constructor(
             terminalFrame(paneId)?.let { com.billmongan.herdrdroid.herdr.sameOccupant(frame.live, it.live) } == true
 
     /** Keys use the same verified terminal that supplied the displayed screen. */
-    internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) {
-        if (refuseUnconfirmedSend(paneId)) return
-        fun stillShowing(h: Herdr) = terminalFrameMatches(paneId, frame, h)
-        if (frame == null || !stillShowing(frame.source.client)) {
-            error = "Couldn't send the key: wait for a verified read of this terminal and try again."
+    internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) =
+        sendTerminalInput(paneId, frame, keys.toList(), null)
+
+    /**
+     * 2.2.14 (Bill: "terminal view also refused" while a card showed): text typed in the Terminal view's
+     * message box goes straight into the pane, as typed at the keyboard (no Enter; the KeyPad's Enter
+     * submits it), under the same verified-terminal and occupant checks as a key.
+     */
+    internal fun sendTerminalText(paneId: String, frame: TerminalFrame?, text: String) {
+        if (text.isEmpty()) return
+        sendTerminalInput(paneId, frame, emptyList(), text)
+    }
+
+    /** 2.2.14: how long a key or text waits for a tall-Ask scan to end before it is refused. */
+    @Volatile internal var terminalScanWaitMs = 8_000L
+
+    /**
+     * 2.2.14 (Bill: keys failed with "wait for a verified read" during and after a tall-Ask scan): when the
+     * shown frame is stale (a scan ran or is running, or none is painted yet), wait for the scan to end,
+     * read the terminal again, and use that frame if it is the same occupant. Null when it can't be verified.
+     */
+    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean): TerminalFrame? {
+        val server = current?.id ?: return null
+        val scanKey = "$server|$paneId"
+        val deadline = System.currentTimeMillis() + terminalScanWaitMs
+        while (scanningTallAsk.contains(scanKey) && System.currentTimeMillis() < deadline) delay(50)
+        if (scanningTallAsk.contains(scanKey) || current?.id != server) return null
+        readTerminalPane(paneId)
+        val fresh = terminalFrame(paneId)?.takeIf { terminalFrameMatches(paneId, it, it.source.client) } ?: return null
+        val agent = fresh.live.agent
+        fun dialog(f: TerminalFrame) = detectPrompt(f.text, blocked = false, agent, versionOf(paneId))?.forCard()
+        if (shown == null) {
+            // Nothing was shown to press against: a key goes only where no dialog is waiting for it.
+            return fresh.takeIf { typing || dialog(it) == null }
+        }
+        if (!com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, fresh.live)) return null
+        // codex REREVIEW2213TQ BLOCK 1 still holds: a key never lands on a dialog other than the one shown,
+        // or on another highlighted row of it. The scan restores the focus it found, so this is the same.
+        return fresh.takeIf { dialog(shown) == dialog(it) }
+    }
+
+    private fun sendTerminalInput(paneId: String, shown: TerminalFrame?, keys: List<String>, text: String?) {
+        if (refuseUnconfirmedSend(paneId, text)) return
+        val what = if (text != null) "the text" else "the key"
+        if (shown != null && terminalFrameMatches(paneId, shown, shown.source.client)) {
+            dispatchTerminalInput(paneId, shown, keys, text, what)
             return
         }
-        act(paneId, "Couldn't send the key", input = true) { h ->
+        if (current == null) {
+            error = "Couldn't send $what: wait for a verified read of this terminal and try again."
+            return
+        }
+        viewModelScope.launch {
+            val fresh = reverifiedTerminalFrame(paneId, shown, typing = text != null)
+            if (fresh == null) {
+                error = "Couldn't send $what: wait for a verified read of this terminal and try again."
+                return@launch
+            }
+            com.billmongan.herdrdroid.diag.DiagLog.log("terminal", "$paneId: $what waited for a fresh verified frame")
+            dispatchTerminalInput(paneId, fresh, keys, text, what)
+        }
+    }
+
+    private fun dispatchTerminalInput(paneId: String, frame: TerminalFrame, keys: List<String>, text: String?, what: String) {
+        fun stillShowing(h: Herdr) = terminalFrameMatches(paneId, frame, h)
+        act(paneId, "Couldn't send $what", input = true) { h ->
             val agent = frame.live.agent
             val previous = openCardText(paneId)?.let { cardParse(paneId, it) }
                 ?: detectPrompt(frame.text, blocked = false, agent, versionOf(paneId))
@@ -6043,7 +6100,7 @@ class AppViewModel internal constructor(
             val alertKey = frame.source.server to paneId
             val alert = alertOrigins[alertKey]
             val alertJob = alertJobs[alertKey]
-            h.sendTerminalKeys(frame.live, keys.toList(), frame.source.connection) { stillShowing(h) }
+            h.sendTerminalKeys(frame.live, keys, frame.source.connection, text) { stillShowing(h) }
             if (!stillShowing(h)) return@act
             if (h.backend == Backend.TUI && hasStableOccupant(frame.live) &&
                 (previous != null || shownStatus(frame.source.pane) == Status.NEEDS_YOU || watch != null)) {
@@ -8348,6 +8405,9 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** 2.2.14: how long a card answer waits for the pane's lane (a held-send check, a tall-Ask scan) before it is refused. */
+    @Volatile internal var answerLaneWaitMs = 8_000L
+
     private fun answerOnce(paneId: String, feedback: ((String) -> Unit)? = null,
         replacement: CarryRequest? = null, run: suspend (Herdr) -> Unit) {
         val server = current?.id ?: run {
@@ -8364,15 +8424,28 @@ class AppViewModel internal constructor(
             return
         }
         val key = server to paneId
-        val release = paneDispatch.tryAcquire(key)
-        if (release == null || !beginAnswer(key)) {
-            release?.invoke()
+        // The same card's answer already on its way: a second tap is never a second send.
+        if (!beginAnswer(key)) {
             val message = "Another input is already being sent to this pane."
             flash(message)
             feedback?.invoke(message)
             return
         }
+        val immediate = paneDispatch.tryAcquire(key)
         viewModelScope.launch {
+            // 2.2.14 (Bill: card taps refused with "Another input is already being sent" while a held-send
+            // check or a tall-Ask scan held the pane's lane): wait for the lane, bounded, instead of refusing.
+            val release = immediate ?: run {
+                com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the pane's lane is busy; waiting for it")
+                kotlinx.coroutines.withTimeoutOrNull(answerLaneWaitMs) { paneDispatch.acquire(key) }
+            }
+            if (release == null) {
+                answeringCards = answeringCards - key
+                val message = "Another input is already being sent to this pane."
+                flash(message)
+                feedback?.invoke(message)
+                return@launch
+            }
             try {
                 if (current?.id != server || herdr !== client) {
                     val message = "Not sent. Refresh the question before trying again."
@@ -10235,11 +10308,30 @@ class AppViewModel internal constructor(
         private set
     private var queueJob: Job? = null
 
-    internal fun blocksNormalSend(pane: Pane, screen: String, liveOpenCode: Boolean = false): Boolean =
+    /**
+     * 2.2.14 (Bill: "HerdrDroid still says 'updated' and refuses input even though no question is active"):
+     * herdr's blocked status can outlast the question. A screen read just now that shows no dialog the
+     * app knows, no menu row, and the agent's own input line drawn and empty is the agent at its composer,
+     * not a question, so the stale status alone no longer holds a message. Anything unsure still holds.
+     */
+    internal fun staleNeedsYouScreen(agent: String?, screen: String, paneId: String? = null): Boolean {
+        // Hermes keeps its own checked route (its gateway and usage reads); agent prompt refuses its blocked pane.
+        if (agent == null || agent == "hermes" || screen.isBlank()) return false
+        val phone = forPhone(screen)
+        if (detectPrompt(phone, false, agent, paneId?.let(::versionOf)) != null) return false
+        if (com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(phone) != null) return false
+        if (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) != null) return false
+        return com.billmongan.herdrdroid.herdr.inputLineOf(screen, agent) == ""
+    }
+
+    internal fun blocksNormalSend(pane: Pane, screen: String, liveOpenCode: Boolean = false,
+        /** 2.2.14: [screen] was read just now from the pane, so a stale blocked status may be judged by it. */
+        freshScreen: Boolean = false): Boolean =
         // 2.2.0: herdr keeps an OpenCode pane blocked after a failed turn (and after /new); its empty
         // input box with no dialog on this screen is not a question, so the message may go in.
         (pane.status == Status.NEEDS_YOU && !(isOpenCode(pane.agent) &&
-            ((liveOpenCode && openCodeEmptyComposer(screen)) || com.billmongan.herdrdroid.herdr.openCodeComposerEmpty(screen)))) ||
+            ((liveOpenCode && openCodeEmptyComposer(screen)) || com.billmongan.herdrdroid.herdr.openCodeComposerEmpty(screen))) &&
+            !(freshScreen && staleNeedsYouScreen(pane.agent, screen, pane.id))) ||
             openCodeBackgroundDrawer(pane.agent, screen) ||
             (pane.agent == "codex" && codexHooksBrowserPassive(screen)) ||
             usageDialogShown(pane.agent, screen) ||
@@ -10291,7 +10383,7 @@ class AppViewModel internal constructor(
         val effective = if (pane.status == Status.NEEDS_YOU && currentHermesUsage(pane)?.composerReady == true)
             pane.copy(status = Status.IDLE) else terminalAnswerStatus(pane, current?.id)?.let { pane.copy(status = it) } ?: pane
         return blocksNormalSend(effective, if (paneTextPane == pane.id && paneReadProblem == null) paneText else "",
-            openCodeComposerIsCurrent(pane))
+            openCodeComposerIsCurrent(pane), freshScreen = paneTextPane == pane.id && paneReadProblem == null)
     }
 
     internal fun waitingForHermesComposer(paneId: String): Boolean = pane(paneId)?.agent == "hermes" &&
@@ -10308,7 +10400,7 @@ class AppViewModel internal constructor(
         // Only this fresh empty-composer check permits the guarded text/Enter route in that case.
         fun blocked(p: Pane) = blocksNormalSend(
             if (recovered && p.status == Status.NEEDS_YOU) p.copy(status = Status.IDLE) else p,
-            screen, checked != null,
+            screen, checked != null, freshScreen = true,
         )
         return blocked(pane) || checked?.pane?.let { blocked(it) } == true
     }
@@ -10387,7 +10479,9 @@ class AppViewModel internal constructor(
                     if (q.hermesTarget?.sameCardOccupant(p) == false) continue
                     // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
                     val ready = p.status == Status.IDLE || p.status == Status.DONE ||
-                        p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock)
+                        p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
+                            // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
+                            paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
                     if (ready && !hasPendingQuestion(p) && !waitingForHermesComposer(p.id)) {
                         queued = queued - q
                         sendMessage(p, q.text, bound = q.bound())
@@ -12211,6 +12305,58 @@ class AppViewModel internal constructor(
         draftsInFlight[key] = text
         saveDrafts()
         sendMessage(pane, text) { if (draftsInFlight[key] == text) draftsInFlight.remove(key) }
+    }
+
+    /** 2.2.14: where [sendComposerText] put the message box's text. */
+    internal enum class ComposerRoute { SENT, QUEUED, ANSWERING, TERMINAL, NONE }
+
+    /**
+     * 2.2.14 (Bill: "HerdrDroid still says 'updated' and refuses input even though no question is active";
+     * the Terminal view refused him too): the message box's Send. Only a question card the reads confirmed
+     * ([liveQuestion], never the "Reading it..." or couldn't-read card) changes where the text goes:
+     * - Terminal view: typed straight into the pane, as at the keyboard (no Enter), when a question shows;
+     *   otherwise sent as an ordinary message.
+     * - Chat, a live question with a typed-answer row: the text answers through that row.
+     * - Chat, a live question without one (or [holdForAgent]): queued behind it, as before.
+     * - Otherwise an ordinary message. Its own send reads the pane first ([checkedSendBlocked]): a dialog
+     *   found there holds it (never typed into); a stale blocked status with the empty composer back does not.
+     */
+    internal fun sendComposerText(
+        pane: Pane, text: String, liveQuestion: Prompt?, target: CardTarget?, terminalView: Boolean,
+        holdForAgent: Boolean = false, displayedServer: String? = current?.id, terminal: TerminalFrame? = null,
+    ): ComposerRoute {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return ComposerRoute.NONE
+        val question = liveQuestion?.takeUnless { it.unreadQuestion || it.readingQuestion || it.historyReviewOnly }
+        if (terminalView) {
+            if (question == null) { sendFromComposer(pane, trimmed); return ComposerRoute.SENT }
+            if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
+            clearComposerDraft(pane.id)
+            sendTerminalText(pane.id, terminal ?: terminalFrame(pane.id), trimmed)
+            return ComposerRoute.TERMINAL
+        }
+        if (question != null && !holdForAgent && target != null && !answerInFlight(pane.id) &&
+            !question.terminalReview && !question.recoveredClaudeAsk) {
+            // The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one.
+            val typed = if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices)?.first
+                ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }.singleOrNull()
+            if (typed != null || question.hermesTypedClarify) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: the message box answers the open question's typed row")
+                answerTyped(target, question, typed, trimmed) { if (composerDraft(pane.id).trim() == trimmed) clearComposerDraft(pane.id) }
+                return ComposerRoute.ANSWERING
+            }
+        }
+        if (question != null || holdForAgent) {
+            // 2.2.8 (Codex's review 1): bound to the pane's occupant now; another one never gets it.
+            if (enqueue(pane.id, trimmed, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
+                clearComposerDraft(pane.id)
+                flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
+                return ComposerRoute.QUEUED
+            }
+            return ComposerRoute.NONE
+        }
+        sendFromComposer(pane, trimmed)
+        return ComposerRoute.SENT
     }
 
     /** An explicit clear (or the text moved to the idle queue): gone from the box and the phone. */
