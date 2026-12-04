@@ -506,16 +506,19 @@ class FreeText2215Test {
         assertTrue("the receipt was read: no unconfirmed note", vm.notice != FREE_TEXT_NO_RECEIPT)
     }
 
-    @Test fun copilotLongWrappedAnswerTakesEnterAndReadsTheWrappedReceipt() = fixture("copilot", "33-narrow-long-typed") {
+    // PR #31 re-review 1 changed this: a box that already holds a wrapped answer cannot prove it (the wrap hides
+    // whether a space was typed there), so it is left untouched and the note says the field holds text. The
+    // wrapped receipt is still read after this app types the answer (r1LongAnswerTypedIntoTheEmptyBoxIsReadBackAcrossTheWrap).
+    @Test fun copilotLongWrappedPrefillIsLeftUntouched() = fixture("copilot", "33-narrow-long-typed") {
         readSelectedPane()
         val prompt = shown()
         afterKeys = { keys -> if (keys == "enter") screen("copilot", "34-narrow-long-receipt") else null }
         var delivered = false
         vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), longAnswer) { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
-        assertEquals(listOf("enter"), sent)
-        assertTrue(vm.notice, delivered)
-        assertTrue(vm.notice != FREE_TEXT_NO_RECEIPT)
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+        assertEquals(FREE_TEXT_FIELD_HOLDS_TEXT, vm.notice)
     }
 
     // ---- Codex's review of 5a4cd5fc (BLOCK 7): the findings not already closed above ----
@@ -725,9 +728,114 @@ class FreeText2215Test {
         // The real wrapped capture: the wrap boundaries are the only places a space may be taken.
         val wrapped = card("copilot", "33-narrow-long-typed")
         assertTrue(checkNotNull(wrapped.copilotOtherRows).size > 1)
-        assertTrue(copilotBoxHolds(wrapped, longAnswer))
-        assertFalse(copilotBoxHolds(wrapped, longAnswer.replace("jungle cat", "jungle  cat")))
-        assertFalse(copilotBoxHolds(wrapped, longAnswer.replace(" ", "")))
+        assertTrue("read back right after this app typed it", copilotBoxHolds(wrapped, longAnswer, typedHere = true))
+        assertFalse(copilotBoxHolds(wrapped, longAnswer.replace("jungle cat", "jungle  cat"), typedHere = true))
+        assertFalse(copilotBoxHolds(wrapped, longAnswer.replace(" ", ""), typedHere = true))
+    }
+
+    // ---- Codex's re-review of fix round 1 (dd1b7196, BLOCK 3) ----
+
+    // PR #31 re-review 1: the real wrapped capture holds "... far away" / "India ...". The wrap cannot show
+    // whether that space was typed, so a prefilled wrapped box proves neither answer.
+    @Test fun r1WrappedPrefillDiffersOnlyAtTheWrapIsNotTheAnswer() {
+        val wrapped = card("copilot", "33-narrow-long-typed")
+        assertEquals(listOf("a very large striped jungle cat from far away", "India that hunts alone at night near rivers"), wrapped.copilotOtherRows)
+        val joined = longAnswer.replace("away India", "awayIndia")
+        assertFalse("the boundary-only difference", copilotBoxHolds(wrapped, joined))
+        assertFalse("not even the observed text, as a prefill", copilotBoxHolds(wrapped, longAnswer))
+    }
+
+    @Test fun r1WrappedPrefillIsLeftUntouchedForEitherSpelling() {
+        for (answer in listOf(longAnswer.replace("away India", "awayIndia"), longAnswer)) fixture("copilot", "33-narrow-long-typed") {
+            readSelectedPane()
+            val prompt = shown()
+            var delivered = false
+            vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), answer) { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals("no Enter on a box the wrap leaves ambiguous: $answer", emptyList<String>(), sent)
+            assertFalse(delivered)
+            assertEquals(FREE_TEXT_FIELD_HOLDS_TEXT, vm.notice)
+        }
+    }
+
+    // PR #31 re-review 1: a single-row box with a leading space the user typed is not the trimmed answer.
+    @Test fun r1LeadingSpaceInTheBoxIsObservedAndNotSubmitted() = fixture("copilot", "09-typed-direct") {
+        frame = frame.replace("❯ tiger", "❯  tiger")
+        readSelectedPane()
+        val prompt = shown()
+        assertEquals(" tiger", prompt.copilotOtherInput)
+        assertFalse(copilotBoxHolds(prompt, "tiger"))
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(emptyList<String>(), sent)
+        assertFalse(delivered)
+        assertEquals(FREE_TEXT_FIELD_HOLDS_TEXT, vm.notice)
+    }
+
+    // The wrapped read-back after this app typed into the empty box still matches (the real capture 33).
+    @Test fun r1LongAnswerTypedIntoTheEmptyBoxIsReadBackAcrossTheWrap() {
+        val wrappedRows = Regex("""❯ a very large striped jungle cat from far away\r?\n  India that hunts alone at night near rivers""")
+        val typedScreen = screen("copilot", "33-narrow-long-typed")
+        val empty = typedScreen.replace(wrappedRows, "❯ Type your answer...")
+        assertTrue("the box rows were replaced", empty != typedScreen)
+        fixture("copilot", "33-narrow-long-typed") {
+            frame = empty
+            readSelectedPane()
+            val prompt = shown()
+            assertEquals("", prompt.copilotOtherInput)
+            afterText = typedScreen
+            afterKeys = { keys -> if (keys == "enter") screen("copilot", "34-narrow-long-receipt") else null }
+            var delivered = false
+            vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), longAnswer) { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("text:$longAnswer", "enter"), sent)
+            assertTrue(vm.notice, delivered)
+        }
+    }
+
+    // PR #31 re-review 2: the link drops at the final Enter after its exec went out (no ExecResult, a LinkDown):
+    // the Enter may have reached the pane, so the answer is spent and a later Send after reconnect sends nothing.
+    @Test fun r2LostAckAfterTheEnterStartedSpendsTheAnswer() = fixture("copilot", "08-on-other") {
+        readSelectedPane()
+        val prompt = shown()
+        afterText = screen("copilot", "09-typed-direct")
+        dropLinkOnKeys = "enter"
+        dropLinkAfterStart = true
+        val (delivered, gone) = sendDraft(prompt, prompt.choice("Other"), "tiger")
+        assertEquals(listOf("text:tiger", "enter"), sent)
+        assertTrue("the Enter may have gone in: spent", delivered)
+        assertTrue("the draft is never offered again", gone)
+        reconnected()
+        val target = checkNotNull(vm.paneTextTarget)
+        assertNull("nothing left for a later Send", vm.chatAnswerDraft(target.server, "p1"))
+        assertEquals("nothing was sent again", listOf("text:tiger", "enter"), sent)
+    }
+
+    // The other side: the link drops before the Enter's exec went out (nothing reached the pane). The draft stays,
+    // and after the reconnect a later Send presses Enter on the box that holds exactly the answer, once.
+    @Test fun r2LinkDownBeforeTheEnterStartedKeepsTheDraftForALaterSend() = fixture("copilot", "08-on-other") {
+        readSelectedPane()
+        val prompt = shown()
+        afterText = screen("copilot", "09-typed-direct")
+        dropLinkOnKeys = "enter"
+        dropLinkAfterStart = false
+        val (delivered, gone) = sendDraft(prompt, prompt.choice("Other"), "tiger")
+        assertEquals("the Enter never went", listOf("text:tiger"), sent)
+        assertFalse("not spent", delivered)
+        assertFalse("the draft is kept", gone)
+        reconnected()
+        readSelectedPane()
+        val again = shown()
+        assertEquals("tiger", again.copilotOtherInput)
+        afterKeys = { keys -> if (keys == "enter") screen("copilot", "10-after-tiger") else null }
+        val target = checkNotNull(vm.paneTextTarget)
+        assertEquals("the kept draft", "tiger", checkNotNull(vm.chatAnswerDraft(target.server, "p1")).text)
+        // The later Send: Other picked again on the refreshed card, with the kept text.
+        val (delivered2, gone2) = sendDraft(again, again.choice("Other"), "tiger")
+        assertEquals("Enter only, once: the box already holds exactly the answer (${vm.notice})", listOf("text:tiger", "enter"), sent)
+        assertTrue(vm.notice, delivered2)
+        assertTrue(gone2)
     }
 
     private fun fixture(agent: String, name: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
