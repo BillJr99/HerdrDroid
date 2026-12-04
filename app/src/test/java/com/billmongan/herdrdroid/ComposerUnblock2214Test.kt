@@ -82,8 +82,12 @@ class ComposerUnblock2214Test {
         } finally {
             release()
         }
-        drainUntil { !vm.answerInFlight("p1") }
+        drainUntil { sent.isNotEmpty() }
         assertEquals("one Enter on the highlighted first row", listOf("enter"), sent)
+        // 2.2.14 (codex's readback): a Claude Ask answer settles when the dialog moves on; here it closes.
+        frame = afterCancel
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals("still one Enter", listOf("enter"), sent)
     }
 
     // Bill, 2026-12-04: "Even yes no questions are failing". A Yes or No tap on a real Claude approval is never
