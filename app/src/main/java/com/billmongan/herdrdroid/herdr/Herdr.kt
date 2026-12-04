@@ -2020,6 +2020,39 @@ internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
     )
 }
 
+private val CLAUDE_ANSWER_SPACE = Regex("""[\s\u00a0]+""")
+
+internal fun claudeAnswerText(text: String?) = text.orEmpty().replace(CLAUDE_ANSWER_SPACE, " ").trim()
+
+internal fun Prompt.hasNativeClaudeChatAnswer(): Boolean {
+    val rows = dialogRows?.rows ?: return false
+    if (!claudeAsk || clipped || terminalReview || historyReviewOnly || readingQuestion) return false
+    val current = shownParts().tabs.singleOrNull { it.current } ?: return false
+    return if (current.submit) claudeReviewAnswers(this) != null else claudeAskFooterStart(rows) >= 0
+}
+
+/** Compare the action represented by a complete native Ask, independent of its current viewport. */
+internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
+    if (!shown.hasNativeClaudeChatAnswer() || !fresh.hasNativeClaudeChatAnswer()) return false
+    val oldTabs = shown.shownParts().tabs
+    val newTabs = fresh.shownParts().tabs
+    if (oldTabs.isEmpty() || oldTabs.map { it.copy(title = claudeAnswerText(it.title)) } !=
+        newTabs.map { it.copy(title = claudeAnswerText(it.title)) }) return false
+    fun normalized(choice: Choice) = choice.copy(label = claudeAnswerText(choice.label),
+        description = claudeAnswerText(choice.description).ifEmpty { null })
+    if (oldTabs.any { it.current && it.submit }) {
+        // The review is authority for the submitted values, not just its Submit and Cancel labels.
+        if (claudeReviewAnswers(shown) == null || claudeReviewAnswers(shown) != claudeReviewAnswers(fresh)) return false
+    }
+    return claudeAnswerText(shown.question) == claudeAnswerText(fresh.question) &&
+        shown.choices.map(::normalized) == fresh.choices.map(::normalized) &&
+        shown.claudeCheckboxAction?.let(::normalized) == fresh.claudeCheckboxAction?.let(::normalized) &&
+        shown.multi == fresh.multi && shown.recoveredClaudeAsk == fresh.recoveredClaudeAsk &&
+        shown.claudeWriteIn == fresh.claudeWriteIn &&
+        (shown.preview == null && fresh.preview == null ||
+            shown.selected == fresh.selected && claudeAnswerText(shown.preview) == claudeAnswerText(fresh.preview))
+}
+
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false

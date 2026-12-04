@@ -661,6 +661,101 @@ class SuccessiveCardAnswerTest {
         assertTrue(delivered)
     }
 
+    private fun Fixture.confirmedClaudeChatCard(): Prompt {
+        readSelectedPane()
+        readSelectedPane()
+        return checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+    }
+
+    private fun Fixture.pickClaudeAndVerifyReceipt(card: Prompt, position: Int = 0, expectedKeys: String = "enter") {
+        val choice = card.choices[position]
+        afterSend = "● Answered Claude's questions:\n  ⎿  · ${card.question} → ${choice.label}\n\n──────────\n❯ \n──────────"
+        var delivered = false
+        vm.answerChoice("p1", card, choice, target = vm.paneTextTarget, onDelivered = { delivered = true })
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf(expectedKeys), sent)
+        assertTrue(vm.notice, delivered)
+        assertNull(vm.cardParse("p1", vm.paneText))
+    }
+
+    @Test fun claudeIdenticalRedrawUsesLiveFocusAndConfirmsTheAnswer() =
+        fixture("claude", robustClaude("album-question")) {
+            val card = confirmedClaudeChatCard()
+            frame = robustClaude("album-redrawn")
+            afterSend = robustClaude("album-receipt")
+            var delivered = false
+            vm.answerChoice("p1", card, card.choices.first(), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("up up enter"), sent)
+            assertTrue(vm.notice, delivered)
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertFalse(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
+        }
+
+    @Test fun claudeBenignGuardRaceRereadsBeforeSendingOnce() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            val card = confirmedClaudeChatCard()
+            beforeCheck = {
+                frame = robustClaude("webmobile-focused")
+                beforeCheck = null
+            }
+            pickClaudeAndVerifyReceipt(card, expectedKeys = "up up enter")
+            assertEquals(1, cardChecksRefused)
+        }
+
+    @Test fun claudeWrapWidthChangeAcceptsTheSameOptions() =
+        fixture("claude", capturedClaudeBatch("three-wide-q2")) {
+            val card = confirmedClaudeChatCard()
+            frame = capturedClaudeBatch("three-narrow-q2-checked")
+            afterSend = capturedClaudeBatch("three-narrow-q3")
+            var delivered = false
+            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction), target = vm.paneTextTarget,
+                onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down down down enter"), sent)
+            assertTrue(vm.notice, delivered)
+        }
+
+    @Test fun claudeSpinnerAndHerdrStatusChangeDoNotInvalidateTheAnswer() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            val card = confirmedClaudeChatCard()
+            status(Status.WORKING)
+            frame = "✻ Thinking…\n" + frame
+            pickClaudeAndVerifyReceipt(card)
+        }
+
+    @Test fun claudeTrulyChangedQuestionRefreshesChatAndAcceptsOnlyTheNewTap() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            val card = confirmedClaudeChatCard()
+            frame = robustClaude("webmobile-question").replace("What should the fictional WebMobile demo keep?",
+                "Which layout should the fictional WebMobile demo try first?")
+            vm.answerChoice("p1", card, card.choices.first(), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            assertFalse(vm.notice == CARD_UPDATED_NOTE)
+            val fresh = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertTrue(fresh.question.contains("try first"))
+            pickClaudeAndVerifyReceipt(fresh)
+        }
+
+    @Test fun claudeChangedTabQuestionWithSameTabTitlesRequiresANewPick() =
+        fixture("claude", capturedClaudeBatch("four-wide-q1")) {
+            val card = confirmedClaudeChatCard()
+            frame = capturedClaudeBatch("four-wide-q1").replace("Minimal (Recommended)", "Minimal export (Recommended)")
+            vm.answerChoice("p1", card, card.choices.first(), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            val fresh = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertEquals("Question 1 of 4", fresh.shownParts().step)
+            assertEquals("Minimal export (Recommended)", fresh.choices.first().label)
+            afterSend = capturedClaudeBatch("four-wide-q2")
+            var delivered = false
+            vm.answerChoice("p1", fresh, fresh.choices.first(), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("enter"), sent)
+            assertTrue(vm.notice, delivered)
+        }
+
     @Test fun webMobileTwoOptionClaudeQuestionRendersInChatAndSendsCustomAnswer() =
         fixture("claude", robustClaude("webmobile-question")) {
             status(Status.IDLE)

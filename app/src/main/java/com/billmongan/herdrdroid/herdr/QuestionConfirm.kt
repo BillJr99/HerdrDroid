@@ -1090,14 +1090,17 @@ internal fun claudeVisibleSubmitReview(text: String): Prompt? {
 }
 
 /** Match the submitted review against Claude's native result after an explicit Submit tap. */
-internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean {
+internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean =
+    claudeReviewAnswers(review)?.let { claudeAnswersReceipt(it, viewport) } == true
+
+internal fun claudeReviewAnswers(review: Prompt): List<String>? {
     val expected = mutableListOf<String>()
     val question = mutableListOf<String>()
     for (row in review.approvalIdentity.orEmpty().lineSequence()) {
         val text = row.trim().removePrefix("│").trim()
         when {
             text.startsWith("● ") -> {
-                if (question.isNotEmpty()) return false
+                if (question.isNotEmpty()) return null
                 question += text.removePrefix("● ")
             }
             text.startsWith("→ ") && question.isNotEmpty() -> {
@@ -1107,8 +1110,8 @@ internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean {
             question.isNotEmpty() && row.trimStart().startsWith("│") -> question += text
         }
     }
-    if (question.isNotEmpty() || expected.size != review.shownParts().tabs.count { !it.submit } || expected.isEmpty()) return false
-    return claudeAnswersReceipt(expected, viewport)
+    if (question.isNotEmpty() || expected.size != review.shownParts().tabs.count { !it.submit } || expected.isEmpty()) return null
+    return expected.map(::claudeAnswerText)
 }
 
 internal fun claudeWriteInReceipt(prompt: Prompt, value: String, viewport: String): Boolean =
@@ -1121,7 +1124,9 @@ private fun claudeAnswersReceipt(expected: List<String>, viewport: String): Bool
     val reported = mutableListOf<String>()
     for (row in rows.drop(header + 1)) {
         if (!row.startsWith("  ") || row.isBlank()) break
-        val text = row.trim().removePrefix("⎿").trim()
+        val line = row.trim()
+        val text = line.removePrefix("⎿").trim()
+        if (reported.isNotEmpty() && line.startsWith("⎿") && !text.startsWith("· ")) break
         if (text.startsWith("· ")) reported += text.removePrefix("· ")
         else if (reported.isNotEmpty()) reported[reported.lastIndex] += " " + text
         else return false
