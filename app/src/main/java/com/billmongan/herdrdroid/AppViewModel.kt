@@ -8500,6 +8500,8 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null,
         /** 2.2.13: a refusal text that depends on what the send did (a partial native edit). */
         refusal: (() -> String?)? = null,
+        /** 2.2.15: whether a fresh read is still the card's question, when a field's text may differ from the card's read. */
+        fits: ((Prompt, Prompt) -> Boolean)? = null,
         send: suspend (Herdr, CardTarget, Prompt) -> Boolean,
     ) {
         val refused0 = "The current answer field could not be verified. Wait for the card to refresh and try again."
@@ -8510,7 +8512,7 @@ class AppViewModel internal constructor(
         answerOnce(id, feedback) { h ->
             var gone = false
             val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true },
-                fits = { old, candidate -> cardAnswerStillFits(old, candidate) ||
+                fits = { old, candidate -> (fits?.invoke(old, candidate) ?: cardAnswerStillFits(old, candidate)) ||
                     retainedDraft != null && claudeChatAnswerFits(old, candidate) })
             val fresh = checked?.first
             onGuard(checked?.second)
@@ -8831,6 +8833,11 @@ class AppViewModel internal constructor(
                 reread("The selected permission button was not visible. Try the current card.")
                 return@answerOnce
             }
+            // 2.2.15 (Codex's review 2): Copilot's and Grok's ask dialogs take keys only under a screen check.
+            if ((fresh.copilotAsk || fresh.grokAsk) && guard == null) {
+                reread(FREE_TEXT_NO_CHECK)
+                return@answerOnce
+            }
             if (fresh.openCodeForm && (keys == null || guard == null || voiceAllowed != null)) {
                 reread("The highlighted choice was not visible. Try the current card.")
                 return@answerOnce
@@ -8838,7 +8845,7 @@ class AppViewModel internal constructor(
             // 2.2.12: Oh My Pi's Ask and tool approval take only arrows and Enter: typed text in the
             // approval box denies the tool, and the Ask's Other row is answered by typing.
             if (keys == null && (fresh.ompAsk != null || fresh.ompForm != null || !com.billmongan.herdrdroid.herdr.cardMayTypeChoice(fresh, choice))) {
-                report(if (fresh.ompAsk != null || fresh.ompForm != null) "Not sent. Type your answer for this choice." else "The highlighted choice was not visible. Try the current card.")
+                report(if (fresh.ompAsk != null || fresh.ompForm != null || fresh.copilotAsk || fresh.grokAsk) "Not sent. Type your answer for this choice." else "The highlighted choice was not visible. Try the current card.")
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
@@ -9084,6 +9091,12 @@ class AppViewModel internal constructor(
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
             return
         }
+        // 2.2.15: Copilot's "Other" and Grok's write-in row, each by its own verified sequence.
+        // Review finding 4: a row the model wrote ("None of the above") goes the 2.2.14 way; only Copilot's own
+        // Other row, or any typed answer while its box is open, goes through the box.
+        if (prompt.copilotAsk && (choice == null || prompt.copilotOtherInput != null ||
+                com.billmongan.herdrdroid.herdr.isCopilotOtherRow(prompt, choice))) { answerCopilotOther(target, prompt, choice, text, feedback, delivered); return }
+        if (prompt.grokAsk) { answerGrokWriteIn(target, prompt, choice, text, feedback, delivered); return }
         if (target?.pane?.agent == "agy" && choice?.label == "Write-in...") {
             answerAgyWriteIn(target, prompt, choice, text, feedback, delivered)
             return
@@ -9223,6 +9236,153 @@ class AppViewModel internal constructor(
             }
             sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("esc")), next.second, t.connection, remembered = false)
             true
+        }
+    }
+
+    /**
+     * 2.2.15 (card hd2215-copilot-grok-freetext): Copilot's "Other" row. From the captures: the arrows move
+     * the highlight to Other (its rows are unnumbered; a digit only moves it), which draws a second input
+     * box; the text goes into that box; Enter submits it. Enter on Other before the text submits the row
+     * highlighted before it, so it never goes until a fresh read shows the highlight on Other and the box
+     * holding exactly the text. Each step goes under the check of the read just before it; the receipt is
+     * the transcript's "└ <field>: <text>" under the newest "● Asked user" row.
+     */
+    private fun answerCopilotOther(target: CardTarget?, prompt: Prompt, choice: Choice?, rawText: String,
+        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        val text = rawText.trim()
+        fun refuse(why: String) { flash(why); feedback?.invoke(why) }
+        if (choice == null || choice !in prompt.choices || !com.billmongan.herdrdroid.herdr.isCopilotOtherRow(prompt, choice)) {
+            refuse("Not sent. Choose Other to type an answer."); return
+        }
+        if (text.isEmpty() || text.any(Char::isISOControl)) { refuse("Not sent. Type one line of text."); return }
+        if (text == com.billmongan.herdrdroid.herdr.COPILOT_OTHER_PLACEHOLDER ||
+            (prompt.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, prompt.freeTextMax))) {
+            refuse(FREE_TEXT_TOO_LONG); return
+        }
+        fun same(shown: Prompt, candidate: Prompt) = candidate.copilotAsk &&
+            cardAnswerStillFits(shown.copy(copilotOtherInput = null, freeTextMax = 0), candidate.copy(copilotOtherInput = null, freeTextMax = 0))
+        var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+        var note: String? = null
+        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback, refusal = { note }, fits = ::same) { h, t, fresh ->
+            val id = t.pane.id
+            if (choice !in fresh.choices) return@answerCardInput false
+            // Review finding 1: the box already holds exactly this answer (an earlier try stopped before its
+            // Enter): Enter now, under this read's guard. Any other text there is somebody else's.
+            val ready = fresh.selected == choice.keys && fresh.copilotOtherInput?.let { com.billmongan.herdrdroid.herdr.freeTextNorm(it) } == com.billmongan.herdrdroid.herdr.freeTextNorm(text)
+            if (!ready && !fresh.copilotOtherInput.isNullOrEmpty()) { note = FREE_TEXT_FIELD_HOLDS_TEXT; return@answerCardInput false }
+            var live = fresh
+            // Codex's review 2: never without a screen check (Herdr Core gives no occupant digest).
+            var proof: com.billmongan.herdrdroid.herdr.CardGuard = guard ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            if (!ready && (live.selected != choice.keys || live.copilotOtherInput == null)) {
+                val move = com.billmongan.herdrdroid.herdr.moveKeys(live, choice)?.takeIf { it.isNotEmpty() } ?: return@answerCardInput false
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(move), proof, t.connection, remembered = false)
+                delay(300)
+                val moved = t.freshAnswerGuarded(h, prompt, fits = ::same) ?: return@answerCardInput false
+                if (moved.first.selected != choice.keys || moved.first.copilotOtherInput != "") return@answerCardInput false
+                live = moved.first
+                proof = moved.second ?: return@answerCardInput false
+            }
+            val typed = if (ready) live to proof else {
+                if (live.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, live.freeTextMax)) {
+                    note = FREE_TEXT_TOO_LONG; return@answerCardInput false
+                }
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false), proof, t.connection, remembered = false)
+                delay(300)
+                t.freshAnswerGuarded(h, prompt, fits = ::same)
+            }
+            if (typed?.second == null || typed.first.selected != choice.keys || typed.first.copilotOtherInput?.let { com.billmongan.herdrdroid.herdr.freeTextNorm(it) } != com.billmongan.herdrdroid.herdr.freeTextNorm(text)) {
+                note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
+            }
+            sendCheckedCardInput(h, t.server, id, typed.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), typed.second, t.connection, remembered = false)
+            afterFreeTextEnter(h, t, feedback, { note = it },
+                receipt = { com.billmongan.herdrdroid.herdr.copilotAskReceipt(it, text) },
+                changed = { after -> com.billmongan.herdrdroid.herdr.copilotAskUser(after).let { v -> v == null || v.input?.let { com.billmongan.herdrdroid.herdr.freeTextNorm(it) } != com.billmongan.herdrdroid.herdr.freeTextNorm(text) } })
+        }
+    }
+
+    /**
+     * 2.2.15 (review finding 2): after a typed answer's one Enter. The receipt, read for up to 2.4 s, confirms
+     * it. Without the receipt, a read showing the dialog changed or gone (a wrapped receipt, the next of
+     * several questions, a slow agent) still counts as sent: the draft is consumed (no second send of the
+     * same words to the next question) and the note says the receipt wasn't seen. Only a dialog still
+     * showing exactly the typed answer keeps the draft (the Enter did not take; a retry presses Enter alone).
+     */
+    private suspend fun afterFreeTextEnter(h: Herdr, t: CardTarget, feedback: ((String) -> Unit)?, note: (String) -> Unit,
+        receipt: (String) -> Boolean, changed: (String) -> Boolean): Boolean {
+        var moved = false
+        repeat(8) {
+            delay(300)
+            val after = com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(h.readStyledViewport(t.pane.id, t.connection))
+            if (after.isBlank()) return@repeat
+            if (receipt(after)) return true
+            if (changed(after)) moved = true
+        }
+        readPane(t.pane.id)
+        // Codex's review 4: Enter went, so the answer is spent either way (never offered for a second send);
+        // only the note differs.
+        val why = if (moved) FREE_TEXT_NO_RECEIPT else FREE_TEXT_STILL_SHOWN
+        flash(why); feedback?.invoke(why)
+        return true
+    }
+
+    /**
+     * 2.2.15 (card hd2215-copilot-grok-freetext): Grok's write-in row. From the captures: "z" opens the
+     * field ("z (●) ❯"), the text goes in, and Enter submits it. A digit there would be typed into the
+     * field, so no digit is ever sent while it is open ([com.billmongan.herdrdroid.herdr.menuKeys]). Each
+     * step goes under the check of the read just before it; the text is read back in the field before
+     * Enter, and the receipt is the dialog (and Grok's "Waiting for answers" row) gone.
+     */
+    private fun answerGrokWriteIn(target: CardTarget?, prompt: Prompt, choice: Choice?, rawText: String,
+        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        val text = rawText.trim()
+        fun refuse(why: String) { flash(why); feedback?.invoke(why) }
+        if (choice == null || choice !in prompt.choices || choice.keys != com.billmongan.herdrdroid.herdr.GROK_WRITE_IN) {
+            refuse("Not sent. Choose Type your answer to type an answer."); return
+        }
+        if (text.isEmpty() || text.any(Char::isISOControl)) { refuse("Not sent. Type one line of text."); return }
+        // Grok submits the whole form on a typed answer's Enter (capture 25): a typed answer only on its last question.
+        if (prompt.grokStep?.let { it.first < it.second } == true) { refuse(GROK_TYPE_ON_LAST); return }
+        if (text == com.billmongan.herdrdroid.herdr.GROK_WRITE_IN_LABEL || text == "❯" ||
+            (prompt.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, prompt.freeTextMax))) {
+            refuse(FREE_TEXT_TOO_LONG); return
+        }
+        fun same(shown: Prompt, candidate: Prompt) = candidate.grokAsk &&
+            cardAnswerStillFits(shown.copy(grokWriteIn = null, selected = null, freeTextMax = 0), candidate.copy(grokWriteIn = null, selected = null, freeTextMax = 0))
+        var guard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+        var note: String? = null
+        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback, refusal = { note }, fits = ::same) { h, t, fresh ->
+            val id = t.pane.id
+            if (choice !in fresh.choices) return@answerCardInput false
+            // Review finding 1: the field already holds exactly this answer: Enter now, under this read's guard.
+            val ready = fresh.selected == choice.keys && fresh.grokWriteIn == text
+            if (!ready && !fresh.grokWriteIn.isNullOrEmpty()) { note = FREE_TEXT_FIELD_HOLDS_TEXT; return@answerCardInput false }
+            var live = fresh
+            // Codex's review 2: never without a screen check (Herdr Core gives no occupant digest).
+            var proof: com.billmongan.herdrdroid.herdr.CardGuard = guard ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            if (!ready && live.grokWriteIn == null) {
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("z")), proof, t.connection, remembered = false)
+                delay(300)
+                val opened = t.freshAnswerGuarded(h, prompt, fits = ::same) ?: return@answerCardInput false
+                if (opened.first.grokWriteIn != "" || opened.first.selected != choice.keys) return@answerCardInput false
+                live = opened.first
+                proof = opened.second ?: return@answerCardInput false
+            }
+            val typed = if (ready) live to proof else {
+                if (live.freeTextMax > 0 && !com.billmongan.herdrdroid.herdr.freeTextFits(text, live.freeTextMax)) {
+                    note = FREE_TEXT_TOO_LONG; return@answerCardInput false
+                }
+                sendCheckedCardInput(h, t.server, id, live, com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false), proof, t.connection, remembered = false)
+                delay(300)
+                t.freshAnswerGuarded(h, prompt, fits = ::same)
+            }
+            if (typed?.second == null || typed.first.grokWriteIn != text || typed.first.selected != choice.keys) {
+                note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
+            }
+            sendCheckedCardInput(h, t.server, id, typed.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), typed.second, t.connection, remembered = false)
+            val asked = typed.first.question
+            afterFreeTextEnter(h, t, feedback, { note = it },
+                receipt = { com.billmongan.herdrdroid.herdr.grokAskAnswered(it) },
+                changed = { after -> com.billmongan.herdrdroid.herdr.grokAskQuestion(after).let { g -> g == null || g.question != asked || g.grokWriteIn != text } })
         }
     }
 
@@ -10296,7 +10456,8 @@ class AppViewModel internal constructor(
                 if (keys != null) {
                     input = com.billmongan.herdrdroid.herdr.CardInput.Keys(keys)
                 } else if (!a.isKey && choice != null && !now.openCodePermission && now.openCodeQuestionFrame == null &&
-                    !now.hermesClarify && !now.museQuota && !now.claudeAsk && now.claudeCheckboxAction == null) {
+                    !now.hermesClarify && !now.museQuota && !now.claudeAsk && now.claudeCheckboxAction == null &&
+                    !now.copilotAsk && !now.grokAsk) {
                     input = com.billmongan.herdrdroid.herdr.CardInput.Text(choice.keys, choice.pressEnter)
                 } else {
                     refuse("The active option could not be verified.")
@@ -12647,6 +12808,9 @@ class AppViewModel internal constructor(
         sendMessage(pane, text) { if (draftsInFlight[key] == text) draftsInFlight.remove(key) }
     }
 
+    /** 2.2.15 (Codex's review 3): the text each pane's message box is answering a question with, while in flight. */
+    private val composerAnswering: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+
     /** 2.2.14: where [sendComposerText] put the message box's text. */
     internal enum class ComposerRoute { SENT, QUEUED, ANSWERING, TERMINAL, NONE }
 
@@ -12677,14 +12841,26 @@ class AppViewModel internal constructor(
             sendTerminalText(pane.id, terminal ?: terminalFrame(pane.id), trimmed)
             return ComposerRoute.TERMINAL
         }
+        // 2.2.15 (Codex's review 3): a second Send of the text the message box is already answering with
+        // (still in flight) is the same answer, not a new message: never queued behind the question.
+        val answeringKey = draftKey(current?.id.orEmpty(), pane.id)
+        if (answerInFlight(pane.id) && composerAnswering[answeringKey] == trimmed) {
+            flashNote(ANSWER_ALREADY_SENDING)
+            return ComposerRoute.ANSWERING
+        }
         if (question != null && !holdForAgent && target != null && !answerInFlight(pane.id) &&
             !question.terminalReview && !question.recoveredClaudeAsk) {
             // The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one.
             val typed = if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices)?.first
+                ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
                 ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }.singleOrNull()
             if (typed != null || question.hermesTypedClarify) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: the message box answers the open question's typed row")
-                answerTyped(target, question, typed, trimmed) { if (composerDraft(pane.id).trim() == trimmed) clearComposerDraft(pane.id) }
+                composerAnswering[answeringKey] = trimmed
+                answerTyped(target, question, typed, trimmed) {
+                    composerAnswering.remove(answeringKey, trimmed)
+                    if (composerDraft(pane.id).trim() == trimmed) clearComposerDraft(pane.id)
+                }
                 return ComposerRoute.ANSWERING
             }
         }
@@ -12916,6 +13092,15 @@ internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer 
 internal const val CURRENT_CARD_NOTE = "Choose an answer on the current card."
 internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
 internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
+/** 2.2.15: refusals and notes of the Copilot "Other" and Grok write-in answers. */
+internal const val FREE_TEXT_TOO_LONG = "That answer is too long for the answer field or matches its placeholder. Shorten or rephrase it and try again."
+internal const val FREE_TEXT_FIELD_HOLDS_TEXT = "Not sent. The answer field already holds text: clear it in the terminal first."
+internal const val FREE_TEXT_NOT_READ_BACK = "Not submitted. The typed text could not be read back in the answer field, so Enter was not pressed; check the terminal."
+internal const val FREE_TEXT_NO_RECEIPT = "Sent. The question moved on, but the agent's receipt was not seen; check the terminal."
+internal const val GROK_TYPE_ON_LAST = "Not sent. Choose an option for this question; Grok sends every answer when a typed answer is entered, so type yours on the last question."
+internal const val FREE_TEXT_STILL_SHOWN = "Sent. Enter was pressed, but the question still shows; check the terminal before answering again."
+internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
+internal const val FREE_TEXT_NO_CHECK = "Not sent. This answer needs a screen check the computer can't do here; answer in the terminal."
 
 /** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */
 internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: tap Show the whole command first."
