@@ -78,6 +78,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
+            claudeVisibleSubmitReview(plain) == p ||
             rebuiltClaudeAsk(plain, styled = text) == p))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
@@ -1078,7 +1079,50 @@ private fun claudeClippedSubmitRows(frame: List<String>): List<String>? {
     return cleaned
 }
 
-internal fun claudeRecoveredSubmitReview(text: String): Prompt? {
+/** A live Submit tab with its full review, choices and uniquely styled tab visible. */
+internal fun claudeVisibleSubmitReview(text: String): Prompt? {
+    val rows = withoutClaudeChromeUnderDialog(text).lines().dropLastWhile(String::isBlank)
+    val bar = rows.indexOfLast { parseTabBar(it.trim())?.first?.singleOrNull { tab -> tab.current }?.submit == true }
+    if (bar < 1 || !CLAUDE_DIALOG_TOP_RULE.matches(rows[bar - 1])) return null
+    if (rows.drop(bar).any { CLAUDE_SINGLE_CLIP_COUNT.matches(it.trim()) }) return null
+    return claudeRecoveredSubmitReview(rows.drop(bar).joinToString("\n"), recovered = false)
+}
+
+/** Match the submitted review against Claude's native result after an explicit Submit tap. */
+internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean {
+    val expected = mutableListOf<String>()
+    val question = mutableListOf<String>()
+    for (row in review.approvalIdentity.orEmpty().lineSequence()) {
+        val text = row.trim().removePrefix("│").trim()
+        when {
+            text.startsWith("● ") -> {
+                if (question.isNotEmpty()) return false
+                question += text.removePrefix("● ")
+            }
+            text.startsWith("→ ") && question.isNotEmpty() -> {
+                expected += question.joinToString(" ") + " " + text
+                question.clear()
+            }
+            question.isNotEmpty() && row.trimStart().startsWith("│") -> question += text
+        }
+    }
+    if (question.isNotEmpty() || expected.size != review.shownParts().tabs.count { !it.submit } || expected.isEmpty()) return false
+    val rows = stripUntrustedAnsi(viewport).lines()
+    val header = rows.indexOfLast { it.trim() in setOf("● Answered Claude's questions:", "⏺ Answered Claude's questions:") }
+    if (header < 0) return false
+    val reported = mutableListOf<String>()
+    for (row in rows.drop(header + 1)) {
+        if (!row.startsWith("  ") || row.isBlank()) break
+        val text = row.trim().removePrefix("⎿").trim()
+        if (text.startsWith("· ")) reported += text.removePrefix("· ")
+        else if (reported.isNotEmpty()) reported[reported.lastIndex] += " " + text
+        else return false
+    }
+    fun folded(text: String) = text.replace(Regex("""[\s\u00A0]+"""), " ").trim()
+    return expected.map(::folded) == reported.map(::folded)
+}
+
+internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true): Prompt? {
     val window = withoutClaudeChromeUnderDialog(text).lines()
         .takeLast(TALL_DIALOG_MAX_LINES)
         .dropLastWhile(String::isBlank)
@@ -1115,7 +1159,7 @@ internal fun claudeRecoveredSubmitReview(text: String): Prompt? {
         selected = focused,
         parts = parts,
         claudeAsk = true,
-        recoveredClaudeAsk = true,
+        recoveredClaudeAsk = recovered,
         approvalIdentity = text,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), listOf(submitRow.index + 1, cancelRow.index + 1))

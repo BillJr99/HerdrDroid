@@ -5283,6 +5283,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
         claudeVisibleCheckboxAsk(plain, styled = text)?.let { return it }
+        claudeVisibleSubmitReview(plain)?.let { return it }
         claudeVisibleClippedSubmit(plain)?.let { return it }
         claudeClippedAskReview(plain)?.let { return it }
     }

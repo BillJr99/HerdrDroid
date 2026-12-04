@@ -2488,6 +2488,108 @@ class SuccessiveCardAnswerTest {
         assertEquals(vm.notice, listOf("enter", "enter"), sent)
     }
 
+    private fun capturedClaudeBatch(name: String): String = checkNotNull(
+        javaClass.getResource("/captures/claude-2214-multi/$name.ansi")
+    ).readText()
+
+    @Test fun chatAnswersAllFourCapturedClaudeTabsAndSubmitsExplicitly() =
+        fixture("claude", capturedClaudeBatch("four-wide-q1")) {
+            status(Status.IDLE)
+            recentResult = ExecResult(0, "Earlier response without the open question.", "")
+            val options = listOf("Minimal (Recommended)", "Totals only", "Plain text", "Short note")
+            fun chatQuestion(): Prompt {
+                readSelectedPane()
+                readSelectedPane()
+                return checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            }
+            var receipts = 0
+            fun choose(card: Prompt, label: String, readback: String?) {
+                afterSend = readback
+                val choice = card.choices.single { it.label == label }
+                vm.answerChoice("p1", card, choice, target = checkNotNull(vm.paneTextTarget),
+                    onDelivered = { receipts++ })
+                drainUntil { !vm.answerInFlight("p1") }
+            }
+            for ((index, label) in options.withIndex()) {
+                val question = chatQuestion()
+                assertEquals("Question ${index + 1} of 4", question.shownParts().step)
+                assertEquals(listOf("Setup", "Details", "Preview", "Notes", "Submit"), question.shownParts().tabs.map { it.title })
+                assertFalse(question.terminalReview)
+                assertEquals(index, sent.size)
+                val next = if (index == options.lastIndex) "four-wide-review" else "four-wide-q${index + 2}"
+                choose(question, label, capturedClaudeBatch(next))
+                assertEquals(index + 1, receipts)
+            }
+            val review = chatQuestion()
+            assertTrue(review.shownParts().tabs.last().current)
+            assertTrue(options.all { vm.paneText.contains("→ $it") })
+            assertEquals(List(4) { "enter" }, sent)
+            val questions = com.billmongan.herdrdroid.herdr.stripAnsi(capturedClaudeBatch("four-wide-review"))
+                .lines().filter { it.trimStart().startsWith("│") }
+                .map { it.trim().removePrefix("│").trim() }
+                .chunked(2).map { it.joinToString(" ").removePrefix("● ") }
+            val receipt = questions.zip(options).mapIndexed { i, (q, a) ->
+                "${if (i == 0) "  ⎿  · " else "     · "}$q → $a"
+            }.joinToString("\n")
+            choose(review, "Submit answers", "● Answered Claude's questions:\n$receipt\n\n──────────\n❯ \n──────────")
+            assertEquals(List(5) { "enter" }, sent)
+            assertEquals(5, receipts)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
+    @Test fun chatDoesNotConfirmSubmissionWhenTheNativeReviewOnlyDisappears() =
+        fixture("claude", capturedClaudeBatch("four-wide-review")) {
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertEquals("Submit answers", card.choices.first().label)
+            afterSend = "──────────\n❯ \n──────────"
+            var receipts = 0
+            vm.answerChoice("p1", card, card.choices.first(), target = checkNotNull(vm.paneTextTarget),
+                onDelivered = { receipts++ })
+            drainUntil {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+                !vm.answerInFlight("p1")
+            }
+            assertEquals(listOf("enter"), sent)
+            assertEquals(0, receipts)
+            assertTrue(vm.notice.orEmpty().contains("not confirmed"))
+        }
+
+    @Test fun chatChecksCapturedCheckboxReadbackAndDoesNotRetryUnacknowledgedChoice() =
+        fixture("claude", capturedClaudeBatch("three-narrow-q2-checked")) {
+            // The original checked capture is the readback. Remove the two checkmarks to recreate
+            // that same question and focus immediately before the user turns on the first option.
+            frame = frame.replace("☒ Fields", "☐ Fields").replace("[✔]", "[ ]")
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertTrue(card.multi)
+            val choice = card.choices.first { it.label == "[ ] Name" }
+            var receipts = 0
+            vm.answerChoice("p1", card, choice, target = checkNotNull(vm.paneTextTarget), onDelivered = { receipts++ })
+            drainUntil {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+                !vm.answerInFlight("p1")
+            }
+            assertEquals(listOf("space"), sent)
+            assertEquals(0, receipts)
+            assertTrue(vm.notice.orEmpty().contains("not confirmed"))
+
+            // Simulate the native redraw arriving later after that same tap. No app retry occurs.
+            frame = capturedClaudeBatch("three-narrow-q2-checked")
+            readSelectedPane()
+            readSelectedPane()
+            val checked = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertTrue(checked.choices.any { it.label == "[✔] Name" })
+            afterSend = frame.replace("☒ Fields", "☐ Fields").replace("[✔]", "[ ]")
+            vm.answerChoice("p1", checked, checked.choices.first { it.label == "[✔] Name" },
+                target = checkNotNull(vm.paneTextTarget), onDelivered = { receipts++ })
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("space", "space"), sent)
+            assertEquals(1, receipts)
+        }
+
     @Test fun claudeBackgroundAskShowsThirdTabAndAdvancesToTheFourth() = fixture("claude", backgroundAsk("third")) {
         readSelectedPane()
         val third = displayed()

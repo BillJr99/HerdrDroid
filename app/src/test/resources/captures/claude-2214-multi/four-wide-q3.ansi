@@ -1,0 +1,19 @@
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Setup  ☒ Details [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Preview  [0m☐ Notes  ✔ Submit  →
+
+[0m[2m│[0m [0m[1mWhich preview mode should the widget report render in: plain text, markdown, or HTML? (Colons, quotes like "OK", and parentheses [0m
+[0m[2m│ [0m[1mare included in the sample text to test escaping.) Select the mode the renderer should exercise for this fixture.[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mPlain text[0m
+     [0m[38;2;153;153;153mRender the report as unformatted text with line breaks only, which checks that the raw content displays without any styling [0m
+     [0m[38;2;153;153;153mapplied.[0m
+  [0m[38;2;153;153;153m2. [0mMarkdown (Recommended)
+     [0m[38;2;153;153;153mRender headings, bullet lists, and pipe tables from the report so the fixture exercises the common formatting paths in one pass.[0m
+  [0m[38;2;153;153;153m3. [0mHTML
+     [0m[38;2;153;153;153mRender the report as HTML markup with escaped characters and inline tags, which checks sanitization and entity handling in the [0m
+     [0m[38;2;153;153;153mpreview.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

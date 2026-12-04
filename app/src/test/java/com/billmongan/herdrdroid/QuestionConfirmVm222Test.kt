@@ -100,6 +100,39 @@ class QuestionConfirmVm222Test {
         assertTrue("A replacement terminal cannot offer choices on this visit", card()?.choices.isNullOrEmpty())
     }
 
+    @Test fun claudeChatPrefersTheCurrentViewportToAnOlderChoiceList() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "working")
+        f.screens["ask"] = full
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertEquals("Summary only", card()?.choices?.firstOrNull()?.label)
+    }
+
+    @Test fun claudeChatDropsAnAnsweredAskThatRemainsInRecentOutput() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "idle")
+        val active = checkNotNull(f.visibleScreens["ask"])
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertEquals("Summary only", card()?.choices?.firstOrNull()?.label)
+        f.screens["ask"] = active
+        f.visibleScreens["ask"] = "──────────\n❯ \n──────────"
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertTrue(card()?.choices.isNullOrEmpty())
+    }
+
+    @Test fun claudeChatKeepsAnIdentifiableClippedAskFromTheLiveViewport() = runBlocking {
+        openWithStaleClaudeRecent("long-three-wide", "idle")
+        val clipped = checkNotNull(javaClass.getResource(
+            "/screens/claude/captured-2.1.332-single-long-question-clipped/screen.ansi"
+        )).readText()
+        f.visibleScreens["ask"] = clipped
+        f.vm.readPane("ask")
+        f.vm.readPane("ask")
+        assertTrue(f.vm.paneText.contains("more lines"))
+        assertTrue(card()?.choices.isNullOrEmpty())
+    }
+
     private suspend fun openWithStaleClaudeRecent(name: String, status: String) {
         f.askAgent = "claude"
         f.askStatus = status

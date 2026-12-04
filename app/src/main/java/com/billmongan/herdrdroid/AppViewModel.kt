@@ -3215,7 +3215,8 @@ class AppViewModel internal constructor(
                 !com.billmongan.herdrdroid.herdr.questionRead(recent, preview.forCard(), agent, version, blocked).topped
             if (unprovenPreview) com.billmongan.herdrdroid.diag.DiagLog.log("prompt",
                 "$paneId: the recent read's dialog isn't proven (${preview!!.choices.size} choice(s)); reading the live screen")
-            val verifyClaudeAsk = agent.equals("claude", true) && (preview?.claudeAsk == true || blocked)
+            val recentClaudeAsk = agent.equals("claude", true) && preview?.claudeAsk == true
+            val verifyClaudeAsk = recentClaudeAsk || agent.equals("claude", true) && blocked
             val hasCachedTallScan = agent.equals("claude", true) && serverId != null &&
                 tallAskScans["$serverId|$paneId"]?.occupant == cardOwner?.pane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
             val readLive = forceLive || verifyOpenCode || verifyVibeRelease || verifyHermesUsage || verifyPi ||
@@ -3224,7 +3225,7 @@ class AppViewModel internal constructor(
                 recentClippedDialog || preview?.terminalReview == true || preview?.topOffScreen == true ||
                 (blocked && preview?.choices.isNullOrEmpty())
             // Claude can draw AskUserQuestion before Herdr reports a wait or includes the dialog in recent output.
-            val probeClaudeAsk = !readLive && !locked && agent.equals("claude", true) && preview == null
+            val probeClaudeAsk = !readLive && !locked && agent.equals("claude", true)
             val liveViewport = terminalRead?.raw ?: if (liveUsage == null && (readLive || probeClaudeAsk) && canUpgrade()) {
                 val owner = checkNotNull(cardOwner)
                 quietly { h ->
@@ -3255,11 +3256,15 @@ class AppViewModel internal constructor(
                     version,
                 )
             }
-            val liveCandidate = if (!probeClaudeAsk) parsedLive else parsedLive?.takeIf {
-                it.claudeAsk && cardOwner != null &&
-                    quietly { h -> h.cardPane(paneId, cardOwner.connection)?.sameCardOccupant(cardOwner.pane) } == true &&
-                    canUpgrade()
-            }
+            val clippedClaudeAsk = agent.equals("claude", true) && liveCard != null &&
+                com.billmongan.herdrdroid.herdr.claudeClippedAskReview(liveCard) != null
+            val proveClaudeViewport = if (probeClaudeAsk) parsedLive?.claudeAsk == true || clippedClaudeAsk
+                else recentClaudeAsk && preview?.choices?.isNotEmpty() == true &&
+                    parsedLive?.claudeAsk != true && !clippedClaudeAsk
+            val checkedClaudeViewport = liveCard != null && proveClaudeViewport && cardOwner != null &&
+                quietly { h -> h.cardPane(paneId, cardOwner.connection)?.sameCardOccupant(cardOwner.pane) } == true &&
+                canUpgrade()
+            val liveCandidate = parsedLive.takeIf { !probeClaudeAsk || checkedClaudeViewport }
             fun nativeReview(text: String): Boolean = when (agent?.lowercase()) {
                 "agy" -> com.billmongan.herdrdroid.herdr.agySubagentQuestion(text) != null ||
                     com.billmongan.herdrdroid.herdr.agySubagentApproval(text)?.terminalReview == true ||
@@ -3293,6 +3298,7 @@ class AppViewModel internal constructor(
             // 2.2.8 (Codex's review 1): once the live screen was read for an unproven recent dialog, that read is
             // the card, a closed dialog included: the stale recent dialog never goes on to be confirmed.
             val unprovenAnswered = unprovenPreview && liveCard != null
+            val staleClaudeAsk = recentClaudeAsk && checkedClaudeViewport
             if (unprovenAnswered && livePrompt == null) com.billmongan.herdrdroid.diag.DiagLog.log("prompt",
                 "$paneId: the live screen shows no dialog; the recent read's is not used")
             val recentClippedClaudeAsk = agent.equals("claude", true) && preview?.terminalReview == true &&
@@ -3306,7 +3312,7 @@ class AppViewModel internal constructor(
                 } != null)
             val cachedTall = if (liveCandidate?.claudeExitControl == true) null
                 else cachedTallClaudeAsk(serverId, cardOwner?.pane, liveViewport)
-            val useLive = liveCard != null && ((forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
+            val useLive = liveCard != null && (staleClaudeAsk || (forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
                 (blocked || preview != null || openCodeBackgroundDrawer(agent, recent) || openCodeBackgroundDrawer(agent, liveCard)))
             val clippedCard = if (liveCandidate?.claudeExitControl != true && (liveClippedDialog || (forceLive && (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen))) && liveViewport != null && cardOwner != null && !nativeClaudeTall && cachedTall == null) {
                 quietly { h ->
@@ -8095,6 +8101,7 @@ class AppViewModel internal constructor(
         /** Whether the fresh card is still the one shown; the dialog's own rule for Oh My Pi's Submit steps. */
         /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
         onGone: () -> Unit = {},
+        onViewport: (String) -> Unit = {},
         fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
     ): Pair<Prompt, com.billmongan.herdrdroid.herdr.CardGuard?>? {
         if (shown.terminalReview || shown.historyReviewOnly || !isCurrent(h) ||
@@ -8140,7 +8147,10 @@ class AppViewModel internal constructor(
             if (shown.recoveredClippedApproval || shown.openCodeForm || shown.claudeWriteIn != null)
                 com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, currentPane.agent)
             else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
-        return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let { it to guard }
+        return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let {
+            onViewport(raw)
+            it to guard
+        }
     }
 
     internal fun answerCardKey(target: CardTarget?, prompt: Prompt, key: String, label: String,
@@ -8458,6 +8468,41 @@ class AppViewModel internal constructor(
         answerChoice(p.paneId, p.prompt, p.choice, target = p.target, feedback = p.feedback, confirmed = true)
     }
 
+    /** Wait for Claude's native dialog to acknowledge an explicit Chat tap. Never send another key here. */
+    private suspend fun CardTarget.readClaudeStepAnswer(h: Herdr, before: Prompt, choice: Choice, priorViewport: String): Boolean {
+        val tabs = before.shownParts().tabs
+        val current = tabs.indexOfFirst { it.current }
+        if (current < 0) return false
+        val submit = tabs[current].submit
+        if (submit && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, priorViewport)) return false
+        val checkbox = choice != before.claudeCheckboxAction && com.billmongan.herdrdroid.herdr.isCheckbox(choice.label)
+        val id = pane.id
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(200)
+            if (!isCurrent(h) || !foreground) return false
+            val raw = h.readStyledViewport(id, connection, timeoutSeconds = 3)
+            val live = h.cardPane(id, connection) ?: return false
+            if (!live.sameCardOccupant(pane) || !isCurrent(h) || !foreground) return false
+            val styled = com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
+            val after = detectPrompt(styled, live.status == Status.NEEDS_YOU, live.agent, versionOf(id))
+            if (submit) {
+                if (after == null && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, styled)) return true
+            } else if (after?.claudeAsk == true && !after.terminalReview) {
+                val bar = com.billmongan.herdrdroid.herdr.QuestionPills.bar(styled)
+                if (bar != null && bar.marked && bar.titles == tabs.map { it.title }) {
+                    if (checkbox && bar.current == current) {
+                        val row = after.choices.singleOrNull { it.keys == choice.keys }
+                        if (row != null && com.billmongan.herdrdroid.herdr.isCheckbox(row.label) &&
+                            row.label.substringAfter("] ") == choice.label.substringAfter("] ") &&
+                            row.label.startsWith("[ ]") != choice.label.startsWith("[ ]")) return true
+                    } else if (!checkbox && bar.current == current + 1 && bar.tabs[current].done &&
+                        (choice == before.claudeCheckboxAction || !tabs[current].done)) return true
+                }
+            }
+        }
+        return false
+    }
+
     internal fun answerChoice(paneId: String, prompt: Prompt, choice: Choice,
         voiceAllowed: (() -> Boolean)? = null,
         target: CardTarget? = cardTarget(paneId), confirmed: Boolean = false,
@@ -8506,7 +8551,8 @@ class AppViewModel internal constructor(
         answerOnce(paneId, feedback, replacement) { h ->
             // Match the displayed card, but calculate its keys from the current highlight.
             var gone = false
-            val checked = target?.freshAnswerGuarded(h, prompt, onGone = { gone = true })
+            var priorViewport = ""
+            val checked = target?.freshAnswerGuarded(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it })
             val fresh = checked?.first
             val guard = checked?.second
             if (target == null) {
@@ -8573,6 +8619,18 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
 
+            val batchTabs = fresh.shownParts().tabs
+            val readClaudeStep = voiceAllowed == null && target.questionsVisit < 0 && fresh.claudeAsk &&
+                batchTabs.count { !it.submit } >= 2 && batchTabs.any { it.submit } &&
+                fresh.dialogRows?.rows?.any { com.billmongan.herdrdroid.herdr.TAB_CURRENT_MARK in it } == true &&
+                (choice == fresh.claudeCheckboxAction || choice.label.equals("Submit answers", true) ||
+                    batchTabs.none { it.current && it.submit } &&
+                    !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label))
+            if (readClaudeStep && choice.label.equals("Submit answers", true) && batchTabs.any { !it.submit && !it.done }) {
+                report("Answer each question before submitting.")
+                return@answerOnce
+            }
+
             val age = recentAnswerAge(target.server, paneId) { cardAnswerStillFits(it, fresh) }
             if (age != null) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: this card was answered ${age / 1000} s ago; not sent twice")
@@ -8604,6 +8662,11 @@ class AppViewModel internal constructor(
                 sendCheckedCardInput(h, target.server, paneId, fresh,
                     if (keys != null) com.billmongan.herdrdroid.herdr.CardInput.Keys(keys)
                     else com.billmongan.herdrdroid.herdr.CardInput.Text(choice.keys, choice.pressEnter), guard, connection)
+            }
+            if (readClaudeStep && !target.readClaudeStepAnswer(h, fresh, choice, priorViewport)) {
+                report("Keys sent. Claude's answer was not confirmed. Check the current question before trying again.")
+                readPane(paneId)
+                return@answerOnce
             }
             val sent = keys?.joinToString(" ") { keyName(it) } ?: choice.keys
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: sent $sent")
