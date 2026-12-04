@@ -3302,7 +3302,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer\b.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3525,6 +3525,26 @@ private val PROMPT_ECHO = Regex("""^[›>❯]\s""")
 
 /** Vibe's approval card: numbered rows, the highlight shown only by colour, "Esc reject" in its footer. */
 private val VIBE_CARD_FOOTER = Regex("""↑↓/jk navigate.*(Esc reject|Enter select)""", RegexOption.IGNORE_CASE)
+
+/** Vibe's highlighted row: reverse video (background 7), then "  N. ". */
+private val VIBE_REVERSE_ROW = Regex("""\u001B\[(?:[0-9;]*;)?48;5;7m(?:\u001B\[[0-9;]*m)*\s*(\d+)\. """)
+/** Vibe's footer while its write-in row holds the keys. */
+private val VIBE_WRITE_IN_FOOTER = Regex("""↑↓ navigate\s+Enter select\s+Ctrl\+J newline\s+Esc cancel""")
+
+/**
+ * 2.2.14 (captured Vibe 3.1.5): Vibe marks the highlighted row only by reverse video, so a plain read
+ * can't tell which row Enter takes. From a styled read, take the reverse-video row; with the write-in
+ * row focused (no reverse row, its "Ctrl+J newline" footer), that row. A styled read showing neither
+ * leaves the highlight unknown rather than guessing the first row.
+ */
+internal fun vibeStyledSelection(styled: String, p: Prompt): Prompt {
+    if ('\u001B' !in styled || p.choices.isEmpty()) return p
+    val reverse = styled.lines().mapNotNull { VIBE_REVERSE_ROW.find(it)?.groupValues?.get(1) }.distinct()
+    val focused = reverse.singleOrNull()
+        ?: p.choices.lastOrNull()?.takeIf { reverse.isEmpty() && isTypedAnswerChoice(it.label) &&
+            stripAnsi(styled).lines().any { l -> VIBE_WRITE_IN_FOOTER.containsMatchIn(l) } }?.keys
+    return p.copy(selected = focused?.takeIf { k -> p.choices.any { it.keys == k } })
+}
 
 fun showsQuestionDialog(text: String): Boolean {
     val nonBlank = text.lines().filter { it.isNotBlank() }.takeLast(6)
@@ -5420,6 +5440,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         styled = if (agent.equals("claude", true)) text else null,
     )
     if (p != null && agent.equals("grok", true)) return grokApproval(plain, p)
+    if (p != null && agent.equals("vibe", true) && !p.vibeRelease) return vibeStyledSelection(text, p)
     if (p != null && agent.equals("claude", true)) {
         val askRows = withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)
         val askFooter = claudeAskFooterStart(askRows)

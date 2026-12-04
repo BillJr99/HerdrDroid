@@ -8195,6 +8195,8 @@ class AppViewModel internal constructor(
         val raw = h.readStyledViewport(pane.id, connection)
         val text = when {
             isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease -> raw
+            // 2.2.14: Vibe shows its highlighted row only by reverse video; keep the styles to find it.
+            pane.agent.equals("vibe", true) -> com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(raw)
             pane.agent.equals("claude", true) -> com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
             else -> com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
         }.takeUnless { it.isBlank() } ?: return null
