@@ -2028,6 +2028,8 @@ class AppViewModel internal constructor(
                 pendingSends = pendingSends.map {
                     if (it.id == id) it.copy(awaitingLink = false, waiting = false, undelivered = true, held = MAY_HAVE_SENT) else it
                 }
+                // 2.2.15: a paste whose Enter may not have gone: proven by a read, then Enter once (never retyped).
+                pendingSends.firstOrNull { it.id == id }?.let { p -> watchLostEnter(p.serverId, pane(p.paneId), p.id, p.text, herdr) }
             }
             error = "${q.label}: it may have reached the agent (${e.message}). Check the agent before sending it again."
         } catch (e: Exception) {
@@ -4409,6 +4411,13 @@ class AppViewModel internal constructor(
             if (seen.isNotEmpty() || stale.isNotEmpty()) {
                 pendingSends = pendingSends.filter { it !in seen }.map { if (it in stale) it.copy(undelivered = true) else it }
             }
+            // 2.2.15: a send reported as possibly sent that the agent's log now shows: the warning resolves
+            // by itself, with a quiet line instead of leaving Bill to check.
+            seen.filter { it.undelivered }.forEach { c ->
+                val sid = c.serverId ?: return@forEach
+                sendNotices = sendNotices.filterNot { it.serverId == sid && it.paneId == c.paneId }
+                noteRecovery(sid, c.paneId, "Confirmed: the agent's log shows your message.", clearAfterMs = 10_000L)
+            }
         }
     }
 
@@ -5594,6 +5603,8 @@ class AppViewModel internal constructor(
                 } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = checked?.connection)
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})")
                 delivered()
+                // 2.2.15: herdr took it; a lost Enter (the text left in the box) is found and pressed once.
+                if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, text, h)
             } catch (e: Exception) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: failed: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
@@ -5688,7 +5699,10 @@ class AppViewModel internal constructor(
         fun closing() = writeGate.isClosing(closeKey) || writeGate.epoch(closeKey) != closeEpoch
         var missing = 0
         var openCodeRead: OpenCodeSendRead? = null
-        val outcome = com.billmongan.herdrdroid.herdr.HeldSendRetry().run(
+        // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
+        val round = (heldRounds[p.id] ?: 0) + 1
+        heldRounds[p.id] = round
+        val outcome = com.billmongan.herdrdroid.herdr.HeldSendRetry(everyMs = com.billmongan.herdrdroid.herdr.HeldRearm.everyMs(round)).run(
             // The 2 minutes start when it reaches the front of the pane's queue (from Grok's review).
             startedAt = com.billmongan.herdrdroid.herdr.HeldSendRetry.monotonicMillis(),
             firstWhy = p.held ?: "held",
@@ -5763,6 +5777,10 @@ class AppViewModel internal constructor(
             log = log,
             acquire = { paneDispatch.acquire(server to p.paneId) },
         )
+        if (outcome !is com.billmongan.herdrdroid.herdr.HeldOutcome.TimedOut) {
+            heldRounds.remove(p.id)
+            noteRecovery(server, p.paneId, null)
+        }
         when (outcome) {
             is com.billmongan.herdrdroid.herdr.HeldOutcome.Delivered -> {
                 val t = System.currentTimeMillis()
@@ -5777,12 +5795,23 @@ class AppViewModel internal constructor(
                 markSent(server, p.paneId, p.text)
                 lastSentAt = t
                 heldThen.remove(p.id)?.invoke()
+                watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
                 readPane(p.paneId)
             }
             is com.billmongan.herdrdroid.herdr.HeldOutcome.TimedOut -> {
-                if (pendingSends.none { it.id == p.id && it.waiting }) return
+                if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
+                // 2.2.15: nothing was typed while it was held, so it keeps waiting (the pane's retry loop takes it
+                // up again at once) and goes as soon as the blocker clears; reported only after every window.
+                if (com.billmongan.herdrdroid.herdr.HeldRearm.again(round)) {
+                    log("still held after window $round: ${outcome.why}; waiting on")
+                    pendingSends = pendingSends.map { if (it.id == p.id) it.copy(held = outcome.why) else it }
+                    noteRecovery(server, p.paneId, com.billmongan.herdrdroid.herdr.HeldRearm.waitingNote(agentName, outcome.why))
+                    return
+                }
+                heldRounds.remove(p.id)
+                noteRecovery(server, p.paneId, null)
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
-                noteSendProblem(server, p.paneId, "Not sent to $agentName: ${outcome.why}, for 2 minutes. Tap Resend to send it anyway.")
+                noteSendProblem(server, p.paneId, com.billmongan.herdrdroid.herdr.HeldRearm.gaveUp(agentName, outcome.why))
             }
             is com.billmongan.herdrdroid.herdr.HeldOutcome.Failed -> if (outcome.error is HermesSessionUnconfirmed) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
@@ -5797,6 +5826,8 @@ class AppViewModel internal constructor(
                 // 2.2.8 (Codex's re-review 3): the write began, then failed: maybe sent, never resent by itself.
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = MAY_HAVE_SENT) else it }
                 noteSendProblem(server, p.paneId, "Not confirmed: the message to $agentName may have gone in (${outcome.error.message}). Check the agent before sending it again.")
+                // 2.2.15: if it went in without its Enter, the read proves it and Enter goes once; else it stays as is.
+                watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
             } else {
                 val why = "sending failed (${com.billmongan.herdrdroid.diag.DiagLog.describe(outcome.error)})"
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = why) else it }
@@ -5829,6 +5860,138 @@ class AppViewModel internal constructor(
             }
         }
     }
+
+    // ---- 2.2.15: automatic recovery (card hd2215-auto-recover) ---------------------------------
+    // Bill, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto detecting
+    // and responding automatically". What the app recovers by itself is shown as one quiet line in the
+    // pane's chat ([recoveryNoteFor]), never a dialog; Bill is asked only when recovery runs out, with why.
+
+    /** A line about an automatic recovery, for [paneId] on [serverId] only (pane ids repeat across servers). */
+    data class RecoveryNote(val serverId: String, val paneId: String, val text: String)
+    var recoveryNotes by mutableStateOf<List<RecoveryNote>>(emptyList())
+        private set
+
+    /** The recovery line for [paneId] on the open server, or null. */
+    fun recoveryNoteFor(paneId: String): String? =
+        current?.id?.let { sid -> recoveryNotes.lastOrNull { it.serverId == sid && it.paneId == paneId }?.text }
+
+    private fun noteRecovery(serverId: String?, paneId: String, text: String?, clearAfterMs: Long = 0L) {
+        if (serverId == null) return
+        val kept = recoveryNotes.filterNot { it.serverId == serverId && it.paneId == paneId }
+        if (text == null) { if (kept.size != recoveryNotes.size) recoveryNotes = kept; return }
+        val note = RecoveryNote(serverId, paneId, text)
+        recoveryNotes = kept + note
+        com.billmongan.herdrdroid.diag.DiagLog.log("recover", "$paneId: $text")
+        if (clearAfterMs > 0) viewModelScope.launch {
+            delay(clearAfterMs)
+            if (note in recoveryNotes) recoveryNotes = recoveryNotes - note
+        }
+    }
+
+    /** One lost-Enter watch per (server, pane): a newer send's watch replaces an older one's. */
+    private val lostEnterJobs = mutableMapOf<Pair<String, String>, Job>()
+
+    /** For tests: whether a lost-Enter watch is running for [paneId] on the open server. */
+    internal fun lostEnterWatching(paneId: String): Boolean =
+        current?.id?.let { lostEnterJobs[it to paneId]?.isActive } == true
+
+    /**
+     * 2.2.15: a message herdr took, whose Enter the agent never saw (its text still sits in the input
+     * box, the agent idle, no turn started). The pane is read a few times after the send; only when two
+     * reads in a row show exactly the sent text in a bounded box, the agent idle and no question, approval,
+     * usage panel or suggestion list open ([com.billmongan.herdrdroid.herdr.LostEnter]), Enter is pressed
+     * once through Send draft's own guarded path ([com.billmongan.herdrdroid.herdr.PaneDraftAction.send]:
+     * same occupant, the box re-read inside the write permit, and the computer checks the exact screen in
+     * the same command as the key). Never a second Enter, never retyped, never into other text.
+     */
+    private fun watchLostEnter(server: String?, sent: Pane?, pendingId: Long, text: String, h: Herdr?) {
+        if (server == null || sent == null || h == null || h.backend != Backend.TUI || sent.agent == null) return
+        if (!com.billmongan.herdrdroid.herdr.LostEnter.eligible(text)) return
+        val connection = h.connectionIdentity ?: return
+        val lane = server to sent.id
+        lostEnterJobs[lane]?.cancel()
+        val job = viewModelScope.launch {
+            val watch = com.billmongan.herdrdroid.herdr.LostEnter.Watch(text)
+            fun allowed() = !locked && link == Link.CONNECTED && herdr === h && current?.id == server && h.connectionIdentity === connection
+            var lastSame = false
+            delay(com.billmongan.herdrdroid.herdr.LostEnter.FIRST_LOOK_MS)
+            while (isActive) {
+                if (!allowed()) return@launch
+                // The agent's log has it (the pending row is gone), or Bill is acting on the draft himself.
+                if (pendingSends.none { it.id == pendingId } || lane in draftActions) return@launch
+                val fresh = quietly { c -> if (c === h) c.cardPane(sent.id, connection) else null }
+                if (fresh != null && !fresh.sameCardOccupant(sent)) return@launch
+                val screen = if (fresh != null) quietly { c -> if (c === h) c.readStyledViewport(sent.id, connection, timeoutSeconds = 3) else null } else null
+                if (!allowed()) return@launch
+                val verdict = com.billmongan.herdrdroid.herdr.LostEnter.verdict(text, screen, fresh?.agent, fresh?.status)
+                val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
+                lastSame = box != null && com.billmongan.herdrdroid.herdr.LostEnter.same(text, box)
+                when (val step = watch.next(verdict, box)) {
+                    com.billmongan.herdrdroid.herdr.LostEnter.Step.LookAgain -> delay(com.billmongan.herdrdroid.herdr.LostEnter.LOOK_EVERY_MS)
+                    is com.billmongan.herdrdroid.herdr.LostEnter.Step.Stop -> {
+                        com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: lost-Enter watch ended, ${step.why}")
+                        // Still there after every look (the agent stayed busy): Bill is told why, and Send draft is the way.
+                        if (lastSame && verdict == com.billmongan.herdrdroid.herdr.LostEnter.Verdict.WAIT)
+                            noteSendProblem(server, sent.id, com.billmongan.herdrdroid.herdr.LostEnter.exhausted(sent.agentName, step.why))
+                        return@launch
+                    }
+                    is com.billmongan.herdrdroid.herdr.LostEnter.Step.Press -> {
+                        pressLostEnter(server, checkNotNull(fresh), pendingId, step.boxText, h, connection, ::allowed)
+                        return@launch
+                    }
+                }
+            }
+        }
+        lostEnterJobs[lane] = job
+        job.invokeOnCompletion { if (lostEnterJobs[lane] === job) lostEnterJobs.remove(lane) }
+    }
+
+    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean) {
+        val lane = server to shown.id
+        if (lane in draftActions) return
+        draftActions = draftActions + (lane to "send")
+        noteRecovery(server, shown.id, com.billmongan.herdrdroid.herdr.LostEnter.recovering(shown.agentName))
+        val port = object : com.billmongan.herdrdroid.herdr.PaneDraftAction.Port {
+            override suspend fun pane(id: String) = quietly { if (it === h) it.cardPane(id, connection) else null }
+            override suspend fun viewport(id: String) =
+                quietly { if (it === h) it.readStyledViewport(id, connection, timeoutSeconds = 3) else null }
+            override suspend fun checkedKeys(id: String, keys: List<String>, viewport: String, permit: WritePermit): Boolean {
+                if (!allowed()) return false
+                val bound = quietly { client -> if (client === h) client.boundOccupant(id, connection) else null }
+                    ?.takeIf { it.first.sameCardOccupant(shown) && it.first.scrollOffset == 0 } ?: return false
+                if (!allowed()) return false
+                return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, connection, permit)
+            }
+            override fun linkLost(error: LinkDown) { if (herdr === h) this@AppViewModel.linkLost(error) }
+            override suspend fun pause(ms: Long) = delay(ms)
+        }
+        val outcome = try {
+            paneDraftAction.send(server, shown, boxText, allowed, port)
+        } finally {
+            draftActions = draftActions - lane
+            draftReadFor = null
+        }
+        com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${shown.id}: lost Enter, ${outcome.name.lowercase()} (${boxText.length} chars)")
+        when (outcome) {
+            com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT -> {
+                pendingSends = pendingSends.map {
+                    if (it.id == pendingId) it.copy(undelivered = false, waiting = false, held = null, at = System.currentTimeMillis()) else it
+                }
+                sendNotices = sendNotices.filterNot { it.serverId == server && it.paneId == shown.id }
+                noteRecovery(server, shown.id, com.billmongan.herdrdroid.herdr.LostEnter.recovered(shown.agentName), clearAfterMs = 10_000L)
+            }
+            com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN -> {
+                noteRecovery(server, shown.id, null)
+                noteSendProblem(server, shown.id, com.billmongan.herdrdroid.herdr.LostEnter.uncertain(shown.agentName))
+            }
+            // Nothing was typed (the box changed, a question came up, the agent got busy): the draft card stays.
+            else -> noteRecovery(server, shown.id, null)
+        }
+        if (herdr === h && current?.id == server) readPane(shown.id)
+    }
+
+    /** How many 2-minute windows each held send has waited (see [com.billmongan.herdrdroid.herdr.HeldRearm]). */
+    private val heldRounds = java.util.concurrent.ConcurrentHashMap<Long, Int>()
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
