@@ -13071,8 +13071,9 @@ class AppViewModel internal constructor(
      * 2.2.14 (Bill: "HerdrDroid still says 'updated' and refuses input even though no question is active";
      * the Terminal view refused him too): the message box's Send. Only a question card the reads confirmed
      * ([liveQuestion], never the "Reading it..." or couldn't-read card) changes where the text goes:
-     * - Terminal view: typed straight into the pane, as at the keyboard (no Enter), when a question shows;
-     *   otherwise sent as an ordinary message.
+     * - Terminal view: sent as an ordinary message (typed, Enter, read-back) when no question shows; typed
+     *   into the pane without Enter only when the question has a typed-answer row; otherwise (an approval)
+     *   queued behind it, never typed into (2.2.15).
      * - Chat, a live question with a typed-answer row: the text answers through that row.
      * - Chat, a live question without one (or [holdForAgent]): queued behind it, as before.
      * - Otherwise an ordinary message. Its own send reads the pane first ([checkedSendBlocked]): a dialog
@@ -13088,11 +13089,31 @@ class AppViewModel internal constructor(
         if (trimmed.isEmpty()) return ComposerRoute.NONE
         val question = confirmedComposerQuestion(liveQuestion, preview)
         if (terminalView) {
-            if (question == null) { sendFromComposer(pane, trimmed); return ComposerRoute.SENT }
+            // 2.2.15 (Bill: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue
+            // send button which just queues into the window"): with no confirmed question, Terminal view's Send is
+            // the Chat view's send, the same per-agent typing, Enter and read-back ([sendMessage]); its own fresh
+            // read still holds it for a dialog found there. The Terminal view keeps its own draft, so the Chat
+            // view's message box is not touched.
+            if (question == null && !holdForAgent) {
+                if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
+                sendMessage(pane, trimmed)
+                return ComposerRoute.SENT
+            }
             if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
-            clearComposerDraft(pane.id)
-            sendTerminalText(pane.id, terminal ?: terminalFrame(pane.id), trimmed)
-            return ComposerRoute.TERMINAL
+            // A confirmed question with a typed-answer row: typed into it as at the keyboard, never Enter (the
+            // answer is Bill's to submit), and the note says so. An approval or a question without such a row
+            // (or a Hermes pane not ready yet): never typed into, where a letter could pick an option; it waits
+            // behind the question, as in Chat.
+            if (question != null && !holdForAgent && composerTypedRow(question)) {
+                sendTerminalText(pane.id, terminal ?: terminalFrame(pane.id), trimmed)
+                flashNote(com.billmongan.herdrdroid.ui.TYPED_INTO_QUESTION)
+                return ComposerRoute.TERMINAL
+            }
+            if (enqueue(pane.id, trimmed, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
+                flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
+                return ComposerRoute.QUEUED
+            }
+            return ComposerRoute.NONE
         }
         // 2.2.15 (Codex's review 3): a second Send of the text the message box is already answering with
         // (still in flight) is the same answer, not a new message: never queued behind the question.
@@ -13100,10 +13121,7 @@ class AppViewModel internal constructor(
         if (holdsInFlightAnswer(pane.id, trimmed)) return ComposerRoute.ANSWERING
         if (question != null && !holdForAgent && target != null && !answerInFlight(pane.id) &&
             !question.terminalReview && !question.recoveredClaudeAsk) {
-            // The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one.
-            val typed = if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices)?.first
-                ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
-                ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isCardTypedRow(question, it) }.singleOrNull()
+            val typed = composerTypedChoice(question)
             if (typed != null || question.hermesTypedClarify) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: the message box answers the open question's typed row")
                 composerAnswering[answeringKey] = trimmed
@@ -13126,6 +13144,16 @@ class AppViewModel internal constructor(
         sendFromComposer(pane, trimmed)
         return ComposerRoute.SENT
     }
+
+    /** The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one. */
+    private fun composerTypedChoice(question: Prompt): Choice? =
+        if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices)?.first
+            ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
+            ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isCardTypedRow(question, it) }.singleOrNull()
+
+    /** 2.2.15: the question takes typed text (a typed-answer row, or Hermes's typed clarify), so typing never picks an option. */
+    private fun composerTypedRow(question: Prompt): Boolean =
+        !question.terminalReview && (composerTypedChoice(question) != null || question.hermesTypedClarify)
 
     /**
      * 2.2.15 (grok's 2.2.14 re-review, left as accepted then): the one rule for what holds the message box,

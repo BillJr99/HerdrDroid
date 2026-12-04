@@ -399,13 +399,25 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     fun send() {
         if (fullTerminal) {
             val text = terminalDraft
-            if (text.isNotEmpty() && !pastingTerminal) {
+            if (text.isBlank() || pane == null || pastingTerminal) return
+            // 2.2.15 (Bill: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue
+            // send button which just queues into the window"): Send in the Terminal view submits the message
+            // through the Chat view's own route ([AppViewModel.sendComposerText]: the agent's typing, Enter and
+            // read-back, held for a dialog on its fresh read). Only a usage panel or OpenCode's background
+            // drawer, which take raw keys, still get the text pasted as at the keyboard.
+            if (usageBlocksInput || backgroundDrawer) {
                 pastingTerminal = true
                 vm.pasteTerminalText(paneId, terminalFrame, text, finished = { pastingTerminal = false }) {
                     if (terminalDraft == text) terminalDraft = ""
                 }
                 follow.reopen()
+                return
             }
+            val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = true,
+                holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
+                preview = openingPreview != null)
+            if (route != AppViewModel.ComposerRoute.NONE && terminalDraft == text) terminalDraft = ""
+            follow.reopen()
             return
         }
         if (usageBlocksInput || backgroundDrawer) return
@@ -1223,7 +1235,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                 },
                 placeholder = if (modifiersOn) "Type a letter to send it with ${if (ctrl != Hold.OFF) "Ctrl" else "Alt"}"
-                else if (fullTerminal) "Paste into Terminal. Use Enter to submit."
+                else if (fullTerminal && (usageBlocksInput || backgroundDrawer)) "Paste into Terminal. Use Enter to submit."
+                else if (fullTerminal && questionCard != null) "Send after answer"
+                else if (fullTerminal) "Message ${pane?.agentName ?: "this tab"}"
                 else if (typingAnswer) if (vm.answerInFlight(paneId)) "Checking answer…" else "Type your answer"
                 else if (backgroundDrawer) "Close the background drawer to send"
                 else if (waitingForHermes) "Send when Hermes is ready"
@@ -1233,7 +1247,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // 2.2.8 (Bill: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
                 // the app's queue (see [send]) and goes once the question is answered or gone.
-                canSend = if (fullTerminal) message.isNotEmpty() && pane != null && !pastingTerminal
+                canSend = if (fullTerminal) message.isNotBlank() && pane != null && !pastingTerminal
                 else message.isNotBlank() && pane != null && !usageBlocksInput && !backgroundDrawer &&
                     !(typingAnswer && vm.answerInFlight(paneId)),
                 onSend = ::send,
@@ -2508,6 +2522,9 @@ internal class ComposerDraftBox(private val vm: AppViewModel, private val paneId
 
 /** 2.2.8: the note when a message waits for an open question (never typed into the dialog). */
 const val QUEUED_FOR_QUESTION = "The agent is waiting on a question. Your message is queued here and goes once the question is answered or gone."
+
+/** 2.2.15: Terminal view's Send while a question with a typed-answer row is open: typed into it, not submitted. */
+const val TYPED_INTO_QUESTION = "A question is open, so your text was typed into its answer box but not submitted. Check it, then press Enter to answer."
 
 @Composable
 internal fun ApproveAllDialog(vm: AppViewModel, pending: AppViewModel.ApproveAllPending, agentName: String?) {
