@@ -65,11 +65,15 @@ object Palette {
      * 2.2.11 (Bill: "have the stop button be some other color besides the same yellow as the
      * question cards, maybe a light red"): the chat Stop button's own light red, an
      * errorContainer / onErrorContainer pair. Ink on soft is 7.4:1 light, 8.2:1 dark (WCAG AA).
+     * 2.2.15 (Bill: "Could you make the red stop button more red in 2.2.15 so it doesn't look so
+     * much like the blocked / question card yellow? Maybe like a pink color"): now a pink red, hue
+     * about 340 degrees against the question cards' orange at about 26. Ink on soft is 6.5:1 light,
+     * 7.6:1 dark (WCAG AA).
      * No palette variant remaps these, so Stop stays red in every theme.
      */
-    val StopSoft get() = pick(0xFFFDE2E1, 0xFF4A1F1F)
-    val StopInk get() = pick(0xFF8C1D18, 0xFFFFB4AB)
-    val StopEdge get() = pick(0xFFF2B8B5, 0xFF7A3434)
+    val StopSoft get() = pick(0xFFFFC2D4, 0xFF5C1830)
+    val StopInk get() = pick(0xFF8A0033, 0xFFFFB0C8)
+    val StopEdge get() = pick(0xFFE8618C, 0xFFB03A62)
     val Gray get() = pick(0xFFEEF0F3, 0xFF22262E)
     val Key get() = pick(0xFFF7F8FA, 0xFF20242B)
     val KeyEdge get() = pick(0xFFD5DAE2, 0xFF353B46)

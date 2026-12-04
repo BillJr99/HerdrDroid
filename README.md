@@ -800,6 +800,7 @@ To keep a new test class safe:
 - **Oh My Pi's Other row.** The text goes straight into the row, is read back, and Enter is pressed only when the row holds exactly that text.
 - **When idle and the opening preview hold only for a confirmed question.** The opening preview, the "Reading it..." card and the could-not-read card no longer hold a message.
 - **No duplicate answer.** A second Send of an answer still in flight says "Already sending this answer." and is not queued.
+- **Pink red Stop button.** The chat Stop button is pink red so it stands apart from the yellow question and blocked cards.
 - **Commit checks.** `tools/repo-checks/` checks for leaks and house style before each commit and in CI, with a reviewed baseline.
 - **Agent updates followed to the end.** After **Update now** on an agent's update card the app follows the update, restarts the agent on its own session when it worked, and shows the exact error lines with Retry and Open Terminal when it did not. Claude Code's and Grok's restart-to-apply notices get **Restart to update**.
 - **Live captures** for OpenCode's permission dialog, Hermes's Dangerous Command approval, Claude Code's changed question and narrow panes.
