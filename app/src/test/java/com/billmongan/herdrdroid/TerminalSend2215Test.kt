@@ -122,17 +122,39 @@ class TerminalSend2215Test {
         }
     }
 
-    // A question with a typed-answer row: typed into it without Enter (the answer is Bill's to submit), with the note.
-    @Test fun aTypedRowQuestionIsTypedWithoutEnterAndSaysSo() = fixture("claude",
-        checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()) {
-        readSelectedPane()
-        val frame = readTerminal()
-        val card = checkNotNull(detectPrompt(frame.text, true, "claude")).forCard()
-        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null, terminalView = true, terminal = frame)
-        assertEquals(ComposerRoute.TERMINAL, route)
-        assertEquals(TYPED_INTO_QUESTION, vm.notice)
-        drainUntil { sent.isNotEmpty() || vm.error != null }
-        assertFalse("no Enter onto the question: $sent", sent.contains("enter"))
+    // 2.2.15 (Bill: "I seem to have to hit enter myself ... after hitting the blue send button"): a confirmed question
+    // with a typed-answer row is answered through the Chat view's own guarded typed-answer path ([AppViewModel.answerTyped]:
+    // move to the row, type, read back, one Enter), never pasted into the pane without Enter. The keys sent from the
+    // Terminal view are exactly the ones the Chat view sends for the same card, and the Chat draft is untouched.
+    @Test fun aTypedRowQuestionIsAnsweredThroughTheChatViewsTypedAnswerPath() {
+        val question = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        fun answer(terminalView: Boolean): List<String> {
+            var keys: List<String> = emptyList()
+            fixture("claude", question) {
+                readSelectedPane()
+                val frame = readTerminal()
+                val card = checkNotNull(detectPrompt(frame.text, true, "claude")).forCard()
+                assertTrue(card.choices.any { it.label == "Type something." })
+                val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null,
+                    terminalView = terminalView, terminal = frame)
+                assertEquals("terminalView=$terminalView", ComposerRoute.ANSWERING, route)
+                assertNotEquals(TYPED_INTO_QUESTION, vm.notice)
+                assertEquals("not queued", 0, vm.queued.size)
+                // A second Send of the same text while the answer is going is the same answer, never a new message.
+                assertEquals(ComposerRoute.ANSWERING, vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null,
+                    terminalView = terminalView, terminal = frame))
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertTrue("never pasted without Enter: $sent", sent.none { it == "TEXT:purple" })
+                assertTrue("moved toward the typed row first: $sent", sent.isEmpty() || sent.first().startsWith("down"))
+                if (terminalView) assertEquals("the Chat view's draft is untouched", "", vm.composerDraft("p1"))
+                keys = sent.toList()
+            }
+            return keys
+        }
+        val chat = answer(terminalView = false)
+        val terminal = answer(terminalView = true)
+        assertEquals("the Terminal view's Send answers exactly as Chat does", chat, terminal)
+        assertTrue("the answer path ran: $terminal", terminal.isNotEmpty())
     }
 
     private fun fixture(agent: String, frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

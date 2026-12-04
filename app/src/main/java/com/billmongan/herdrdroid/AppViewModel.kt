@@ -13255,9 +13255,9 @@ class AppViewModel internal constructor(
      * 2.2.14 (Bill: "HerdrDroid still says 'updated' and refuses input even though no question is active";
      * the Terminal view refused him too): the message box's Send. Only a question card the reads confirmed
      * ([liveQuestion], never the "Reading it..." or couldn't-read card) changes where the text goes:
-     * - Terminal view: sent as an ordinary message (typed, Enter, read-back) when no question shows; typed
-     *   into the pane without Enter only when the question has a typed-answer row; otherwise (an approval)
-     *   queued behind it, never typed into (2.2.15).
+     * - Terminal view: sent as an ordinary message (typed, Enter, read-back) when no question shows; a question
+     *   with a typed-answer row is answered through it exactly as in Chat ([answerTyped], 2.2.15); otherwise (an
+     *   approval) queued behind it, never typed into (2.2.15).
      * - Chat, a live question with a typed-answer row: the text answers through that row.
      * - Chat, a live question without one (or [holdForAgent]): queued behind it, as before.
      * - Otherwise an ordinary message. Its own send reads the pane first ([checkedSendBlocked]): a dialog
@@ -13268,6 +13268,8 @@ class AppViewModel internal constructor(
         holdForAgent: Boolean = false, displayedServer: String? = current?.id, terminal: TerminalFrame? = null,
         /** 2.2.15: the screen shown is the opening preview (prefetched text), not a fresh read. */
         preview: Boolean = false,
+        /** 2.2.15: Terminal view only: called once a typed answer ([ComposerRoute.ANSWERING]) was delivered. */
+        terminalAnswered: (() -> Unit)? = null,
     ): ComposerRoute {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ComposerRoute.NONE
@@ -13288,10 +13290,27 @@ class AppViewModel internal constructor(
             // answer is Bill's to submit), and the note says so. An approval or a question without such a row
             // (or a Hermes pane not ready yet): never typed into, where a letter could pick an option; it waits
             // behind the question, as in Chat.
+            // 2.2.15 (Bill, 2026-12-04: "I seem to have to hit enter myself on the virtual keyboard after hitting
+            // the blue send button"; "make questions robust and answerable"): a confirmed question with a typed-answer
+            // row is answered through the same guarded typed-answer path as the Chat view ([answerTyped]: each
+            // harness's own write-in or Other sequence, the text read back, then one Enter), never typed without Enter.
             if (question != null && !holdForAgent && composerTypedRow(question)) {
-                sendTerminalText(pane.id, terminal ?: terminalFrame(pane.id), trimmed)
-                flashNote(com.billmongan.herdrdroid.ui.TYPED_INTO_QUESTION)
-                return ComposerRoute.TERMINAL
+                if (holdsInFlightAnswer(pane.id, trimmed)) return ComposerRoute.ANSWERING
+                val t = target ?: cardTarget(pane.id)
+                val writeIn = composerClaudeWriteIn(question, preview)
+                val asked = writeIn?.first ?: question
+                val typed = writeIn?.second ?: composerTypedChoice(question)
+                if (t != null && !answerInFlight(pane.id) && (writeIn != null || !question.recoveredClaudeAsk) &&
+                    (typed != null || question.hermesTypedClarify)) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: Terminal view Send answers the open question's typed row")
+                    val key = draftKey(current?.id.orEmpty(), pane.id)
+                    composerAnswering[key] = trimmed
+                    answerTyped(t, asked, typed, trimmed) {
+                        composerAnswering.remove(key, trimmed)
+                        terminalAnswered?.invoke()
+                    }
+                    return ComposerRoute.ANSWERING
+                }
             }
             if (enqueue(pane.id, trimmed, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
                 flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
