@@ -723,7 +723,8 @@ class SuccessiveCardAnswerTest {
         val focused = writeInFrames()
         afterTextFn = { t -> focused.replace("Violet sample", t) }
         var checks = 0
-        beforeCheck = { checks++; ansiOverride = if (checks == 3) frame + "\nA new line under the question" else null }
+        // The check refuses the paste once (a transient extra row); the recovery read then sees the cleared field.
+        beforeCheck = { checks++; if (checks == 3) { ansiOverride = frame + "\nA new line under the question"; afterGuardedVisibleRead = { ansiOverride = null } } }
         val messages = mutableListOf<String>()
         runEdit("Orange sample", messages)
         assertEquals(listOf("down down", "ctrl+u", "text:Violet sample"), sent)
