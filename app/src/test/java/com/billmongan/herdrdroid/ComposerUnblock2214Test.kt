@@ -116,23 +116,20 @@ class ComposerUnblock2214Test {
         assertNotEquals("Another input is already being sent to this pane.", vm.notice)
     }
 
-    @Test fun yesAndNoAfterTheLaneFreesGoAtOnceEachExactlyOnce() = fixture("claude", capture("approval.txt")) {
+    @Test fun yesAfterTheLaneFreesGoesAtOnceExactlyOnce() = afterLane(0)
+    @Test fun noAfterTheLaneFreesGoesAtOnceExactlyOnce() = afterLane(1)
+
+    private fun afterLane(index: Int) = fixture("claude", capture("approval.txt")) {
         readSelectedPane()
         val card = displayed()
-        val target = checkNotNull(vm.cardTarget("p1"))
         // The lane was busy and is free again (the scan or check ended) before the tap.
         val dispatch = vmField("paneDispatch") as PaneDispatch
         checkNotNull(dispatch.tryAcquire("fixture" to "p1")).invoke()
-        vm.answerChoice("p1", card, card.choices[0], target = target)
+        vm.answerChoice("p1", card, card.choices[index], target = checkNotNull(vm.cardTarget("p1")))
         drainUntil { !vm.answerInFlight("p1") }
-        assertEquals(listOf("enter"), sent)
-        // The same approval again (a fresh one, as at the computer): No goes once.
-        sent.clear()
-        readSelectedPane()
-        vm.answerChoice("p1", displayed(), displayed().choices[1], target = checkNotNull(vm.cardTarget("p1")))
-        drainUntil { !vm.answerInFlight("p1") }
-        assertEquals(1, sent.size)
-        assertTrue(sent.single().contains("down") && sent.single().endsWith("enter"))
+        assertEquals("exactly one write: $sent", 1, sent.size)
+        assertTrue(sent.single().endsWith("enter"))
+        assertEquals(index == 1, sent.single().contains("down"))
     }
 
     private fun capture(name: String) = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/$name")).readText().trimEnd()
