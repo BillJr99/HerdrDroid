@@ -413,10 +413,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 follow.reopen()
                 return
             }
+            // A confirmed question with a typed-answer row is answered as in Chat (read back, then one Enter); the
+            // Terminal view's draft is cleared only once that answer went, so a refused answer keeps the text.
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = true,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
-                preview = openingPreview != null)
-            if (route != AppViewModel.ComposerRoute.NONE && terminalDraft == text) terminalDraft = ""
+                preview = openingPreview != null, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
+            if (route != AppViewModel.ComposerRoute.NONE && route != AppViewModel.ComposerRoute.ANSWERING &&
+                terminalDraft == text) terminalDraft = ""
             follow.reopen()
             return
         }
@@ -554,18 +557,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
                 } else null)
             Spacer(Modifier.height(10.dp))
-            val canRescan = pane != null && !p.readingQuestion && openingPreview == null
+            val canRescan = pane != null && openingPreview == null
             // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question just do it"):
-            // a card that is not yet the whole, answerable question is read again by itself, a fresh live read
-            // (no keys) after 1, 2 and 4 seconds. Refresh question shows only after those reads, as a fallback.
-            var autoReads by remember(paneId, p.question, p.terminalReview, p.readingQuestion, p.topOffScreen) { mutableStateOf(0) }
-            LaunchedEffect(paneId, p.question, p.terminalReview, p.readingQuestion, p.topOffScreen, openingPreview == null) {
-                if (pane == null || openingPreview != null || !(p.terminalReview || p.readingQuestion)) return@LaunchedEffect
-                for (i in 0 until AUTO_QUESTION_READS) {
-                    kotlinx.coroutines.delay(1000L shl i)
-                    vm.readPane(paneId, forceLive = true)
-                    autoReads = i + 1
-                }
+            // a card that is not yet the whole, answerable question (a review card, "Reading it...", the couldn't-read
+            // card) is read again by itself, a fresh live read with no keys, on a bounded backoff ([QuestionAutoRead]:
+            // 1, 2, 4, 8, 15, 30, 30, 30 s). A read that confirms the question changes the card, which ends the reads.
+            // Refresh question shows only after the first reads, as a secondary fallback; after the last read the
+            // card says the app stopped reading by itself.
+            val autoReadWanted = QuestionAutoRead.wanted(p)
+            var autoReads by remember(paneId, p.question, p.terminalReview, p.readingQuestion, p.unreadQuestion, p.topOffScreen, p.region) { mutableStateOf(0) }
+            LaunchedEffect(paneId, p.question, p.terminalReview, p.readingQuestion, p.unreadQuestion, p.topOffScreen, p.region, openingPreview == null) {
+                if (pane == null || openingPreview != null || !autoReadWanted) return@LaunchedEffect
+                QuestionAutoRead.run(stillWanted = { true }, read = { vm.readPane(paneId, forceLive = true) }, done = { autoReads = it })
             }
             PromptCard(
                 p,
@@ -576,7 +579,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 sending = vm.answerInFlight(paneId),
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
-                onRefreshQuestion = if (canRescan && autoReads >= AUTO_QUESTION_READS) ({
+                autoReads = if (autoReadWanted && openingPreview == null) autoReads else null,
+                onRefreshQuestion = if (canRescan && QuestionAutoRead.refreshOffered(autoReads)) ({
                     if (p.topOffScreen && pane?.agent == "claude") vm.scanTallClaudeAskForPane(paneId)
                     else questionScope.launch { vm.readPane(paneId, forceLive = true) }
                 }) else null,
@@ -1879,7 +1883,7 @@ internal fun CardOrTerminalBar(showingTerminal: Boolean, agent: String, onBackTo
 }
 
 /** 2.2.15: automatic live reads of a card that is not yet the whole question, before Refresh question is offered. */
-internal const val AUTO_QUESTION_READS = 3
+internal const val AUTO_QUESTION_READS = QuestionAutoRead.BEFORE_REFRESH
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1905,6 +1909,8 @@ internal fun PromptCard(
     onRefreshQuestion: (() -> Unit)? = null,
     /** 2.2.13: the label of the answer tapped before the question changed; that option is marked for one tap. */
     carried: String? = null,
+    /** 2.2.15: the automatic reads made of a card still being read ([QuestionAutoRead]); null when none run. */
+    autoReads: Int? = null,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     Surface(
@@ -1948,7 +1954,10 @@ internal fun PromptCard(
                     else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
-                if (!p.readingQuestion) onRefreshQuestion?.let { refresh ->
+                autoReads?.let { QuestionAutoRead.note(p, it) }?.let { note ->
+                    Text(note, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-auto-read"))
+                }
+                onRefreshQuestion?.let { refresh ->
                     TextButton(onClick = refresh, enabled = !sending && !scanningTallAsk,
                         modifier = Modifier.fillMaxWidth().testTag("card-refresh-question")) {
                         Text(if (scanningTallAsk) "Refreshing question…" else "Refresh question")
@@ -2005,8 +2014,12 @@ internal fun PromptCard(
                 val unread = p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)
                 if (unread) {
                     Text("The app couldn't read this pane's screen yet.", color = Palette.Muted, fontSize = 12.5.sp)
+                    autoReads?.let { QuestionAutoRead.note(p, it) }?.let { note ->
+                        Text(note, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-auto-read"))
+                    }
                     onRefreshQuestion?.let { refresh ->
-                        TextButton(onClick = refresh, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Refresh question") }
+                        TextButton(onClick = refresh, enabled = !sending,
+                            modifier = Modifier.fillMaxWidth().testTag("card-refresh-question")) { Text("Refresh question") }
                     }
                 }
                 p.region?.takeIf { p.choices.isEmpty() && !unread && !p.hermesTypedClarify && !p.openCodeForm }?.let { region ->
