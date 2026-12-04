@@ -785,6 +785,29 @@ class SuccessiveCardAnswerTest {
             assertNull(vm.cardParse("p1", vm.paneText))
         }
 
+    @Test fun webMobileLongAskAcceptsOtherFromChatAndConfirmsItsReceipt() =
+        fixture("claude", robustClaude("webmobile-long-question")) {
+            status(Status.IDLE)
+            recentResult = ExecResult(0, "Earlier response without the open question.", "")
+            val card = confirmedClaudeChatCard()
+            assertEquals("WebMobile", card.shownParts().tabs.single().title)
+            assertTrue(card.question.contains("keeps every field visible on a small screen."))
+            assertEquals(4, card.choices.size)
+            val input = "Keep both layouts available"
+            afterKeys = { keys -> when (keys) {
+                "down down" -> robustClaude("webmobile-long-focused")
+                "enter" -> "● Answered Claude's questions:\n  ⎿  · ${card.question} → $input\n\n──────────\n❯ \n──────────"
+                else -> null
+            } }
+            afterText = robustClaude("webmobile-long-typed")
+            var delivered = false
+            sendClaudeOtherDraft(card, input) { delivered = true }
+            assertEquals(listOf("down down", "text:$input", "enter"), sent)
+            assertTrue(vm.notice, delivered)
+            assertFalse(vm.notice == CARD_UPDATED_NOTE)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
     @Test fun claudeCheckboxWriteInConfirmsItsNativeCheckWithoutTogglingItOff() =
         fixture("claude", robustClaude("sections-focused")) {
             val card = shown()
@@ -801,6 +824,53 @@ class SuccessiveCardAnswerTest {
             assertEquals("[ ] Type something", manuallyToggledOff.choices.single { it.keys == other.keys }.label)
         }
 
+    private fun Fixture.sendClaudeOtherDraft(card: Prompt, text: String, delivered: () -> Unit) {
+        val other = card.choices.single { it.label == "Type something." }
+        val draft = AppViewModel.ChatAnswerDraft(vm.paneTextTarget, card, other)
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        assertTrue(sent.isEmpty())
+        val typed = draft.withText(text)
+        vm.setChatAnswerDraft("fixture", "p1", typed)
+        vm.sendChatAnswerDraft(vm.paneTextTarget, card, typed) { delivered() }
+        drainWithTime { !vm.answerInFlight("p1") }
+    }
+
+    @Test fun batchClaudeOtherOpensWithArrowsAndSubmitsAfterSeparateReviewTap() =
+        fixture("claude", robustClaude("type-batch-open")) {
+            val first = confirmedClaudeChatCard()
+            afterKeys = { keys -> when (keys) {
+                "down down" -> robustClaude("type-batch-focused")
+                "enter" -> robustClaude("type-batch-next")
+                else -> null
+            } }
+            afterText = robustClaude("type-batch-typed")
+            var delivered = false
+            sendClaudeOtherDraft(first, "Carousel") { delivered = true }
+            assertTrue(vm.notice, delivered)
+            assertEquals(listOf("down down", "text:Carousel", "enter"), sent)
+
+            val second = confirmedClaudeChatCard()
+            assertEquals("Question 2 of 2", second.shownParts().step)
+            afterKeys = null
+            afterSend = robustClaude("type-batch-review")
+            vm.answerChoice("p1", second, second.choices.first(), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down", "text:Carousel", "enter", "enter"), sent)
+
+            val review = confirmedClaudeChatCard()
+            assertTrue(vm.paneText.contains("→ Carousel"))
+            assertEquals("Submit answers", review.choices.first().label)
+            afterSend = "● Answered Claude's questions:\n" +
+                "  ⎿  · What layout should the fictional album use? → Carousel\n" +
+                "     · How should the fictional album be ordered? → By title\n\n──────────\n❯ \n──────────"
+            delivered = false
+            vm.answerChoice("p1", review, review.choices.first(), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down", "text:Carousel", "enter", "enter", "enter"), sent)
+            assertTrue(vm.notice, delivered)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
     @Test fun singleClaudeWriteInWaitsForTheCapturedNativeAnswerReceipt() =
         fixture("claude", robustClaude("single-question")) {
             afterKeys = { keys -> when (keys) {
@@ -810,7 +880,7 @@ class SuccessiveCardAnswerTest {
             } }
             afterText = robustClaude("single-typed")
             var delivered = false
-            runEdit("purple", mutableListOf()) { delivered = true }
+            sendClaudeOtherDraft(confirmedClaudeChatCard(), "purple") { delivered = true }
             assertEquals(listOf("down down down", "text:purple", "enter"), sent)
             assertTrue(delivered)
         }

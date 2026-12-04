@@ -73,6 +73,26 @@ class QuestionConfirmVm222Test {
         assertTrue(card()!!.readingQuestion)
     }
 
+    @Test fun webMobileLongTwoOptionAskRendersWhenRecentAndStatusLag() = runBlocking {
+        f.askAgent = "claude"
+        f.askStatus = "idle"
+        f.vm.refreshPanes()
+        f.screens["ask"] = "A previous assistant reply with no question."
+        f.visibleScreens["ask"] = checkNotNull(javaClass.getResource(
+            "/screens/claude/captured-2214-robust/webmobile-long-question.ansi"
+        )).readText()
+        f.vm.openPane("ask")
+        repeat(2) { f.vm.readPane("ask") }
+        val shown = checkNotNull(card()) { "The live WebMobile Ask did not render in Chat" }
+        assertTrue(shown.claudeAsk)
+        assertFalse(shown.terminalReview)
+        assertTrue(shown.question.contains("every field visible on a small screen."))
+        assertEquals(listOf("Keep compact layout", "Use extended layout", "Type something.", "Chat about this"),
+            shown.choices.map { it.label })
+        assertEquals(listOf("Reuse the current sample layout.", "Show all sample fields."),
+            shown.choices.take(2).map { it.description })
+    }
+
     @Test fun claudeChatRecoversLongQuestionAtWideWidth() = runBlocking {
         staleClaudeAsk("long-three-wide", listOf("Summary only", "Summary and details", "Include examples"))
     }
