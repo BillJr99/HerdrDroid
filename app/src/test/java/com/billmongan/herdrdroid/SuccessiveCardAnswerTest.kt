@@ -609,6 +609,157 @@ class SuccessiveCardAnswerTest {
 
     private fun claudeWriteIn(name: String) = res("/screens/claude/captured-2.1.335-typed-edit/$name.ansi")
 
+    private fun robustClaude(name: String) = res("/screens/claude/captured-2214-robust/$name.ansi")
+
+    @Test fun terminalPasteWhileClaudeQuestionIsOpenDoesNotPressEnter() = fixture("claude", robustClaude("first")) {
+        val terminal = readTerminal()
+        frame = robustClaude("revisit-focused")
+        afterText = robustClaude("revised-draft")
+        var pasted = false
+        vm.pasteTerminalText("p1", terminal, "Revised report") { pasted = true }
+        drainUntil { pasted }
+        assertEquals(listOf("text:Revised report"), sent)
+        assertEquals("Revised report", shown().claudeWriteIn)
+    }
+
+    @Test fun staleClaudeQuestionAllowsExplicitChatSendToTheVerifiedEmptyComposer() =
+        fixture("claude", robustClaude("first")) {
+            readSelectedPane()
+            val target = vm.cardTarget("p1")
+            frame = robustClaude("after-cancel")
+            var delivered = false
+            vm.sendToFreshClaudeComposer(target, "Continue with the sample") { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(delivered)
+            assertEquals(listOf("text:Continue with the sample", "enter"), sent)
+        }
+
+    @Test fun changedClaudeChatQuestionKeepsDraftUntilExplicitSendOnFreshCard() = fixture("claude", robustClaude("second")) {
+        val original = shown()
+        val target = vm.cardTarget("p1")
+        val draft = AppViewModel.ChatAnswerDraft(target, original, original.choices.single { it.label == "Type something." },
+            "Compact ledger")
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        frame = robustClaude("first")
+        var delivered = false
+        vm.sendChatAnswerDraft(target, original, draft) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertFalse(delivered)
+        assertTrue(sent.isEmpty())
+        assertEquals(draft, vm.chatAnswerDraft("fixture", "p1"))
+
+        val focused = robustClaude("custom-draft")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused.replace("Compact ledger", "Type something.")
+            "enter" -> robustClaude("second")
+            else -> null
+        } }
+        afterText = focused
+        vm.sendChatAnswerDraft(vm.cardTarget("p1"), shown(), draft) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:Compact ledger", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    @Test fun webMobileTwoOptionClaudeQuestionRendersInChatAndSendsCustomAnswer() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            status(Status.IDLE)
+            recentResult = ExecResult(0, "Earlier response without the open question.", "")
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertEquals("WebMobile", card.shownParts().tabs.single().title)
+            assertEquals(listOf("Keep the current layout", "Use the compact layout", "Type something.", "Chat about this"),
+                card.choices.map { it.label })
+            assertEquals(listOf("Reuse the demo layout.", "Show the condensed demo layout."),
+                card.choices.take(2).map { it.description })
+            assertTrue(sent.isEmpty())
+
+            val input = "Keep both layouts available"
+            afterKeys = { keys -> when (keys) {
+                "down down" -> robustClaude("webmobile-focused")
+                "enter" -> "● Answered Claude's questions:\n  ⎿  · ${card.question} → $input\n\n──────────\n❯ \n──────────"
+                else -> null
+            } }
+            afterText = robustClaude("webmobile-typed")
+            var delivered = false
+            vm.answerTyped(vm.paneTextTarget, card, card.choices[2], input) { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down", "text:$input", "enter"), sent)
+            assertTrue(delivered)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
+    @Test fun claudeCheckboxWriteInConfirmsItsNativeCheckWithoutTogglingItOff() =
+        fixture("claude", robustClaude("sections-focused")) {
+            val card = shown()
+            assertTrue(card.claudeWriteInFocused)
+            val other = card.choices.single { it.label == "[ ] Type something" }
+            afterText = robustClaude("sections-typed")
+            var delivered = false
+            vm.answerTyped(vm.cardTarget("p1"), card, other, "Append index") { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("text:Append index"), sent)
+            assertTrue(delivered)
+            assertEquals("[✔] Type something", shown().choices.single { it.keys == other.keys }.label)
+            val manuallyToggledOff = checkNotNull(detectPrompt(robustClaude("sections-enter"), true, "claude"))
+            assertEquals("[ ] Type something", manuallyToggledOff.choices.single { it.keys == other.keys }.label)
+        }
+
+    @Test fun singleClaudeWriteInWaitsForTheCapturedNativeAnswerReceipt() =
+        fixture("claude", robustClaude("single-question")) {
+            afterKeys = { keys -> when (keys) {
+                "down down down" -> robustClaude("single-focused")
+                "enter" -> robustClaude("single-receipt")
+                else -> null
+            } }
+            afterText = robustClaude("single-typed")
+            var delivered = false
+            runEdit("purple", mutableListOf()) { delivered = true }
+            assertEquals(listOf("down down down", "text:purple", "enter"), sent)
+            assertTrue(delivered)
+        }
+
+    @Test fun claudeInitialWriteInReadsBackTextBeforeAdvancing() = fixture("claude", robustClaude("first")) {
+        val focused = robustClaude("custom-draft")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused.replace("Compact ledger", "Type something.")
+            "enter" -> robustClaude("second")
+            else -> null
+        } }
+        afterText = focused
+        var delivered = false
+        runEdit("Compact ledger", mutableListOf()) { delivered = true }
+        assertEquals(listOf("down down", "text:Compact ledger", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    @Test fun claudeChatCanRevisitTheEarlierTabWithoutAnswering() = fixture("claude", robustClaude("second")) {
+        val current = shown()
+        afterSend = robustClaude("revisit")
+        vm.moveToQuestion(vm.cardTarget("p1"), current, 0, "Layout")
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("left"), sent)
+        val earlier = shown()
+        assertEquals("Layout", earlier.shownParts().tabs.single { it.current }.title)
+        assertEquals("Compact ledger", earlier.claudeWriteIn)
+    }
+
+    @Test fun claudeRevisitedWriteInReadsBackReplacementAndNativeAdvance() = fixture("claude", robustClaude("revisit")) {
+        val focused = robustClaude("revisit-focused")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused
+            "ctrl+u" -> focused.replace("Compact ledger", "Type something.")
+            "enter" -> robustClaude("revised-next")
+            else -> null
+        } }
+        afterText = robustClaude("revised-draft")
+        var delivered = false
+        runEdit("Revised report", mutableListOf()) { delivered = true }
+        assertEquals(listOf("down down", "ctrl+u", "text:Revised report", "enter"), sent)
+        assertTrue(delivered)
+    }
+
     @Test fun claudeRevisitedWriteInRendersThePriorAnswer() {
         fun card(name: String) = checkNotNull(detectPrompt(claudeWriteIn(name), true, "claude"))
         assertEquals(null, card("before").claudeWriteIn)
@@ -627,6 +778,7 @@ class SuccessiveCardAnswerTest {
         afterKeys = { keys -> when (keys) {
             "down down" -> focused
             "ctrl+u" -> focused.replace("Violet sample", "Type something.")
+            "enter" -> robustClaude("revised-next").replace("Layout", "Color").replace("Detail", "Shape")
             else -> null
         } }
         afterText = focused.replace("Violet sample", "Orange sample")
@@ -856,6 +1008,9 @@ class SuccessiveCardAnswerTest {
     @Test fun claudeWriteInShortDecomposedTextIsSentComposed() = fixture("claude", claudeWriteIn("back")) {
         val focused = writeInFrames()
         afterTextFn = { t -> focused.replace("Violet sample", t) }
+        val focus = afterKeys
+        afterKeys = { keys -> if (keys == "enter")
+            robustClaude("revised-next").replace("Layout", "Color").replace("Detail", "Shape") else focus?.invoke(keys) }
         var delivered = false
         runEdit("cafe\u0301", mutableListOf()) { delivered = true }
         assertEquals(listOf("down down", "ctrl+u", "text:caf\u00e9", "enter"), sent)
@@ -3369,7 +3524,7 @@ class SuccessiveCardAnswerTest {
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
-                command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-keys'")) {
+                command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 return immediate(send, timeoutSeconds, expectedConnection)
             }

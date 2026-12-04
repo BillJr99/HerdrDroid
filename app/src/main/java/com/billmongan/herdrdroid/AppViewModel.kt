@@ -9,6 +9,8 @@ import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
 import com.billmongan.herdrdroid.board.boardSetupStillOffered
 import com.billmongan.herdrdroid.board.boardSetupBundle
+import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.board.BoardDetail
 
@@ -6045,32 +6047,56 @@ class AppViewModel internal constructor(
             terminalFrame(paneId)?.let { com.billmongan.herdrdroid.herdr.sameOccupant(frame.live, it.live) } == true
 
     /** Keys use the same verified terminal that supplied the displayed screen. */
-    internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) {
-        if (refuseUnconfirmedSend(paneId)) return
+    internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) =
+        sendTerminalInput(paneId, frame) { h, live, connection, current ->
+            h.sendTerminalKeys(live, keys.toList(), connection, current)
+        }
+
+    /** Paste literal text. Enter is a separate, explicit terminal action. */
+    internal fun pasteTerminalText(paneId: String, frame: TerminalFrame?, text: String,
+        finished: () -> Unit = {}, delivered: () -> Unit = {},
+    ) {
+        if (text.isEmpty()) { finished(); return }
+        sendTerminalInput(paneId, frame, delivered, finished) { h, live, connection, current ->
+            h.pasteTerminalText(live, text, connection, current)
+        }
+    }
+
+    private fun sendTerminalInput(paneId: String, frame: TerminalFrame?, delivered: () -> Unit = {},
+        finished: () -> Unit = {},
+        send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
+    ) {
+        if (refuseUnconfirmedSend(paneId)) { finished(); return }
         fun stillShowing(h: Herdr) = terminalFrameMatches(paneId, frame, h)
         if (frame == null || !stillShowing(frame.source.client)) {
-            error = "Couldn't send the key: wait for a verified read of this terminal and try again."
+            error = "Couldn't send terminal input: wait for a verified read and try again."
+            finished()
             return
         }
-        act(paneId, "Couldn't send the key", input = true) { h ->
-            val agent = frame.live.agent
-            val previous = openCardText(paneId)?.let { cardParse(paneId, it) }
-                ?: detectPrompt(frame.text, blocked = false, agent, versionOf(paneId))
-            val watch = terminalAnswerWatch(paneId)
-            val alertKey = frame.source.server to paneId
-            val alert = alertOrigins[alertKey]
-            val alertJob = alertJobs[alertKey]
-            h.sendTerminalKeys(frame.live, keys.toList(), frame.source.connection) { stillShowing(h) }
-            if (!stillShowing(h)) return@act
-            if (h.backend == Backend.TUI && hasStableOccupant(frame.live) &&
-                (previous != null || shownStatus(frame.source.pane) == Status.NEEDS_YOU || watch != null)) {
-                lastAppliedPaneRead = ++paneReadSequence
-                terminalAnswerWatch = TerminalAnswerWatch(frame, previous, alert, alertJob,
-                    previous?.openCodePermission ?: watch?.openCodePermission ?: false).also {
-                    it.status = watch?.status
+        act(paneId, "Couldn't send terminal input", input = true) { h ->
+            try {
+                val agent = frame.live.agent
+                val previous = openCardText(paneId)?.let { cardParse(paneId, it) }
+                    ?: detectPrompt(frame.text, blocked = false, agent, versionOf(paneId))
+                val watch = terminalAnswerWatch(paneId)
+                val alertKey = frame.source.server to paneId
+                val alert = alertOrigins[alertKey]
+                val alertJob = alertJobs[alertKey]
+                send(h, frame.live, frame.source.connection) { stillShowing(h) }
+                delivered()
+                if (!stillShowing(h)) return@act
+                if (h.backend == Backend.TUI && hasStableOccupant(frame.live) &&
+                    (previous != null || shownStatus(frame.source.pane) == Status.NEEDS_YOU || watch != null)) {
+                    lastAppliedPaneRead = ++paneReadSequence
+                    terminalAnswerWatch = TerminalAnswerWatch(frame, previous, alert, alertJob,
+                        previous?.openCodePermission ?: watch?.openCodePermission ?: false).also {
+                        it.status = watch?.status
+                    }
                 }
+                readTerminalPane(paneId)
+            } finally {
+                finished()
             }
-            readTerminalPane(paneId)
         }
     }
 
@@ -8330,6 +8356,71 @@ class AppViewModel internal constructor(
         }
     }
 
+    internal data class ChatAnswerDraft(val target: CardTarget?, val prompt: Prompt, val choice: Choice?, val text: String = "") {
+        fun withText(text: String) = copy(text = text)
+    }
+
+    private val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
+
+    internal fun chatAnswerDraft(server: String?, paneId: String) = chatAnswerDrafts[server to paneId]
+
+    internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
+        if (draft == null) chatAnswerDrafts.remove(server to paneId) else chatAnswerDrafts[server to paneId] = draft
+    }
+
+    internal fun sameChatAnswerDestination(old: CardTarget?, fresh: CardTarget?): Boolean =
+        old != null && fresh != null && old.server == fresh.server && old.client === fresh.client &&
+            old.connection === fresh.connection && old.pane.sameCardOccupant(fresh.pane) && fresh.isCurrent(fresh.client)
+
+    internal fun sendChatAnswerDraft(target: CardTarget?, prompt: Prompt?, draft: ChatAnswerDraft, delivered: () -> Unit) {
+        val text = draft.text.trim()
+        if (target == null || text.isEmpty() || answerInFlight(target.pane.id)) return
+        if (!sameChatAnswerDestination(draft.target, target)) {
+            flash("Draft kept. Reopen the original terminal to send it.")
+            return
+        }
+        if (prompt == null) {
+            if (target.pane.agent == "claude") sendToFreshClaudeComposer(target, text, delivered)
+            return
+        }
+        if (prompt.terminalReview || prompt.clipped) return
+        if (cardAnswerStillFits(draft.prompt, prompt)) {
+            answerTyped(target, prompt, draft.choice, text, delivered = delivered)
+            return
+        }
+        // Only remap the ordinary Claude write-in. Other text actions can have side effects,
+        // such as denying an approval, and must be explicitly picked again on the new card.
+        val other = prompt.choices.singleOrNull { prompt.isClaudeWriteInChoice(it) }
+        if (draft.prompt.isClaudeWriteInChoice(draft.choice) && other != null) {
+            answerTyped(target, prompt, other, text, delivered = delivered)
+        } else {
+            flash("Draft kept. Choose where to send it on the current card.")
+        }
+    }
+
+    /** An explicit Chat Send may resume at a live Claude composer after an old question went away. */
+    internal fun sendToFreshClaudeComposer(target: CardTarget?, text: String, delivered: () -> Unit) {
+        if (target == null || target.pane.agent != "claude" || text.isBlank()) return
+        val id = target.pane.id
+        answerOnce(id, quietRefresh = true) { h ->
+            val (live, occupant) = h.cardPaneGuarded(id, target.connection) ?: return@answerOnce
+            if (occupant == null || !target.pane.sameCardOccupant(live) || !target.isCurrent(h)) return@answerOnce
+            val raw = h.readStyledViewport(id, target.connection)
+            val plain = com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw)
+            val composer = com.billmongan.herdrdroid.herdr.claudeComposerRegion(plain)
+            if (!target.isCurrent(h) || composer?.trim() != "❯" || detectPrompt(plain, false, live.agent, versionOf(id)) != null) {
+                readPane(id)
+                return@answerOnce
+            }
+            val guard = com.billmongan.herdrdroid.herdr.CardGuard(occupant,
+                com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent))
+            h.sendCardInput(id, com.billmongan.herdrdroid.herdr.CardInput.Submit(text), guard, target.connection,
+                com.billmongan.herdrdroid.herdr.WritePermit { foreground && target.isCurrent(h) })
+            delivered()
+            readPane(id)
+        }
+    }
+
     private fun answerCardInput(target: CardTarget?, shown: Prompt, label: String, delivered: () -> Unit = {},
         /** OpenCode's question dialog (2.1.2): allowed through [freshAnswer]'s guarded checks. */
         guarded: Boolean = false,
@@ -8345,7 +8436,8 @@ class AppViewModel internal constructor(
         if (target == null || shown.terminalReview || shown.hermesClarify && !shown.hermesTypedClarify ||
             (shown.openCodeQuestionFrame != null && !guarded)) { flash(refused0); feedback?.invoke(refused0); return }
         val id = target.pane.id
-        answerOnce(id, feedback) { h ->
+        val retainedDraft = chatAnswerDraft(target.server, id)?.takeIf { sameChatAnswerDestination(it.target, target) } != null
+        answerOnce(id, feedback, quietRefresh = retainedDraft) { h ->
             var gone = false
             val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true })
             val fresh = checked?.first
@@ -8356,7 +8448,14 @@ class AppViewModel internal constructor(
                 flash(OMP_ANSWERED_NOTE); feedback?.invoke(OMP_ANSWERED_NOTE); readPane(id); return@answerOnce
             }
             // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
-            if (fresh == null) { feedback?.invoke(CARD_UPDATED_NOTE); cardUpdated(target.server, id); return@answerOnce }
+            if (fresh == null) {
+                if (retainedDraft && gone) readPane(id)
+                else {
+                    if (!retainedDraft) feedback?.invoke(CARD_UPDATED_NOTE)
+                    cardUpdated(target.server, id, announce = !retainedDraft)
+                }
+                return@answerOnce
+            }
             if (!send(h, target, fresh)) {
                 val refused = refusal?.invoke() ?: refused0
                 flash(refused); feedback?.invoke(refused); return@answerOnce
@@ -8370,7 +8469,7 @@ class AppViewModel internal constructor(
     }
 
     private fun answerOnce(paneId: String, feedback: ((String) -> Unit)? = null,
-        replacement: CarryRequest? = null, run: suspend (Herdr) -> Unit) {
+        replacement: CarryRequest? = null, quietRefresh: Boolean = false, run: suspend (Herdr) -> Unit) {
         val server = current?.id ?: run {
             val message = "Not sent. No server is open."
             flash(message)
@@ -8408,8 +8507,8 @@ class AppViewModel internal constructor(
                 // 2.2.7 (Bill, "check right before send"): nothing was typed. 2.2.8 (Bill: "I don't like
                 // the 'question changed, won't send'"): the card shows what is on screen now, with its buttons.
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the dialog's rows differed at the send; nothing typed, card updated")
-                feedback?.invoke(CARD_UPDATED_NOTE)
-                if (herdr === client && link == Link.CONNECTED) cardUpdated(server, paneId, replacement)
+                if (!quietRefresh) feedback?.invoke(CARD_UPDATED_NOTE)
+                if (herdr === client && link == Link.CONNECTED) cardUpdated(server, paneId, replacement, announce = !quietRefresh)
             } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
                 // 2.2.8 (Codex's re-review 6): the check passed and the keys began, then failed: never resent.
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the keys failed after the check passed; they may have gone in")
@@ -8469,12 +8568,17 @@ class AppViewModel internal constructor(
     }
 
     /** Wait for Claude's native dialog to acknowledge an explicit Chat tap. Never send another key here. */
-    private suspend fun CardTarget.readClaudeStepAnswer(h: Herdr, before: Prompt, choice: Choice, priorViewport: String): Boolean {
+    private suspend fun CardTarget.readClaudeStepAnswer(h: Herdr, before: Prompt, choice: Choice, priorViewport: String,
+        verifiedWriteIn: String? = null): Boolean {
         val tabs = before.shownParts().tabs
         val current = tabs.indexOfFirst { it.current }
         if (current < 0) return false
         val submit = tabs[current].submit
-        if (submit && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, priorViewport)) return false
+        val singleWriteIn = verifiedWriteIn?.takeIf { tabs.none { tab -> tab.submit } }
+        fun matchesReceipt(viewport: String) = if (singleWriteIn != null)
+            com.billmongan.herdrdroid.herdr.claudeWriteInReceipt(before, singleWriteIn, viewport)
+        else submit && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, viewport)
+        if (matchesReceipt(priorViewport)) return false
         val checkbox = choice != before.claudeCheckboxAction && com.billmongan.herdrdroid.herdr.isCheckbox(choice.label)
         val id = pane.id
         repeat(3) { attempt ->
@@ -8485,8 +8589,8 @@ class AppViewModel internal constructor(
             if (!live.sameCardOccupant(pane) || !isCurrent(h) || !foreground) return false
             val styled = com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
             val after = detectPrompt(styled, live.status == Status.NEEDS_YOU, live.agent, versionOf(id))
-            if (submit) {
-                if (after == null && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, styled)) return true
+            if (submit || singleWriteIn != null) {
+                if (after == null && matchesReceipt(styled)) return true
             } else if (after?.claudeAsk == true && !after.terminalReview) {
                 val bar = com.billmongan.herdrdroid.herdr.QuestionPills.bar(styled)
                 if (bar != null && bar.marked && bar.titles == tabs.map { it.title }) {
@@ -8496,7 +8600,7 @@ class AppViewModel internal constructor(
                             row.label.substringAfter("] ") == choice.label.substringAfter("] ") &&
                             row.label.startsWith("[ ]") != choice.label.startsWith("[ ]")) return true
                     } else if (!checkbox && bar.current == current + 1 && bar.tabs[current].done &&
-                        (choice == before.claudeCheckboxAction || !tabs[current].done)) return true
+                        (choice == before.claudeCheckboxAction || !tabs[current].done || verifiedWriteIn != null)) return true
                 }
             }
         }
@@ -8747,7 +8851,7 @@ class AppViewModel internal constructor(
         return carriedAnswerFor(target.pane.id, prompt)
     }
 
-    private suspend fun cardUpdated(server: String, paneId: String, replacement: CarryRequest? = null) {
+    private suspend fun cardUpdated(server: String, paneId: String, replacement: CarryRequest? = null, announce: Boolean = true) {
         val mark = server to paneId
         clearCarry(server, paneId)
         if (replacement != null) {
@@ -8776,7 +8880,7 @@ class AppViewModel internal constructor(
             }
         }
         cardUpdatedAt = mark
-        flash(CARD_UPDATED_NOTE)
+        if (announce) flash(CARD_UPDATED_NOTE)
         viewModelScope.launch { delay(4_000); if (cardUpdatedAt == mark) cardUpdatedAt = null }
         readPane(paneId)
     }
@@ -8832,7 +8936,7 @@ class AppViewModel internal constructor(
             return
         }
         if (prompt.guardedShortcutApproval) return
-        if (prompt.claudeWriteIn != null) {
+        if (prompt.claudeWriteIn != null || (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty())) {
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
             return
         }
@@ -8976,7 +9080,7 @@ class AppViewModel internal constructor(
         // Compare and send one canonical form, so the preflight and the readback agree.
         val text = java.text.Normalizer.normalize(rawText, java.text.Normalizer.Form.NFC)
         fun nfc(v: String?) = v?.let { java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFC) }
-        if (choice == null || choice !in prompt.choices || choice.label != "Type something." ||
+        if (choice == null || choice !in prompt.choices || !prompt.isClaudeWriteInChoice(choice) ||
             text.isBlank() || text.any(Char::isISOControl)) {
             val message = "Not sent. Choose Type your answer and enter one line."
             flash(message); feedback?.invoke(message)
@@ -8985,8 +9089,9 @@ class AppViewModel internal constructor(
         // Refuse before any key is sent: a value the parser cannot read back (it equals the empty-field
         // placeholder, or is too long for one row in UTF-16 units or terminal columns) would clear the
         // old answer and then fail the final check.
-        if (text.trim() == "Type something." || text != text.trim() ||
-            prompt.claudeWriteInMax <= 0 || com.billmongan.herdrdroid.herdr.claudeWriteInUnits(text) > prompt.claudeWriteInMax) {
+        if (text in setOf("Type something.", "Type something") || text != text.trim() ||
+            (prompt.claudeWriteIn != null && (prompt.claudeWriteInMax <= 0 ||
+                com.billmongan.herdrdroid.herdr.claudeWriteInUnits(text) > prompt.claudeWriteInMax))) {
             val message = "Not sent. That answer cannot be verified here; the previous answer is unchanged. Use the terminal."
             flash(message); feedback?.invoke(message)
             return
@@ -9002,12 +9107,12 @@ class AppViewModel internal constructor(
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection,
                     com.billmongan.herdrdroid.herdr.WritePermit { foreground && t.isCurrent(h) }, remembered = false)
             }
+            var latestViewport = ""
             suspend fun verify(value: String?): Boolean {
                 delay(300)
-                val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
+                val (next, checked) = t.freshAnswerGuarded(h, prompt, onViewport = { latestViewport = it }, fits = { shown, candidate ->
                     nfc(candidate.claudeWriteIn) == nfc(value) && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
-                        cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0),
-                            candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0))
+                        cardAnswerStillFits(shown.maskClaudeWriteIn(choice.keys), candidate.maskClaudeWriteIn(choice.keys))
                 }) ?: return false
                 if (checked == null || checked.occupant != occupant) return false
                 live = next
@@ -9032,12 +9137,11 @@ class AppViewModel internal constructor(
             // Restore or refuse. Only states our own writes can account for are touched (the previous
             // answer, our replacement, or an emptied field); anything else is somebody else's text.
             suspend fun restore(): String {
-                if (!clearSent) return "Not sent. Nothing was changed; check the terminal before answering."
+                if (!clearSent && !pasteSent) return "Not sent. Nothing was changed; check the terminal before answering."
                 if (!foreground || !t.isCurrent(h)) return differs
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
                     candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
-                        cardAnswerStillFits(shown.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0),
-                            candidate.copy(claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0))
+                        cardAnswerStillFits(shown.maskClaudeWriteIn(choice.keys), candidate.maskClaudeWriteIn(choice.keys))
                 }) ?: return differs
                 if (checked == null || checked.occupant != occupant) return differs
                 live = next
@@ -9050,7 +9154,7 @@ class AppViewModel internal constructor(
                 } else if (now != null) {
                     return "Not sent. The field holds other text now, so it was left as it is; check the terminal."
                 }
-                send(com.billmongan.herdrdroid.herdr.CardInput.Text(previous.orEmpty(), enter = false))
+                if (previous != null) send(com.billmongan.herdrdroid.herdr.CardInput.Text(previous, enter = false))
                 return if (verify(previous)) "Not sent. The previous answer was put back unchanged." else differs
             }
             suspend fun fail(): Boolean {
@@ -9064,22 +9168,37 @@ class AppViewModel internal constructor(
                     send(com.billmongan.herdrdroid.herdr.CardInput.Keys(keys))
                     if (!verify(previous)) return@answerCardInput false
                 }
-                phase(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u"))) { clearSent = true }
-                if (!verify(null)) return@answerCardInput fail()
+                if (live.claudeWriteInMax <= 0 ||
+                    com.billmongan.herdrdroid.herdr.claudeWriteInUnits(text) > live.claudeWriteInMax) return@answerCardInput false
+                if (previous != null) {
+                    phase(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("ctrl+u"))) { clearSent = true }
+                    if (!verify(null)) return@answerCardInput fail()
+                }
                 phase(com.billmongan.herdrdroid.herdr.CardInput.Text(text, enter = false)) { pasteSent = true }
                 if (!verify(text)) return@answerCardInput fail()
+                if (live.claudeCheckboxAction != null) {
+                    // Claude checks this row on typing. Enter here would toggle it back off.
+                    val checked = live.choices.singleOrNull { it.keys == choice.keys }
+                    return@answerCardInput if (checked != null && !checked.label.startsWith("[ ]")) true else fail()
+                }
                 enterSent = true
                 send(com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")))
                 clearSent = false
+                pasteSent = false
+                if (prompt.shownParts().tabs.isNotEmpty() &&
+                    !t.readClaudeStepAnswer(h, prompt, choice, latestViewport, verifiedWriteIn = text)) {
+                    noteOut = "The terminal did not confirm the answer. Check it before sending again."
+                    return@answerCardInput false
+                }
                 true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
                 // Enter may have gone through; do not touch the field. Earlier uncertain writes are reported.
-                if (clearSent && !enterSent) fail() else throw e
+                if ((clearSent || pasteSent) && !enterSent) fail() else throw e
                 false
             } catch (e: Exception) {
-                if (!clearSent) throw e
+                if ((!clearSent && !pasteSent) || (enterSent && !refusedBeforeInput(e))) throw e
                 fail()
             }
         }

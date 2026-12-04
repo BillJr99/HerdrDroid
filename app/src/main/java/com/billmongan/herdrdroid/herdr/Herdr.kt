@@ -997,7 +997,15 @@ class Herdr internal constructor(
      * Terminal keys target a specific terminal, even when Herdr changes its public pane ID.
      * Only Herdr's explicit lookup rejection establishes that no key could have been sent.
      */
-    internal suspend fun sendTerminalKeys(pane: Pane, keys: List<String>, connection: Any, stillCurrent: () -> Boolean) {
+    internal suspend fun sendTerminalKeys(pane: Pane, keys: List<String>, connection: Any, stillCurrent: () -> Boolean) =
+        sendTerminalInput(pane, connection, stillCurrent, keys)
+
+    internal suspend fun pasteTerminalText(pane: Pane, text: String, connection: Any, stillCurrent: () -> Boolean) =
+        sendTerminalInput(pane, connection, stillCurrent, emptyList(), text)
+
+    private suspend fun sendTerminalInput(
+        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null,
+    ) {
         fun checkTarget() {
             if (connectionIdentity !== connection || !stillCurrent())
                 throw HerdrError("the computer, connection, or open terminal changed. Open the terminal and try again.", 1)
@@ -1005,14 +1013,16 @@ class Herdr internal constructor(
         fun permit() = WritePermit { connectionIdentity === connection && stillCurrent() }
         checkTarget()
         if (core) {
-            runWrite(hcCmd("keys", pane.id, *keys.toTypedArray()), expectedConnection = connection, permit = permit())
+            val input = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys
+            runWrite(hcCmd("keys", pane.id, *input.toTypedArray()), expectedConnection = connection, permit = permit())
             return
         }
         suspend fun dispatch(live: Pair<Pane, String>): Boolean {
             val (target, digest) = live
             checkTarget()
-            val command = occupantCheckCommand(target.id, digest) + " && echo $OCCUPANT_PASSED_MARK && " +
-                cmd("pane", "send-keys", target.id, *keys.toTypedArray())
+            val input = if (text == null) cmd("pane", "send-keys", target.id, *keys.toTypedArray())
+                else cmd("pane", "send-text", target.id, text)
+            val command = occupantCheckCommand(target.id, digest) + " && echo $OCCUPANT_PASSED_MARK && " + input
             val result = runWriteResult(command, connection, permit = permit())
             if (result.exit == 0) return true
             val lines = result.out.lines().map { it.trim() }
@@ -1995,6 +2005,21 @@ internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
 )
 
 /** Dispatch identity, unlike history deduplication, must not discard punctuation or command text. */
+internal fun Prompt.isClaudeWriteInChoice(choice: Choice?): Boolean = claudeAsk && choice != null &&
+    (choice.label == "Type something." ||
+        (claudeCheckboxAction != null && claudeWriteInMax > 0 && isCheckbox(choice.label) &&
+            choice.label.drop(3).trimStart() == "Type something"))
+
+internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
+    val checkbox = claudeCheckboxAction != null
+    return copy(
+        claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
+        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it } else choices,
+        parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
+            else parts,
+    )
+}
+
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
@@ -5282,6 +5307,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         rebuiltClaudeAsk(plain, styled = text)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
+        claudeLiveCheckboxWriteIn(plain, styled = text)?.let { return it }
         claudeVisibleCheckboxAsk(plain, styled = text)?.let { return it }
         claudeVisibleSubmitReview(plain)?.let { return it }
         claudeVisibleClippedSubmit(plain)?.let { return it }

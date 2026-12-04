@@ -4,6 +4,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
@@ -131,12 +132,6 @@ private fun keyName(c: Char): String? = when {
     else -> null
 }
 
-private class CardAnswerDraft(
-    val target: AppViewModel.CardTarget?, val prompt: Prompt, val choice: Choice?, val text: String = "",
-) {
-    fun withText(text: String) = CardAnswerDraft(target, prompt, choice, text)
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (String) -> Unit = vm::readPane) {
@@ -149,17 +144,25 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val draftServer = vm.current?.id
     // Keep answers out of the ordinary (saveable) composer. A restored message must never
     // silently become an unbound answer or be sent as chat after losing its target.
-    var answerDraft by remember(draftServer, paneId) { mutableStateOf<CardAnswerDraft?>(null) }
-    val typingAnswer = answerDraft != null
-    val message = answerDraft?.text ?: normalMessage
+    val answerDraft = vm.chatAnswerDraft(draftServer, paneId)
+    fun setAnswerDraft(draft: AppViewModel.ChatAnswerDraft?) = vm.setChatAnswerDraft(draftServer, paneId, draft)
+    var fullTerminal by rememberSaveable { mutableStateOf(false) }
+    var terminalDraft by rememberSaveable(draftServer, paneId) { mutableStateOf("") }
+    var pastingTerminal by remember(draftServer, paneId) { mutableStateOf(false) }
+    val typingAnswer = !fullTerminal && answerDraft != null
+    val message = if (fullTerminal) terminalDraft else answerDraft?.text ?: normalMessage
     fun editMessage(text: String) {
         val draft = answerDraft
-        if (draft != null) answerDraft = draft.withText(text) else normalMessage = text
+        when {
+            fullTerminal -> terminalDraft = text
+            draft != null -> setAnswerDraft(draft.withText(text))
+            else -> normalMessage = text
+        }
     }
     androidx.compose.runtime.SideEffect {
-        if (draftServer != null) vm.noteVoiceComposerDraft(draftServer, paneId, message.isNotBlank())
+        if (draftServer != null) vm.noteVoiceComposerDraft(draftServer, paneId,
+            normalMessage.isNotBlank() || answerDraft?.text?.isNotBlank() == true || terminalDraft.isNotBlank())
     }
-    var fullTerminal by rememberSaveable { mutableStateOf(false) }
     var warningGuidance by remember(draftServer, paneId) { mutableStateOf<String?>(null) }
     var confirmCtrlC by remember { mutableStateOf(false) }
 
@@ -365,7 +368,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (vm.paneReadProblem == null) com.billmongan.herdrdroid.herdr.infoPanelOn(pane?.agent, screenText) else null
     }
     val waitingForHermes = vm.waitingForHermesComposer(paneId)
-    val parsedPrompt: Prompt? = if (typingAnswer || usageOverlay != null) null
+    val parsedPrompt: Prompt? = if (usageOverlay != null) null
         else if (vm.paneReadProblem != null) (if (status == Status.NEEDS_YOU) Prompt("This agent is waiting for you.", emptyList()).forCard() else null)
         // 2.2.2: a question card shows once the reads confirmed it (a complete dialog, read the same
         // twice), parsed exactly as the read path parses it (pi's live question included); until then a
@@ -385,25 +388,51 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // question in chat"): while the pane shows as needing you, a card is always there, the parsed
     // one or one that says the question couldn't be read, with Show terminal.
     val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
-        suppressed = typingAnswer || usageBlocksInput || backgroundDrawer || agentError != null,
+        suppressed = usageBlocksInput || backgroundDrawer || agentError != null,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId))
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     fun send() {
+        if (fullTerminal) {
+            val text = terminalDraft
+            if (text.isNotEmpty() && !pastingTerminal) {
+                pastingTerminal = true
+                vm.pasteTerminalText(paneId, terminalFrame, text, finished = { pastingTerminal = false }) {
+                    if (terminalDraft == text) terminalDraft = ""
+                }
+                follow.reopen()
+            }
+            return
+        }
         if (usageBlocksInput || backgroundDrawer) return
         val draft = answerDraft
-        // 2.2.0: cross-server proposals are approved with Yes/No on the phone, never by typing here.
         if (draft != null) {
-            val text = draft.text.trim()
-            if (text.isNotEmpty() && !vm.answerInFlight(paneId)) {
-                vm.answerTyped(draft.target, draft.prompt, draft.choice, text) {
-                    if (answerDraft === draft) answerDraft = null
-                }
+            vm.sendChatAnswerDraft(shownTarget ?: vm.cardTarget(paneId), questionCard, draft) {
+                if (vm.chatAnswerDraft(draftServer, paneId) == draft) setAnswerDraft(null)
             }
             return
         }
         if (normalMessage.isNotBlank() && pane != null) {
             val text = normalMessage.trim()
+            if (prompt?.claudeAsk == true && !prompt.terminalReview && !prompt.clipped) {
+                val other = prompt.choices.singleOrNull { prompt.isClaudeWriteInChoice(it) }
+                if (other != null) {
+                    val response = AppViewModel.ChatAnswerDraft(shownTarget, prompt, other, normalMessage)
+                    setAnswerDraft(response)
+                    vm.clearComposerDraft(paneId)
+                    vm.answerTyped(shownTarget, prompt, other, text) {
+                        if (vm.chatAnswerDraft(draftServer, paneId) == response) setAnswerDraft(null)
+                    }
+                    return
+                }
+            }
+            if (pane.agent == "claude" && questionCard == null && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+                val snapshot = normalMessage
+                vm.sendToFreshClaudeComposer(vm.cardTarget(paneId), text) {
+                    if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                }
+                return
+            }
             // A question or approval is open: typing into the pane would land in the dialog (Oh My Pi's
             // "type to deny and steer", Claude's own answer field), so the message waits in the app's
             // queue and goes once the question is answered or gone; the note says so.
@@ -534,10 +563,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                     vm.answerCardKey(shownTarget, p, k, label)
                 },
-                onTypeAnswer = { answerDraft = CardAnswerDraft(shownTarget, p, null) },
+                onTypeAnswer = { setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, answerDraft?.text.orEmpty())) },
                 // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
-                onTypedChoice = { c -> answerDraft = CardAnswerDraft(shownTarget, p, c,
-                    if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT) p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty()) },
+                onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
+                    answerDraft?.text ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
+                        p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
                 // The terminal is always one tap away from a card, on every agent (1.4.2).
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
@@ -1170,7 +1200,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
             }
             // Shown whenever you ask for them, keyboard up or not.
-            if (vm.showKeys || modifiersOn || commandScreen != null) {
+            if (fullTerminal || vm.showKeys || modifiersOn || commandScreen != null) {
                 KeyPad(
                     ctrl = ctrl, alt = alt,
                     onCtrl = { ctrl = it }, onAlt = { alt = it },
@@ -1190,22 +1220,25 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                 },
                 placeholder = if (modifiersOn) "Type a letter to send it with ${if (ctrl != Hold.OFF) "Ctrl" else "Alt"}"
+                else if (fullTerminal) "Paste into Terminal. Use Enter to submit."
                 else if (typingAnswer) if (vm.answerInFlight(paneId)) "Checking answer…" else "Type your answer"
                 else if (backgroundDrawer) "Close the background drawer to send"
                 else if (waitingForHermes) "Send when Hermes is ready"
+                else if (questionCard?.claudeAsk == true && questionCard.choices.any { questionCard.isClaudeWriteInChoice(it) }) "Type your answer"
                 else if (prompt != null || status == Status.NEEDS_YOU) "Send after answer"
                 else "Message ${pane?.agentName ?: "this tab"}",
                 // 2.2.8 (Bill: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
                 // the app's queue (see [send]) and goes once the question is answered or gone.
-                canSend = message.isNotBlank() && pane != null && !usageBlocksInput && !backgroundDrawer &&
+                canSend = if (fullTerminal) message.isNotEmpty() && pane != null && !pastingTerminal
+                else message.isNotBlank() && pane != null && !usageBlocksInput && !backgroundDrawer &&
                     !(typingAnswer && vm.answerInFlight(paneId)),
                 onSend = ::send,
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
                 // herdr's agent prompt reaches a working agent, so a message sent now steers it.
-                steerLabel = if (pane?.agent != null && !typingAnswer && prompt == null) "Steer" else null,
-                onQueueWhenIdle = if (!typingAnswer && !usageBlocksInput && pane != null) ({
+                steerLabel = if (!fullTerminal && pane?.agent != null && !typingAnswer && prompt == null) "Steer" else null,
+                onQueueWhenIdle = if (!fullTerminal && !typingAnswer && !usageBlocksInput && pane != null) ({
                     val behindQuestion = prompt != null || openingPreview != null || vm.hasPendingQuestion(pane)
                     if (vm.enqueue(paneId, normalMessage.trim(), behindQuestion = behindQuestion,
                             displayedPane = pane, displayedServer = draftServer)) {
@@ -1218,7 +1251,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
                 compact = true,
                 menuItems = buildList {
-                    if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { answerDraft = null })
+                    if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
                     add(SEND_SECRET_ITEM to { showSecret = true })
