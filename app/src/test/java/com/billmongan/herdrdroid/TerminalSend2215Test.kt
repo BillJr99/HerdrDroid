@@ -115,7 +115,7 @@ class TerminalSend2215Test {
             val frame = readTerminal()
             val card = checkNotNull(detectPrompt(omp, true, "omp")).forCard()
             val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "hello", card, vm.cardTarget("p1"), terminalView = true, terminal = frame)
-            assertTrue("$route", route == ComposerRoute.TERMINAL || route == ComposerRoute.QUEUED)
+            assertEquals("an approval holds the message behind it", ComposerRoute.QUEUED, route)
             drainUntil { sent.isNotEmpty() || vm.error != null || route == ComposerRoute.QUEUED }
             assertFalse("no Enter onto the approval: $sent", sent.contains("enter"))
             assertTrue("no option key: $sent", sent.all { it.startsWith("TEXT:") || it.startsWith("text:") })
@@ -135,13 +135,13 @@ class TerminalSend2215Test {
                 val frame = readTerminal()
                 val card = checkNotNull(detectPrompt(frame.text, true, "claude")).forCard()
                 assertTrue(card.choices.any { it.label == "Type something." })
-                val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null,
+                val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.cardTarget("p1"),
                     terminalView = terminalView, terminal = frame)
                 assertEquals("terminalView=$terminalView", ComposerRoute.ANSWERING, route)
                 assertNotEquals(TYPED_INTO_QUESTION, vm.notice)
                 assertEquals("not queued", 0, vm.queued.size)
                 // A second Send of the same text while the answer is going is the same answer, never a new message.
-                assertEquals(ComposerRoute.ANSWERING, vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null,
+                assertEquals(ComposerRoute.ANSWERING, vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.cardTarget("p1"),
                     terminalView = terminalView, terminal = frame))
                 drainWithTime { !vm.answerInFlight("p1") }
                 assertTrue("never pasted without Enter: $sent", sent.none { it == "TEXT:purple" })

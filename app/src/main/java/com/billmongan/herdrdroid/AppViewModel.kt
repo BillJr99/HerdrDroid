@@ -13312,7 +13312,9 @@ class AppViewModel internal constructor(
             // the blue send button"; "make questions robust and answerable"): a confirmed question with a typed-answer
             // row is answered through the same guarded typed-answer path as the Chat view ([answerTyped]: each
             // harness's own write-in or Other sequence, the text read back, then one Enter), never typed without Enter.
-            if (question != null && !holdForAgent && composerTypedRow(question)) {
+            // An approval (Oh My Pi's "type to deny and steer") is never answered from here: typed text there denies
+            // the tool, so the message waits behind it below, as the Terminal view did before.
+            if (question != null && !holdForAgent && !question.ompApproval && composerTypedRow(question)) {
                 if (holdsInFlightAnswer(pane.id, trimmed)) return ComposerRoute.ANSWERING
                 val t = target ?: cardTarget(pane.id)
                 val writeIn = composerClaudeWriteIn(question, preview)
