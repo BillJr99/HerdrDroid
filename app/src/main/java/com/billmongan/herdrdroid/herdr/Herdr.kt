@@ -1982,7 +1982,7 @@ data class Prompt(
 }
 
 /** What a card with no options shows when the app couldn't read the screen (1.4.2). */
-const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet. Tap Show terminal, or answer with the keys below.)"
+const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
 
 /**
  * The card for a pane the app shows as needing you (2.1.4, Bill: "it showed the orange you know
@@ -2217,7 +2217,6 @@ private val CLAUDE_GUTTER_ROW = Regex("""^ {0,2}│(?: (.*))?$""")
  */
 internal const val CLAUDE_TOP_OFF_NOTE = "Part of this command is above what the app can read; Show terminal to see it."
 /** 2.2.13: what a Claude question card says when part of the question is above what the app can read. */
-internal const val CLAUDE_QUESTION_TOP_OFF_NOTE = "Part of this question is above what the app can read; Show terminal to see it."
 /** The same, when the whole command shows but the dialog's title and description scrolled off. */
 internal const val CLAUDE_TITLE_OFF_NOTE = "Part of this dialog is above what the app can read; Show terminal to see it."
 
@@ -3303,7 +3302,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 

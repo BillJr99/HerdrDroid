@@ -1,0 +1,16 @@
+[0m[38;2;255;130;4m ⢰[0m [0m[38;2;255;130;4mW[0m[38;2;250;80;15mriting file… [0m[2m(1s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m                                                                                         
+[0m[2m┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐[0m
+[0m[2m│[0m [0m[1m[38;5;3mPermission for the file_system.write_file tool (outside workdir (/fixture/outside/probe.txt))[0m                                    [0m[2m│[0m
+[0m[2m│[0m [0m[2mFile: /fixture/outside/probe.txt[0m                                                                                                 [0m[2m│[0m
+[0m[2m│[0m                                                                                                                                    [0m[2m│[0m
+[0m[2m│[0m hi                                                                                                                                 [0m[2m│[0m
+[0m[2m│[0m                                                                                                                                    [0m[2m│[0m
+[0m[2m│[0m                                                                                                                                    [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;0m[48;5;7m  1. Allow once                                                                                                                    [0m[2m│[0m
+[0m[2m│[0m   2. Allow for remainder of this session                                                                                           [0m[2m│[0m
+[0m[2m│[0m   3. Always allow                                                                                                                  [0m[2m│[0m
+[0m[2m│[0m [0m[38;5;1m  4. Deny[0m                                                                                                                          [0m[2m│[0m
+[0m[2m│                                                                                                                                    │[0m
+[0m[2m│ [0m[1m[38;5;4m↑↓/jk[0m[2m navigate  [0m[1m[38;5;4mEnter[0m[2m select  [0m[1m[38;5;4mEsc[0m[2m reject[0m                                                                                           [0m[2m│[0m
+[0m[2m└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘[0m
+[0m[2m~/fixture/vibe/work                                        usage [0m[38;5;15m[48;5;8m▏     [0m[2m 1% · ctx [0m[38;5;15m[48;5;8m▍     [0m[2m 12.3k/202k[0m

@@ -132,7 +132,7 @@ class SuccessiveCardAnswerTest {
             assertTrue(sent.isEmpty())
             assertEquals(1, cardChecksRefused)
             // 2.2.8: never "the question changed": the card shows what is on screen now, nothing typed.
-            assertEquals(CARD_UPDATED_NOTE, vm.notice)
+            assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
             beforeCheck = null
             ansiOverride = null
             readSelectedPane()
@@ -202,7 +202,7 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
         assertEquals(1, cardChecksRefused)
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertTrue("the card shows the new command", displayed().question.contains("ls -la build/other"))
         assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
@@ -223,7 +223,7 @@ class SuccessiveCardAnswerTest {
         frame = frame.replace("ls -la build/cache", "ls -la build/other")
         answer(card, index = 1)
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertNull(vm.carriedAnswerFor("p1", card))
         val fresh = displayed()
         assertTrue(fresh.question.contains("ls -la build/other"))
@@ -262,7 +262,7 @@ class SuccessiveCardAnswerTest {
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
         assertTrue(heard.toString(), heard.none { it.contains("The question changed") })
-        assertEquals(listOf(CARD_UPDATED_NOTE), heard)
+        assertEquals(listOf("Use the current card to answer this question."), heard)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertNull("no replacement was verified", vm.carriedAnswerFor("p1", displayed()))
     }
@@ -279,7 +279,7 @@ class SuccessiveCardAnswerTest {
         answer(card)
         assertEquals(1, cardChecksRefused)
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertTrue(displayed().question.contains("JOBS=8"))
     }
 
@@ -290,7 +290,7 @@ class SuccessiveCardAnswerTest {
         frame = frame.replace("Yes, proceed", "Yes, run it")
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertEquals("Yes, run it", displayed().choices[0].label)
     }
 
@@ -315,7 +315,7 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
         assertEquals(1, cardChecksRefused)
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
@@ -430,7 +430,7 @@ class SuccessiveCardAnswerTest {
         vm.confirmApproveAll()
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     /** Bill (2026-11-25): a cut-off label is never sent from the dialog, which says why. */
@@ -885,6 +885,21 @@ class SuccessiveCardAnswerTest {
             assertTrue(delivered)
         }
 
+    @Test fun typedChatDraftSendsOnceAsOrdinaryTextWhenClaudeAskIsGone() =
+        fixture("claude", robustClaude("first")) {
+            val card = confirmedClaudeChatCard()
+            val other = card.choices.single { it.label == "Type something." }
+            val text = "Continue with the sample"
+            val draft = AppViewModel.ChatAnswerDraft(vm.paneTextTarget, card, other, text)
+            vm.setChatAnswerDraft("fixture", "p1", draft)
+            frame = robustClaude("after-cancel")
+            var delivered = false
+            repeat(2) { vm.sendChatAnswerDraft(vm.paneTextTarget, card, draft) { delivered = true } }
+            drainWithTime { delivered && !vm.answerInFlight("p1") }
+            assertEquals(listOf("text:$text", "enter"), sent)
+            assertFalse(vm.notice == CARD_UPDATED_NOTE)
+        }
+
     @Test fun claudeInitialWriteInReadsBackTextBeforeAdvancing() = fixture("claude", robustClaude("first")) {
         val focused = robustClaude("custom-draft")
         afterKeys = { keys -> when (keys) {
@@ -1033,7 +1048,7 @@ class SuccessiveCardAnswerTest {
         val messages = mutableListOf<String>()
         runEdit("Orange sample", messages)
         assertFalse("enter" in sent)
-        assertEquals(listOf("Not sent. The answer field may have changed; check the terminal before answering."), messages)
+        assertEquals(listOf("Not sent. The answer field may have changed; check the current card before answering."), messages)
     }
 
     @Test fun claudeWriteInLeavesSomeoneElsesTextAlone() = fixture("claude", claudeWriteIn("back")) {
@@ -1066,7 +1081,7 @@ class SuccessiveCardAnswerTest {
         val messages = mutableListOf<String>()
         runEdit("Orange sample", messages)
         assertEquals(1, messages.size)
-        assertEquals("Not sent. The answer field may have changed; check the terminal before answering.", messages.single())
+        assertEquals("Not sent. The answer field may have changed; check the current card before answering.", messages.single())
     }
 
 
@@ -1576,7 +1591,7 @@ class SuccessiveCardAnswerTest {
             assertTrue(sent.isEmpty())
             assertEquals(1, cardChecksRefused)
             // 2.2.8: never "the question changed": the card shows what is on screen now, nothing typed.
-            assertEquals(CARD_UPDATED_NOTE, vm.notice)
+            assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         }
 
     @Test fun hermesClarifyNeverSendsToChangedOrReplacementViewport() =
@@ -1590,7 +1605,7 @@ class SuccessiveCardAnswerTest {
                 original.replace("▸ 1.", "  1."), hermesComposer, "")) {
                 frame = changed
                 answer(card, target)
-                assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+                assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
             }
             frame = original
             terminal = "replacement"
@@ -1609,7 +1624,7 @@ class SuccessiveCardAnswerTest {
         frame = "$hermesClarify\n\n$approval"
 
         answer(clarify, target, index = 1)
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         readSelectedPane()
         val newer = displayed()
         assertTrue(newer.question, newer.question.contains("Dangerous Command"))
@@ -2610,7 +2625,7 @@ class SuccessiveCardAnswerTest {
         )) {
             frame = changed
             answer(card, target, index = 1)
-            assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+            assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         }
         frame = nativeQuestion(2)
         liveScrollOffset = 1
@@ -3335,7 +3350,7 @@ class SuccessiveCardAnswerTest {
         ansiRows = false
         answer(shown, checkNotNull(vm.paneTextTarget))
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun approvalRecoveredAfterFailedRecentReadCanBeAnswered() =
@@ -3365,7 +3380,7 @@ class SuccessiveCardAnswerTest {
         ansiRows = false
         answer(prompt, checkNotNull(vm.paneTextTarget))
         assertEquals(vm.notice, emptyList<String>(), sent)
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun staleApprovalCannotAnswerTheNewCommand() = fixture("codex", command("alpha-beta")) {
@@ -3373,7 +3388,7 @@ class SuccessiveCardAnswerTest {
         frame = command("alphabeta")
         answer(stale)
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun staleTargetCannotAnswerAfterOccupantOrConnectionReplacement() = fixture("claude", firstStep) {
@@ -3382,13 +3397,13 @@ class SuccessiveCardAnswerTest {
         terminal = "t2" // Only the remote metadata has changed.
         answer(prompt, old)
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
 
         terminal = "t1"
         connection = Any()
         answer(prompt, old)
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     private fun bothMessagingSettings(agent: String, frame: String, test: Fixture.() -> Unit) {
@@ -3473,7 +3488,7 @@ class SuccessiveCardAnswerTest {
         }
     }
 
-    private class Fixture(private val agent: String, var frame: String) : Herdr.Commands {
+    internal class Fixture(private val agent: String, var frame: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })

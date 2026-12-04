@@ -369,7 +369,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     val waitingForHermes = vm.waitingForHermesComposer(paneId)
     val parsedPrompt: Prompt? = if (usageOverlay != null) null
-        else if (vm.paneReadProblem != null) (if (status == Status.NEEDS_YOU) Prompt("This agent is waiting for you.", emptyList()).forCard() else null)
+        else if (vm.paneReadProblem != null) {
+            if (status == Status.NEEDS_YOU)
+                com.billmongan.herdrdroid.herdr.unreadQuestionCard(pane?.agentName ?: "The agent")
+            else null
+        }
         // 2.2.2: a question card shows once the reads confirmed it (a complete dialog, read the same
         // twice), parsed exactly as the read path parses it (pi's live question included); until then a
         // neutral card with no options or keys, never chat text as the question.
@@ -386,7 +390,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val shownError = errorNotice?.takeUnless { pane != null && vm.errorAcknowledged(vm.current?.id, pane, it) }
     // 2.1.4 (Bill: "it showed the orange ... waiting on you icon but didn't actually render the
     // question in chat"): while the pane shows as needing you, a card is always there, the parsed
-    // one or one that says the question couldn't be read, with Show terminal.
+    // one or a card that says the question couldn't be read and offers a fresh read in Chat.
     val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId))
@@ -511,6 +515,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val heldForDraft = vm.isPaneDraftHold(sendNotice) || unsent.any { vm.isPaneDraftHold(it.held) }
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
+    val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     val promptCard: @Composable () -> Unit = {
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
@@ -548,17 +553,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 sending = vm.answerInFlight(paneId),
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
-                onScanTallAsk = if (canRescan) ({ vm.scanTallClaudeAskForPane(paneId) }) else null,
+                onRefreshQuestion = if (canRescan) ({
+                    if (p.topOffScreen && pane?.agent == "claude") vm.scanTallClaudeAskForPane(paneId)
+                    else questionScope.launch { vm.readPane(paneId, forceLive = true) }
+                }) else null,
                 readOnlyPreview = openingPreview != null ||
                     ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
-                onChoice = { c ->
-                    val openHooks = p.codexHooksReview && c.label == com.billmongan.herdrdroid.herdr.CODEX_HOOKS_REVIEW
-                    vm.answerChoice(paneId, p, c, target = shownTarget, onDelivered = if (openHooks) ({
-                        hermesLive = false
-                        fullTerminal = true
-                        termFollow = true
-                    }) else null)
-                },
+                onChoice = { c -> vm.answerChoice(paneId, p, c, target = shownTarget) },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                     vm.answerCardKey(shownTarget, p, k, label)
@@ -568,7 +569,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
                     answerDraft?.text ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
                         p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
-                // The terminal is always one tap away from a card, on every agent (1.4.2).
+                // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
           }
@@ -1868,6 +1869,7 @@ internal fun PromptCard(
     scanningTallAsk: Boolean = false,
     scanNote: String? = null,
     onScanTallAsk: (() -> Unit)? = null,
+    onRefreshQuestion: (() -> Unit)? = null,
     /** 2.2.13: the label of the answer tapped before the question changed; that option is marked for one tap. */
     carried: String? = null,
 ) {
@@ -1902,23 +1904,19 @@ internal fun PromptCard(
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.terminalReview) {
-                // 2.2.13: a question taller than the terminal shows whole (or as much as the app read, scrollable)
-                // in the question above; when part of it is above what the app can read, the card says so plainly
-                // next to Show terminal. No "taller than the terminal" note, no Read button.
                 Text(when {
-                    p.hermesClarify -> "Answer this Hermes question in Terminal."
-                    p.codexQuestion -> "Answer this Codex question in Terminal."
-                    // 2.1.2: a question the app reads but can't answer for you (several questions or answers).
-                    p.openCodeForm -> "Answer this OpenCode question in Terminal: it asks more than one question or takes more than one answer, which the app can't send for you."
-                    // 2.1.4: the pane needs you, but its question couldn't be read from the screen.
-                    p.unreadQuestion -> "The app couldn't read this question from the screen. Open the terminal to see it and answer it there."
-                    // 2.2.2: the dialog is still drawing, or hasn't read the same twice yet; its answers come next.
+                    p.unreadQuestion -> "The app couldn't read this question from the screen."
                     p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
-                    agent.startsWith("Claude", ignoreCase = true) && p.topOffScreen -> com.billmongan.herdrdroid.herdr.CLAUDE_QUESTION_TOP_OFF_NOTE
-                    agent.startsWith("Claude", ignoreCase = true) && p.region != null -> "Review this question in the terminal before answering."
-                    else -> "This preview is incomplete. Open the terminal to review the full command before answering."
+                    p.topOffScreen -> "Part of this question is above what the app can read."
+                    else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
+                if (!p.readingQuestion) onRefreshQuestion?.let { refresh ->
+                    TextButton(onClick = refresh, enabled = !sending && !scanningTallAsk,
+                        modifier = Modifier.fillMaxWidth().testTag("card-refresh-question")) {
+                        Text(if (scanningTallAsk) "Refreshing question…" else "Refresh question")
+                    }
+                }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -1966,14 +1964,16 @@ internal fun PromptCard(
                 )
                 // The fallback card (1.4.0): the screen looked like a question no parser understood, so
                 // the card shows that part of the screen and generic keys instead of choices.
-                // The screen couldn't be read: say so and offer the terminal, but no keys, which would go
-                // into a screen nobody has seen (1.4.2, from review).
+                // A failed screen read provides no live answer keys.
                 val unread = p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)
-                if (unread) Text("The app couldn't read this pane's screen yet. Tap Show terminal to see the last screen it read, or open it at the computer.",
-                    color = Palette.Muted, fontSize = 12.5.sp)
+                if (unread) {
+                    Text("The app couldn't read this pane's screen yet.", color = Palette.Muted, fontSize = 12.5.sp)
+                    onRefreshQuestion?.let { refresh ->
+                        TextButton(onClick = refresh, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Refresh question") }
+                    }
+                }
                 p.region?.takeIf { p.choices.isEmpty() && !unread && !p.hermesTypedClarify && !p.openCodeForm }?.let { region ->
-                    Text(if (region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)) "The app couldn't read this pane's screen yet; the keys below still go to it:"
-                        else "The app couldn't read this question's options, so here is the screen and the keys to answer it:",
+                    Text("The app couldn't read this question's options, so here is the screen and the keys to answer it:",
                         color = Palette.Muted, fontSize = 12.5.sp)
                     // 2.2.0: without the dialog's gutter and focus marker; the focused row is the card's own highlight.
                     val view = remember(region) { CardFormat.regionView(region) }
@@ -1996,8 +1996,6 @@ internal fun PromptCard(
                     color = Palette.Muted, fontSize = 12.5.sp)
                 // 2.1.4: "Type something." and "Chat about this" show as one "Type your answer".
                 val allRows = p.answerRows()
-                if (com.billmongan.herdrdroid.herdr.typedChatPair(allRows) != null)
-                    Text("\u201cChat about this\u201d isn't offered here; use Terminal for it.", color = Palette.Muted, fontSize = 12.5.sp)
                 com.billmongan.herdrdroid.herdr.shownChoices(allRows).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
                     // says why in the approve-everything dialog (Bill, 2026-11-25).
@@ -2020,23 +2018,13 @@ internal fun PromptCard(
                     // Say what tapping really sends: arrows and Enter for a menu with a highlighted row,
                     // Esc for a "(esc)" option, otherwise the key itself (1.2.7; it always said "sends N").
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(c.label)
-                    val recoveredTyped = p.recoveredClaudeAsk && typed
                     val what = when {
-                        recoveredTyped -> "opens Terminal"
-                        typed -> "moves there, then you type your answer"
+                        typed -> "opens an answer field in Chat"
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
                         else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c)
                     }
-                    val pick = {
-                        when {
-                            recoveredTyped -> onShowTerminal?.invoke()
-                            typed -> onTypedChoice(c)
-                            else -> onChoice(c)
-                        }
-                        Unit
-                    }
+                    val pick = { if (typed) onTypedChoice(c) else onChoice(c) }
                     val caution = when {
-                        recoveredTyped -> "Open Terminal to enter a custom answer."
                         p.kiroStartupMigration && c.label == com.billmongan.herdrdroid.herdr.KIRO_SKIP_STARTUP_REMINDER ->
                             "Kiro will stop showing this startup reminder."
                         p.claudeExitControl && c.keys == "1" ->
@@ -2091,7 +2079,7 @@ internal fun PromptCard(
                     )
                     if (first) {
                         Button(
-                            enabled = !sending && (!recoveredTyped || onShowTerminal != null),
+                            enabled = !sending,
                             onClick = pick,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
@@ -2100,7 +2088,7 @@ internal fun PromptCard(
                         ) { body() }
                     } else {
                         OutlinedButton(
-                            enabled = !sending && (!recoveredTyped || onShowTerminal != null),
+                            enabled = !sending,
                             onClick = pick,
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = pad,
