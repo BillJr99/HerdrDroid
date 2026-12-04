@@ -1,0 +1,17 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Format  [0m☐ Length  ✔ Submit  →
+
+[0m[2m│ [0m[1mWhich format should the fictional shipping report use for its findings? For example, a table could list each route in rows with [0m
+[0m[2m│ [0m[1mcolumns such as "Carrier", "Transit (days)", and "On-time %", so a reader can compare lanes at a glance, while a paragraph would [0m
+[0m[2m│ [0m[1mwalk through the same results in prose, such as "Most parcels arrived on schedule, though the coastal route lagged behind the [0m
+[0m[2m│ [0m[1mothers."[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mTable[0m
+     [0m[38;2;153;153;153mRows and columns for routes, carriers, and on-time rates, easy to scan and compare side by side.[0m
+  [0m[38;2;153;153;153m2. [0mParagraph
+     [0m[38;2;153;153;153mFlowing prose that explains trends and causes, reads well as a narrative summary for executives.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

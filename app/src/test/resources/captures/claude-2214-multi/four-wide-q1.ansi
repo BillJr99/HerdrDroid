@@ -1,0 +1,17 @@
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Setup  [0m☐ Details  ☐ Preview  ☐ Notes  ✔ Submit  →
+
+[0m[2m│ [0m[1mWhich setup should the fictional widget report fixture use for rendering? (The sample figures, such as "Widget A: 42 units", are [0m
+[0m[2m│ [0m[1mplaceholders only.) Choose one layout so the fixture can be checked consistently.[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mMinimal (Recommended)[0m
+     [0m[38;2;153;153;153mUse the smallest fixture layout: one header, one table, and a single footer line for quick rendering checks.[0m
+  [0m[38;2;153;153;153m2. [0mStandard
+     [0m[38;2;153;153;153mUse the default fixture layout with a header, two tables, a chart placeholder, and a footer for fuller coverage.[0m
+  [0m[38;2;153;153;153m3. [0mExtended
+     [0m[38;2;153;153;153mUse the expanded fixture layout with nested tables, long labels, and extra footers to stress-test wrapping in narrow panels.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

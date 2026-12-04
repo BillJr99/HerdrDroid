@@ -132,7 +132,7 @@ class SuccessiveCardAnswerTest {
             assertTrue(sent.isEmpty())
             assertEquals(1, cardChecksRefused)
             // 2.2.8: never "the question changed": the card shows what is on screen now, nothing typed.
-            assertEquals(CARD_UPDATED_NOTE, vm.notice)
+            assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
             beforeCheck = null
             ansiOverride = null
             readSelectedPane()
@@ -202,7 +202,7 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
         assertEquals(1, cardChecksRefused)
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertTrue("the card shows the new command", displayed().question.contains("ls -la build/other"))
         assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
@@ -223,7 +223,7 @@ class SuccessiveCardAnswerTest {
         frame = frame.replace("ls -la build/cache", "ls -la build/other")
         answer(card, index = 1)
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertNull(vm.carriedAnswerFor("p1", card))
         val fresh = displayed()
         assertTrue(fresh.question.contains("ls -la build/other"))
@@ -262,7 +262,7 @@ class SuccessiveCardAnswerTest {
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
         assertTrue(heard.toString(), heard.none { it.contains("The question changed") })
-        assertEquals(listOf(CARD_UPDATED_NOTE), heard)
+        assertEquals(listOf("Use the current card to answer this question."), heard)
         assertEquals("fixture" to "p1", vm.cardUpdatedAt)
         assertNull("no replacement was verified", vm.carriedAnswerFor("p1", displayed()))
     }
@@ -279,7 +279,7 @@ class SuccessiveCardAnswerTest {
         answer(card)
         assertEquals(1, cardChecksRefused)
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertTrue(displayed().question.contains("JOBS=8"))
     }
 
@@ -290,7 +290,7 @@ class SuccessiveCardAnswerTest {
         frame = frame.replace("Yes, proceed", "Yes, run it")
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertEquals("Yes, run it", displayed().choices[0].label)
     }
 
@@ -315,7 +315,7 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
         assertEquals(1, cardChecksRefused)
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
@@ -430,7 +430,7 @@ class SuccessiveCardAnswerTest {
         vm.confirmApproveAll()
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
-        assertEquals(CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     /** Bill (2026-11-25): a cut-off label is never sent from the dialog, which says why. */
@@ -609,6 +609,337 @@ class SuccessiveCardAnswerTest {
 
     private fun claudeWriteIn(name: String) = res("/screens/claude/captured-2.1.335-typed-edit/$name.ansi")
 
+    private fun robustClaude(name: String) = res("/screens/claude/captured-2214-robust/$name.ansi")
+
+    @Test fun terminalPasteWhileClaudeQuestionIsOpenDoesNotPressEnter() = fixture("claude", robustClaude("first")) {
+        val terminal = readTerminal()
+        frame = robustClaude("revisit-focused")
+        afterText = robustClaude("revised-draft")
+        var pasted = false
+        vm.pasteTerminalText("p1", terminal, "Revised report") { pasted = true }
+        drainUntil { pasted }
+        assertEquals(listOf("text:Revised report"), sent)
+        assertEquals("Revised report", shown().claudeWriteIn)
+    }
+
+    @Test fun staleClaudeQuestionAllowsExplicitChatSendToTheVerifiedEmptyComposer() =
+        fixture("claude", robustClaude("first")) {
+            readSelectedPane()
+            val target = vm.cardTarget("p1")
+            frame = robustClaude("after-cancel")
+            var delivered = false
+            vm.sendToFreshClaudeComposer(target, "Continue with the sample") { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(delivered)
+            assertEquals(listOf("text:Continue with the sample", "enter"), sent)
+        }
+
+    @Test fun changedClaudeChatQuestionKeepsDraftUntilExplicitSendOnFreshCard() = fixture("claude", robustClaude("second")) {
+        val original = shown()
+        val target = vm.cardTarget("p1")
+        val draft = AppViewModel.ChatAnswerDraft(target, original, original.choices.single { it.label == "Type something." },
+            "Compact ledger")
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        frame = robustClaude("first")
+        var delivered = false
+        vm.sendChatAnswerDraft(target, original, draft) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertFalse(delivered)
+        assertTrue(sent.isEmpty())
+        assertEquals(draft, vm.chatAnswerDraft("fixture", "p1"))
+
+        val focused = robustClaude("custom-draft")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused.replace("Compact ledger", "Type something.")
+            "enter" -> robustClaude("second")
+            else -> null
+        } }
+        afterText = focused
+        vm.sendChatAnswerDraft(vm.cardTarget("p1"), shown(), draft) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down down", "text:Compact ledger", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    private fun Fixture.confirmedClaudeChatCard(): Prompt {
+        readSelectedPane()
+        readSelectedPane()
+        return checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+    }
+
+    private fun Fixture.pickClaudeAndVerifyReceipt(card: Prompt, position: Int = 0, expectedKeys: String = "enter") {
+        val choice = card.choices[position]
+        afterSend = "● Answered Claude's questions:\n  ⎿  · ${card.question} → ${choice.label}\n\n──────────\n❯ \n──────────"
+        var delivered = false
+        vm.answerChoice("p1", card, choice, target = vm.paneTextTarget, onDelivered = { delivered = true })
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf(expectedKeys), sent)
+        assertTrue(vm.notice, delivered)
+        assertNull(vm.cardParse("p1", vm.paneText))
+    }
+
+    @Test fun claudeIdenticalRedrawUsesLiveFocusAndConfirmsTheAnswer() =
+        fixture("claude", robustClaude("album-question")) {
+            val card = confirmedClaudeChatCard()
+            frame = robustClaude("album-redrawn")
+            afterSend = robustClaude("album-receipt")
+            var delivered = false
+            vm.answerChoice("p1", card, card.choices.first(), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("up up enter"), sent)
+            assertTrue(vm.notice, delivered)
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertFalse(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
+        }
+
+    @Test fun claudeBenignGuardRaceRereadsBeforeSendingOnce() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            val card = confirmedClaudeChatCard()
+            beforeCheck = {
+                frame = robustClaude("webmobile-focused")
+                beforeCheck = null
+            }
+            pickClaudeAndVerifyReceipt(card, expectedKeys = "up up enter")
+            assertEquals(1, cardChecksRefused)
+        }
+
+    @Test fun claudeWrapWidthChangeAcceptsTheSameOptions() =
+        fixture("claude", capturedClaudeBatch("three-wide-q2")) {
+            val card = confirmedClaudeChatCard()
+            frame = capturedClaudeBatch("three-narrow-q2-checked")
+            afterSend = capturedClaudeBatch("three-narrow-q3")
+            var delivered = false
+            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction), target = vm.paneTextTarget,
+                onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down down down enter"), sent)
+            assertTrue(vm.notice, delivered)
+        }
+
+    @Test fun claudeSpinnerAndHerdrStatusChangeDoNotInvalidateTheAnswer() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            val card = confirmedClaudeChatCard()
+            status(Status.WORKING)
+            frame = "✻ Thinking…\n" + frame
+            pickClaudeAndVerifyReceipt(card)
+        }
+
+    @Test fun claudeTrulyChangedQuestionRefreshesChatAndAcceptsOnlyTheNewTap() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            val card = confirmedClaudeChatCard()
+            frame = robustClaude("webmobile-question").replace("What should the fictional WebMobile demo keep?",
+                "Which layout should the fictional WebMobile demo try first?")
+            vm.answerChoice("p1", card, card.choices.first(), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            assertFalse(vm.notice == CARD_UPDATED_NOTE)
+            val fresh = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertTrue(fresh.question.contains("try first"))
+            pickClaudeAndVerifyReceipt(fresh)
+        }
+
+    @Test fun claudeChangedTabQuestionWithSameTabTitlesRequiresANewPick() =
+        fixture("claude", capturedClaudeBatch("four-wide-q1")) {
+            val card = confirmedClaudeChatCard()
+            frame = capturedClaudeBatch("four-wide-q1").replace("Minimal (Recommended)", "Minimal export (Recommended)")
+            vm.answerChoice("p1", card, card.choices.first(), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            val fresh = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertEquals("Question 1 of 4", fresh.shownParts().step)
+            assertEquals("Minimal export (Recommended)", fresh.choices.first().label)
+            afterSend = capturedClaudeBatch("four-wide-q2")
+            var delivered = false
+            vm.answerChoice("p1", fresh, fresh.choices.first(), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("enter"), sent)
+            assertTrue(vm.notice, delivered)
+        }
+
+    @Test fun webMobileTwoOptionClaudeQuestionRendersInChatAndSendsCustomAnswer() =
+        fixture("claude", robustClaude("webmobile-question")) {
+            status(Status.IDLE)
+            recentResult = ExecResult(0, "Earlier response without the open question.", "")
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertEquals("WebMobile", card.shownParts().tabs.single().title)
+            assertEquals(listOf("Keep the current layout", "Use the compact layout", "Type something.", "Chat about this"),
+                card.choices.map { it.label })
+            assertEquals(listOf("Reuse the demo layout.", "Show the condensed demo layout."),
+                card.choices.take(2).map { it.description })
+            assertTrue(sent.isEmpty())
+
+            val input = "Keep both layouts available"
+            afterKeys = { keys -> when (keys) {
+                "down down" -> robustClaude("webmobile-focused")
+                "enter" -> "● Answered Claude's questions:\n  ⎿  · ${card.question} → $input\n\n──────────\n❯ \n──────────"
+                else -> null
+            } }
+            afterText = robustClaude("webmobile-typed")
+            var delivered = false
+            vm.answerTyped(vm.paneTextTarget, card, card.choices[2], input) { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down", "text:$input", "enter"), sent)
+            assertTrue(delivered)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
+    @Test fun webMobileLongAskAcceptsOtherFromChatAndConfirmsItsReceipt() =
+        fixture("claude", robustClaude("webmobile-long-question")) {
+            status(Status.IDLE)
+            recentResult = ExecResult(0, "Earlier response without the open question.", "")
+            val card = confirmedClaudeChatCard()
+            assertEquals("WebMobile", card.shownParts().tabs.single().title)
+            assertTrue(card.question.contains("keeps every field visible on a small screen."))
+            assertEquals(4, card.choices.size)
+            val input = "Keep both layouts available"
+            afterKeys = { keys -> when (keys) {
+                "down down" -> robustClaude("webmobile-long-focused")
+                "enter" -> "● Answered Claude's questions:\n  ⎿  · ${card.question} → $input\n\n──────────\n❯ \n──────────"
+                else -> null
+            } }
+            afterText = robustClaude("webmobile-long-typed")
+            var delivered = false
+            sendClaudeOtherDraft(card, input) { delivered = true }
+            assertEquals(listOf("down down", "text:$input", "enter"), sent)
+            assertTrue(vm.notice, delivered)
+            assertFalse(vm.notice == CARD_UPDATED_NOTE)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
+    @Test fun claudeCheckboxWriteInConfirmsItsNativeCheckWithoutTogglingItOff() =
+        fixture("claude", robustClaude("sections-focused")) {
+            val card = shown()
+            assertTrue(card.claudeWriteInFocused)
+            val other = card.choices.single { it.label == "[ ] Type something" }
+            afterText = robustClaude("sections-typed")
+            var delivered = false
+            vm.answerTyped(vm.cardTarget("p1"), card, other, "Append index") { delivered = true }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("text:Append index"), sent)
+            assertTrue(delivered)
+            assertEquals("[✔] Type something", shown().choices.single { it.keys == other.keys }.label)
+            val manuallyToggledOff = checkNotNull(detectPrompt(robustClaude("sections-enter"), true, "claude"))
+            assertEquals("[ ] Type something", manuallyToggledOff.choices.single { it.keys == other.keys }.label)
+        }
+
+    private fun Fixture.sendClaudeOtherDraft(card: Prompt, text: String, delivered: () -> Unit) {
+        val other = card.choices.single { it.label == "Type something." }
+        val draft = AppViewModel.ChatAnswerDraft(vm.paneTextTarget, card, other)
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        assertTrue(sent.isEmpty())
+        val typed = draft.withText(text)
+        vm.setChatAnswerDraft("fixture", "p1", typed)
+        vm.sendChatAnswerDraft(vm.paneTextTarget, card, typed) { delivered() }
+        drainWithTime { !vm.answerInFlight("p1") }
+    }
+
+    @Test fun batchClaudeOtherOpensWithArrowsAndSubmitsAfterSeparateReviewTap() =
+        fixture("claude", robustClaude("type-batch-open")) {
+            val first = confirmedClaudeChatCard()
+            afterKeys = { keys -> when (keys) {
+                "down down" -> robustClaude("type-batch-focused")
+                "enter" -> robustClaude("type-batch-next")
+                else -> null
+            } }
+            afterText = robustClaude("type-batch-typed")
+            var delivered = false
+            sendClaudeOtherDraft(first, "Carousel") { delivered = true }
+            assertTrue(vm.notice, delivered)
+            assertEquals(listOf("down down", "text:Carousel", "enter"), sent)
+
+            val second = confirmedClaudeChatCard()
+            assertEquals("Question 2 of 2", second.shownParts().step)
+            afterKeys = null
+            afterSend = robustClaude("type-batch-review")
+            vm.answerChoice("p1", second, second.choices.first(), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down", "text:Carousel", "enter", "enter"), sent)
+
+            val review = confirmedClaudeChatCard()
+            assertTrue(vm.paneText.contains("→ Carousel"))
+            assertEquals("Submit answers", review.choices.first().label)
+            afterSend = "● Answered Claude's questions:\n" +
+                "  ⎿  · What layout should the fictional album use? → Carousel\n" +
+                "     · How should the fictional album be ordered? → By title\n\n──────────\n❯ \n──────────"
+            delivered = false
+            vm.answerChoice("p1", review, review.choices.first(), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down", "text:Carousel", "enter", "enter", "enter"), sent)
+            assertTrue(vm.notice, delivered)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
+    @Test fun singleClaudeWriteInWaitsForTheCapturedNativeAnswerReceipt() =
+        fixture("claude", robustClaude("single-question")) {
+            afterKeys = { keys -> when (keys) {
+                "down down down" -> robustClaude("single-focused")
+                "enter" -> robustClaude("single-receipt")
+                else -> null
+            } }
+            afterText = robustClaude("single-typed")
+            var delivered = false
+            sendClaudeOtherDraft(confirmedClaudeChatCard(), "purple") { delivered = true }
+            assertEquals(listOf("down down down", "text:purple", "enter"), sent)
+            assertTrue(delivered)
+        }
+
+    @Test fun typedChatDraftSendsOnceAsOrdinaryTextWhenClaudeAskIsGone() =
+        fixture("claude", robustClaude("first")) {
+            val card = confirmedClaudeChatCard()
+            val other = card.choices.single { it.label == "Type something." }
+            val text = "Continue with the sample"
+            val draft = AppViewModel.ChatAnswerDraft(vm.paneTextTarget, card, other, text)
+            vm.setChatAnswerDraft("fixture", "p1", draft)
+            frame = robustClaude("after-cancel")
+            var delivered = false
+            repeat(2) { vm.sendChatAnswerDraft(vm.paneTextTarget, card, draft) { delivered = true } }
+            drainWithTime { delivered && !vm.answerInFlight("p1") }
+            assertEquals(listOf("text:$text", "enter"), sent)
+            assertFalse(vm.notice == CARD_UPDATED_NOTE)
+        }
+
+    @Test fun claudeInitialWriteInReadsBackTextBeforeAdvancing() = fixture("claude", robustClaude("first")) {
+        val focused = robustClaude("custom-draft")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused.replace("Compact ledger", "Type something.")
+            "enter" -> robustClaude("second")
+            else -> null
+        } }
+        afterText = focused
+        var delivered = false
+        runEdit("Compact ledger", mutableListOf()) { delivered = true }
+        assertEquals(listOf("down down", "text:Compact ledger", "enter"), sent)
+        assertTrue(delivered)
+    }
+
+    @Test fun claudeChatCanRevisitTheEarlierTabWithoutAnswering() = fixture("claude", robustClaude("second")) {
+        val current = shown()
+        afterSend = robustClaude("revisit")
+        vm.moveToQuestion(vm.cardTarget("p1"), current, 0, "Layout")
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("left"), sent)
+        val earlier = shown()
+        assertEquals("Layout", earlier.shownParts().tabs.single { it.current }.title)
+        assertEquals("Compact ledger", earlier.claudeWriteIn)
+    }
+
+    @Test fun claudeRevisitedWriteInReadsBackReplacementAndNativeAdvance() = fixture("claude", robustClaude("revisit")) {
+        val focused = robustClaude("revisit-focused")
+        afterKeys = { keys -> when (keys) {
+            "down down" -> focused
+            "ctrl+u" -> focused.replace("Compact ledger", "Type something.")
+            "enter" -> robustClaude("revised-next")
+            else -> null
+        } }
+        afterText = robustClaude("revised-draft")
+        var delivered = false
+        runEdit("Revised report", mutableListOf()) { delivered = true }
+        assertEquals(listOf("down down", "ctrl+u", "text:Revised report", "enter"), sent)
+        assertTrue(delivered)
+    }
+
     @Test fun claudeRevisitedWriteInRendersThePriorAnswer() {
         fun card(name: String) = checkNotNull(detectPrompt(claudeWriteIn(name), true, "claude"))
         assertEquals(null, card("before").claudeWriteIn)
@@ -627,6 +958,7 @@ class SuccessiveCardAnswerTest {
         afterKeys = { keys -> when (keys) {
             "down down" -> focused
             "ctrl+u" -> focused.replace("Violet sample", "Type something.")
+            "enter" -> robustClaude("revised-next").replace("Layout", "Color").replace("Detail", "Shape")
             else -> null
         } }
         afterText = focused.replace("Violet sample", "Orange sample")
@@ -716,7 +1048,7 @@ class SuccessiveCardAnswerTest {
         val messages = mutableListOf<String>()
         runEdit("Orange sample", messages)
         assertFalse("enter" in sent)
-        assertEquals(listOf("Not sent. The answer field may have changed; check the terminal before answering."), messages)
+        assertEquals(listOf("Not sent. The answer field may have changed; check the current card before answering."), messages)
     }
 
     @Test fun claudeWriteInLeavesSomeoneElsesTextAlone() = fixture("claude", claudeWriteIn("back")) {
@@ -749,7 +1081,7 @@ class SuccessiveCardAnswerTest {
         val messages = mutableListOf<String>()
         runEdit("Orange sample", messages)
         assertEquals(1, messages.size)
-        assertEquals("Not sent. The answer field may have changed; check the terminal before answering.", messages.single())
+        assertEquals("Not sent. The answer field may have changed; check the current card before answering.", messages.single())
     }
 
 
@@ -856,6 +1188,9 @@ class SuccessiveCardAnswerTest {
     @Test fun claudeWriteInShortDecomposedTextIsSentComposed() = fixture("claude", claudeWriteIn("back")) {
         val focused = writeInFrames()
         afterTextFn = { t -> focused.replace("Violet sample", t) }
+        val focus = afterKeys
+        afterKeys = { keys -> if (keys == "enter")
+            robustClaude("revised-next").replace("Layout", "Color").replace("Detail", "Shape") else focus?.invoke(keys) }
         var delivered = false
         runEdit("cafe\u0301", mutableListOf()) { delivered = true }
         assertEquals(listOf("down down", "ctrl+u", "text:caf\u00e9", "enter"), sent)
@@ -916,7 +1251,7 @@ class SuccessiveCardAnswerTest {
         vm.answerChoice("p1", card, submit, target = checkNotNull(vm.paneTextTarget))
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals("only the first Down", listOf("down"), sent)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent."))
+        assertEquals("The current answer field could not be verified. Wait for the card to refresh and try again.", vm.notice)
     }
 
     /** Grok's re-review: OpenCode's own-answer row: the digit, then the text and Enter, each under the check. */
@@ -1256,7 +1591,7 @@ class SuccessiveCardAnswerTest {
             assertTrue(sent.isEmpty())
             assertEquals(1, cardChecksRefused)
             // 2.2.8: never "the question changed": the card shows what is on screen now, nothing typed.
-            assertEquals(CARD_UPDATED_NOTE, vm.notice)
+            assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         }
 
     @Test fun hermesClarifyNeverSendsToChangedOrReplacementViewport() =
@@ -1270,7 +1605,7 @@ class SuccessiveCardAnswerTest {
                 original.replace("▸ 1.", "  1."), hermesComposer, "")) {
                 frame = changed
                 answer(card, target)
-                assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+                assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
             }
             frame = original
             terminal = "replacement"
@@ -1289,7 +1624,7 @@ class SuccessiveCardAnswerTest {
         frame = "$hermesClarify\n\n$approval"
 
         answer(clarify, target, index = 1)
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         readSelectedPane()
         val newer = displayed()
         assertTrue(newer.question, newer.question.contains("Dangerous Command"))
@@ -2109,7 +2444,7 @@ class SuccessiveCardAnswerTest {
         vm.answerChoice("p1", card, card.choices.last(), target = checkNotNull(vm.paneTextTarget))
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent."))
+        assertEquals("The highlighted option was not visible. Try the current card.", vm.notice)
 
         ansiOverride = museStyled(2)
         readSelectedPane()
@@ -2290,7 +2625,7 @@ class SuccessiveCardAnswerTest {
         )) {
             frame = changed
             answer(card, target, index = 1)
-            assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+            assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
         }
         frame = nativeQuestion(2)
         liveScrollOffset = 1
@@ -2487,6 +2822,108 @@ class SuccessiveCardAnswerTest {
         answer(next)
         assertEquals(vm.notice, listOf("enter", "enter"), sent)
     }
+
+    private fun capturedClaudeBatch(name: String): String = checkNotNull(
+        javaClass.getResource("/captures/claude-2214-multi/$name.ansi")
+    ).readText()
+
+    @Test fun chatAnswersAllFourCapturedClaudeTabsAndSubmitsExplicitly() =
+        fixture("claude", capturedClaudeBatch("four-wide-q1")) {
+            status(Status.IDLE)
+            recentResult = ExecResult(0, "Earlier response without the open question.", "")
+            val options = listOf("Minimal (Recommended)", "Totals only", "Plain text", "Short note")
+            fun chatQuestion(): Prompt {
+                readSelectedPane()
+                readSelectedPane()
+                return checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            }
+            var receipts = 0
+            fun choose(card: Prompt, label: String, readback: String?) {
+                afterSend = readback
+                val choice = card.choices.single { it.label == label }
+                vm.answerChoice("p1", card, choice, target = checkNotNull(vm.paneTextTarget),
+                    onDelivered = { receipts++ })
+                drainUntil { !vm.answerInFlight("p1") }
+            }
+            for ((index, label) in options.withIndex()) {
+                val question = chatQuestion()
+                assertEquals("Question ${index + 1} of 4", question.shownParts().step)
+                assertEquals(listOf("Setup", "Details", "Preview", "Notes", "Submit"), question.shownParts().tabs.map { it.title })
+                assertFalse(question.terminalReview)
+                assertEquals(index, sent.size)
+                val next = if (index == options.lastIndex) "four-wide-review" else "four-wide-q${index + 2}"
+                choose(question, label, capturedClaudeBatch(next))
+                assertEquals(index + 1, receipts)
+            }
+            val review = chatQuestion()
+            assertTrue(review.shownParts().tabs.last().current)
+            assertTrue(options.all { vm.paneText.contains("→ $it") })
+            assertEquals(List(4) { "enter" }, sent)
+            val questions = com.billmongan.herdrdroid.herdr.stripAnsi(capturedClaudeBatch("four-wide-review"))
+                .lines().filter { it.trimStart().startsWith("│") }
+                .map { it.trim().removePrefix("│").trim() }
+                .chunked(2).map { it.joinToString(" ").removePrefix("● ") }
+            val receipt = questions.zip(options).mapIndexed { i, (q, a) ->
+                "${if (i == 0) "  ⎿  · " else "     · "}$q → $a"
+            }.joinToString("\n")
+            choose(review, "Submit answers", "● Answered Claude's questions:\n$receipt\n\n──────────\n❯ \n──────────")
+            assertEquals(List(5) { "enter" }, sent)
+            assertEquals(5, receipts)
+            assertNull(vm.cardParse("p1", vm.paneText))
+        }
+
+    @Test fun chatDoesNotConfirmSubmissionWhenTheNativeReviewOnlyDisappears() =
+        fixture("claude", capturedClaudeBatch("four-wide-review")) {
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertEquals("Submit answers", card.choices.first().label)
+            afterSend = "──────────\n❯ \n──────────"
+            var receipts = 0
+            vm.answerChoice("p1", card, card.choices.first(), target = checkNotNull(vm.paneTextTarget),
+                onDelivered = { receipts++ })
+            drainUntil {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+                !vm.answerInFlight("p1")
+            }
+            assertEquals(listOf("enter"), sent)
+            assertEquals(0, receipts)
+            assertTrue(vm.notice.orEmpty().contains("not confirmed"))
+        }
+
+    @Test fun chatChecksCapturedCheckboxReadbackAndDoesNotRetryUnacknowledgedChoice() =
+        fixture("claude", capturedClaudeBatch("three-narrow-q2-checked")) {
+            // The original checked capture is the readback. Remove the two checkmarks to recreate
+            // that same question and focus immediately before the user turns on the first option.
+            frame = frame.replace("☒ Fields", "☐ Fields").replace("[✔]", "[ ]")
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertTrue(card.multi)
+            val choice = card.choices.first { it.label == "[ ] Name" }
+            var receipts = 0
+            vm.answerChoice("p1", card, choice, target = checkNotNull(vm.paneTextTarget), onDelivered = { receipts++ })
+            drainUntil {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+                !vm.answerInFlight("p1")
+            }
+            assertEquals(listOf("space"), sent)
+            assertEquals(0, receipts)
+            assertTrue(vm.notice.orEmpty().contains("not confirmed"))
+
+            // Simulate the native redraw arriving later after that same tap. No app retry occurs.
+            frame = capturedClaudeBatch("three-narrow-q2-checked")
+            readSelectedPane()
+            readSelectedPane()
+            val checked = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertTrue(checked.choices.any { it.label == "[✔] Name" })
+            afterSend = frame.replace("☒ Fields", "☐ Fields").replace("[✔]", "[ ]")
+            vm.answerChoice("p1", checked, checked.choices.first { it.label == "[✔] Name" },
+                target = checkNotNull(vm.paneTextTarget), onDelivered = { receipts++ })
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("space", "space"), sent)
+            assertEquals(1, receipts)
+        }
 
     @Test fun claudeBackgroundAskShowsThirdTabAndAdvancesToTheFourth() = fixture("claude", backgroundAsk("third")) {
         readSelectedPane()
@@ -2913,7 +3350,7 @@ class SuccessiveCardAnswerTest {
         ansiRows = false
         answer(shown, checkNotNull(vm.paneTextTarget))
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun approvalRecoveredAfterFailedRecentReadCanBeAnswered() =
@@ -2943,7 +3380,7 @@ class SuccessiveCardAnswerTest {
         ansiRows = false
         answer(prompt, checkNotNull(vm.paneTextTarget))
         assertEquals(vm.notice, emptyList<String>(), sent)
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun staleApprovalCannotAnswerTheNewCommand() = fixture("codex", command("alpha-beta")) {
@@ -2951,7 +3388,7 @@ class SuccessiveCardAnswerTest {
         frame = command("alphabeta")
         answer(stale)
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     @Test fun staleTargetCannotAnswerAfterOccupantOrConnectionReplacement() = fixture("claude", firstStep) {
@@ -2960,13 +3397,13 @@ class SuccessiveCardAnswerTest {
         terminal = "t2" // Only the remote metadata has changed.
         answer(prompt, old)
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
 
         terminal = "t1"
         connection = Any()
         answer(prompt, old)
         assertTrue(sent.isEmpty())
-        assertEquals("2.2.8: the card shows the question on screen now", CARD_UPDATED_NOTE, vm.notice)
+        assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
     private fun bothMessagingSettings(agent: String, frame: String, test: Fixture.() -> Unit) {
@@ -3267,7 +3704,7 @@ class SuccessiveCardAnswerTest {
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
-                command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-keys'")) {
+                command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 return immediate(send, timeoutSeconds, expectedConnection)
             }

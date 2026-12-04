@@ -997,9 +997,15 @@ class Herdr internal constructor(
      * Terminal keys target a specific terminal, even when Herdr changes its public pane ID.
      * Only Herdr's explicit lookup rejection establishes that no key could have been sent.
      */
-    internal suspend fun sendTerminalKeys(pane: Pane, keys: List<String>, connection: Any,
-        /** 2.2.14: text typed in the Terminal view's message box, pasted as is (no Enter), instead of [keys]. */
-        text: String? = null, stillCurrent: () -> Boolean) {
+    internal suspend fun sendTerminalKeys(pane: Pane, keys: List<String>, connection: Any, stillCurrent: () -> Boolean) =
+        sendTerminalInput(pane, connection, stillCurrent, keys)
+
+    internal suspend fun pasteTerminalText(pane: Pane, text: String, connection: Any, stillCurrent: () -> Boolean) =
+        sendTerminalInput(pane, connection, stillCurrent, emptyList(), text)
+
+    private suspend fun sendTerminalInput(
+        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null,
+    ) {
         fun checkTarget() {
             if (connectionIdentity !== connection || !stillCurrent())
                 throw HerdrError("the computer, connection, or open terminal changed. Open the terminal and try again.", 1)
@@ -1007,15 +1013,16 @@ class Herdr internal constructor(
         fun permit() = WritePermit { connectionIdentity === connection && stillCurrent() }
         checkTarget()
         if (core) {
-            val coreKeys = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys
-            runWrite(hcCmd("keys", pane.id, *coreKeys.toTypedArray()), expectedConnection = connection, permit = permit())
+            val input = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys
+            runWrite(hcCmd("keys", pane.id, *input.toTypedArray()), expectedConnection = connection, permit = permit())
             return
         }
         suspend fun dispatch(live: Pair<Pane, String>): Boolean {
             val (target, digest) = live
             checkTarget()
-            val command = occupantCheckCommand(target.id, digest) + " && echo $OCCUPANT_PASSED_MARK && " +
-                (if (text != null) cmd("pane", "send-text", target.id, text) else cmd("pane", "send-keys", target.id, *keys.toTypedArray()))
+            val input = if (text == null) cmd("pane", "send-keys", target.id, *keys.toTypedArray())
+                else cmd("pane", "send-text", target.id, text)
+            val command = occupantCheckCommand(target.id, digest) + " && echo $OCCUPANT_PASSED_MARK && " + input
             val result = runWriteResult(command, connection, permit = permit())
             if (result.exit == 0) return true
             val lines = result.out.lines().map { it.trim() }
@@ -1975,7 +1982,7 @@ data class Prompt(
 }
 
 /** What a card with no options shows when the app couldn't read the screen (1.4.2). */
-const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet. Tap Show terminal, or answer with the keys below.)"
+const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
 
 /**
  * The card for a pane the app shows as needing you (2.1.4, Bill: "it showed the orange you know
@@ -1998,6 +2005,54 @@ internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
 )
 
 /** Dispatch identity, unlike history deduplication, must not discard punctuation or command text. */
+internal fun Prompt.isClaudeWriteInChoice(choice: Choice?): Boolean = claudeAsk && choice != null &&
+    (choice.label == "Type something." ||
+        (claudeCheckboxAction != null && claudeWriteInMax > 0 && isCheckbox(choice.label) &&
+            choice.label.drop(3).trimStart() == "Type something"))
+
+internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
+    val checkbox = claudeCheckboxAction != null
+    return copy(
+        claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
+        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it } else choices,
+        parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
+            else parts,
+    )
+}
+
+private val CLAUDE_ANSWER_SPACE = Regex("""[\s\u00a0]+""")
+
+internal fun claudeAnswerText(text: String?) = text.orEmpty().replace(CLAUDE_ANSWER_SPACE, " ").trim()
+
+internal fun Prompt.hasNativeClaudeChatAnswer(): Boolean {
+    val rows = dialogRows?.rows ?: return false
+    if (!claudeAsk || clipped || terminalReview || historyReviewOnly || readingQuestion) return false
+    val current = shownParts().tabs.singleOrNull { it.current } ?: return false
+    return if (current.submit) claudeReviewAnswers(this) != null else claudeAskFooterStart(rows) >= 0
+}
+
+/** Compare the action represented by a complete native Ask, independent of its current viewport. */
+internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
+    if (!shown.hasNativeClaudeChatAnswer() || !fresh.hasNativeClaudeChatAnswer()) return false
+    val oldTabs = shown.shownParts().tabs
+    val newTabs = fresh.shownParts().tabs
+    if (oldTabs.isEmpty() || oldTabs.map { it.copy(title = claudeAnswerText(it.title)) } !=
+        newTabs.map { it.copy(title = claudeAnswerText(it.title)) }) return false
+    fun normalized(choice: Choice) = choice.copy(label = claudeAnswerText(choice.label),
+        description = claudeAnswerText(choice.description).ifEmpty { null })
+    if (oldTabs.any { it.current && it.submit }) {
+        // The review is authority for the submitted values, not just its Submit and Cancel labels.
+        if (claudeReviewAnswers(shown) == null || claudeReviewAnswers(shown) != claudeReviewAnswers(fresh)) return false
+    }
+    return claudeAnswerText(shown.question) == claudeAnswerText(fresh.question) &&
+        shown.choices.map(::normalized) == fresh.choices.map(::normalized) &&
+        shown.claudeCheckboxAction?.let(::normalized) == fresh.claudeCheckboxAction?.let(::normalized) &&
+        shown.multi == fresh.multi && shown.recoveredClaudeAsk == fresh.recoveredClaudeAsk &&
+        shown.claudeWriteIn == fresh.claudeWriteIn &&
+        (shown.preview == null && fresh.preview == null ||
+            shown.selected == fresh.selected && claudeAnswerText(shown.preview) == claudeAnswerText(fresh.preview))
+}
+
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
@@ -2162,7 +2217,6 @@ private val CLAUDE_GUTTER_ROW = Regex("""^ {0,2}│(?: (.*))?$""")
  */
 internal const val CLAUDE_TOP_OFF_NOTE = "Part of this command is above what the app can read; Show terminal to see it."
 /** 2.2.13: what a Claude question card says when part of the question is above what the app can read. */
-internal const val CLAUDE_QUESTION_TOP_OFF_NOTE = "Part of this question is above what the app can read; Show terminal to see it."
 /** The same, when the whole command shows but the dialog's title and description scrolled off. */
 internal const val CLAUDE_TITLE_OFF_NOTE = "Part of this dialog is above what the app can read; Show terminal to see it."
 
@@ -3248,7 +3302,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -5285,7 +5339,9 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         rebuiltClaudeAsk(plain, styled = text)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
+        claudeLiveCheckboxWriteIn(plain, styled = text)?.let { return it }
         claudeVisibleCheckboxAsk(plain, styled = text)?.let { return it }
+        claudeVisibleSubmitReview(plain)?.let { return it }
         claudeVisibleClippedSubmit(plain)?.let { return it }
         claudeClippedAskReview(plain)?.let { return it }
     }

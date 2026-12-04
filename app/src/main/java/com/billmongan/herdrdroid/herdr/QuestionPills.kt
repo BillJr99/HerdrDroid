@@ -100,11 +100,12 @@ internal object QuestionPills {
      * row just above "Chat about this", where typed text replaces the label).
      */
     internal fun focusOnTypedRow(p: Prompt): Boolean {
+        if (p.claudeCheckboxAction?.keys == p.selected && p.selected != null) return false
         val focus = p.choices.indexOfFirst { it.keys == p.selected }
         if (focus < 0) return true
         val label = p.choices[focus].label
         if (isTypedAnswerChoice(label) && !CHAT_ROW.matches(label.trim())) return true
-        return p.choices.getOrNull(focus + 1)?.label?.trim()?.let(CHAT_ROW::matches) == true
+        return p.preview == null && p.choices.getOrNull(focus + 1)?.label?.trim()?.let(CHAT_ROW::matches) == true
     }
 
     private val CHAT_ROW = Regex("""^chat about this\.?$""", RegexOption.IGNORE_CASE)

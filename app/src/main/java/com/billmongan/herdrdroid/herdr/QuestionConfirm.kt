@@ -78,6 +78,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
+            claudeVisibleSubmitReview(plain) == p ||
             rebuiltClaudeAsk(plain, styled = text) == p))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
@@ -562,13 +563,14 @@ private fun buildClaudeAskPrompt(
         val custom = parsedBefore.last()
         val nativeEditor = custom.focused && "ctrl+g to edit" in footerText
         writeInFocused = nativeEditor
+        if (nativeEditor) writeInMax = (claudeAskWrapWidth(window) - 9).coerceAtLeast(1)
         if (custom.label != "Type something.") {
             val checked = parts.tabs.any { it.current && it.done } && custom.label.endsWith(" ✔")
             if ((!checked && !nativeEditor) || custom.descParts.isNotEmpty() ||
                 beforeRule.last().index != custom.rowIndex) return review()
             val value = if (checked) custom.label.removeSuffix(" ✔").trimEnd() else custom.label
             if (value.isBlank() || value.any(Char::isISOControl) || custom.lastLabelRowLen >= claudeAskWrapWidth(window) - 1) return review()
-            writeIn = value
+            writeIn = value.takeUnless { it == "Type something." && nativeEditor }
             writeInMax = (claudeAskWrapWidth(window) - 9).coerceAtLeast(1)
             custom.label = "Type something."
         }
@@ -1078,7 +1080,62 @@ private fun claudeClippedSubmitRows(frame: List<String>): List<String>? {
     return cleaned
 }
 
-internal fun claudeRecoveredSubmitReview(text: String): Prompt? {
+/** A live Submit tab with its full review, choices and uniquely styled tab visible. */
+internal fun claudeVisibleSubmitReview(text: String): Prompt? {
+    val rows = withoutClaudeChromeUnderDialog(text).lines().dropLastWhile(String::isBlank)
+    val bar = rows.indexOfLast { parseTabBar(it.trim())?.first?.singleOrNull { tab -> tab.current }?.submit == true }
+    if (bar < 1 || !CLAUDE_DIALOG_TOP_RULE.matches(rows[bar - 1])) return null
+    if (rows.drop(bar).any { CLAUDE_SINGLE_CLIP_COUNT.matches(it.trim()) }) return null
+    return claudeRecoveredSubmitReview(rows.drop(bar).joinToString("\n"), recovered = false)
+}
+
+/** Match the submitted review against Claude's native result after an explicit Submit tap. */
+internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean =
+    claudeReviewAnswers(review)?.let { claudeAnswersReceipt(it, viewport) } == true
+
+internal fun claudeReviewAnswers(review: Prompt): List<String>? {
+    val expected = mutableListOf<String>()
+    val question = mutableListOf<String>()
+    for (row in review.approvalIdentity.orEmpty().lineSequence()) {
+        val text = row.trim().removePrefix("│").trim()
+        when {
+            text.startsWith("● ") -> {
+                if (question.isNotEmpty()) return null
+                question += text.removePrefix("● ")
+            }
+            text.startsWith("→ ") && question.isNotEmpty() -> {
+                expected += question.joinToString(" ") + " " + text
+                question.clear()
+            }
+            question.isNotEmpty() && row.trimStart().startsWith("│") -> question += text
+        }
+    }
+    if (question.isNotEmpty() || expected.size != review.shownParts().tabs.count { !it.submit } || expected.isEmpty()) return null
+    return expected.map(::claudeAnswerText)
+}
+
+internal fun claudeWriteInReceipt(prompt: Prompt, value: String, viewport: String): Boolean =
+    claudeAnswersReceipt(listOf("${prompt.question} → $value"), viewport)
+
+private fun claudeAnswersReceipt(expected: List<String>, viewport: String): Boolean {
+    val rows = stripUntrustedAnsi(viewport).lines()
+    val header = rows.indexOfLast { it.trim() in setOf("● Answered Claude's questions:", "⏺ Answered Claude's questions:") }
+    if (header < 0) return false
+    val reported = mutableListOf<String>()
+    for (row in rows.drop(header + 1)) {
+        if (!row.startsWith("  ") || row.isBlank()) break
+        val line = row.trim()
+        val text = line.removePrefix("⎿").trim()
+        if (reported.isNotEmpty() && line.startsWith("⎿") && !text.startsWith("· ")) break
+        if (text.startsWith("· ")) reported += text.removePrefix("· ")
+        else if (reported.isNotEmpty()) reported[reported.lastIndex] += " " + text
+        else return false
+    }
+    fun folded(text: String) = text.replace(Regex("""[\s\u00A0]+"""), " ").trim()
+    return expected.map(::folded) == reported.map(::folded)
+}
+
+internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true): Prompt? {
     val window = withoutClaudeChromeUnderDialog(text).lines()
         .takeLast(TALL_DIALOG_MAX_LINES)
         .dropLastWhile(String::isBlank)
@@ -1115,11 +1172,24 @@ internal fun claudeRecoveredSubmitReview(text: String): Prompt? {
         selected = focused,
         parts = parts,
         claudeAsk = true,
-        recoveredClaudeAsk = true,
+        recoveredClaudeAsk = recovered,
         approvalIdentity = text,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), listOf(submitRow.index + 1, cancelRow.index + 1))
     }
+}
+
+/** The fully visible tabbed checkbox form uses the same rows as a recovered form. */
+internal fun claudeLiveCheckboxWriteIn(text: String, styled: String): Prompt? {
+    val window = withoutClaudeChromeUnderDialog(text).lines().takeLast(80).dropLastWhile(String::isBlank)
+    val footer = claudeAskFooterStart(window)
+    if (footer < 5) return null
+    val bar = (footer - 1 downTo 1).firstOrNull { claudeAskTab(window[it]) } ?: return null
+    if (!CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1]) ||
+        (bar + 1 until footer).any { CLAUDE_SCROLL_INDICATOR.matches(window[it].trim()) }) return null
+    val body = window.drop(bar)
+    val styles = alignStyledWindow(styled, body)?.joinToString("\n")
+    return claudeRecoveredCheckboxAsk(body.joinToString("\n"), styles, allowUnclippedFooter = true, visibleWriteIn = true)
 }
 
 /** Recover a tall Claude multi-select checkbox Ask dialog complete from its top tab bar through its footer. */
@@ -1127,6 +1197,7 @@ internal fun claudeRecoveredCheckboxAsk(
     text: String,
     styled: String? = null,
     allowUnclippedFooter: Boolean = false,
+    visibleWriteIn: Boolean = false,
 ): Prompt? {
     val input = withoutClaudeChromeUnderDialog(text).lines()
     val window = input.takeLast(TALL_DIALOG_MAX_LINES).dropLastWhile(String::isBlank)
@@ -1225,10 +1296,19 @@ internal fun claudeRecoveredCheckboxAsk(
     if (title.isBlank()) return null
     val parts = questionParts(lines).copy(tabs = tabs)
     val region = window.take(window.size)
+    val other = parsed.last()
+    val footerText = window.drop(footer).joinToString(" ")
+    val focusedWriteIn = other.focused && "ctrl+g to edit" in footerText
+    val label = other.label.drop(3).trimStart()
+    val placeholder = label == "Type something"
+    if (visibleWriteIn && (other.descParts.isNotEmpty() ||
+            (!placeholder && !focusedWriteIn) || !isCheckbox(other.label))) return null
+    val writeIn = label.takeIf { visibleWriteIn && !placeholder }
     val checkboxChoices = parsed.map { opt ->
-        val desc = if (isTypedAnswerChoice(opt.label)) null
+        val desc = if (isTypedAnswerChoice(opt.label) || (visibleWriteIn && opt === other)) null
         else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
-        Choice(opt.label, opt.key, false, description = desc)
+        val option = if (visibleWriteIn && opt === other) opt.label.take(3) + " Type something" else opt.label
+        Choice(option, opt.key, false, description = desc)
     }
     val chatChoice = Choice("Chat about this", chatNum.toString(), false)
     return Prompt(
@@ -1239,8 +1319,11 @@ internal fun claudeRecoveredCheckboxAsk(
         multi = true,
         claudeCheckboxAction = Choice(actionMatch.groupValues[2], CLAUDE_CHECKBOX_ACTION, false),
         claudeAsk = true,
-        recoveredClaudeAsk = true,
-        approvalIdentity = stripAnsi(text),
+        recoveredClaudeAsk = !visibleWriteIn,
+        approvalIdentity = if (visibleWriteIn) null else stripAnsi(text),
+        claudeWriteIn = writeIn,
+        claudeWriteInFocused = visibleWriteIn && focusedWriteIn,
+        claudeWriteInMax = if (visibleWriteIn) (wrapWidth - 13).coerceAtLeast(1) else 0,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), parsed.map { opt -> opt.rowIndex + 1 } + (chatRow.index + 1))
     }
