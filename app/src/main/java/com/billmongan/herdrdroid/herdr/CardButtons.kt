@@ -1,0 +1,45 @@
+package com.billmongan.herdrdroid.herdr
+
+/**
+ * 2.2.15 (Bill, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
+ * for all agents"): which of a card's buttons is the primary (blue) one, and which are shown but cannot be sent, with
+ * the reason. The card ([com.billmongan.herdrdroid.ui.PromptCard]) and the answer path
+ * ([com.billmongan.herdrdroid.AppViewModel.answerChoice]) use the same rules, so a button never looks live and then
+ * does nothing.
+ */
+
+/** Copilot's Other box or Grok's write-in row holds the keys: a digit or Enter would go into the typed text. */
+const val TYPED_BOX_OPEN_REASON =
+    "Your typed answer is open in the agent's answer box. Send it from the answer field, or clear it in Terminal to pick this option."
+
+/**
+ * Why [c] is shown but never sent from the card ([blockedChoiceReason]), or, on a Copilot or Grok ask whose typed box
+ * is open, why its other rows wait: no capture shows what the arrows, digits or Enter do there (2.2.15 free-text
+ * review), and a digit would be typed into the box. Before 2.2.15 these rows looked like live buttons and a tap only
+ * said "Not sent".
+ */
+fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason(c) ?: when {
+    p.copilotAsk && p.copilotOtherInput != null && !isCopilotOtherRow(p, c) -> TYPED_BOX_OPEN_REASON
+    p.grokAsk && p.grokWriteIn != null && !isCardTypedRow(p, c) -> TYPED_BOX_OPEN_REASON
+    else -> null
+}
+
+/**
+ * The card's primary (blue) button: the option the agent highlights (the one Enter picks), Claude's "Stay" on its exit
+ * dialog. Never an option that grants a standing permission ("always", "for this session", "permanent allowlist",
+ * "trust"), even when the agent highlights it, and never a row that cannot be sent: those are drawn as ordinary buttons
+ * with their caution, and a tap on one still asks first ([approveAllAsk]).
+ */
+fun cardPrimaryChoice(p: Prompt, rows: List<Choice> = shownChoices(p.answerRows(), p.copilotAsk)): Choice? {
+    val c = if (p.claudeExitControl) rows.firstOrNull { it.keys == "3" }
+        else rows.firstOrNull { it.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission }) }
+    return c?.takeUnless { (grantsStandingPermission(it.label) && isPermissionDialog(p, rows)) || cardChoiceBlockedReason(p, it) != null }
+}
+
+/**
+ * A permission dialog (approve, trust, plan exit), not a question: one of its rows refuses ("No", "Deny", "Reject").
+ * A question's own options ("Rebuild nightly: slow but always clean") stay blue when highlighted, whatever their words.
+ */
+private fun isPermissionDialog(p: Prompt, rows: List<Choice>): Boolean =
+    !p.claudeAsk && !p.hermesClarify && !p.copilotAsk && !p.grokAsk && p.ompAsk == null && !p.codexQuestion &&
+        rows.any { isRefusalLabel(it.label) }
