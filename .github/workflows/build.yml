@@ -111,7 +111,9 @@ jobs:
           echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
 
       - name: Transcript reader tests
-        run: python3 -I tools/transcript-tests/test_vibe_reader.py
+        run: |
+          python3 -I tools/transcript-tests/test_vibe_reader.py
+          python3 -I tools/transcript-tests/test_claude_questions.py
 
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.

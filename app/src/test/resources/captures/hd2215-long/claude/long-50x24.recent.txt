@@ -1,0 +1,22 @@
+❯ 1. Port the 47 first (Recommended)
+     Hold the cutover briefly. Port the 47 local
+     changes onto v0.23.6 (codex and native
+     helpers, tested offline like the first 20,
+     then sealed into one overlay), then you run
+     the backup command and I cut over the same
+     hour. Nothing you use today is lost.
+  2. Cut over now, lose 47
+     You run the backup command now; I
+     immediately update with the 20-change
+     overlay. Those 47 features stop working
+     until each is ported (one follow-up card
+     each). Rollback restores them only if we
+     notice.
+  3. Hold everything
+     Leave Hermes on the current version; no
+     porting work now.
+  4. Type something.
+─────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 24 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

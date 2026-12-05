@@ -375,3 +375,12 @@ qcorpus/vibe/11-after-long-assistant-message	CARD	Which of the practices above s
 qcorpus/vibe/12-resize-while-open-a	NONE			harness never drew question, option "Rebuild nightly", option "Remote cache" where the app can read it (screen or history)
 qcorpus/vibe/12-resize-while-open-b	REVIEW	Before I touch the release pipeline I need one decision abou		
 qcorpus/vibe/12-resize-while-open-c	REVIEW	Before I touch the release pipeline I need one decision abou		
+captures/hd2215-long/claude/busy-long-134x47	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-134x47	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-134x47-again	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-44x21	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-50x24	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-134x47	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-134x47-again	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-44x21	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-50x24	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
