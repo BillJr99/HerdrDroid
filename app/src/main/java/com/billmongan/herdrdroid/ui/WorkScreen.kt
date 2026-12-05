@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +73,7 @@ import com.billmongan.herdrdroid.herdr.RunPlace
 fun WorkScreen(vm: AppViewModel, s: Screen.Work) {
     when (s.kind) {
         "sub" -> SubagentView(vm, s)
-        "task" -> TaskOutputView(vm, s)
+        "task" -> BgTaskOutputView(vm, s)
         else -> WorkList(vm, s.paneId)
     }
 }
@@ -90,21 +91,30 @@ private fun WorkHeader(title: String, subtitle: String, onBack: () -> Unit, acti
     HorizontalDivider(color = Palette.Line)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ProcRow(p: ProcInfo, keep: Set<Int>, agent: String?, place: RunPlace = RunPlace.UNKNOWN, onClick: () -> Unit) {
+private fun ProcRow(p: ProcInfo, keep: Set<Int>, agent: String?, place: RunPlace = RunPlace.UNKNOWN, title: String? = null,
+                    onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    // 2.2.15: a shell Claude started shows the command it runs (one line; long press for its details).
+    val command = com.billmongan.herdrdroid.herdr.shellRowCommand(p)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = "Details", onLongClick = onLongClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width((p.depth.coerceAtMost(8) * 10).dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                Text(title ?: p.name, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 PlaceBadge(place)
                 if (p.pid in keep) Text("  ${if (p.depth == 0) "pane shell" else if (p.name.contains(agent ?: "\u0000", true)) "the agent" else "launcher"}",
                     color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
             }
-            Text(p.cmd, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (p.shell != null) "$ $command" else command, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 11.5.sp,
+                maxLines = if (p.shell != null) 1 else 2, overflow = TextOverflow.Ellipsis)
+            if (com.billmongan.herdrdroid.herdr.shellOutputFile(p) != null)
+                Text("Tap for its output · long press for details", color = Palette.Blue, fontSize = 11.sp)
         }
         Text("${ageText(p.ageSec)}\n${p.cpu}% · ${p.rssKb / 1024} MB", color = Palette.Muted, fontSize = 11.sp, lineHeight = 14.sp,
             modifier = Modifier.padding(start = 8.dp), softWrap = false)
@@ -192,10 +202,19 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                     if (off == null) BackgroundButton(vm, paneId, pane?.agentName ?: "The agent")
                     else Text(off, color = Palette.Muted, fontSize = 12.sp)
                 }
-                items(runningTasks, key = { "t:" + it.id }) { t ->
-                    WorkRow(Palette.Blue, t.title, "Background task · running · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
+                // 2.2.15: a task whose shell is listed below is shown once, as that shell (with its Stop).
+                val shellFiles = activeProcs.mapNotNull { com.billmongan.herdrdroid.herdr.shellOutputFile(it) }.toSet()
+                items(runningTasks.filter { it.file !in shellFiles }, key = { "t:" + it.id }) { t ->
+                    TaskRow(t) { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
-                items(activeProcs, key = { "ap:" + it.pid }) { p -> ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN) { asking = p } }
+                items(activeProcs, key = { "ap:" + it.pid }) { p ->
+                    val out = com.billmongan.herdrdroid.herdr.shellOutputFile(p)
+                    val task = out?.let { f -> w.tasks.firstOrNull { it.file == f } }
+                    ProcRow(p, keep, pane?.agent, places[p.pid] ?: RunPlace.UNKNOWN, title = task?.title?.takeIf { out != null },
+                        onLongClick = { asking = p }) {
+                        if (out != null) vm.screen = Screen.Work(paneId, "task", out, task?.title ?: shellRowCommandTitle(p)) else asking = p
+                    }
+                }
                 items(screenOnly, key = { it.rowKey }) { row ->
                     ScreenForegroundRow(row.shown) {
                         foregroundAsk = ForegroundConfirmation(row.shown, vm.commandTarget(paneId, row.command))
@@ -213,16 +232,21 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
                 }
             } else if (reportedSubs != null && reportedSubs > 0) {
                 item { SectionTitle("Subagents", "$reportedSubs reported on screen") }
-                item { Text("Reported by ${pane?.agentName ?: "the agent"} in its footer.", color = Palette.Muted, fontSize = 13.sp) }
+                // 2.2.15: tappable, to say plainly that no transcript can be read for this agent.
+                item { ReportedSubagentsRow(reportedSubs, pane?.agentName ?: "the agent") { vm.screen = Screen.Work(paneId, "sub", null, "Subagents") } }
             }
             // ---- Finished --------------------------------------------------------------------
             if (doneSubs.isNotEmpty() || doneTasks.isNotEmpty() || ended.isNotEmpty()) {
                 item { SectionTitle("Finished", "${doneSubs.size + doneTasks.size + ended.size} in this session") }
                 items(ended, key = { "e:" + it.proc.pid + ":" + it.endedAt }) { e ->
-                    WorkRow(Palette.Muted, e.proc.name + "  " + e.proc.cmd, "Process · ended ${ago(e.endedAt / 1000)} · ran at least ${ageText(e.proc.ageSec)}") {}
+                    val out = com.billmongan.herdrdroid.herdr.shellOutputFile(e.proc)
+                    WorkRow(Palette.Muted, e.proc.name + "  " + com.billmongan.herdrdroid.herdr.shellRowCommand(e.proc),
+                        "Process · ended ${ago(e.endedAt / 1000)} · ran at least ${ageText(e.proc.ageSec)}" + if (out != null) " · tap for its output" else "") {
+                        if (out != null) vm.screen = Screen.Work(paneId, "task", out, shellRowCommandTitle(e.proc))
+                    }
                 }
                 items(doneTasks, key = { "t:" + it.id }) { t ->
-                    WorkRow(Palette.Muted, t.title, "Background task · finished ${ago(t.updated)} · output ${t.kb} KB") { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
+                    TaskRow(t) { vm.screen = Screen.Work(paneId, "task", t.file, t.title) }
                 }
                 items(doneSubs, key = { "s:" + it.id }) { a ->
                     WorkRow(Palette.Muted, a.title, "Subagent · done · ${ago(a.updated)} · ${a.kb} KB") { vm.screen = Screen.Work(paneId, "sub", a.file, a.title) }
@@ -485,13 +509,23 @@ private fun SubagentView(vm: AppViewModel, s: Screen.Work) {
     var more by remember(s.file) { mutableStateOf(false) }
     var problem by remember(s.file) { mutableStateOf<String?>(null) }
     var loaded by remember(s.file) { mutableStateOf(false) }
+    // 2.2.15: only a Claude subagent's own log is read; anything else says the transcript isn't available.
+    val unavailable = com.billmongan.herdrdroid.herdr.subagentTranscriptUnavailable(pane?.agent, pane?.agentName, s.file,
+        vm.work[s.paneId]?.subagents?.firstOrNull { it.file == s.file }?.let { "Status: " + if (it.active) "running" else "done" })
+    if (unavailable != null) {
+        Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
+            WorkHeader(s.title ?: "Subagent", "Subagent of ${pane?.agentName ?: "the agent"} · read-only", onBack = { vm.screen = Screen.Work(s.paneId) })
+            Text(unavailable, color = Palette.Muted, modifier = Modifier.padding(16.dp))
+        }
+        return
+    }
     LaunchedEffect(s.file) {
         var cursor = JSONObject().put("pin", s.file).toString()
         while (true) {
             vm.readSubagent(s.paneId, cursor).onSuccess { r ->
                 cursor = r.cursor
                 if (r.reset || r.items.isNotEmpty()) {
-                    items = Transcript.merge(items, r.items, r.reset)
+                    items = Transcript.merge(items, r.items, r.reset).map { com.billmongan.herdrdroid.herdr.redactItem(it) }
                     val recorded = Transcript.labelTimesOf(r.items)
                     times = if (r.reset) recorded else times + recorded
                 }
@@ -525,43 +559,6 @@ private fun SubagentView(vm: AppViewModel, s: Screen.Work) {
     }
 }
 
-/** A background task's output, following its end while it grows (like tail -f). */
-@Composable
-private fun TaskOutputView(vm: AppViewModel, s: Screen.Work) {
-    val file = s.file ?: return
-    var text by remember(file) { mutableStateOf("") }
-    var cut by remember(file) { mutableStateOf(false) }
-    var problem by remember(file) { mutableStateOf<String?>(null) }
-    var follow by remember(file) { mutableStateOf(true) }
-    val scroll = rememberScrollState()
-    LaunchedEffect(file) {
-        var offset = -1L
-        while (true) {
-            vm.tailTask(file, offset).onSuccess { r ->
-                if (offset < 0) cut = r.cut
-                if (r.text.isNotEmpty()) {
-                    // Keep the last 200 KB on the phone.
-                    text = (text + r.text).let { if (it.length > 200_000) { cut = true; it.takeLast(200_000) } else it }
-                }
-                offset = r.next
-                problem = null
-            }.onFailure { problem = it.message }
-            delay(2_000)
-        }
-    }
-    LaunchedEffect(text, follow) { if (follow) scroll.scrollTo(scroll.maxValue) }
-    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
-        WorkHeader(s.title ?: "Background task", "Output · read-only", onBack = { vm.screen = Screen.Work(s.paneId) }) {
-            TextButton(onClick = { follow = !follow }) { Text(if (follow) "Following" else "Follow", softWrap = false) }
-        }
-        problem?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
-        if (cut) Text("Showing the end of the output.", color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        SelectionContainer(Modifier.weight(1f)) {
-            Text(
-                text.ifEmpty { "No output yet." },
-                color = Palette.TerminalInk, fontFamily = Fonts.Mono, fontSize = 11.5.sp, lineHeight = 15.sp, softWrap = false,
-                modifier = Modifier.fillMaxSize().background(Palette.Terminal).verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(12.dp),
-            )
-        }
-    }
-}
+/** A shell's title for its output view: the first word of the command it runs. */
+private fun shellRowCommandTitle(p: ProcInfo): String =
+    com.billmongan.herdrdroid.herdr.shellRowCommand(p).trim().substringBefore(' ').substringAfterLast('/').ifBlank { p.name }

@@ -1,0 +1,239 @@
+package com.billmongan.herdrdroid.herdr
+
+import com.billmongan.herdrdroid.transcript.ActivityRow
+import com.billmongan.herdrdroid.transcript.DiffData
+import com.billmongan.herdrdroid.transcript.OneRow
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.Transcript
+import com.billmongan.herdrdroid.transcript.UserItem
+import com.billmongan.herdrdroid.transcript.rowsOf
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.2.15 (Bill, 2026-12-04): "for the background shells and subagents list show the command of each shell and let
+ * me click on them to see a terminal output view of them and same for subagents let me click and see their
+ * transcript when possible". The phone's side, from the sanitized fixtures in /bg-tasks-2215 (work.json is what
+ * the computer's __work__ returns for them; subagent-items.json is what its reader makes of subagent.jsonl, checked
+ * against the reader in tools/transcript-tests/test_bg_task_viewer.py).
+ */
+class BgTaskViewer2215Test {
+    private fun res(name: String) = checkNotNull(javaClass.getResource("/bg-tasks-2215/$name")) { name }.readText()
+
+    // ---- Command extraction: the work list --------------------------------------------------------------------
+
+    @Test fun workListCarriesEachTasksWholeCommandAndHowItEnded() {
+        val w = parseWork(res("work.json"))
+        val t = w.tasks.associateBy { it.id }
+        assertEquals("./gradlew --no-daemon testDebugUnitTest --tests 'com.example.FooTest' 2>&1 | tail -50", t.getValue("b1abc2def").command)
+        assertEquals("completed", t.getValue("b1abc2def").status)
+        assertEquals(0, t.getValue("b1abc2def").exit)
+        assertEquals("failed", t.getValue("b2secret9").status)
+        assertEquals(7, t.getValue("b2secret9").exit)
+        assertTrue(t.getValue("b3running1").running)
+        assertNull(t.getValue("b3running1").status)
+        assertNull(t.getValue("b3running1").exit)
+    }
+
+    @Test fun aShellRowShowsTheCommandClaudeRunsAndOpensItsOutput() {
+        val w = parseWork(res("work.json"))
+        val shell = w.procs.first { it.pid == 4242 }
+        val child = w.procs.first { it.pid == 4243 }
+        assertEquals("while true; do date; sleep 5; done", shellRowCommand(shell))
+        assertEquals("/tmp/claude-1000/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/tasks/b3running1.output", shellOutputFile(shell))
+        // A child of the shell is a plain process: its command line, and no output view.
+        assertEquals("sleep 5", shellRowCommand(child))
+        assertNull(shellOutputFile(child))
+        // An output path outside Claude's task folders is never offered.
+        assertNull(shellOutputFile(shell.copy(output = "/home/dev/.ssh/id_ed25519")))
+    }
+
+    @Test fun olderWorkListsWithoutTheNewFieldsStillParse() {
+        val old = """{"ok":true,"active_procs":[{"pid":1,"ppid":0,"depth":0,"cmd":"x","name":"x","age":1,"cpu":0,"rss":1}],
+            "subagents":[],"tasks":[{"id":"b1","file":"/tmp/claude-1/p/s/tasks/b1.output","title":"t","updated":1,"running":false,"kb":0}]}"""
+        val w = parseWork(old)
+        assertNull(w.tasks.single().command)
+        assertNull(w.tasks.single().status)
+        assertNull(w.procs.single().output)
+        assertEquals("finished", taskStateText(w.tasks.single()))
+    }
+
+    @Test fun taskStateWords() {
+        val base = TaskInfo("b", "/tmp/claude-1/p/s/tasks/b.output", "t", 0, running = false, kb = 0)
+        assertEquals("running", taskStateText(base.copy(running = true, status = "completed", exit = 3)))
+        assertEquals("finished · exit 0", taskStateText(base.copy(status = "completed", exit = 0)))
+        assertEquals("failed · exit 144", taskStateText(base.copy(status = "failed", exit = 144)))
+        assertEquals("stopped", taskStateText(base.copy(status = "killed")))
+        assertEquals("finished", taskStateText(base))
+        assertTrue(taskEndedBadly(base.copy(status = "failed", exit = 144)))
+        assertTrue(taskEndedBadly(base.copy(status = "completed", exit = 2)))
+        assertFalse(taskEndedBadly(base.copy(status = "completed", exit = 0)))
+        assertFalse(taskEndedBadly(base.copy(running = true, status = "failed")))
+    }
+
+    // ---- Path resolution ---------------------------------------------------------------------------------------
+
+    @Test fun onlyClaudeTaskOutputFilesAreRead() {
+        assertTrue(isClaudeTaskOutput("/tmp/claude-1000/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/tasks/b3running1.output"))
+        for (bad in listOf(
+            null, "", "/etc/passwd",
+            "/tmp/claude-1000/-home-dev-proj/sid/tasks/../../../../etc/x.output",
+            "/tmp/claude-1000/-home-dev-proj/sid/tasks/./b1.output",
+            "/tmp/claude-1000/-home-dev-proj/sid/b1.output",
+            "/tmp/claude-1000/-home-dev-proj/sid/tasks/b1.output.txt",
+            "/tmp/claude-x/-home-dev-proj/sid/tasks/b1.output",
+            "/home/dev/.claude/projects/p/s/subagents/agent-a1.jsonl",
+        )) assertFalse(bad.toString(), isClaudeTaskOutput(bad))
+    }
+
+    @Test fun onlyClaudeSubagentLogsAreReadAsTranscripts() {
+        assertTrue(isClaudeSubagentLog("/home/dev/.claude/projects/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/subagents/agent-a0f1e2d3c4b5a6978.jsonl"))
+        for (bad in listOf(
+            null, "/home/dev/.claude/projects/-home-dev-proj/sid.jsonl",
+            "/home/dev/.claude/projects/p/s/subagents/../../../../../etc/agent-x.jsonl",
+            "/home/dev/.claude/projects/p/s/subagents/notes.jsonl",
+            "/home/dev/.codex/sessions/agent-a.jsonl",
+            "/tmp/claude-1000/p/s/tasks/a1.output",
+        )) assertFalse(bad.toString(), isClaudeSubagentLog(bad))
+    }
+
+    // ---- The fallback ------------------------------------------------------------------------------------------
+
+    @Test fun transcriptFallbackForOtherAgentsAndMissingLogs() {
+        val log = "/home/dev/.claude/projects/p/s/subagents/agent-a1.jsonl"
+        assertNull(subagentTranscriptUnavailable("claude", "Claude", log))
+        assertEquals("Transcript not available for Antigravity.", subagentTranscriptUnavailable("agy", "Antigravity", null))
+        assertEquals("Transcript not available for codex.\n\nStatus: running", subagentTranscriptUnavailable("codex", null, log, "Status: running"))
+        assertEquals("Transcript not available for Claude.", subagentTranscriptUnavailable("claude", "Claude", "/etc/passwd"))
+        assertEquals("Transcript not available for this agent.", subagentTranscriptUnavailable(null, null, null))
+    }
+
+    // ---- Redaction ---------------------------------------------------------------------------------------------
+
+    @Test fun commonSecretPatternsAreMasked() {
+        val sk = "sk-" + "proj-abcd1234efgh"
+        val ghp = "ghp_" + "abcdefghijklmnopqr"
+        val akia = "AKIA" + "ABCDEFGHIJKLMNOP"
+        val xox = "xoxb-" + "1234-abcdefgh"
+        val text = "export OPENAI_API_KEY=$sk\nremote token $ghp\naws $akia\nslack $xox\nAuthorization: Bearer tok.abc-12345\n" +
+            "password=\"two words\"\nhttps://u:pw@host.test/x\n"
+        val out = redactSecrets(text)
+        for (secret in listOf(sk, "abcd1234efgh", ghp, akia, xox, "tok.abc-12345", "two words", "u:pw@")) assertFalse(secret, secret in out)
+        assertTrue(out, "OPENAI_API_KEY=•••" in out)
+        assertTrue(out, "Bearer •••" in out)
+    }
+
+    @Test fun quotedJsonKeysAndSplitTokensAreMasked() {
+        val out = redactSecrets("{\"password\": \"hunter2\", \"api_key\":\"abc123x\"}")
+        assertFalse(out, "hunter2" in out || "abc123x" in out)
+        // Each half alone matches nothing; the joined window text (what the view masks) does.
+        val tok = "ghp_" + "abcdefghijklmnopqr"
+        val w = OutputWindow().append(0, "x " + tok.take(8), 10).append(10, tok.drop(8) + "\n", 30)
+        assertFalse(redactSecrets(w.text), tok in redactSecrets(w.text))
+    }
+
+    @Test fun maskingIsFastOnLongTokens() {
+        val rnd = java.util.Random(1)
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_."
+        val blob = String(CharArray(TASK_OUTPUT_CAP) { chars[rnd.nextInt(chars.length)] })
+        val t0 = System.nanoTime()
+        redactSecrets(blob)
+        redactSecrets("a.b-".repeat(65536))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
+    @Test fun ordinaryOutputIsLeftAlone() {
+        val text = "commit 0123456789abcdef0123456789abcdef01234567\ninput_tokens=1234 output_tokens: 56\ntask-runner disk-usage\n" +
+            "BUILD SUCCESSFUL in 41s\napi_key: •••\n"
+        assertEquals(text, redactSecrets(text))
+    }
+
+    // ---- JSONL transcript rendering ------------------------------------------------------------------------------
+
+    @Test fun subagentTranscriptRendersAsAChatNewestLast() {
+        val raw = JSONArray(res("subagent-items.json")).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val items = Transcript.merge(emptyList(), raw, reset = true).map(::redactItem)
+        // The brief first, then the work collapsed into one activity row, then the answer at the bottom.
+        assertEquals("Survey the parser files and list the public functions.", (items.first() as UserItem).text)
+        val tool = items.filterIsInstance<ToolItem>().single()
+        assertEquals("$ ls src/parser", tool.title)
+        assertEquals(ToolState.OK, tool.state)
+        assertTrue(tool.out!!.startsWith("lexer.kt\nparser.kt"))
+        assertTrue((items.last() as TextItem).text.startsWith("Two files: lexer.kt and parser.kt."))
+        // The cut-off last line of the log is not in it.
+        assertFalse(items.any { it is TextItem && "half wri" in it.text })
+        val rows = rowsOf(items)
+        assertTrue(rows.first() is OneRow)
+        assertTrue(rows.any { it is ActivityRow && it.tools.size == 1 })
+        assertEquals(items.last().key, (rows.last() as OneRow).item.key)
+        // Masked on the computer, and masked again here.
+        val all = items.joinToString("\n") { it.toString() }
+        assertFalse(all, "abcd1234" in all)
+    }
+
+    @Test fun redactItemMasksEveryTextField() {
+        val sk = "sk-" + "ant-abcd1234"
+        val tool = ToolItem("k", "id", "Bash", "curl -H 'Authorization: Bearer abcdefgh1234'", "shell", "{\"token\": \"$sk\"}",
+            DiffData("a", "token=oldsecret1", "token=newsecret2"), "+password=hunter22", "API_KEY=$sk", ToolState.OK)
+        val r = redactItem(tool) as ToolItem
+        for (s in listOf(r.title, r.input!!, r.out!!, r.patch!!, r.diff!!.old, r.diff!!.new)) {
+            assertFalse(s, "abcd1234" in s || "abcdefgh1234" in s || "oldsecret1" in s || "newsecret2" in s || "hunter22" in s)
+        }
+        assertEquals("plain", (redactItem(TextItem("t", "plain")) as TextItem).text)
+    }
+
+    // ---- The output window (tail, paging, cap) -------------------------------------------------------------------
+
+    @Test fun outputWindowFollowsTheEndAndPagesBack() {
+        var w = OutputWindow()
+        assertFalse(w.hasEarlier)
+        w = w.append(74464, "tail-1\n", 140000)
+        assertEquals(74464, w.start)
+        assertEquals(140000, w.end)
+        assertTrue(w.hasEarlier)
+        w = w.append(140000, "more\n", 140005)
+        assertEquals("tail-1\nmore\n", w.text)
+        assertEquals(140005, w.end)
+        w = w.prepend(8928, "page\n")
+        assertEquals("page\ntail-1\nmore\n", w.text)
+        assertEquals(8928, w.start)
+        assertEquals(140005, w.end)
+        // A read that doesn't continue the window (the file was replaced) starts it again.
+        w = w.append(10, "fresh", 15)
+        assertEquals("fresh", w.text)
+        assertEquals(10, w.start)
+    }
+
+    @Test fun outputWindowKeepsAtMostTheCap() {
+        val big = "x".repeat(TASK_OUTPUT_CAP)
+        var w = OutputWindow().append(0, big, TASK_OUTPUT_CAP.toLong())
+        assertFalse(w.hasEarlier)
+        w = w.append(TASK_OUTPUT_CAP.toLong(), "end", TASK_OUTPUT_CAP + 3L)
+        assertEquals(TASK_OUTPUT_CAP, w.text.length)
+        assertTrue(w.text.endsWith("end"))
+        assertTrue(w.hasEarlier)
+        // Paging back past the cap detaches the end (end = -1): the view stops following until "Back to the end".
+        val back = w.prepend(0, "y".repeat(10))
+        assertEquals(TASK_OUTPUT_CAP, back.text.length)
+        assertTrue(back.text.startsWith("y".repeat(10)))
+        assertEquals(-1, back.end)
+    }
+
+    @Test fun tailReadsCarryWhereTheyBegin() {
+        val r = parseTail(JSONObject().put("ok", true).put("text", "abc").put("start", 5).put("next", 8).put("size", 8).put("cut", true).toString())
+        assertEquals(5, r.start)
+        assertEquals(8, r.next)
+        val old = parseTail("""{"ok":true,"text":"a","next":1,"size":1,"cut":false}""")
+        assertEquals(-1, old.start)
+        assertNotNull(old)
+    }
+}
