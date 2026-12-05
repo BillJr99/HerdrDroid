@@ -8916,7 +8916,7 @@ class AppViewModel internal constructor(
             val t = cardTarget(paneId)
             if (t == null || answerInFlight(paneId)) {
                 if (attempt < 20) retryChatAnswerDraft(server, paneId, prompt, draft, delivered, attempt + 1)
-                else flash("Not sent yet. Tap Send again.")
+                else flash("Still waiting to send. Tap Send to try again.")
             } else sendChatAnswerDraft(t, prompt, draft, delivered)
         }
     }
@@ -8942,7 +8942,7 @@ class AppViewModel internal constructor(
             if (enqueue(paneId, text, behindQuestion = prompt != null, displayedPane = target.pane, displayedServer = target.server)) {
                 flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
                 consumeDraft()
-            } else flash("Not sent yet. Tap Send again.")
+            } else flash("Still waiting to send. Tap Send to try again.")
         }
         if (prompt == null) {
             sendClearedAnswerDraft(target, text, ::consumeDraft)
@@ -8965,7 +8965,7 @@ class AppViewModel internal constructor(
             else if (enqueue(target.pane.id, text, behindQuestion = false, displayedPane = target.pane, displayedServer = target.server)) {
                 flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
                 delivered()
-            } else flash("Not sent yet. Tap Send again.")
+            } else flash("Still waiting to send. Tap Send to try again.")
             readPane(target.pane.id)
         }
     }
