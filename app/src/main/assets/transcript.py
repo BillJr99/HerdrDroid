@@ -2217,7 +2217,10 @@ def mask_shell(cmd, limit=240, depth=0):
             # A quoted phrase: a nested command (bash -c "mysql --password x", ssh host '...') is masked word by word
             # too, and a header (-H "Authorization: Bearer x") by the text patterns.
             inner = mask_shell(w, 1 << 20, depth + 1) if depth < 4 else redact_text(w)
-            out.append("'" + inner + "'")
+            # The outer quote is chosen as below: a phrase holding a single quote is wrapped in double quotes, with that
+            # quote character left out of the inner text (agy final review round 3: sshpass -p "my 'secret'").
+            q = "'" if "'" not in inner else '"'
+            out.append(q + inner.replace(q, "") + q)
         elif re.search(r"[\"']", w):
             # A word holding a quote character (the value after sshpass -p, "hunter's2"): quoted whole with the other
             # quote, so the text patterns read it as one value and never stop inside it (review of final round 2, B1).
@@ -2233,6 +2236,8 @@ def mask_shell(cmd, limit=240, depth=0):
     # (-p'hun'ter2 read as -p•••ter2), while each parsed word is masked whole (codex final review P1 2). A masked
     # command never matches a screen row anyway (sameCommand in Backgrounder.kt), so its spacing does not matter.
     if masked_word or "•" in joined:
+        # Never the form with fewer bullets; on a tie always the word-by-word form (a length tie-break picked the
+        # command's own text and leaked a secret tail, agy final review round 4).
         shown = own if own.count("•") > joined.count("•") else joined
     else:
         shown = own
