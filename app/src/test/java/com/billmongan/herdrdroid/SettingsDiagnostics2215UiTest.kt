@@ -49,6 +49,9 @@ class SettingsDiagnostics2215UiTest {
     private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
     private fun twoPanes(): AppViewModel = rule.runOnUiThread {
+        // The connection log under these tools is process-wide: lines other tests left (an agent's name in a
+        // menu note) would match the agent picker's text, so each test starts with an empty log.
+        com.billmongan.herdrdroid.diag.DiagLog.clear()
         AppViewModel(app).also { v ->
             state(v, "current", server)
             v.holdReconnectForTest()
