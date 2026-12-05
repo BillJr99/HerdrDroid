@@ -4,6 +4,9 @@ import com.billmongan.herdrdroid.board.BoardCommand
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardInventory
 import com.billmongan.herdrdroid.board.parseBoardInventory
+import com.billmongan.herdrdroid.cogload.CogloadCommand
+import com.billmongan.herdrdroid.cogload.CogloadEndpoint
+import com.billmongan.herdrdroid.cogload.parseCogloadRoot
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.TranscriptRead
@@ -1684,6 +1687,29 @@ class Herdr internal constructor(
         val reply = runCatching { JSONObject(result.out) }.getOrNull()
         if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
             throw HerdrError("The Board plugin did not return a valid reply.", result.exit)
+        reply
+    }
+
+    /** Enabled `herdrdroid.cogload` root from `herdr plugin list --json`, or null when it is not linked. */
+    internal suspend fun cogloadRoot(connection: Any): String? {
+        if (core) return null
+        val command = cmd("plugin", "list", "--json")
+        val result = commands?.immediate(command, 10, connection) ?: ssh.execNow(command, 10, connection)
+        if (result.exit != 0) return null
+        val reply = runCatching { JSONObject(result.out) }.getOrNull() ?: return null
+        return parseCogloadRoot(reply)
+    }
+
+    /** One coordinator command over the SSH session. Exit 2 with `ok` false is the plugin's own error. */
+    internal fun cogloadEndpoint(root: String, connection: Any) = CogloadEndpoint { command, body ->
+        val script = shq(root.trimEnd('/') + "/cogload.py")
+        val shell = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${command.wire}"
+        val payload = body.toString().toByteArray(Charsets.UTF_8)
+        val result = commands?.input(shell, payload, connection)
+            ?: ssh.execInputNow(shell, payload, 20, connection)
+        val reply = runCatching { JSONObject(result.out) }.getOrNull()
+        if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
+            throw HerdrError("The coordinator plugin did not return a valid reply.", result.exit)
         reply
     }
 
