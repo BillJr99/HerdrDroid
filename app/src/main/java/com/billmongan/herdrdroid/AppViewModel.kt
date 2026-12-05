@@ -9249,6 +9249,11 @@ class AppViewModel internal constructor(
     ) {
         // The answer goes into the history only once it was sent (1.3.2, from a code review).
         if (prompt.terminalReview) return
+        if (prompt.codexQueued) {
+            if (voiceAllowed == null) answerCodexQueued(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
+            else feedback?.invoke("Open Chat to answer this question.")
+            return
+        }
         if (target != null && target.pane.id != paneId) {
             flash("Not sent. The question belongs to another pane."); feedback?.invoke("Not sent. The question belongs to another pane."); return
         }
@@ -9621,6 +9626,7 @@ class AppViewModel internal constructor(
             feedback?.invoke(hermesUnconfirmedNote)
             return
         }
+        if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
         if (prompt.claudeWriteIn != null || (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty())) {
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
@@ -9747,6 +9753,29 @@ class AppViewModel internal constructor(
             }
             sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
             true
+        }
+    }
+
+    /** 2.2.15: a Codex question queued under "Queued follow-up inputs" (CodexQueuedQuestion.answer). */
+    private fun answerCodexQueued(target: CardTarget?, shown: Prompt, choice: Choice?, text: String?,
+        feedback: ((String) -> Unit)?, delivered: (() -> Unit)?) {
+        val queued = com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
+        val other = choice?.label == queued.OTHER_LABEL
+        if (choice == null || choice !in shown.choices || other && (text.isNullOrBlank() || text.any(Char::isISOControl)) || !other && text != null) {
+            flash(queued.USAGE); feedback?.invoke(queued.USAGE); return
+        }
+        var guard: CardGuard? = null
+        var note: String? = null
+        answerCardInput(target, shown, text ?: choice.label, { delivered?.invoke() }, onGuard = { guard = it },
+            feedback = feedback, refusal = { note }) { h, t, fresh ->
+            val id = t.pane.id
+            if (!fresh.codexQueued || choice !in fresh.choices) return@answerCardInput false
+            val first = guard ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            val io = queued.io(
+                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, remembered = false) },
+                look = { queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } })
+            note = queued.answer(fresh, choice, text, first, io)
+            note == null
         }
     }
 

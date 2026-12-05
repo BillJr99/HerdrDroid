@@ -2017,6 +2017,8 @@ data class Prompt(
     internal val hermesTelegram: Boolean = false,
     /** Codex request_user_input overlay, not a numbered approval menu. */
     internal val codexQuestion: Boolean = false,
+    /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
+    internal val codexQueued: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
@@ -5744,6 +5746,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (isLiveApprovalReconstruction(text)) return rebuiltLiveApproval(text, blocked, agent, version)
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
     val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
+    if (agent.equals("codex", true)) CodexQueuedQuestion.detect(unstyled)?.let { return it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
         queueRows.isNotEmpty() -> unstyled.lines().mapIndexed { index, row ->
