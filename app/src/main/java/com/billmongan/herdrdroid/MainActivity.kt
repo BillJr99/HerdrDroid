@@ -187,6 +187,8 @@ class MainActivity : FragmentActivity() {
                 // 2.1.4: check for updates at launch once unlocked, and its prompt over any screen.
                 LaunchedEffect(Unit) { vm.updates.checkAtLaunch() }
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
+                // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
+                com.billmongan.herdrdroid.ui.SendAnywayPrompt()
                 // A tablet, an unfolded phone or a wide window shows the list and the open agent
                 // side by side; a phone shows one at a time.
                 LaunchedEffect(HandsFreeService.problem) {

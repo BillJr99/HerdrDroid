@@ -1,0 +1,100 @@
+# Refusal registry
+
+Every user-facing refusal message in the app (`Not sent ...`, `Not cleared ...`, `Not answered ...`, `Not stopped ...`, `Not submitted ...`) is listed here with its class and reason. `tools/refusal-registry/check_refusals.py` fails CI when the code has a refusal this table does not list, when a row has no class or reason, or when a row's message is gone from the code.
+
+Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate them"; see `app/src/main/java/com/billmongan/herdrdroid/herdr/RefusalPolicy.kt`):
+
+- **A-guard**: a real safety guard only: (1) it would type over text the user is typing at the computer, (2) the pane holds a different agent, seen on two reads, (3) it would answer a different approval than the one shown, (4) an explicit setting; plus the user's own input being invalid, the target being gone, and errors after a write began. Where it applies, the user sees what was read and gets Send anyway or Show terminal.
+- **B-soft**: the message shows, but the action is not dropped: re-read and went, queued with a visible status, Resend, or Send anyway.
+- **B-open**: a heuristic refusal not converted yet. Allowed only with the card that owns its fix.
+
+| Message | Class | Reason |
+|---|---|---|
+| `Not answered.` | B-open | Hermes gateway answer that did not land. Owned by hd2215-hermes-approval (approve button did nothing). |
+| `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |
+| `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
+| `Not sent by voice: it approves from now on. Use the card.` | A-guard | Guard 3: an approve-from-now-on answer changes the agent's permissions; voice cannot show the row, so the card answers it. |
+| `Not sent from here` | A-guard | Title of the dialog for guard 3 answers (approve-everything rows the app cannot verify); the dialog offers the terminal. |
+| `Not sent to the agent: {}. The capture stays on this phone in Pane reads.` | A-guard | A-error: the upload of a pane capture failed; the capture is kept on the phone, nothing is lost. |
+| `Not sent to {}: {} before its input line was clear.` | B-soft | Auto-recover waited for a clear input line; the row keeps Resend, which sends it anyway. |
+| `Not sent to {}: {} opens {}.` | A-guard | Guard 3: a slash command typed into another agent's chat would open that agent's own panel; the user is told which, nothing is lost (message stays in its row). |
+| `Not sent to {}: {} waited ` | B-soft | A usage command waited the bounded 10 minutes (no-refusals lane) and keeps Resend. |
+| `Not sent to {}: {}, for {} minutes. Tap Resend to send it anyway.` | B-soft | Auto-recover tried for its window and keeps Resend, which sends it anyway. |
+| `Not sent to {}: {}. Nothing was typed. ` | B-soft | Cross-server proposal: Retry, and Force Send where the agent queues typed text; the proposal stays pending. |
+| `Not sent to {}: {}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.` | A-guard | Cross-server proposal whose target cannot take it (expired or bound to another pane); the agent is asked for a new one. |
+| `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
+| `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Long-press for Send now to try again.` | B-soft | Paste failed; the message is queued with Send now on a long-press. |
+| `Not sent.` | B-open | Bare refusal text of PromptRelay/Hermes gateway enums; the Hermes gateway part is owned by hd2215-hermes-approval, relay by hd2215-refusal-audit. |
+| `Not sent. Another agent or session is in this pane now.` | B-open | Card answer: another occupant per the computer's own check. Occupant rules owned by hd2215-background-occupant. |
+| `Not sent. Check that the destination is still connected and idle, with no question, draft, or queued message.` | B-open | Cross-pane relay refused on an idle/draft heuristic; to convert to queue or Send anyway in hd2215-refusal-audit follow-up. |
+| `Not sent. Choose Other to type an answer.` | A-guard | A-input: Other must be chosen before typing an answer; the card shows the row. |
+| `Not sent. Choose Type your answer and enter one line.` | A-guard | A-input: a typed answer needs its row and one line of text. |
+| `Not sent. Choose Type your answer to type an answer.` | A-guard | A-input: Type your answer must be chosen before typing. |
+| `Not sent. Choose an option for this question; Grok sends every answer when a typed answer is entered, so type yours on the last question.` | A-guard | Guard 3: Grok submits every answer on a typed answer, so a typed answer on an earlier question would answer the later ones too. |
+| `Not sent. Choose the field or Skip to type.` | A-guard | A-input: the field or Skip must be chosen first. |
+| `Not sent. I could not verify {} on its Fleet connection.` | A-guard | Guard 2: a Fleet voice target whose identity cannot be verified could be another agent; spoken back, the user can open it. |
+| `Not sent. No server is open.` | A-guard | A-gone: no server is open. |
+| `Not sent. Nothing was changed; check the current card before answering.` | B-open | Typed-answer field read mismatch after a clear; owned by hd2215-cards-all. |
+| `Not sent. Open Chat to choose an answer.` | A-guard | A-input (voice): the answer must be chosen on the card. |
+| `Not sent. Open the agent's chat and check that it is idle with no question, draft at the computer, or queued message.` | B-soft | Voice: now queued (VOICE_QUEUED) when the pane is on the open server; this text is only the fallback for another server. |
+| `Not sent. Other already holds text: clear it in the terminal first.` | A-guard | Guard 1: Other already holds text the user typed at the computer. |
+| `Not sent. Reconnect and check the question before trying again.` | A-guard | A-gone: no connection at the tap; nothing can be checked or sent. |
+| `Not sent. Refresh the question before trying again.` | B-open | Card answer after a reconnect during the lane wait: the card target is bound to the old connection, so it needs a re-read of the card; owned by hd2215-cards-all. |
+| `Not sent. Text is already typed in the agent's input box at the computer. Its chat shows the draft with Send draft and Clear draft.` | B-soft | Voice draft: now queued; the queue still holds for the draft (guard 1) and the chat shows Send draft / Clear draft. |
+| `Not sent. Text is already typed in the destination's input box at the computer. Open that agent's chat to send or clear the draft, then try again.` | B-open | Cross-pane relay into a pane with a draft; guard 1 needs two reads and Send anyway. Follow-up on hd2215-refusal-audit. |
+| `Not sent. The Hermes question or its connection is no longer current.` | B-open | Hermes gateway prompt no longer current; owned by hd2215-hermes-approval. |
+| `Not sent. The SSH connection changed.` | B-soft | Voice on a changed connection: now queued; fallback text for another server only. |
+| `Not sent. The agent shows only part of this command: tap Show the whole command first.` | A-guard | Guard 3: the command is shown only in part, so the approval could be for another command; Show the whole command is offered. |
+| `Not sent. The answer field already holds text: clear it in the terminal first.` | A-guard | Guard 1: the answer field already holds text typed at the computer. |
+| `Not sent. The answer field may have changed; check the current card before answering.` | B-open | Typed-answer field may have changed (read mismatch); owned by hd2215-cards-all. |
+| `Not sent. The check on the computer failed.` | B-open | Card check on the computer failed (B); owned by hd2215-cards-all. |
+| `Not sent. The field holds other text now, so it was left as it is; check the current card.` | A-guard | Guard 1: the field holds other text typed at the computer; left as it is. |
+| `Not sent. The previous answer is unchanged.` | A-guard | A-error: the answer was not changed; nothing was sent. |
+| `Not sent. The previous answer was put back unchanged.` | A-guard | A-error: the previous answer was restored; nothing was sent. |
+| `Not sent. The question belongs to another pane.` | A-guard | Guard 3: the question belongs to another pane than the card. |
+| `Not sent. This answer needs a screen check the computer can't do here; answer in the terminal.` | A-guard | Guard 3: the computer cannot run the screen check this answer needs; the terminal is offered. |
+| `Not sent. This pane is closing.` | A-guard | A-gone: the pane is closing. |
+| `Not sent. This question is already answered.` | A-guard | Guard 3: the question is already answered; a second answer would go to the next prompt. |
+| `Not sent. This server doesn't report which session is in the pane, so a voice message can't be checked against the one read back.` | B-soft | Voice with no session id: now queued; fallback text for another server only. |
+| `Not sent. Type one line of text.` | A-guard | A-input: the answer must be one line of text. |
+| `Not sent. Type your answer for this choice.` | A-guard | A-input: this choice needs a typed answer. |
+| `Not sent. Use the Type to deny and steer row to type into this approval.` | A-guard | Guard 3: typing into an approval goes through its steer row. |
+| `Not sent. Voice control stopped or the pane closed.` | A-guard | A-gone: voice control stopped or the pane closed. |
+| `Not sent: Claude in that pane changed since you were asked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude no longer shows queued messages behind a running turn.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude now runs a different command than the one you picked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude now shows a task it can move. Use Background instead.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude's queued messages changed since you were asked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude's queued messages couldn't be read whole.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
+| `Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog).` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Enter could pick a highlighted command or suggestion instead, or {} isn't idle. Nothing was typed.` | A-guard | Guard 3: Enter with a highlighted command or suggestion would pick it instead of sending the draft; the draft card offers the terminal. |
+| `Not sent: Hermes has not confirmed that session yet.` | B-open | Hermes session not yet confirmed; the draft is kept. To convert (re-read, then go) in hd2215-refusal-audit follow-up. |
+| `Not sent: another action on this pane is still running. Check the pane.` | B-open | Claude Background lane busy; owned by hd2215-background-occupant. |
+| `Not sent: another agent or session is in that pane now. Your message is back in the message box.` | B-open | Queued behind a question, another occupant; owned by hd2215-background-occupant. |
+| `Not sent: not connected.` | A-guard | A-gone: not connected at the tap; the queued message stays queued. |
+| `Not sent: that pane isn't open on the computer just now.` | A-guard | A-gone: the pane is not in the computer's list; the message stays in its row. |
+| `Not sent: the app can't select this row with keys. It switches the agent to approve everything; use the terminal if you really mean to.` | A-guard | Guard 3: the row switches the agent to approve everything and the app cannot select it with keys. |
+| `Not sent: the app can't tell which keys pick this option. Use the terminal.` | A-guard | Guard 3: the app cannot tell which keys pick the option, so they could pick another. |
+| `Not sent: the check on the computer failed.` | B-open | Claude Background check failed; owned by hd2215-background-occupant. |
+| `Not sent: the connection changed since you were asked. Nothing was sent.` | B-open | Claude Send now flow; owned by hd2215-background-occupant. |
+| `Not sent: the pane changed or isn't at the bottom of its screen.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
+| `Not sent: the pane changed since that row was shown.` | B-open | Claude Background row; owned by hd2215-background-occupant. |
+| `Not sent: the pane changed.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
+| `Not sent: the pane cut this option's label off, so it could be the one that approves everything. Widen the pane, or use the terminal.` | A-guard | Guard 3: a cut-off label could be the approve-everything row. |
+| `Not sent: the pane occupant changed. No key went to its new occupant.` | B-open | Claude Background occupant; owned by hd2215-background-occupant. |
+| `Not sent: the send was cancelled before it reached the computer.` | A-guard | A-error: the send was cancelled (pane closing or app locked) before it reached the computer. |
+| `Not sent: the view changed. Try again.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
+| `Not sent: this pane is closing.` | B-open | Claude Background flow, pane closing; owned by hd2215-background-occupant. |
+| `Not sent: {}` | B-open | Claude Background flow error text; owned by hd2215-background-occupant. |
+| `Not sent: {} Still queued.` | B-soft | Queued message: still queued with its note; Send now stays. |
+| `Not sent: {} has a question open. Answer it first.` | B-open | Claude Background / Send now with a question open; owned by hd2215-background-occupant. |
+| `Not sent: {}'s screen couldn't be read.` | B-open | Claude Background screen unreadable; owned by hd2215-background-occupant. |
+| `Not sent: {}.` | B-open | Claude Send now offer refused; owned by hd2215-background-occupant. |
+| `Not sent: {}. Still queued.` | B-soft | Queued message: still queued with its note; Send now stays. |
+| `Not stopped: the app locked or the server changed before it went.` | A-guard | Guard 4 / A-gone: the app locked (Bill's lock setting) or the server changed during the read. |
+| `Not stopped: the connection changed. Tap Stop again.` | B-soft | Stop: a changed connection is now retried once by itself; this text only when the retry also met a new connection. |
+| `Not stopped: {} isn't connected just now.` | A-guard | A-gone: no connection at the tap; Stop is never kept for after a reconnect (2.2.7). |
+| `Not submitted. The typed text could not be read back in the answer field, so Enter was not pressed; check the terminal.` | A-guard | Guard 1 / 3: the typed text could not be read back, so Enter could submit something else; check the terminal. |
+| `{}: the draft changed at the computer. Nothing was typed. Check the new text and try again.` | B-open | Draft changed at the computer (draft race, vibe); owned by hd2215-background-occupant. |
+| `{}: {} isn't ready (a question, a scrolled-back screen, another send, or a screen that couldn't be read). Nothing was typed.` | B-soft | Send draft / Clear draft: read again once, then a dialog with what was read and Show terminal (a bare Enter could pick a question's row, so no Send anyway). |
