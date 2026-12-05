@@ -1820,7 +1820,7 @@ class StartupAttachTests(StateDirHarness):
         app.attach_last()
         self.assertEqual(app.session_id, SID)
         self.assertIn(("session.resume", {"session_id": SID, "display_projection": True}), self.conn.calls)
-        self.assertIn("reattached to Phone chat; /list to switch", self.text())
+        self.assertIn("reattached to Phone chat (the chat the pane was on last); /list to switch", self.text())
         self.assertNotIn(" 1. [telegram]", self.text())  # a quiet lookup, not the list
         self.assertEqual(self.sends(), set())
 
@@ -1831,7 +1831,7 @@ class StartupAttachTests(StateDirHarness):
         restarted = self.start()
         restarted.attach_last()
         self.assertEqual(restarted.session_id, SID)
-        self.assertIn("reattached to Phone chat; /list to switch", "\n".join(self.lines))
+        self.assertIn("reattached to Phone chat (the chat the pane was on last); /list to switch", "\n".join(self.lines))
         self.assertEqual(self.sends(), set())
 
     def test_a_failed_switch_keeps_the_previous_chat_remembered(self):
@@ -1841,23 +1841,24 @@ class StartupAttachTests(StateDirHarness):
             app.open(2)
         self.assertEqual(ht.LastChat(self.tmp).load(), SID)
 
-    def test_missing_chat_falls_back_to_the_list(self):
+    def test_missing_chat_falls_back_to_the_newest_telegram_chat(self):
         self.remember("tg-gone")
         app = self.start()
         app.attach_last()
-        self.assertIsNone(app.session_id)
-        self.assertIn("the chat the pane was on last is gone; /list to choose another", self.text())
-        self.assertIn("[telegram]", self.text())
-        self.assertNotIn("session.resume", self.conn.methods())
+        self.assertEqual(app.session_id, SID)
+        self.assertIn("the chat the pane was on last is gone; picking another", self.text())
+        self.assertIn("attached to Phone chat (newest Telegram chat); /list to switch", self.text())
+        self.assertNotIn(" 1. [telegram]", self.text())
+        self.assertEqual(self.sends(), set())
 
-    def test_corrupt_file_falls_back_to_the_list(self):
+    def test_corrupt_file_falls_back_to_the_newest_telegram_chat(self):
         with open(os.path.join(self.tmp, "last-chat.json"), "w", encoding="utf-8") as fh:
             fh.write("\x00garbage")
         app = self.start()
         app.attach_last()
-        self.assertIsNone(app.session_id)
-        self.assertIn("[telegram]", self.text())
-        self.assertNotIn("session.resume", self.conn.methods())
+        self.assertEqual(app.session_id, SID)
+        self.assertIn("attached to Phone chat (newest Telegram chat); /list to switch", self.text())
+        self.assertNotIn("is gone", self.text())
 
     def test_opt_out_skips_the_reattach(self):
         self.remember()
@@ -1892,8 +1893,9 @@ class StartupAttachTests(StateDirHarness):
         app = self.start(conn=conn)
         app.attach_last()
         self.assertIsNone(app.session_id)
-        self.assertIn("could not reattach (unavailable)", self.text())
-        self.assertIn(" 1. [telegram]", self.text())  # the picker, not a hint to type /list
+        self.assertIn("could not attach to Phone chat (unavailable); trying the next", self.text())
+        self.assertEqual([m for m in self.conn.methods() if m == "session.resume"], ["session.resume"])
+        self.assertIn(" 1. [telegram]", self.text())  # every candidate failed: the picker, not a /list hint
         self.assertEqual(self.sends(), set())
 
     def test_a_refused_snapshot_at_start_shows_the_picker_instead_of_a_detached_pane(self):
@@ -1924,7 +1926,7 @@ class StartupAttachTests(StateDirHarness):
         self.conn.responses["session.resume"] = gone
         app.attach_last()
         self.assertIsNone(app.session_id)
-        self.assertIn("could not reattach", self.text())
+        self.assertIn("could not attach to Phone chat", self.text())
         self.assertIn(" 1. [telegram]", self.text())
         self.assertNotIn("reattached", self.text())
 
@@ -1938,7 +1940,122 @@ class StartupAttachTests(StateDirHarness):
         self.assertIsNone(ht.LastChat(self.tmp).load())
         self.start().attach_last()
         self.assertNotIn("reattached", self.text())
-        self.assertIn(" 1. [telegram]", self.text())
+        self.assertIn("attached to Phone chat (newest Telegram chat); /list to switch", self.text())
+
+
+
+def _rows_conn(rows, fail=()):
+    """A gateway listing exactly ``rows`` (stored scope) whose resume attaches the asked id, except
+    the ids in ``fail``, which raise not_found."""
+    conn = FakeConn()
+    base = dict(conn.responses["session.resume"], prompts=[])
+
+    def listing(params):
+        return {"sessions": [] if params.get("scope") == "live" else [dict(r) for r in rows]}
+
+    def resume(params):
+        sid = params["session_id"]
+        if sid in fail:
+            return GatewayError("not_found", f"session {sid} no longer exists")
+        return dict(base, session_id=sid)
+
+    conn.responses["session.list"] = listing
+    conn.responses["session.resume"] = resume
+    return conn
+
+
+class StartupDefaultSessionTests(StateDirHarness):
+    """With no usable remembered chat the pane still attaches: newest Telegram, else newest
+    messaging session; a failed attach falls through, and only an empty or all-failed list shows
+    the picker. Every branch is viewer-only."""
+
+    TG_NEW = {"session_id": "tg-new", "source": "telegram", "title": "New phone chat", "last_active_at": 50}
+    TG_OLD = {"session_id": "tg-old", "source": "telegram", "title": "Old phone chat", "last_active_at": 10}
+    SLACK = {"session_id": "slack-1", "source": "slack", "title": "Slack thread", "last_active_at": 90}
+    LOCAL = {"session_id": "local-1", "source": "local", "title": "Local chat", "last_active_at": 95}
+    CLI = {"session_id": "cli-1", "source": "cli", "title": "terminal", "last_active_at": 99}
+
+    def resumed(self):
+        return [p["session_id"] for m, p in self.conn.calls if m == "session.resume"]
+
+    def test_no_remembered_chat_attaches_the_newest_telegram_chat(self):
+        app = self.start(conn=_rows_conn([self.SLACK, self.TG_OLD, self.TG_NEW, self.CLI]))
+        app.attach_last()
+        self.assertEqual(app.session_id, "tg-new")
+        self.assertEqual(self.resumed(), ["tg-new"])
+        self.assertIn("attached to New phone chat (newest Telegram chat); /list to switch", self.text())
+        self.assertNotIn(" 1. [", self.text())  # no picker
+        self.assertEqual(self.sends(), set())
+        self.assertEqual(ht.LastChat(self.tmp).load(), "tg-new")  # remembered for the next start
+
+    def test_remembered_chat_wins_over_a_newer_telegram_chat(self):
+        self.assertTrue(ht.LastChat(self.tmp).save("tg-old"))
+        app = self.start(conn=_rows_conn([self.TG_NEW, self.TG_OLD]))
+        app.attach_last()
+        self.assertEqual(app.session_id, "tg-old")
+        self.assertEqual(self.resumed(), ["tg-old"])
+        self.assertIn("reattached to Old phone chat (the chat the pane was on last); /list to switch", self.text())
+
+    def test_without_telegram_the_newest_messaging_session_is_picked(self):
+        app = self.start(conn=_rows_conn([self.SLACK, self.LOCAL, self.CLI]))
+        app.attach_last()
+        self.assertEqual(app.session_id, "local-1")
+        self.assertIn("attached to Local chat (newest messaging session); /list to switch", self.text())
+        self.assertEqual(self.sends(), set())
+
+    def test_a_failed_remembered_chat_falls_through_to_the_newest_telegram_chat(self):
+        self.assertTrue(ht.LastChat(self.tmp).save("tg-old"))
+        app = self.start(conn=_rows_conn([self.TG_NEW, self.TG_OLD], fail={"tg-old"}))
+        app.attach_last()
+        self.assertEqual(self.resumed(), ["tg-old", "tg-new"])
+        self.assertEqual(app.session_id, "tg-new")
+        self.assertIn("could not attach to Old phone chat (not_found); trying the next", self.text())
+        self.assertIn("attached to New phone chat (newest Telegram chat); /list to switch", self.text())
+        self.assertNotIn(" 1. [", self.text())
+
+    def test_a_failed_telegram_chat_falls_through_to_the_newest_messaging_session(self):
+        app = self.start(conn=_rows_conn([self.SLACK, self.TG_NEW], fail={"tg-new"}))
+        app.attach_last()
+        self.assertEqual(self.resumed(), ["tg-new", "slack-1"])
+        self.assertEqual(app.session_id, "slack-1")
+        self.assertIn("attached to Slack thread (newest messaging session); /list to switch", self.text())
+
+    def test_every_candidate_failing_shows_the_list(self):
+        self.assertTrue(ht.LastChat(self.tmp).save("tg-old"))
+        app = self.start(conn=_rows_conn([self.SLACK, self.TG_NEW, self.TG_OLD],
+                                         fail={"tg-old", "tg-new", "slack-1"}))
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertEqual(self.resumed(), ["tg-old", "tg-new", "slack-1"])  # each tried once
+        self.assertIn(" 1. [slack]", self.text())
+        self.assertNotIn("attached to", self.text())
+        self.assertEqual(self.sends(), set())
+
+    def test_no_messaging_sessions_lists_and_resumes_nothing(self):
+        app = self.start(conn=_rows_conn([self.CLI]))
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertEqual(self.resumed(), [])
+        self.assertIn("No messaging sessions.", self.text())
+
+    def test_no_attach_lists_without_attaching_even_with_telegram_chats(self):
+        app = self.start(conn=_rows_conn([self.TG_NEW, self.SLACK]))
+        app.attach_last(enabled=ht.attach_enabled(environ={"HERMES_TELEGRAM_NO_ATTACH": "1"}))
+        self.assertIsNone(app.session_id)
+        self.assertEqual(self.resumed(), [])
+        self.assertIn(" 1. [slack]", self.text())
+        self.assertIn(" 2. [telegram]", self.text())
+
+    def test_candidates_are_ordered_and_never_repeat(self):
+        rows = [self.SLACK, self.TG_NEW, self.TG_OLD]
+        self.assertEqual(App.startup_candidates(rows, "tg-old"), [
+            (3, "the chat the pane was on last"), (2, "newest Telegram chat"), (1, "newest messaging session")])
+        self.assertEqual(App.startup_candidates(rows, "tg-new"), [
+            (2, "the chat the pane was on last"), (1, "newest messaging session")])
+        self.assertEqual(App.startup_candidates([self.TG_NEW], None), [(1, "newest Telegram chat")])
+        self.assertEqual(App.startup_candidates(rows, "gone"), [
+            (2, "newest Telegram chat"), (1, "newest messaging session")])
+        self.assertEqual(App.startup_candidates([], "tg-old"), [])
 
 
 class StartupTests(unittest.TestCase):
