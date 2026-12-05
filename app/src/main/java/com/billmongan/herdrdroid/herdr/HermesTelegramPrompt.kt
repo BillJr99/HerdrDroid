@@ -27,6 +27,8 @@ package com.billmongan.herdrdroid.herdr
  */
 internal object HermesTelegramPrompt {
     private val HEADER = Regex("""^(?:([^>]{0,20})> )?== (approval|question) #(\d+) ==$""")
+    /** Spaces the screen read may have trimmed at a hard wrap before a row that opens like a reason or command row. */
+    private const val WRAP_SLACK = 3
     private val COMMAND = Regex("""^ {2}\| ?(.*)$""")
     private val CHOICE = Regex("""^ {2}#(\d{1,3}) (.*)$""")
     private val ALTERED = "   (altered for display: type your answer, or use Telegram)"
@@ -35,6 +37,12 @@ internal object HermesTelegramPrompt {
     private const val MULTI = "(several choices allowed: #1,#3 picks more than one)"
     private val PROMPT_ROW = Regex("""^[^>]{0,20}>$""")
     private const val WHOLE = "command (redacted by Hermes, shown in full):"
+
+    /**
+     * The row the plugin prints after the last row of a shown-in-full command (plain ASCII). It starts with neither the
+     * command mark nor "reason:", so no command row can be it, and it names the prompt's number.
+     */
+    private fun endMarker(n: String) = "-- end of command #$n --"
 
     /** The first row of the several-choices note, however the pane wrapped it. */
     private fun isMultiStart(r: String) = r.startsWith("(") && squash(MULTI).startsWith(squash(r))
@@ -136,9 +144,47 @@ internal object HermesTelegramPrompt {
         // trims the spaces at each cut, so how many spaces stood at the wrap (one, several, none) cannot be known. The
         // card shows the command joined as well as it can, but offers no approval for it: only Deny, or Terminal.
         var wrapped = false
+        // Final review round 4 (agy P2): the plugin ends the command block with an end-marker row (plain ASCII, [endMarker]),
+        // so where the command stops is read from the rows, not guessed from the pane's width. A row before the marker
+        // that has no "  | " mark continues the row above it (the pane cut it), and only then is Allow once withheld; a
+        // command row that fits keeps it. Rows after the marker are never part of the command. A screen from an older
+        // plugin has no marker and keeps the width guess below, which fails closed.
+        val marker = endMarker(n)
+        val markerAt = body.indexOf(marker)
+        if (markerAt >= 0) {
+            for ((i, r) in body.withIndex()) {
+                val c = COMMAND.matchEntire(r)
+                when {
+                    i == markerAt -> {}
+                    r == WHOLE -> whole = true
+                    // A "  | " row straight after a row as wide as the screen can be the tail of a cut row (a pipe written with
+                    // two spaces before it), so it is joined and withheld; a real second command line after the widest
+                    // row is refused the same way (fail closed, only for a multi-line command).
+                    i < markerAt && c != null && !(command.isNotEmpty() && prev.length >= width) -> command += c.groupValues[1]
+                    i < markerAt && command.isNotEmpty() && r.isNotBlank() -> {
+                        command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                        wrapped = true
+                    }
+                    i > markerAt && r.startsWith("reason: ") -> text += r.removePrefix("reason: ")
+                    r.isNotBlank() -> text += r
+                }
+                prev = r
+            }
+            body = emptyList()
+        }
         for (r in body) {
             val c = COMMAND.matchEntire(r)
+            // Final review round 3 (codex P1): whether a row continues a wrapped command row is decided from the row
+            // geometry before the row is classified. When the command row before it filled the pane (the read trims up
+            // to a few spaces at the cut), a row that opens with "reason: ", "command: " or the command mark can be
+            // the rest of that command, so it is taken as its continuation and Allow once is withheld.
+            val continues = command.isNotEmpty() && text.isEmpty() && r != WHOLE && prev.length >= width - WRAP_SLACK &&
+                (c != null || r.startsWith("reason: ") || r.startsWith("command: "))
             when {
+                continues -> {
+                    command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                    wrapped = true
+                }
                 r == WHOLE -> whole = true
                 c != null -> command += c.groupValues[1]
                 r.startsWith("command: ") -> text += r
