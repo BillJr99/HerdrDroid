@@ -214,6 +214,36 @@ class BgTaskViewer2215Test {
         assertEquals("PASS: TestFoo", redactSecrets("PASS: TestFoo"))
     }
 
+    @Test fun passwordToolsAndAmpersandsInsideASecret() {
+        val cases = mapOf(
+            "sshpass -p fakeSP1 ssh host" to "sshpass -p ••• ssh host",
+            "sshpass -pfakeSP2 ssh host" to "sshpass -p••• ssh host",
+            "sshpass -v -p 'fake SP3' ssh host" to "sshpass -v -p ••• ssh host",
+            "mysql -u root -pfakeMY1 db" to "mysql -u root -p••• db",
+            "mysqladmin -h db.test -u root -p'fakeMY2' status" to "mysqladmin -h db.test -u root -p••• status",
+            "mysqldump --password=fakeMY3 db" to "mysqldump --password=••• db",
+            "psql \"postgresql://app:fakePG1@db.test/app\"" to "psql \"postgresql://•••@db.test/app\"",
+            "PASSWORD=p@ss&w=rd ./run" to "PASSWORD=••• ./run",
+            "export DB_PASS='a&b=c'" to "export DB_PASS=•••",
+            "token=x,a=b" to "token=•••",
+        )
+        for ((line, want) in cases) {
+            assertEquals(line, want, redactSecrets(line))
+            assertEquals("idempotent: $want", want, redactSecrets(want))
+        }
+        for (line in listOf("mysql -u root -p mydb", "mysql --port=3306 -P 3306 db", "ls -p", "sshpass -f pwfile ssh h")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+        // Pinned (documented): in a URL query, &name= starts the next parameter.
+        assertEquals("https://h.test/cb?password=•••&w=rd", redactSecrets("https://h.test/cb?password=p@ss&w=rd"))
+        val t0 = System.nanoTime()
+        redactSecrets("mysql ".repeat(43690))
+        redactSecrets("sshpass -a".repeat(26214))
+        redactSecrets("password=a&".repeat(23831))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
     @Test fun cookieMaskingIsLinear() {
         val t0 = System.nanoTime()
         // Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.
@@ -222,7 +252,7 @@ class BgTaskViewer2215Test {
         // Long unquoted values do not overflow java.util.regex's stack (review 2).
         assertEquals("token=•••", redactSecrets("token=" + "A".repeat(200_000)))
         assertFalse(redactSecrets("token=" + "a,".repeat(131_000)).contains("a,a"))
-        assertEquals("token=•••,a=b", redactSecrets("token=x,a=b"))
+        assertEquals("token=•••", redactSecrets("token=x,a=b"))
         redactSecrets("cookie: x ".repeat(26214))
         redactSecrets("Cookie: abc ".repeat(21845))
         val ms = (System.nanoTime() - t0) / 1_000_000

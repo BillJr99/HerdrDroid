@@ -74,9 +74,12 @@ private fun keyValueSecret(m: MatchResult): Boolean {
 }
 
 /**
- * [text] with the values of its secret key=value pairs masked. An unquoted value runs over , ; & and ? but stops before
- * one that starts another key= pair, so a pair that is not a secret never hides the next one (review: bypass=1&token=x,
- * PWD=/srv;PASSWORD=x), and the scan stays linear.
+ * [text] with the values of its secret key=value pairs masked. Kept in step with key_value_matches in transcript.py.
+ * An unquoted value runs over , ; & and ? but stops before one that starts another key= pair, so a pair that is not a
+ * secret never hides the next one (review: bypass=1&token=x, PWD=/srv;PASSWORD=x). A secret's value then runs on to the
+ * next space or quote (a password that itself holds "&w=x" is masked whole), except in a URL query (the key right after
+ * ? or &), where &name= starts the next parameter and an & inside a value would be written %26. Linear: a value is
+ * extended only for a secret, and the scan goes on after it.
  */
 private fun keyValueSub(text: String): String {
     var out: StringBuilder? = null
@@ -84,15 +87,19 @@ private fun keyValueSub(text: String): String {
     var pos = 0
     while (pos <= text.length) {
         val m = KEY_VALUE.find(text, pos) ?: break
+        var end = m.range.last + 1
         if (keyValueSecret(m)) {
+            val value = m.groupValues[3]
+            val before = if (m.range.first > 0) text[m.range.first - 1] else ' '
+            if (value[0] != '"' && value[0] != '\'' && before != '?' && before != '&') {
+                while (end < text.length && !text[end].isWhitespace() && text[end] != '"' && text[end] != '\'') end++
+            }
             val sb = out ?: StringBuilder(text.length).also { out = it }
             val valueStart = m.groups[3]!!.range.first
-            sb.append(text, last, valueStart).append("•••").append(valueParts(m.groupValues[3]).second)
-            last = m.range.last + 1
-            pos = last
-        } else {
-            pos = m.range.last + 1
+            sb.append(text, last, valueStart).append("•••").append(valueParts(text.substring(valueStart, end)).second)
+            last = end
         }
+        pos = end
     }
     return out?.append(text, last, text.length)?.toString() ?: text
 }
@@ -110,6 +117,11 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?!•)[A-Za-z0-9._~+/=-]{16,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
+    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*)*\s+-p\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+        { m: MatchResult -> "sshpass" + m.groupValues[1] + "•••" },
+    Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb[\w-]*))([^\r\n|;&]{0,200}?\s-p)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+        { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
     KEY_VALUE to { _: MatchResult -> "" }, // keyValueSub, see redactSecrets
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )
