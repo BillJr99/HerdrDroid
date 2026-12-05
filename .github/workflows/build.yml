@@ -123,6 +123,10 @@ jobs:
           python3 -I tools/transcript-tests/test_claude_questions.py
           python3 -I tools/transcript-tests/test_bg_task_viewer.py
 
+      - name: Hermes Telegram plugin tests
+        working-directory: herdr-plugin/hermes-telegram/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
         run: ./gradlew --no-daemon --console=plain testDebugUnitTest
