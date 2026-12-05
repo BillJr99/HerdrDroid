@@ -136,34 +136,57 @@ class HermesApproval2215Test {
         for ((name, screen) in screens) for (k in 1..5) {
             val c = checkNotNull(card(cursorAt(screen, k))) { "$name cursor $k" }
             assertFalse("$name $k", c.terminalReview)
-            assertEquals("$name $k", labels, c.choices.map { it.label })
             assertEquals("$name $k", "$k", c.selected)
-            val ups = List(k - 1) { "up" }
-            assertEquals("$name $k", ups + "enter", menuKeys(c, c.choices[0]))
             val toDeny = if (k <= 4) List(4 - k) { "down" } else listOf("up")
-            assertEquals("$name $k", toDeny + "enter", menuKeys(c, c.choices[3]))
-            if (name != "whole") assertTrue("$name $k", c.shownParts().command!!.endsWith("… (choose Show full command)"))
+            assertEquals("$name $k", toDeny + "enter", menuKeys(c, c.choices.single { it.label == "Deny" }))
+            if (name == "whole") {
+                assertEquals("$name $k", labels, c.choices.map { it.label })
+                assertEquals("$name $k", List(k - 1) { "up" } + "enter", menuKeys(c, c.choices[0]))
+            } else {
+                // Final review round 2 (codex R1-8): a cut command is never approved from the card.
+                assertEquals("$name $k", listOf("Deny", "Show full command"), c.choices.map { it.label })
+                assertTrue("$name $k", c.shownParts().command!!.endsWith("… (choose Show full command)"))
+            }
         }
     }
 
-    /** Hermes's three-row form (Allow once, Deny, Show full command) with its preview cut. */
-    @Test fun theThreeRowFormWithACutPreviewOffersAllowOnceAndDeny() {
+    /** Hermes's three-row form (Allow once, Deny, Show full command) with its preview cut: Deny and Show full command. */
+    @Test fun theThreeRowFormWithACutPreviewOffersDenyAndShowFullCommand() {
         val three = listOf("Allow once", "Deny", "Show full command")
         val cut = hidden(threeRows(), "captures/hermes/work")
         for (k in 1..3) {
             val c = checkNotNull(card(cursorAt(cut, k, three))) { "cursor $k" }
             assertFalse(c.terminalReview)
-            assertEquals(three, c.choices.map { it.label })
+            assertEquals(listOf("Deny", "Show full command"), c.choices.map { it.label })
             assertEquals("$k", c.selected)
-            assertEquals(List(k - 1) { "up" } + "enter", menuKeys(c, c.choices[0]))
+            assertEquals(List(maxOf(0, 2 - k)) { "down" } + List(maxOf(0, k - 2)) { "up" } + "enter", menuKeys(c, c.choices[0]))
         }
     }
 
     @Test fun aCutPreviewsShowFullCommandIsOneOptionAmongTheRest() {
         val c = checkNotNull(card(hidden(liveText(), row2)))
-        assertEquals("Allow once", c.choices.first().label)
+        assertEquals("Deny", c.choices.first().label)
         assertEquals(listOf("down", "down", "down", "down", "enter"), menuKeys(c, c.choices.single { it.label == "Show full command" }))
         assertFalse(c.hermesExpandCommand)
+    }
+
+    /**
+     * Final review round 2 (codex R1-8): two different commands cut at the same visible start draw the same card, so a
+     * stale tap could approve the newer one. No approve option is offered on a cut command, and the card says how to
+     * approve it (Show full command, then the whole command's own card).
+     */
+    @Test fun twoCommandsDifferingOnlyInTheirHiddenPartCanNeverShareAnApproval() {
+        val first = hidden(liveText(), row2)
+        val second = hidden(liveText().replace(row2, row2.replace("hermes", "zzzzzz")), row2.replace("hermes", "zzzzzz"))
+        val a = checkNotNull(card(first))
+        val b = checkNotNull(card(second))
+        assertEquals("the hidden part differs, the cards do not", a, b)
+        for (c in listOf(a, b)) {
+            assertTrue(c.choices.map { it.label }.toString(), c.choices.none { it.label.startsWith("Allow") || it.label.startsWith("Add to") })
+            assertTrue(c.shownParts().details.any { "Show full command" in it && "approve" in it })
+        }
+        // The whole command (after Show full command) is approved from its own card as before.
+        assertEquals(labels, checkNotNull(card(liveText())).choices.map { it.label })
     }
 
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

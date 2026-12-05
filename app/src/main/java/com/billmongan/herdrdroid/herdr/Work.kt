@@ -107,9 +107,9 @@ fun parseWork(json: String): WorkInfo {
     val agentOwnedOnly = o.has("active_procs")
     return WorkInfo(
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
-            ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), redactSecrets(it.optString("cmd")),
+            ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), redactCommandText(it.optString("cmd")),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
-                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }?.let(::redactSecrets),
+                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }?.let(::redactCommandText),
                 it.optInt("pgid"), it.optInt("parent_pgid"), it.optStr("output"))
         },
         subagents = o.list("subagents").map {
@@ -118,8 +118,10 @@ fun parseWork(json: String): WorkInfo {
             SubagentInfo(it.optString("id"), it.optString("file"), redactSecrets(it.optString("title")), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
         },
         tasks = o.list("tasks").map {
-            TaskInfo(it.optString("id"), it.optString("file"), redactSecrets(it.optString("title")), it.optLong("updated"), it.optBoolean("running"), it.optInt("kb"),
-                it.optStr("command")?.let(::redactSecrets), it.optStr("status"), if (it.has("exit") && !it.isNull("exit")) it.optInt("exit") else null)
+            // A task title with no description is its command: masked like the command field, never more weakly
+            // (--token VALUE, --password VALUE; final review round 2).
+            TaskInfo(it.optString("id"), it.optString("file"), redactCommandText(it.optString("title")), it.optLong("updated"), it.optBoolean("running"), it.optInt("kb"),
+                it.optStr("command")?.let(::redactCommandText), it.optStr("status"), if (it.has("exit") && !it.isNull("exit")) it.optInt("exit") else null)
         },
         agentOwnedOnly = agentOwnedOnly,
         subagentsVerified = o.optBoolean("subagents_verified"),

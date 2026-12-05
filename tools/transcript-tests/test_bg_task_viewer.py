@@ -611,6 +611,55 @@ class BgTaskViewer(unittest.TestCase):
         self.assertNotIn("FAKEFAKE", flat)
         self.assertIn("token=•••", subs["b0f1e2d3c4b5a6979"]["title"])
 
+    def test_final_r2_a_command_title_is_masked_like_its_command_field(self):
+        # agy final review round 2, finding 1: with no description the title is the command, and was masked more weakly
+        # than the row's command field (--token VALUE and --password VALUE stayed in the title).
+        cmds = {"b6title03": "curl -s --token fakeTitleTok1 https://example.test/api",
+                "b7title04": "python3 app.py --password fakeTitlePw2 --host db.internal"}
+        with open(self.env.log, "a") as h:
+            for n, (tid, cmd) in enumerate(cmds.items()):
+                h.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "toolu_R%d" % n, "name": "Bash", "input": {
+                        "command": cmd, "run_in_background": True}}]}}) + "\n")
+                h.write(json.dumps({"type": "user", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_R%d" % n, "content": "Command running in background."}]},
+                    "toolUseResult": {"backgroundTaskId": tid}}) + "\n")
+                (self.env.tasks / (tid + ".output")).write_text("x\n")
+        t = self.tasks()
+        for tid, secret in (("b6title03", "fakeTitleTok1"), ("b7title04", "fakeTitlePw2")):
+            self.assertNotIn(secret, t[tid]["title"], t[tid])
+            self.assertNotIn(secret, t[tid]["command"], t[tid])
+            self.assertIn("•••", t[tid]["title"])
+        self.assertEqual("curl -s --token ••• https://example.test/api", t["b6title03"]["title"])
+        self.assertEqual("python3 app.py --password ••• --host db.internal", t["b7title04"]["title"])
+
+    def test_final_r2_escaped_quotes_and_quote_joined_tails_never_show_a_suffix(self):
+        # codex final review round 2, P1 2: an escaped quote ended a quoted value, and the shell display preferred the
+        # partly masked text when the mask counts tied. Also the two tails left open by the masking round.
+        r = self.r
+        for text in ('password="fakeEsc\\"Tail1" next', '{"password": "fakeEsc\\"Tail1"}', "token='fakeEsc\\'Tail1' x",
+                     'sshpass -p "fakeEsc\\"Tail1" ssh h', 'mysql -u u -p"fakeEsc\\"Tail1" db'):
+            out = r.redact_text(text)
+            self.assertNotIn("Tail1", out, text)
+            self.assertNotIn("fakeEsc", out, text)
+        for cmd, prefix in (("mysql -u root -p'fakeHun'Tail2 -e x", "-p•••"), ("TOKEN='fake b'Tail3 ./run", "TOKEN=•••"),
+                            ('PASSWORD="fakeEsc\\"Tail4" ./run', "PASSWORD=•••"), ('export TOKEN="fake"Tail5; echo hi', "TOKEN=•••"),
+                            ("deploy --token='fake x'Tail6 now", "--token=•••"),
+                            ('sshpass -p "fake\'sTail7" ssh host', "-p •••"), ('sshpass -p "fakeEsc\\"Tail8" ssh host', "-p •••"),
+                            ("sshpass -p fake'Tail9' ssh host", "-p •••")):
+            out = r.mask_shell(cmd)
+            self.assertNotIn("Tail", out, (cmd, out))
+            self.assertNotIn("fake", out, (cmd, out))
+            self.assertIn(prefix, out, (cmd, out))
+        # A command with nothing to mask keeps its own spacing (the phone matches it to the screen).
+        self.assertEqual("echo 'a  b'  done", r.mask_shell("echo 'a  b'  done"))
+        # Long runs of escaped quotes stay linear.
+        import time
+        start = time.time()
+        r.redact_text('password="' + '\\"' * 100000 + '" tail')
+        r.mask_shell('PASSWORD="' + '\\"' * 20000 + '" ./run')
+        self.assertLess(time.time() - start, 5)
+
     def test_main_log_still_skips_sidechain_records(self):
         self.assertTrue(self.r.is_subagent_log(str(self.env.sub)))
         self.assertFalse(self.r.is_subagent_log(str(self.env.log)))
