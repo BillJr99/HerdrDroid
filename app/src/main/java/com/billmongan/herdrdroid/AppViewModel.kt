@@ -3426,7 +3426,8 @@ class AppViewModel internal constructor(
                 paneStatus == Status.WORKING && preview?.choices.isNullOrEmpty()
             val verifyOpenCode = isOpenCode(agent) && client?.backend == Backend.TUI &&
                 (blocked || paneStatus == Status.WORKING || preview != null || openCodeBackgroundDrawer(agent, recent))
-            val verifyVibeRelease = agent == "vibe" && (preview?.vibeRelease == true || blocked)
+            // 2.2.15: any Vibe card too (its model picker may be read as idle): Vibe shows the row Enter picks only in reverse video.
+            val verifyVibeRelease = agent == "vibe" && (preview?.vibeRelease == true || blocked || preview?.choices?.isNotEmpty() == true)
             val verifyHermesUsage = agent == "hermes"
             val verifyPi = paneNow != null && requiresLivePiQuestion(paneNow)
             // 2.2.8 (Bill: "the remote Claude session failed to render a question ... make that more robust"): a
@@ -3470,6 +3471,8 @@ class AppViewModel internal constructor(
                     when {
                         agent.equals("claude", true) && liveStyled != null -> liveStyled
                         isOpenCode(agent) && liveViewport != null -> liveViewport
+                        // 2.2.15: Vibe's highlight is only its reverse video ([vibeStyledSelection]); its "›" marks the current model.
+                        agent == "vibe" && liveViewport != null -> com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(liveViewport)
                         else -> it
                     },
                     pane(paneId)?.status == Status.NEEDS_YOU,
@@ -3628,6 +3631,9 @@ class AppViewModel internal constructor(
                     StyledCardRead(cardOwner, text, liveStyled)
                 useLive && isOpenCode(agent) && cardOwner != null && liveViewport != null && text == liveCard ->
                     StyledCardRead(cardOwner, text, liveViewport)
+                // 2.2.15: the Chat card's blue row is the row Vibe's reverse video highlights, as its answer keys are.
+                useLive && agent == "vibe" && cardOwner != null && liveViewport != null && text == liveCard ->
+                    StyledCardRead(cardOwner, text, com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(liveViewport))
                 else -> null
             }
             paneText = text
@@ -9258,7 +9264,7 @@ class AppViewModel internal constructor(
             approveAllPending = ApproveAllPending(paneId, current?.id, prompt, choice, target, ask, feedback)
             return
         }
-        com.billmongan.herdrdroid.herdr.blockedChoiceReason(choice)?.let { report(it); return }
+        com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(prompt, choice)?.let { report(it); return }
         if (prompt.clipped) { report(CLIPPED_NOTE); return }
         val agentName = pane(paneId)?.agentName ?: "the agent"
         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: tapped \"${choice.label.take(60)}\" (option ${choice.keys}, highlighted ${prompt.selected})")

@@ -1991,11 +1991,13 @@ internal fun PromptCard(
                     color = Palette.Muted, fontSize = 12.5.sp)
                 // 2.1.4: "Type something." and "Chat about this" show as one "Type your answer".
                 val allRows = p.answerRows()
+                val primary = com.billmongan.herdrdroid.herdr.cardPrimaryChoice(p, com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk))
                 // 2.2.15 (PR #31 re-review 3): merged only where the dialog has the native pair (never on Copilot).
                 com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
                     // says why in the approve-everything dialog (Bill, 2026-11-25).
-                    val blocked = com.billmongan.herdrdroid.herdr.blockedChoiceReason(c)
+                    // 2.2.15: also an option row while Copilot's or Grok's typed box holds the keys ([cardChoiceBlockedReason]).
+                    val blocked = com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(p, c)
                     if (blocked != null) {
                         OutlinedButton(
                             enabled = !readOnlyPreview && !sending,
@@ -2034,9 +2036,8 @@ internal fun PromptCard(
                     // The highlighted row (the one Enter picks) is the blue one, not always the first.
                     // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
                     val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
-                    val first = if (carriedHere) c.label == carried
-                        else if (p.claudeExitControl) c.keys == "3"
-                        else c.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission })
+                    // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
+                    val first = if (carriedHere) c.label == carried else c == primary
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk)
                     val nativeBox = shownLabel.take(3).takeIf {
                         p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
