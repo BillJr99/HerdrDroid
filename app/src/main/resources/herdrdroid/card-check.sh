@@ -450,10 +450,10 @@ END {
     gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "", t)
     sub(/^[ \t\r\v\f]+/, "", t)
     sub(/[ \t\r\v\f]+$/, "", t)
-    if (agent == "codex" && t ~ /^\? [1-9][0-9]* questions?( · ([0-9]+[dhms] ?)+)?$/) {
+    if (agent == "5:codex" && t ~ /^\? [1-9][0-9]* questions?( · ([0-9]+[dhms] ?)+)?$/) {
       sub(/ · .*/, "", t)
       x = t
-    } else if (agent == "codex" && t ~ /^(•|◦) .+ \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\) · [0-9]+ background terminals? running · \/ps to view · \/stop to close$/) {
+    } else if (agent == "5:codex" && t ~ /^(•|◦) .+ \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\) · [0-9]+ background terminals? running · \/ps to view · \/stop to close$/) {
       match(t, /\(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\) ·/)
       old = substr(t, RSTART, RLENGTH)
       x = substr(t, 1, RSTART - 1) "(T" substr(old, index(old, " •")) substr(t, RSTART + RLENGTH)
