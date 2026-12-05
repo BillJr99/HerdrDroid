@@ -140,6 +140,17 @@ class BgTaskViewer2215Test {
         assertFalse(redactSecrets(w.text), tok in redactSecrets(w.text))
     }
 
+    @Test fun maskingIsFastOnLongTokens() {
+        val rnd = java.util.Random(1)
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_."
+        val blob = String(CharArray(TASK_OUTPUT_CAP) { chars[rnd.nextInt(chars.length)] })
+        val t0 = System.nanoTime()
+        redactSecrets(blob)
+        redactSecrets("a.b-".repeat(65536))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
     @Test fun ordinaryOutputIsLeftAlone() {
         val text = "commit 0123456789abcdef0123456789abcdef01234567\ninput_tokens=1234 output_tokens: 56\ntask-runner disk-usage\n" +
             "BUILD SUCCESSFUL in 41s\napi_key: •••\n"
