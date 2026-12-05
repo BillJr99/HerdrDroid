@@ -609,7 +609,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 title = notice.title, summary = notice.summary, message = notice.message,
                 onAcknowledge = { vm.acknowledgeError(pn, notice) },
                 onRetry = vm.retryTextFor(pn, notice)?.let { { vm.retryAfterError(pn, notice) } },
-                onSwitchModel = if (notice.switchModel && status != Status.WORKING) ({ choosingModel = true }) else null,
+                // 2.2.15: offered while the agent works too; the change waits for it and then goes by itself.
+                onSwitchModel = if (notice.switchModel) ({ choosingModel = true }) else null,
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
@@ -1416,7 +1417,9 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
     val seen = if (ModelPresets.takesName(pane.agent)) vm.knownModels(pane.agent) else emptyList()
     val efforts = ModelPresets.efforts(pane.agent)
     val now = vm.models[paneId]
-    val idle = status == Status.IDLE || status == Status.DONE
+    // 2.2.15 (Bill: "no refusals allowed"): a Claude pane with only a background task running is idle here,
+    // and a choice made while the agent works waits for it and goes by itself (AppViewModel.runCommand).
+    val idle = status == Status.IDLE || status == Status.DONE || com.billmongan.herdrdroid.herdr.idleForInput(pane)
     AlertDialog(
         onDismissRequest = { onClose() },
         title = { Text("Model for ${pane.agentName}") },
@@ -1424,13 +1427,13 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
                 if (!idle) {
-                    Text("${pane.agentName} is working. The model can be changed once it's done.", color = Palette.OrangeInk, fontSize = 14.sp)
+                    Text("${pane.agentName} is working. A model you pick here is changed once it's done.", color = Palette.OrangeInk, fontSize = 14.sp)
                 }
                 val choice: @Composable (String, String, Boolean) -> Unit = { label, cmd, current ->
                     Surface(
                         shape = RoundedCornerShape(12.dp), color = if (current) Palette.BlueSoft else Palette.Card,
                         border = BorderStroke(1.dp, if (current) Palette.Blue else Palette.Line),
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = idle) {
+                        modifier = Modifier.fillMaxWidth().clickable {
                             onClose()
                             vm.runCommand(paneId, cmd)
                         },
@@ -1452,7 +1455,7 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         efforts.forEach { (label, cmd) ->
                             ComposerChip(label, vm.efforts[paneId].equals(label, ignoreCase = true)) {
-                                if (idle) { onClose(); vm.runCommand(paneId, cmd) }
+                                onClose(); vm.runCommand(paneId, cmd)
                             }
                         }
                     }
@@ -1464,7 +1467,7 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
             }
         },
         confirmButton = {
-            TextButton(enabled = idle, onClick = {
+            TextButton(onClick = {
                 onClose()
                 vm.runCommand(paneId, ModelPresets.pickerCommand(pane.agent)) { onPicker() }
             }) { Text("Open the picker") }
