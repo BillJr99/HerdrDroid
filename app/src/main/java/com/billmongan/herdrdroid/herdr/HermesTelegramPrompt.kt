@@ -157,7 +157,10 @@ internal object HermesTelegramPrompt {
                 when {
                     i == markerAt -> {}
                     r == WHOLE -> whole = true
-                    i < markerAt && c != null -> command += c.groupValues[1]
+                    // A "  | " row straight after a row as wide as the screen can be the tail of a cut row (a pipe written with
+                    // two spaces before it), so it is joined and withheld; a real second command line after the widest
+                    // row is refused the same way (fail closed, only for a multi-line command).
+                    i < markerAt && c != null && !(command.isNotEmpty() && prev.length >= width) -> command += c.groupValues[1]
                     i < markerAt && command.isNotEmpty() && r.isNotBlank() -> {
                         command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
                         wrapped = true

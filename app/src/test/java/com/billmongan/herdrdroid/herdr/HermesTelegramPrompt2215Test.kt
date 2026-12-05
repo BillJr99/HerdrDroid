@@ -254,8 +254,8 @@ class HermesTelegramPrompt2215Test {
         assertEquals(cmd, c.shownParts().command)
         assertTrue(c.shownParts().details.none { "wraps at the pane's edge" in it })
         assertTrue(c.shownParts().details.any { it == "writes a file" })
-        // A two-row command whose first row is the widest.
-        val two = "> == approval #9 ==\n$WHOLE_ROW\n  | $cmd\n  | echo done\n-- end of command #9 --\nreason: x\n" +
+        // A two-row command whose first row is not the widest keeps Allow once, each row exact.
+        val two = "> == approval #9 ==\n$WHOLE_ROW\n  | $cmd\n  | echo done\n-- end of command #9 --\nreason: a reason row that is wider than the command row above it, as a long reason is\n" +
             "choices: once, deny   (/approve 9 CHOICE, /deny 9)\n>"
         val t = checkNotNull(card(two))
         assertEquals(listOf("/approve 9 once", "/deny 9"), t.choices.map { it.keys })
