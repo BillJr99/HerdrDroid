@@ -261,6 +261,17 @@ class BgTaskViewer2215Test {
         assertFalse("Tail" in redactCommandText("TOKEN='fake b'Tail3 ./run"))
     }
 
+    @Test fun finalR4PartMaskedKeyValueIsMaskedWholeAndMaskedValuesStayAlone() {
+        // agy final review round 4: KEY_VALUE skipped TOKEN=•••secret, so the tail showed on the phone.
+        assertEquals("TOKEN=••• echo hi", redactCommandText("TOKEN=•••secret echo hi"))
+        assertEquals("TOKEN=••• echo hi", redactCommandText("TOKEN=••• echo hi"))
+        assertEquals("password: ••• x", redactCommandText("password: •••tail x"))
+        assertFalse("secret" in redactCommandText("TOKEN=•••secret echo a\\\"b c\\\"d"))
+        // The earlier cases still mask.
+        assertEquals("sshpass -p ••• ssh host", redactCommandText("sshpass -p •••secret'' ssh host"))
+        assertFalse("Tail" in redactCommandText("TOKEN='fake b'Tail3 ./run"))
+    }
+
     @Test fun review3PasswordToolShapes() {
         val cases = mapOf(
             "mysql -e 'select 1;' -pfakeMY5" to "mysql -e 'select 1;' -p•••",

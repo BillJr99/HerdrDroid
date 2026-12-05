@@ -677,6 +677,28 @@ class BgTaskViewer(unittest.TestCase):
             self.assertNotIn("Tail", out, (cmd, out))
             self.assertIn(prefix, out, (cmd, out))
 
+    def test_final_r4_a_length_tie_never_shows_a_split_quoted_secret_tail(self):
+        # agy final review round 4, BLOCK: the length tie-break picked the command's own text (a leaked tail) when later
+        # escaped-quote words made the word-by-word form longer. A tie always takes the word-by-word form.
+        r = self.r
+        tail = " echo a\\\"b c\\\"d e\\\"f g\\\"h i\\\"j k\\\"l m\\\"n"
+        for cmd, leak in (("TOKEN='a'secret" + tail, "secret"), ("sshpass -p 'a'secret" + tail, "secret"),
+                          ("mysql -u root -p'a'z echo a\\\"b c\\\"d e\\\"f", "z echo")):
+            out = r.mask_shell(cmd, 4000)
+            self.assertNotIn(leak, out.replace("sshpass", ""), (cmd, out))
+            self.assertIn("•••", out)
+        self.assertTrue(r.mask_shell("TOKEN='a'secret" + tail, 4000).startswith("TOKEN=••• echo"))
+        # Every earlier case still masks: the round-3 sshpass cases, -p'hun'ter2, TOKEN='a b'c, escaped quotes.
+        for cmd in ('sshpass -p "my \'secret\'" ssh host', 'sshpass -p "foo \'bar baz" ssh host',
+                    'sshpass -p "my \'super secret\' pw" ssh host'):
+            self.assertEqual("sshpass -p ••• ssh host", r.mask_shell(cmd, 4000), cmd)
+        self.assertNotIn("ter2", r.mask_shell("mysql -u root -p'hun'ter2 -e x"))
+        self.assertNotIn("ter2", r.mask_shell("sshpass -p'hun'ter2 ssh h"))
+        self.assertEqual("TOKEN=•••", r.mask_shell("TOKEN='a b'c").split()[0] + "")
+        self.assertNotIn("c", r.mask_shell("TOKEN='a b'c").replace("TOKEN", ""))
+        out = r.mask_shell('PASSWORD="ab\\"cd" ./run')
+        self.assertNotIn("cd", out)
+
     def test_main_log_still_skips_sidechain_records(self):
         self.assertTrue(self.r.is_subagent_log(str(self.env.sub)))
         self.assertFalse(self.r.is_subagent_log(str(self.env.log)))

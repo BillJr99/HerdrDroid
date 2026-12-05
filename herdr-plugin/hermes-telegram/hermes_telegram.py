@@ -1290,6 +1290,10 @@ class App:
                 self.out("command (redacted by Hermes, shown in full):")
                 for line in command.split("\n"):
                     self.out(f"  | {line}")
+                # End-of-command marker (plain ASCII): a row that starts with neither "  | " nor "reason:", so a
+                # reader (the HerdrDroid card) knows where the command stops and a hard-wrapped command row is told
+                # apart from a reason row, however wide the pane is.
+                self.out(f"-- end of command #{n} --")
             else:
                 self.out(f"command: (too long or empty to show in full; deny only)  {command[:400]}")
             if p.get("description"):

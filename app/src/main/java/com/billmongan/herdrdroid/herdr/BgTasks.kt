@@ -41,7 +41,7 @@ private val PEM_BLOCK =
 // A backslash-escaped quote inside a quoted value no longer ends it (codex final review round 2, P1 2); the quoted forms
 // repeat possessively, which java.util.regex runs as a loop, not by recursion.
 private val KEY_VALUE =
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|(?=[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))[^\s"',;&?]*+(?:[,;&?](?![\w.-]{1,40}=)[^\s"',;&?]*+)*+)""")
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|(?=[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))[^\s"',;&?]*+(?:[,;&?](?![\w.-]{1,40}=)[^\s"',;&?]*+)*+)""")
 
 /** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
 internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()

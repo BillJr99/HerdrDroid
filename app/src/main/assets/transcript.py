@@ -2236,11 +2236,9 @@ def mask_shell(cmd, limit=240, depth=0):
     # (-p'hun'ter2 read as -p•••ter2), while each parsed word is masked whole (codex final review P1 2). A masked
     # command never matches a screen row anyway (sameCommand in Backgrounder.kt), so its spacing does not matter.
     if masked_word or "•" in joined:
-        # Never the form with fewer bullets; on a tie the shorter one, because text left after a mask is a secret tail.
-        if own.count("•") != joined.count("•"):
-            shown = own if own.count("•") > joined.count("•") else joined
-        else:
-            shown = joined if len(joined) <= len(own) else own
+        # Never the form with fewer bullets; on a tie always the word-by-word form (a length tie-break picked the
+        # command's own text and leaked a secret tail, agy final review round 4).
+        shown = own if own.count("•") > joined.count("•") else joined
     else:
         shown = own
     return shown if len(shown) <= limit else shown[:limit] + "…"

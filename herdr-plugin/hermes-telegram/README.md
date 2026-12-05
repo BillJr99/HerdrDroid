@@ -55,6 +55,10 @@ prompt of that kind.
 - **The whole command.** An approval can be approved only when the pane shows the whole command,
   which Hermes has already redacted. The pane never shortens a command. A command that is empty,
   or longer than 6000 characters, is shown as "deny only".
+  Each shown command ends with a marker row, `-- end of command #N --` (plain ASCII, N is the
+  approval's number), printed after the last `  | ` row and before `reason:`. The marker starts
+  with neither `  | ` nor `reason:`, so no command row can be it. A reader (the HerdrDroid card) uses
+  it to tell a command row the pane hard-wrapped from a reason row, whatever the pane's width.
 - **Typed confirmations.** `session` and `always` each need a typed phrase, and the pane first says
   what the choice does.
 - **Answered elsewhere.** `already_resolved` and `stale_generation` mean someone already answered,
