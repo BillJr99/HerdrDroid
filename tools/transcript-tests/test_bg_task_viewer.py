@@ -339,7 +339,7 @@ class BgTaskViewer(unittest.TestCase):
             "DB_PASSWORD=123456": "DB_PASSWORD=•••", "secret=424242": "secret=•••", "token: 98765": "token: •••",
             '{"password": 1234, "x": 1}': '{"password": •••, "x": 1}', "password='777'": "password=•••",
             "password=fake,pw;x&y": "password=•••", "api_key=ab&cd": "api_key=•••", "client_secret=1,2;3": "client_secret=•••",
-            "https://h.test/cb?token=fakeq&user=dev": "https://h.test/cb?token=•••",
+            "https://h.test/cb?token=fakeq&user=dev": "https://h.test/cb?token=•••&user=dev",
         }
         for line, want in cases.items():
             self.assertEqual(want, self.r.redact_text(line), line)
@@ -386,6 +386,10 @@ class BgTaskViewer(unittest.TestCase):
     def test_cookie_masking_is_linear(self):
         import time
         t0 = time.time()
+        # Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.
+        out = self.r.redact_text("bypass=" + "a&bypass=" * 30000 + "a&token=fakeTOK5")
+        self.assertNotIn("fakeTOK5", out)
+        self.r.secret_spans("PWD=/" + ";PWD=/" * 40000)
         self.r.redact_text("cookie: x " * 26214)
         self.r.redact_text("Cookie: abc " * 21845)
         self.r.secret_spans("cookie: x " * 26214)

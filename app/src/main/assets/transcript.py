@@ -1995,7 +1995,8 @@ def mask_args(args, limit=240):
 # alternative is still one linear scan.
 # Follow-up (review r2, codex final review): a PEM private key's body is masked whole, from its BEGIN line to its
 # END line (or to the end of the text when the END is not there yet); pass=, pwd= and DB_PASS= style keys count;
-# a value is masked up to the next space or quote, so , ; and & inside it no longer end it; and an all-digit value
+# a value is masked up to the next space or quote, so , ; and & inside it no longer end it (unless another key=
+# follows them, as in a URL query); and an all-digit value
 # is masked too (DB_PASSWORD=123456), except under a key that names a count or a limit (input_tokens=1234,
 # max_tokens: 4096), which is ordinary output.
 SECRET_KEY_WORDS = r"token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"
@@ -2007,7 +2008,7 @@ COUNT_KEY = {"tokens", "count", "limit", "len", "length", "size", "max", "min", 
 KEY_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 NUMBER_VALUE = re.compile(r"[\d][\d,._]*")
 PEM_BLOCK = re.compile(r"(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\Z)")
-KEY_VALUE = re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:" + SECRET_KEY_WORDS + r")[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)")
+KEY_VALUE = re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:" + SECRET_KEY_WORDS + r")[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|(?:[^\s\"',;&?]|[,;&?](?![\w.-]{1,40}=))+)")
 
 
 def key_parts(key):
@@ -2043,12 +2044,32 @@ def key_value_secret(m):
     return True
 
 
-def key_value_rep(m):
-    """The masked form of one key=value match. A value that is not a secret is still searched for key=value pairs
-    of its own (review: bypass=1&token=x would otherwise hide the token from the scan), then kept."""
-    if key_value_secret(m):
-        return m.group(1) + m.group(2) + "•••" + value_parts(m.group(3))[1]
-    return m.group(1) + m.group(2) + KEY_VALUE.sub(key_value_rep, m.group(3))
+def key_value_matches(t):
+    """The KEY_VALUE matches in [t] that are secrets. An unquoted value runs over , ; & and ? but stops before one that
+    starts another key= pair, so a pair that is not a secret never hides the next one (review: bypass=1&token=x,
+    PWD=/srv;PASSWORD=x), and the scan stays linear."""
+    pos = 0
+    while True:
+        m = KEY_VALUE.search(t, pos)
+        if not m:
+            return
+        if key_value_secret(m):
+            yield m
+            pos = m.end()
+        else:
+            pos = m.end()
+
+
+def key_value_sub(t):
+    out, last = [], 0
+    for m in key_value_matches(t):
+        out.append(t[last:m.start(3)])
+        out.append("•••" + value_parts(m.group(3))[1])
+        last = m.end()
+    if not out:
+        return t
+    out.append(t[last:])
+    return "".join(out)
 
 
 def pem_rep(m):
@@ -2068,7 +2089,7 @@ SECRET_TEXT = [
     (re.compile(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?)(?!•)[A-Za-z0-9._~+/=-]{16,}"), r"\1•••", 1),
     # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])[^\s=;\"'\r\n]+=[^\r\n]*"), r"\1•••", 1),
-    (KEY_VALUE, key_value_rep, 2),
+    (KEY_VALUE, None, 2),  # key_value_sub
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
 
@@ -2077,7 +2098,7 @@ def redact_text(t):
     """Masks secret-looking tokens (PEM private keys, sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key)
     in text."""
     for rx, rep, _ in SECRET_TEXT:
-        t = rx.sub(rep, t)
+        t = key_value_sub(t) if rx is KEY_VALUE else rx.sub(rep, t)
     return t
 
 
@@ -2621,20 +2642,12 @@ def secret_spans(t):
     spans = []
     for rx, rep, keep in SECRET_TEXT:
         if rx is KEY_VALUE:
-            key_value_spans(t, 0, len(t), spans)
+            spans.extend((m.start(), m.end(2), m.end()) for m in key_value_matches(t))
             continue
         for m in rx.finditer(t):
             spans.append((m.start(), m.end(keep) if keep else m.start(), m.end()))
     return spans
 
-
-def key_value_spans(t, pos, endpos, spans):
-    """secret_spans for KEY_VALUE: a match that is not a secret is searched inside its value, as key_value_rep does."""
-    for m in KEY_VALUE.finditer(t, pos, endpos):
-        if key_value_secret(m):
-            spans.append((m.start(), m.end(2), m.end()))
-        else:
-            key_value_spans(t, m.start(3), m.end(3), spans)
 
 
 TAIL_CONTEXT = 1024

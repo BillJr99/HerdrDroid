@@ -21,7 +21,7 @@ import com.billmongan.herdrdroid.transcript.UserItem
  * so a value cut at the line end (password="hunter2 with no closing quote) is masked too; still one linear scan.
  * Follow-up (review r2, codex final review): a PEM private key's body is masked whole, BEGIN line to END line (or to
  * the end of the text); pass=, pwd= and DB_PASS= style keys count; a value runs to the next space or quote, so , ; and
- * & inside it no longer end it; and an all-digit value is masked too (DB_PASSWORD=123456), except under a key that
+ * & inside it no longer end it (unless another key= follows them, as in a URL query); and an all-digit value is masked too (DB_PASSWORD=123456), except under a key that
  * names a count or a limit (input_tokens=1234, max_tokens: 4096), which is ordinary output.
  */
 private const val SECRET_KEY_WORDS =
@@ -37,7 +37,7 @@ private val NUMBER_VALUE = Regex("""\d[\d,._]*""")
 private val PEM_BLOCK =
     Regex("""(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\z)""")
 private val KEY_VALUE =
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""")
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|(?:[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))+)""")
 
 /** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
 internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()
@@ -72,12 +72,28 @@ private fun keyValueSecret(m: MatchResult): Boolean {
 }
 
 /**
- * The masked form of one key=value match. A value that is not a secret is still searched for key=value pairs of its
- * own (review: bypass=1&token=x would otherwise hide the token from the scan), then kept.
+ * [text] with the values of its secret key=value pairs masked. An unquoted value runs over , ; & and ? but stops before
+ * one that starts another key= pair, so a pair that is not a secret never hides the next one (review: bypass=1&token=x,
+ * PWD=/srv;PASSWORD=x), and the scan stays linear.
  */
-private fun keyValueRep(m: MatchResult): String =
-    if (keyValueSecret(m)) m.groupValues[1] + m.groupValues[2] + "•••" + valueParts(m.groupValues[3]).second
-    else m.groupValues[1] + m.groupValues[2] + KEY_VALUE.replace(m.groupValues[3], ::keyValueRep)
+private fun keyValueSub(text: String): String {
+    var out: StringBuilder? = null
+    var last = 0
+    var pos = 0
+    while (pos <= text.length) {
+        val m = KEY_VALUE.find(text, pos) ?: break
+        if (keyValueSecret(m)) {
+            val sb = out ?: StringBuilder(text.length).also { out = it }
+            val valueStart = m.groups[3]!!.range.first
+            sb.append(text, last, valueStart).append("•••").append(valueParts(m.groupValues[3]).second)
+            last = m.range.last + 1
+            pos = last
+        } else {
+            pos = m.range.last + 1
+        }
+    }
+    return out?.append(text, last, text.length)?.toString() ?: text
+}
 
 private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     PEM_BLOCK to { m: MatchResult -> m.groupValues[1] + (if (m.groupValues[2].isNotEmpty()) "\n•••\n" else "") + m.groupValues[3] },
@@ -92,7 +108,7 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?!•)[A-Za-z0-9._~+/=-]{16,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
-    KEY_VALUE to ::keyValueRep,
+    KEY_VALUE to { _: MatchResult -> "" }, // keyValueSub, see redactSecrets
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )
 
@@ -100,7 +116,7 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
 fun redactSecrets(text: String): String {
     if (text.isEmpty()) return text
     var out = text
-    for ((rx, rep) in SECRET_TEXT) out = rx.replace(out, rep)
+    for ((rx, rep) in SECRET_TEXT) out = if (rx === KEY_VALUE) keyValueSub(out) else rx.replace(out, rep)
     return out
 }
 
