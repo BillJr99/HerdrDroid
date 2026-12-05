@@ -104,9 +104,37 @@ internal object SendAnyway {
     var terminalFor by mutableStateOf<String?>(null)
 
     fun offer(a: SendAnywayAsk) { ask = a }
-    /** False when the choice went stale (another server, the lock, a new connection): the dialog says so. */
-    fun confirm(): Boolean { val a = ask; ask = null; if (a?.valid?.invoke() != true) return false; a.onConfirm?.invoke(); return true }
-    fun showTerminal() { val a = ask; ask = null; terminalFor = a?.paneId?.takeIf { a.valid() } }
+
+    /** What a tap on the dialog did: acted, went stale (another server, the lock, a new connection), or was replaced. */
+    enum class Tap { DONE, STALE, REPLACED }
+
+    /**
+     * Final review of 2.2.15 (codex finding 1): a tap acts only on [rendered], the request its dialog showed. [offer]
+     * can replace the shared request before the dialog recomposes; a tap on the old dialog then finds another request
+     * live and does nothing to it ([Tap.REPLACED]: the dialog says so and the newer request stays up). The match is
+     * by identity, so two requests that read alike are still two requests.
+     */
+    fun confirm(rendered: SendAnywayAsk): Tap {
+        val a = ask
+        if (a !== rendered) return Tap.REPLACED
+        ask = null
+        if (!a.valid()) return Tap.STALE
+        a.onConfirm?.invoke()
+        return Tap.DONE
+    }
+
+    /** Show terminal for [rendered] only (see [confirm]); a replaced or stale request opens nothing. */
+    fun showTerminal(rendered: SendAnywayAsk): Tap {
+        val a = ask
+        if (a !== rendered) return Tap.REPLACED
+        ask = null
+        if (a.paneId == null || !a.valid()) return Tap.STALE
+        terminalFor = a.paneId
+        return Tap.DONE
+    }
+
+    /** Cancel closes [rendered] only; a newer request that replaced it stays up. */
+    fun dismiss(rendered: SendAnywayAsk) { if (ask === rendered) ask = null }
     fun dismiss() { ask = null }
 }
 

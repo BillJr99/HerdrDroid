@@ -55,3 +55,15 @@ private val SUBMIT_RUN_TIME = Regex("""\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?[smh
  * for the dialog it shows. Ctrl+C keeps its own path.
  */
 internal fun cardKeysGoToTerminal(p: Prompt, key: String): Boolean = p.terminalReview && key != "ctrl+c"
+
+/**
+ * Final review of 2.2.15 (agy finding 3): a key from a card shown for reading goes only while a fresh read of the pane
+ * shows that very dialog ([expected]), read as a waiting pane or not (a dialog only a waiting pane shows is not taken
+ * for "no dialog"), and, when the card named its occupant, the same occupant ([sameOccupant]). A closed dialog (an idle
+ * pane), a replaced one, or another agent gets no key.
+ */
+internal fun reviewKeyFits(expected: Prompt, occupant: Pane?, live: Pane, text: String, version: String?): Boolean {
+    if (occupant != null && !sameOccupant(occupant, live)) return false
+    val want = expected.forCard()
+    return listOf(false, true).any { b -> detectPrompt(text, blocked = b, live.agent, version)?.forCard() == want }
+}

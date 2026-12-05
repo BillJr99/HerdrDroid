@@ -3643,13 +3643,16 @@ class SuccessiveCardAnswerTest {
         }
 
         private var statusNow = Status.NEEDS_YOU
+        /** The title of an agentless pane: null for the Hermes Telegram pane's own, or a plain shell's (set after init). */
+        var agentlessTitle: String? = null
         private var sessionNow: String? = null
         fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
             statusNow = status
             sessionNow = sessionId
             state("panes", listOf(
             // An agentless pane (2.2.15, the Hermes Telegram pane) has no agent, as herdr's JSON reads ("agent":"").
-            Pane("p1", "tab", "w1", (liveAgent ?: agent).ifBlank { null }, status, "", "/fixture", sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
+            Pane("p1", "tab", "w1", (liveAgent ?: agent).ifBlank { null }, status, if ((liveAgent ?: agent).isBlank()) agentlessTitle ?: "Hermes Telegram" else "", "/fixture",
+                sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
             ))
         }
 
@@ -3783,6 +3786,8 @@ class SuccessiveCardAnswerTest {
         var onPaneGet: (() -> Unit)? = null
         /** 2.2.7: answers waiting on the check before the keys; how many the check refused. */
         var cardChecksRefused = 0
+        /** Final review of 2.2.15: writes that went as one `pane run` request (text and Enter together). */
+        var submits = 0
         /** Runs as the check on the computer starts: what changed between the card's last read and the keys. */
         var beforeCheck: (() -> Unit)? = null
         /** Runs as a guarded write waits for admission, with its 1-based count (the send lane's own order). */
@@ -3916,6 +3921,7 @@ class SuccessiveCardAnswerTest {
                     ok("")
                 }
                 command.contains("'pane' 'run' 'p1' ") -> {
+                    submits++
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     sent += "enter"
                     afterSend?.let { frame = it }

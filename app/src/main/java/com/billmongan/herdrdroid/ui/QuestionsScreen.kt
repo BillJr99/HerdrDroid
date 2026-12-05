@@ -139,7 +139,13 @@ fun QuestionsScreen(vm: AppViewModel) {
             onKey = { e, p, k ->
                 val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                 val t = e.target as? AppViewModel.CardTarget
-                vm.answerCardKey(t, p, k, label, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
+                // Final review of 2.2.15 (agy finding 4): a card shown for reading takes its keys as the pane's own
+                // chat does (to the very dialog it shows, as Terminal's keys go); on another server, open its pane.
+                when (questionsKeyRoute(p, k)) {
+                    // Its keys go from the pane's own chat, where the terminal read they are checked against is.
+                    QuestionsKeyRoute.OPEN_PANE -> { feed.note(e.key, REVIEW_KEYS_OPEN_PANE); vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) }
+                    QuestionsKeyRoute.ANSWER -> vm.answerCardKey(t, p, k, label, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
+                }
                 feed.poke()
             },
             onType = { e, p, c -> typing = TypedAnswer(e, p, c) },
@@ -374,3 +380,16 @@ private fun QuestionEntryCard(
         }
     }
 }
+
+/** A Questions card shown for reading: its keys are pressed in its pane (final review of 2.2.15, agy finding 4). */
+internal const val REVIEW_KEYS_OPEN_PANE = "Opened this pane: press the dialog's keys on its card here; they go to the terminal."
+
+internal enum class QuestionsKeyRoute { OPEN_PANE, ANSWER }
+
+/**
+ * Where a Questions card's key button goes. A card shown for reading takes its keys as Terminal does, checked against a
+ * fresh terminal read of the open pane, which the Questions view does not have: it opens the pane (never the answer
+ * path's false "could not be verified"). Any other key goes the answer path.
+ */
+internal fun questionsKeyRoute(p: com.billmongan.herdrdroid.herdr.Prompt, key: String): QuestionsKeyRoute =
+    if (com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(p, key)) QuestionsKeyRoute.OPEN_PANE else QuestionsKeyRoute.ANSWER
