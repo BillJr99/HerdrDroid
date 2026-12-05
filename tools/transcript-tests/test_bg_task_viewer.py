@@ -327,6 +327,128 @@ class BgTaskViewer(unittest.TestCase):
         whole = self.env.sub.read_bytes()
         self.assertEqual(whole.rfind(b"\n") + 1, out["cur"]["off"])
 
+    # Follow-ups (review r2, codex final review P1 2-4). Every value below is a made-up placeholder.
+    PEM_BEGIN = "-----BEGIN " + "RSA PRIVATE KEY-----"
+    PEM_END = "-----END " + "RSA PRIVATE KEY-----"
+    PEM_BODY = ["FAKEKEYLINEONEaaaaaaaaaaaaaaaaaaaa", "FAKEKEYLINETWObbbbbbbbbbbbbbbbbbbb", "FAKEKEYLINETHREEcccccc=="]
+
+    def test_password_style_keys_digit_values_and_punctuation_in_values_are_masked(self):
+        cases = {
+            "pass=fakepw1": "pass=•••", "DB_PASS=fakepw2": "DB_PASS=•••", "pwd=fakepw3": "pwd=•••",
+            "MYSQL_PWD=fakepw4": "MYSQL_PWD=•••", "passwd: fakepw5": "passwd: •••", "dbPass=fakepw6": "dbPass=•••",
+            "DB_PASSWORD=123456": "DB_PASSWORD=•••", "secret=424242": "secret=•••", "token: 98765": "token: •••",
+            '{"password": 1234, "x": 1}': '{"password": •••, "x": 1}', "password='777'": "password=•••",
+            "password=fake,pw;x&y": "password=•••", "api_key=ab&cd": "api_key=•••", "client_secret=1,2;3": "client_secret=•••",
+            "https://h.test/cb?token=fakeq&user=dev": "https://h.test/cb?token=•••",
+        }
+        for line, want in cases.items():
+            self.assertEqual(want, self.r.redact_text(line), line)
+
+    def test_ordinary_output_and_prose_are_not_masked(self):
+        for line in ("input_tokens=1234", "max_tokens: 4096", "Total tokens: 51,234", "token_count=5", "maxTokens=200",
+                     "PASS: 12", "# PASS:  3", "pass: 3", "bypass=1", "compass: north", "Tests passed: 12",
+                     "PWD=/srv/app/proj", "OLDPWD=/tmp", "passing tests: 4", "the password is required",
+                     "Password:", "git sha 0123456789abcdef", "a, b; c & d"):
+            self.assertEqual(line, self.r.redact_text(line), line)
+
+    def test_a_pem_private_key_body_is_masked_whole(self):
+        block = "\n".join([self.PEM_BEGIN] + self.PEM_BODY + [self.PEM_END])
+        out = self.r.redact_text("before\n" + block + "\nafter\n")
+        self.assertEqual("before\n" + self.PEM_BEGIN + "\n•••\n" + self.PEM_END + "\nafter\n", out)
+        # No END yet (cut, or still being written): masked to the end of the text.
+        out = self.r.redact_text("x\n" + self.PEM_BEGIN + "\n" + self.PEM_BODY[0] + "\n")
+        self.assertNotIn("FAKEKEY", out)
+        self.assertIn(self.PEM_BEGIN, out)
+        # A public key or certificate is not a secret.
+        pub = "-----BEGIN " + "PUBLIC KEY-----\nFAKEPUBLICaaaa\n-----END " + "PUBLIC KEY-----"
+        self.assertEqual(pub, self.r.redact_text(pub))
+
+    def test_a_pem_key_split_between_reads_never_shows_its_body(self):
+        f = self.env.tasks / "b3running1.output"
+        f.write_text("start\n" + self.PEM_BEGIN + "\n" + self.PEM_BODY[0] + "\n")
+        first = self.r.tail_file(str(f), -1)
+        with open(f, "a") as h:
+            h.write(self.PEM_BODY[1] + "\n" + self.PEM_BODY[2] + "\n" + self.PEM_END + "\nafter\n")
+        more = self.r.tail_file(str(f), first["next"])
+        both = first["text"] + more["text"]
+        self.assertNotIn("FAKEKEY", both)
+        self.assertIn(self.PEM_END + "\nafter\n", more["text"])
+        # A read that starts after the END shows as it is.
+        with open(f, "a") as h:
+            h.write("ordinary line\n")
+        self.assertEqual("ordinary line\n", self.r.tail_file(str(f), more["next"])["text"])
+        # A page back that starts inside the body, and one that ends inside it.
+        raw = f.read_bytes()
+        mid = raw.index(self.PEM_BODY[1].encode())
+        page = self.r.tail_file(str(f), mid)
+        self.assertNotIn("FAKEKEY", page["text"])
+        self.assertIn("after", page["text"])
+        back = self.r.tail_file(str(f), 0, mid + len(self.PEM_BODY[1]) + 1)
+        self.assertNotIn("FAKEKEY", back["text"])
+        self.assertIn("start", back["text"])
+
+    def test_subagent_patches_and_diffs_are_masked_on_the_computer(self):
+        sec = "fakepatchpw9"
+        recs = [
+            {"type": "assistant", "isSidechain": True, "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_P1", "name": "apply_patch", "input": {"input":
+                    "*** Begin Patch\n*** Update File: cfg.env\n-DB_PASS=old" + sec + "\n+DB_PASS=" + sec + "\n*** End Patch"}},
+                {"type": "tool_use", "id": "toolu_P2", "name": "Edit", "input": {"file_path": "/w/a.yml",
+                    "old_string": "password: " + sec, "new_string": "api_key: " + sec}},
+                {"type": "tool_use", "id": "toolu_P3", "name": "Write", "input": {"file_path": "/w/id_rsa",
+                    "content": self.PEM_BEGIN + "\n" + self.PEM_BODY[0] + "\n" + self.PEM_END + "\n"}},
+            ]}},
+        ]
+        with open(self.env.sub, "a") as h:
+            h.write("\n")
+            for r in recs:
+                h.write(json.dumps(r) + "\n")
+        self.r.PIN["pin"] = str(self.env.sub)
+        try:
+            out = self.r.claude(CWD, {})
+        finally:
+            self.r.PIN.clear()
+        tools = [i for i in out["items"] if i.get("t") == "tool" and i.get("id", "").startswith("toolu_P")]
+        self.assertEqual(3, len(tools))
+        self.assertIn("patch", tools[0])
+        self.assertIn("diff", tools[1])
+        self.assertIn("diff", tools[2])
+        flat = json.dumps(out)
+        self.assertNotIn(sec, flat)
+        self.assertNotIn("FAKEKEY", flat)
+        self.assertIn("DB_PASS=•••", tools[0]["patch"])
+
+    def test_task_and_subagent_titles_are_masked_before_they_are_shortened(self):
+        tok = "ghp_" + "FAKEFAKEFAKEFAKEFAKE1234"
+        with open(self.env.log, "a") as h:
+            h.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_T1", "name": "Bash", "input": {
+                    "command": "deploy --password=fakepw7 " + "x" * 200, "run_in_background": True}},
+                {"type": "tool_use", "id": "toolu_T2", "name": "Bash", "input": {
+                    "command": "true", "description": "Use " + tok + " to poll", "run_in_background": True}}]}}) + "\n")
+            for tid, use in (("b4title01", "toolu_T1"), ("b5title02", "toolu_T2")):
+                h.write(json.dumps({"type": "user", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": use, "content": "Command running in background."}]},
+                    "toolUseResult": {"backgroundTaskId": tid}}) + "\n")
+        (self.env.tasks / "b4title01.output").write_text("x\n")
+        (self.env.tasks / "b5title02.output").write_text("x\n")
+        t = self.tasks()
+        self.assertNotIn("fakepw7", t["b4title01"]["title"])
+        self.assertIn("--password=•••", t["b4title01"]["title"])
+        self.assertNotIn("FAKEFAKE", t["b5title02"]["title"])
+        # A subagent whose first prompt or tool description carries a token.
+        sub2 = self.env.sub.parent / "agent-b0f1e2d3c4b5a6979.jsonl"
+        sub2.write_text(json.dumps({"type": "user", "isSidechain": True, "message": {"role": "user",
+                                    "content": "Check the API with token=fakesubtok1 please"}}) + "\n")
+        sub3 = self.env.sub.parent / "agent-c0f1e2d3c4b5a6970.jsonl"
+        sub3.write_text(json.dumps({"type": "assistant", "isSidechain": True, "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_S3", "name": "Bash", "input": {"command": "true", "description": "Try " + tok}}]}}) + "\n")
+        subs = {s["id"]: s for s in self.r.claude_subagents(str(self.env.log), 0)}
+        flat = json.dumps(subs)
+        self.assertNotIn("fakesubtok1", flat)
+        self.assertNotIn("FAKEFAKE", flat)
+        self.assertIn("token=•••", subs["b0f1e2d3c4b5a6979"]["title"])
+
     def test_main_log_still_skips_sidechain_records(self):
         self.assertTrue(self.r.is_subagent_log(str(self.env.sub)))
         self.assertFalse(self.r.is_subagent_log(str(self.env.log)))

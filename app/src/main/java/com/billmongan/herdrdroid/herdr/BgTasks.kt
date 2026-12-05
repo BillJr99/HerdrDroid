@@ -19,18 +19,61 @@ import com.billmongan.herdrdroid.transcript.UserItem
 /**
  * Secret-looking tokens. Kept in step with SECRET_TEXT in transcript.py. A quoted value's closing quote is optional,
  * so a value cut at the line end (password="hunter2 with no closing quote) is masked too; still one linear scan.
+ * Follow-up (review r2, codex final review): a PEM private key's body is masked whole, BEGIN line to END line (or to
+ * the end of the text); pass=, pwd= and DB_PASS= style keys count; a value runs to the next space or quote, so , ; and
+ * & inside it no longer end it; and an all-digit value is masked too (DB_PASSWORD=123456), except under a key that
+ * names a count or a limit (input_tokens=1234, max_tokens: 4096), which is ordinary output.
  */
-private val SECRET_TEXT: List<Pair<Regex, String>> = listOf(
-    Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})""") to "sk-•••",
-    Regex("""\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})""") to "gh•••",
-    Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to "xox•••",
-    Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to "AKIA•••",
-    Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to "$1•••",
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&"']))("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;&"']+)""") to "$1$2•••",
-    Regex("""://[^/\s:@]+:[^/\s@]+@""") to "://•••@",
+private const val SECRET_KEY_WORDS =
+    """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"""
+private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
+private val WEAK_KEY = setOf("pass", "pwd")
+private val COUNT_KEY = setOf("tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl",
+    "expiry", "expires", "used", "remaining", "budget", "num")
+private val KEY_PARTS = Regex("""[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+""")
+private val NUMBER_VALUE = Regex("""\d[\d,._]*""")
+private val PEM_BLOCK =
+    Regex("""(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\z)""")
+private val KEY_VALUE =
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""")
+
+/** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
+internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()
+
+/** The masked form of one key=value match, or the match itself when it is not a secret after all. */
+private fun keyValueRep(m: MatchResult): String {
+    val key = m.groupValues[1]
+    val sep = m.groupValues[2]
+    val value = m.groupValues[3]
+    val parts = keyParts(key)
+    if (!STRONG_KEY.containsMatchIn(key)) {
+        val weak = parts.filter { it in WEAK_KEY }
+        if (weak.isEmpty()) return m.value // bypass=1, compass: north
+        if (':' in sep && parts.size == 1) return m.value // a test summary's "PASS: 12" or "pass: 3"
+        if (weak == listOf("pwd") && value.take(1) in setOf("/", "~")) return m.value // PWD=/srv/app, the working folder
+    }
+    var bare = value.trim('"', '\'')
+    var tail = ""
+    if (value.length > 1 && value[0] != '"' && value[0] != '\'' && value.last() in ",;.)]}") {
+        tail = value.last().toString() // punctuation after the value, as in {"password": 1234, ...}
+        bare = bare.dropLast(1)
+    }
+    if (NUMBER_VALUE.matches(bare) && parts.any { it in COUNT_KEY }) return m.value // input_tokens=1234
+    return key + sep + "•••" + tail
+}
+
+private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
+    PEM_BLOCK to { m: MatchResult -> m.groupValues[1] + (if (m.groupValues[2].isNotEmpty()) "\n•••\n" else "") + m.groupValues[3] },
+    Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})""") to { _: MatchResult -> "sk-•••" },
+    Regex("""\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})""") to { _: MatchResult -> "gh•••" },
+    Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to { _: MatchResult -> "xox•••" },
+    Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to { _: MatchResult -> "AKIA•••" },
+    Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    KEY_VALUE to ::keyValueRep,
+    Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )
 
-/** [text] with secret-looking tokens (sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) masked. */
+/** [text] with secret-looking tokens (PEM private keys, sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) masked. */
 fun redactSecrets(text: String): String {
     if (text.isEmpty()) return text
     var out = text
