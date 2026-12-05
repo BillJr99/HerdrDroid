@@ -772,7 +772,9 @@ class Herdr internal constructor(
         val script = ids.joinToString("; ") { id ->
             "echo ${shq("@@herdrdroid@@$id")}; ${if (core) hcCmd("read", id, "--lines", lines.toString()) else recentSnapshot(id, lines)} 2>/dev/null"
         }
-        return parsePreviews(forPhone((commands?.bulk(script) ?: ssh.exec(script)).out))
+        val raw = (commands?.bulk(script) ?: ssh.exec(script)).out
+        val styled = parsePreviews(raw)
+        return parsePreviews(forPhone(raw)).mapValues { (id, p) -> p.copy(styled = styled[id]?.tail.orEmpty()) }
     }
 
     /** Splits [previews]' output at each pane's marker. */
@@ -1089,9 +1091,14 @@ class Herdr internal constructor(
     internal suspend fun sendCheckedDraftKeys(
         paneId: String, keys: List<String>, viewport: String, occupant: String, connection: Any, permit: WritePermit,
         requireBottom: Boolean = false,
+        /** 2.2.15: the agent whose draft is checked; with it, only the draft's box is compared ([draftRegion]). */
+        agent: String? = null,
     ): Boolean {
         if (core || viewport.isBlank()) return false
-        val check = occupantCheckCommand(paneId, occupant) + " && " + exactViewportCheck(paneId, viewport, requireBottom)
+        val region = if (agent != null && !requireBottom) draftRegion(viewport, agent) else null
+        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom)
+            else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(paneId)} " + draftRegionArgs(viewport, region).joinToString(" ") { shq(it) }
+        val check = occupantCheckCommand(paneId, occupant) + " && " + screenCheck
         val send = cmd("pane", "send-keys", paneId, *keys.toTypedArray())
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, permit)
         if (result.exit == 0) return true
@@ -1902,7 +1909,8 @@ fun parseDir(json: String): List<DirEntry> {
 }
 
 /** The last few lines of a pane: the one-line preview, and the raw lines the footer model comes from. */
-data class Peek(val line: String, val tail: String)
+/** 2.2.15: [styled] is the same tail with its styles, for the draft reader ([hasUnsentDraft]). */
+data class Peek(val line: String, val tail: String, val styled: String = "")
 
 /** Box-drawing and status-bar lines that make a poor one-line preview. */
 private fun isChrome(line: String): Boolean {
