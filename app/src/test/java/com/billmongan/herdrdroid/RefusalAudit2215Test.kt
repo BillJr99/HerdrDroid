@@ -104,7 +104,7 @@ class RefusalAudit2215Test {
         var valid = true
         SendAnyway.offer(SendAnywayAsk("p1", "t", listOf("a"), onConfirm = { ran++ }, valid = { valid }))
         valid = false
-        SendAnyway.confirm()
+        assertFalse("a stale choice reports itself (the dialog toasts), never a dead button", SendAnyway.confirm())
         assertEquals(0, ran)
         SendAnyway.offer(SendAnywayAsk("p1", "t", listOf("a"), onConfirm = { ran++ }, valid = { false }))
         SendAnyway.showTerminal()

@@ -104,7 +104,8 @@ internal object SendAnyway {
     var terminalFor by mutableStateOf<String?>(null)
 
     fun offer(a: SendAnywayAsk) { ask = a }
-    fun confirm() { val a = ask; ask = null; if (a?.valid?.invoke() == true) a.onConfirm?.invoke() }
+    /** False when the choice went stale (another server, the lock, a new connection): the dialog says so. */
+    fun confirm(): Boolean { val a = ask; ask = null; if (a?.valid?.invoke() != true) return false; a.onConfirm?.invoke(); return true }
     fun showTerminal() { val a = ask; ask = null; terminalFor = a?.paneId?.takeIf { a.valid() } }
     fun dismiss() { ask = null }
 }

@@ -78,6 +78,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the app can't tell which keys pick this option. Use the terminal.` | A-guard | Guard 3: the app cannot tell which keys pick the option, so they could pick another. |
 | `Not sent: the check on the computer failed.` | B-open | Claude Background check failed; owned by hd2215-background-occupant. |
 | `Not sent: the connection changed since you were asked. Nothing was sent.` | B-open | Claude Send now flow; owned by hd2215-background-occupant. |
+| `Not sent: the connection changed while this was shown. Tap the action again.` | A-guard | A-gone: a Send anyway choice is bound to its server, connection and the app lock; after a switch, lock or reconnect it never acts on what may be another pane, and the toast says so instead of a dead button. Tapping the action again re-reads and asks afresh. |
 | `Not sent: the pane changed or isn't at the bottom of its screen.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
 | `Not sent: the pane changed since that row was shown.` | B-open | Claude Background row; owned by hd2215-background-occupant. |
 | `Not sent: the pane changed.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
