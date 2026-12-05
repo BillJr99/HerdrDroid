@@ -88,6 +88,37 @@ class HermesSessionMenu2212VmTest {
         assertNull(vm.error)
     }
 
+    @Test fun aNewSessionRefusedWhileAResumeIsUnconfirmedKeepsTheResumeWait() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        val before = sent.size
+        vm.newSession("p1")
+        shadowOf(Looper.getMainLooper()).idle()
+        kotlinx.coroutines.delay(300)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(before, sent.size)
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+    }
+
+    @Test fun aNewSessionSentWhileTheResumeWaitIsOpenEndsTheResumeWait() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        // Resuming the session herdr already reports leaves the wait open with nothing to hold the send back.
+        vm.resumeHermesSession("p1", PastSession("session-a", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        assertEquals("session-a", vm.hermesPendingSession("p1"))
+        val before = sent.size
+        vm.newSession("p1")
+        val deadline = System.currentTimeMillis() + 5_000
+        while (vm.hermesPendingSession("p1") != null && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            kotlinx.coroutines.delay(20)
+        }
+        assertTrue(sent.size > before)
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+    }
+
     @Test fun aRefusedResumeDoesNotFollowTheRequestedSession() = fixture {
         allowSend = true
         refusePrompt = true
