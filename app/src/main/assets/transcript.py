@@ -450,6 +450,13 @@ def user_items(key, text, out, via=None):
     out.append(item)
 
 
+def is_subagent_log(path):
+    """A Claude subagent's log: .../.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl."""
+    parts = os.path.realpath(path).split(os.sep)
+    return (len(parts) > 5 and parts[-2] == "subagents" and parts[-1].startswith("agent-") and parts[-1].endswith(".jsonl")
+            and parts[-5] == "projects" and parts[-6] == ".claude")
+
+
 def claude(cwd, cur):
     slug = re.sub(r"[^A-Za-z0-9]", "-", cwd)
     path = pinned(newest(glob.glob(os.path.join(HOME, ".claude", "projects", slug, "*.jsonl"))))
@@ -457,11 +464,14 @@ def claude(cwd, cur):
         return None
     recs, ncur, reset, more = read_jsonl(path, cur)
     items, title = [], None
+    # 2.2.15: a subagent's own log (opened from the Work screen) is all sidechain records; only a main
+    # session's log skips them. Before, a subagent's transcript read as empty.
+    sub = is_subagent_log(path)
     for off, r in stamped(recs, items):
         if r.get("type") == "custom-title":
             title = r.get("customTitle") or title
             continue
-        if r.get("isSidechain") or r.get("isMeta"):
+        if (r.get("isSidechain") and not sub) or r.get("isMeta"):
             continue
         t = r.get("type")
         # A message sent while Claude was working (steering, or queued behind its turn) is not a
@@ -506,6 +516,12 @@ def claude(cwd, cur):
                     items.append(tool_item(k, b.get("id"), b.get("name"), b.get("input")))
         elif t == "system" and r.get("subtype") == "compact_boundary":
             items.append({"k": "c%d" % off, "t": "note", "text": "Conversation compacted"})
+    if sub:
+        # 2.2.15: a subagent's transcript is masked for secret-looking tokens before it leaves the computer.
+        for it in items:
+            for f in ("text", "out", "input", "title"):
+                if isinstance(it.get(f), str):
+                    it[f] = redact_text(it[f])
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
 
 
@@ -1947,7 +1963,7 @@ SECRET_ARG = re.compile(r"(?i)(token|secret|passw(or)?d|passwd|api[_-]?key|apike
 LONG_RANDOM = re.compile(r"(?<![/\w.-])[A-Za-z0-9_\-+=]{32,}")
 
 
-def mask_args(args):
+def mask_args(args, limit=240):
     """A command line safe to show on the phone: values that look secret become •••."""
     out = []
     hide_next = False
@@ -1969,7 +1985,27 @@ def mask_args(args):
         a = LONG_RANDOM.sub("•••", a)
         out.append(a)
     s = " ".join(out)
-    return s if len(s) <= 240 else s[:240] + "…"
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+# 2.2.15 (Bill, 2026-12-04): secret-looking tokens in task output and subagent text are masked before
+# they leave the computer. Kept in step with SECRET_TEXT in BgTaskView.kt.
+SECRET_TEXT = [
+    (re.compile(r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})"), "sk-•••"),
+    (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})"), "gh•••"),
+    (re.compile(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})"), "xox•••"),
+    (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"), "AKIA•••"),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1•••"),
+    (re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&\"']))(\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&\"']+)"), r"\1\2•••"),
+    (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@"),
+]
+
+
+def redact_text(t):
+    """Masks secret-looking tokens (sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) in text."""
+    for rx, rep in SECRET_TEXT:
+        t = rx.sub(rep, t)
+    return t
 
 
 def proc_table():
@@ -2161,22 +2197,59 @@ def subagent_active(f, st, now):
     return (not ended) and now - st.st_mtime < 120
 
 
-def claude_tasks(cwd, log, open_files, titles=True):
+def claude_tmp():
+    """Claude Code's per-user folder for task output (/tmp/claude-<uid>)."""
+    return os.path.join("/tmp", "claude-%d" % os.getuid())
+
+
+def claude_task_dir(cwd, log):
     sid = os.path.basename(os.path.splitext(log)[0])
     slug = re.sub(r"[^A-Za-z0-9]", "-", cwd)
-    tdir = os.path.join("/tmp", "claude-%d" % os.getuid(), slug, sid, "tasks")
-    fs = sorted(glob.glob(os.path.join(tdir, "*.output")), key=mtime, reverse=True)[:20]
+    return os.path.join(claude_tmp(), slug, sid, "tasks")
+
+
+TASK_NOTE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+TASK_EXIT = re.compile(r"exit code (-?\d+)")
+
+
+def task_notes(text, out):
+    """2.2.15: Claude's end-of-task notes (<task-notification> with <task-id>, <status> and an exit code in
+    <summary>) into out[task id] = (status, exit code or None). The last note for a task wins."""
+    for body in TASK_NOTE.findall(text or ""):
+        tid = re.search(r"<task-id>([A-Za-z0-9_-]+)</task-id>", body)
+        if not tid:
+            continue
+        st = re.search(r"<status>([a-z_]+)</status>", body)
+        summ = re.search(r"<summary>(.*?)</summary>", body, re.S)
+        codes = TASK_EXIT.findall(summ.group(1)) if summ else []
+        out[tid.group(1)] = (st.group(1) if st else "completed", int(codes[-1]) if codes else None)
+
+
+def claude_tasks(cwd, log, open_files, titles=True):
+    tdir = claude_task_dir(cwd, log)
+    # 2.2.15: a subagent's task output is a link to its log, listed with the subagents, so only real
+    # files (shells and monitors) are tasks here; before, links crowded shells out of the newest 20.
+    fs = sorted((f for f in glob.glob(os.path.join(tdir, "*.output")) if not os.path.islink(f)),
+                key=mtime, reverse=True)[:20]
     if not fs:
         return []
     # What each task is, from the session log: a background tool call and the id its result names.
     what = {}
+    cmds = {}
+    notes = {}
     if titles:
         try:
             size = os.path.getsize(log)
             with open(log, "rb") as h:
                 h.seek(max(0, size - 4_000_000))
                 uses = {}
+                commands = {}
                 for line in h:
+                    if b"<task-notification>" in line:
+                        try:
+                            task_notes(line.decode("utf-8", "replace").replace("\\n", "\n"), notes)
+                        except Exception:
+                            pass
                     if b"tool_use" not in line and b"tool_result" not in line:
                         continue
                     try:
@@ -2186,26 +2259,56 @@ def claude_tasks(cwd, log, open_files, titles=True):
                     m = r.get("message") if isinstance(r.get("message"), dict) else None
                     if not m or not isinstance(m.get("content"), list):
                         continue
+                    tur = r.get("toolUseResult") if isinstance(r.get("toolUseResult"), dict) else {}
                     for b in m["content"]:
                         if not isinstance(b, dict):
                             continue
                         if b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
                             i = b["input"]
                             uses[b.get("id")] = i.get("description") or first_line(str(i.get("command") or i.get("prompt") or b.get("name")), 100)
+                            if isinstance(i.get("command"), str):
+                                commands[b.get("id")] = i["command"]
                         elif b.get("type") == "tool_result":
                             t = text_of(b.get("content")) or ""
-                            for tid in re.findall(r"(?:ID|id)[:\s]+([a-z0-9]{6,})", t):
+                            ids = re.findall(r"(?:ID|id)[:\s]+([a-z0-9]{6,})", t)
+                            if isinstance(tur.get("backgroundTaskId"), str):
+                                ids.append(tur["backgroundTaskId"])
+                            for tid in ids:
                                 if b.get("tool_use_id") in uses:
                                     what[tid] = uses[b["tool_use_id"]]
+                                if b.get("tool_use_id") in commands:
+                                    cmds[tid] = commands[b["tool_use_id"]]
         except Exception:
             pass
     out = []
     for f in fs:
         st = os.stat(f)
         tid = os.path.basename(f)[:-7]
-        out.append({"id": tid, "file": f, "title": what.get(tid) or "Background task " + tid,
-                    "updated": int(st.st_mtime), "running": os.path.realpath(f) in open_files, "kb": st.st_size // 1024})
+        running = os.path.realpath(f) in open_files
+        row = {"id": tid, "file": f, "title": what.get(tid) or "Background task " + tid,
+               "updated": int(st.st_mtime), "running": running, "kb": st.st_size // 1024}
+        if tid in cmds:
+            # The whole command, one line, masked like a command line (the phone ellipsizes it).
+            row["command"] = redact_text(mask_args(cmds[tid].split(), limit=4000))
+        if tid in notes and not running:
+            row["status"], row["exit"] = notes[tid]
+        out.append(row)
     return out
+
+
+def shell_outputs(procs, tdir):
+    """2.2.15: a background shell Claude Code started writes its output (fd 1) to its task's .output file;
+    that file, when it is in this session's own tasks folder, is the shell's terminal output."""
+    real = os.path.realpath(tdir) + os.sep
+    for p in procs:
+        if "shell" not in p:
+            continue
+        try:
+            f = os.path.realpath("/proc/%d/fd/1" % p["pid"])
+        except Exception:
+            continue
+        if f.startswith(real) and f.endswith(".output") and os.sep not in f[len(real):]:
+            p["output"] = f
 
 
 def open_files_of(pids):
@@ -2240,6 +2343,7 @@ def pane_work(pane, agent, cwd, session=""):
                 # A missing or unreadable metadata directory is not evidence of zero agents.
                 pass
             work["tasks"] = claude_tasks(cwd, log, open_files_of(pids))
+            shell_outputs(work["active_procs"], claude_task_dir(cwd, log))
     return work
 
 
@@ -2354,19 +2458,66 @@ def work_counts(panes):
     return {"ok": True, "counts": out, "busy": busy, "shells": shells}
 
 
-def tail_file(path, offset):
-    """New bytes of a background task's output since [offset] (the last 64 KB the first time)."""
-    path = os.path.realpath(path)
-    if not (path.endswith(".output") and path.startswith("/tmp/claude-%d/" % os.getuid())):
+def task_output_path(path):
+    """2.2.15: [path] when it is a Claude task output file of this user (/tmp/claude-<uid>/<project>/<session>/
+    tasks/<id>.output, a regular file, not a link), else None. Nothing else is ever read as task output."""
+    root = os.path.realpath(claude_tmp()) + os.sep
+    real = os.path.realpath(path)
+    if os.path.normpath(path) != path or os.path.islink(path) or not real.startswith(root) or not real.endswith(".output"):
+        return None
+    parts = real[len(root):].split(os.sep)
+    if len(parts) != 4 or parts[2] != "tasks" or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.output", parts[3]):
+        return None
+    return real if os.path.isfile(real) else None
+
+
+def first_eol(data):
+    """The first line end (\n or \r) in data, or -1."""
+    ends = [i for i in (data.find(b"\n"), data.find(b"\r")) if i >= 0]
+    return min(ends) if ends else -1
+
+
+def tail_file(path, offset, before=-1):
+    """New bytes of a background task's output since [offset] (the last 64 KB the first time). With
+    [before] >= 0 (2.2.15, paging back), the 64 KB that end there instead. Secret-looking tokens masked."""
+    path = task_output_path(path)
+    if not path:
         return {"ok": False, "why": "not a task output file"}
     size = os.path.getsize(path)
+    if before >= 0:
+        end = min(before, size)
+        start = max(0, end - 65536)
+        with open(path, "rb") as f:
+            f.seek(start)
+            data = f.read(end - start)
+        if start > 0:
+            # The page starts on a whole line too.
+            nl = first_eol(data)
+            if 0 <= nl < len(data) - 1:
+                data = data[nl + 1:]
+                start += nl + 1
+        return {"ok": True, "text": redact_text(data.decode("utf-8", "replace")), "start": start, "next": end, "size": size, "cut": start > 0}
     start = offset if 0 <= offset <= size else max(0, size - 65536)
     if offset < 0:
         start = max(0, size - 65536)
     with open(path, "rb") as f:
         f.seek(start)
         data = f.read(262144)
-    return {"ok": True, "text": data.decode("utf-8", "replace"), "next": start + len(data), "size": size, "cut": start > 0 and offset < 0}
+    # Whole lines only, so a secret is never split between two reads (each read is masked on its own):
+    # a first read starts after a newline, and a read ends at its last newline. A line still being
+    # written waits for the next read, unless the file has been quiet for 5 s or it is over 16 KB.
+    # A carriage return counts as a line end too (progress bars redraw a line with \r).
+    if start > 0 and offset < 0:
+        nl = first_eol(data)
+        if 0 <= nl < len(data) - 1:
+            data = data[nl + 1:]
+            start += nl + 1
+    end = max(data.rfind(b"\n"), data.rfind(b"\r"))
+    if end >= 0:
+        data = data[:end + 1]
+    elif len(data) < 16384 and time.time() - os.path.getmtime(path) < 5:
+        data = b""
+    return {"ok": True, "text": redact_text(data.decode("utf-8", "replace")), "start": start, "next": start + len(data), "size": size, "cut": start > 0 and offset < 0}
 
 
 def stop_proc(pane, pid, sig):
@@ -2521,7 +2672,7 @@ def main():
             if mode == "__workcounts__":
                 done(work_counts([(p, a.lower(), c.rstrip("/"), sid) for p, a, c, sid in json.loads(sys.argv[2])]))
             if mode == "__tail__":
-                done(tail_file(sys.argv[2], int(sys.argv[3])))
+                done(tail_file(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else -1))
             if mode == "__stop__":
                 done(stop_proc(sys.argv[2], int(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else "TERM"))
         except Exception as e:
