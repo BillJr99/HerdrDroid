@@ -245,6 +245,27 @@ class BgTaskViewer2215Test {
         assertTrue("took $ms ms", ms < 3_000)
     }
 
+    @Test fun review3PasswordToolShapes() {
+        val cases = mapOf(
+            "mysql -e 'select 1;' -pfakeMY5" to "mysql -e 'select 1;' -p•••",
+            "sshpass -P assword -p fakeSP5 ssh h" to "sshpass -P assword -p ••• ssh h",
+            "SSHPASS -p fakeSP6 x" to "SSHPASS -p ••• x",
+            "mysql -h db -u root -p'Zq7 Kx9' -e x" to "mysql -h db -u root -p••• -e x",
+            "PASSWORD='Zq7 Kx9' ./run" to "PASSWORD=••• ./run",
+        )
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+        for (line in listOf("gcc -I/usr/include/mysql -pthread x.c", "mysql_config --libs -pfoo", "mysqlclient -px",
+                "mysqld --pid-file=/run/m.pid")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+        val t0 = System.nanoTime()
+        redactSecrets("mariadb-".repeat(32768))
+        redactSecrets("mysql '".repeat(37449))
+        redactSecrets("sshpass" + " -P a".repeat(52000) + " -p fakeSP9")
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
     @Test fun cookieMaskingIsLinear() {
         val t0 = System.nanoTime()
         // Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.

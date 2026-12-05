@@ -417,6 +417,35 @@ class BgTaskViewer(unittest.TestCase):
         self.r.secret_spans("mysql " * 43690)
         self.assertLess(time.time() - t0, 3.0)
 
+    def test_review3_quoted_passwords_and_tool_names(self):
+        # mask_shell: a quoted -p or KEY= value is never split when another word is masked (review 3 B2, B3).
+        for cmd, secret in (("mysql -h db -u root -p'Zq7 Kx9' -e \"UPDATE t SET password='x1' WHERE id=1\"", "Kx9"),
+                            ("sshpass -p'Zq7 Kx9' ssh h 'echo token=abc'", "Kx9"),
+                            ("mysql -u root -p'Zq7\"Kx9' --password-file x", "Kx9"),
+                            ("PASSWORD='Zq7 Kx9' ./run --token fakeT", "Kx9"),
+                            ("PASSWORD='Zq7 Kx9' ./run", "Kx9")):
+            out = self.r.mask_shell(cmd)
+            self.assertNotIn(secret, out, cmd)
+            self.assertNotIn("Zq7", out, cmd)
+        self.assertEqual("ls -la  /tmp", self.r.mask_shell("ls -la  /tmp"))
+        self.assertEqual("echo 'hello  world'", self.r.mask_shell("echo 'hello  world'"))
+        cases = {
+            "mysql -e 'select 1;' -pfakeMY5": "mysql -e 'select 1;' -p•••",
+            "sshpass -P assword -p fakeSP5 ssh h": "sshpass -P assword -p ••• ssh h",
+            "SSHPASS -p fakeSP6 x": "SSHPASS -p ••• x",
+        }
+        for line, want in cases.items():
+            self.assertEqual(want, self.r.redact_text(line), line)
+        for line in ("gcc -I/usr/include/mysql -pthread x.c", "mysql_config --libs -pfoo", "mysqlclient -px",
+                     "mysqld --pid-file=/run/m.pid"):
+            self.assertEqual(line, self.r.redact_text(line), line)
+        import time
+        t0 = time.time()
+        self.r.redact_text("mariadb-" * 32768)
+        self.r.secret_spans("mariadb-" * 32768)
+        self.r.redact_text("mysql '" * 37449)
+        self.assertLess(time.time() - t0, 3.0)
+
     def test_cookie_masking_is_linear(self):
         import time
         t0 = time.time()
