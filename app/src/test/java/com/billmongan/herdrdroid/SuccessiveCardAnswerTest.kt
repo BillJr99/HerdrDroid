@@ -646,14 +646,11 @@ class SuccessiveCardAnswerTest {
         frame = robustClaude("first")
         var delivered = false
         vm.sendChatAnswerDraft(target, original, draft) { delivered = true }
-        drainWithTime { delivered }
-        // 2.2.15 (Bill: "never refuses or fails"): the text is not dropped and not typed into the new card: it is
-        // queued as a plain message behind the question, and the draft is consumed.
-        assertTrue(delivered)
+        drainWithTime { !vm.answerInFlight("p1") }
+        // The write-in was refused on the changed card: nothing sent, the draft stays with the answer's own note.
+        assertFalse(delivered)
         assertTrue(sent.isEmpty())
-        assertNull(vm.chatAnswerDraft("fixture", "p1"))
-        assertTrue(vm.queued.any { it.text == "Compact ledger" })
-        vm.setChatAnswerDraft("fixture", "p1", draft)
+        assertEquals(draft, vm.chatAnswerDraft("fixture", "p1"))
 
         val focused = robustClaude("custom-draft")
         afterKeys = { keys -> when (keys) {
