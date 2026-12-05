@@ -65,8 +65,11 @@ class VibeSendModels2215VmTest {
         open(fake, "vibe")
         vm.runCommand("w1:p1", "/model")
         settle(6)
+        // Nothing is typed over the draft. 2.2.15 no-refusals: the command is held (not turned away) and waits
+        // for the box to clear, through every guard again.
         assertEquals(emptyList<String>(), fake.writes())
-        assertTrue(vm.error.orEmpty(), vm.error.orEmpty().contains("not sent"))
+        assertTrue(vm.menuActionWaiting("w1:p1"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting, because"))
     }
 
     @Test fun otherAgentsKeepHerdrsPromptAlone() {

@@ -4235,7 +4235,10 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     val rule = Regex("""^[\s]*[╭╰├└┌]?[─━═]{10,}""")
     fun inputBox(i: Int) = i > 0 && i + 1 < raw.size && rule.containsMatchIn(raw[i - 1]) && rule.containsMatchIn(raw[i + 1])
     val last = raw.indexOfLast { marker.matches(it) }
-    val at = if (last >= 0 && inputBox(last)) raw.indices.lastOrNull { it < last && marker.matches(raw[it]) } ?: -1 else last
+    // The menu above the box is framed ("│ ❯ gpt-6.2-sol" in Hermes's picker): an unframed marked row there is the
+    // transcript's echo of a sent message (Codex's "› ...", Grok's "❯ ..."), never a menu (2.2.15 integration).
+    fun framed(i: Int) = marker.find(raw[i])?.groupValues?.get(1)?.any { it in border } == true
+    val at = if (last >= 0 && inputBox(last)) raw.indices.lastOrNull { it < last && marker.matches(raw[it]) && framed(it) } ?: -1 else last
     if (at < 0) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
