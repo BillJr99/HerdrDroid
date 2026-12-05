@@ -115,14 +115,14 @@ internal fun CogloadScreen(vm: AppViewModel) {
     fun load(which: String) {
         notice = null
         when (which) {
-            "Health" -> vm.cogload(CogloadCommand.Health) { reply, error -> show(reply, error, "Health") }
-            "Queue" -> vm.cogload(CogloadCommand.Queue) { reply, error -> show(reply, error, "Queue") }
-            "Decisions" -> vm.cogload(CogloadCommand.Decisions) { reply, error -> show(reply, error, "Decisions") }
-            "Needs you" -> vm.cogload(CogloadCommand.Needs) { reply, error ->
+            "Health" -> vm.cogloadSession.cogload(CogloadCommand.Health) { reply, error -> show(reply, error, "Health") }
+            "Queue" -> vm.cogloadSession.cogload(CogloadCommand.Queue) { reply, error -> show(reply, error, "Queue") }
+            "Decisions" -> vm.cogloadSession.cogload(CogloadCommand.Decisions) { reply, error -> show(reply, error, "Decisions") }
+            "Needs you" -> vm.cogloadSession.cogload(CogloadCommand.Needs) { reply, error ->
                 lines = emptyList()
                 actions = emptyList()
                 show(reply, error, "Needs")
-                vm.cogload(CogloadCommand.Since) { since, sinceError -> show(since, sinceError, "Since") }
+                vm.cogloadSession.cogload(CogloadCommand.Since) { since, sinceError -> show(since, sinceError, "Since") }
             }
         }
     }
@@ -146,7 +146,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
         onQuiet = {
             quiet = it
             CogloadPrefs.setQuiet(context, it)
-            vm.syncTypingHold()
+            vm.cogloadSession.syncTypingHold()
         },
         onCoordinator = {
             TypingHold.pulse()
@@ -170,22 +170,22 @@ internal fun CogloadScreen(vm: AppViewModel) {
             runCatching { speech.launch(intent) }
         },
         onRefresh = {
-            vm.cogloadForgetRoot()
+            vm.cogloadSession.forgetRoot()
             if (section == "Status") notice = null else load(section)
         },
         onMark = {
-            vm.cogload(CogloadCommand.Since, JSONObject().put("mark", true)) { reply, error ->
+            vm.cogloadSession.cogload(CogloadCommand.Since, JSONObject().put("mark", true)) { reply, error ->
                 show(reply, error, "Since")
             }
         },
         onCancel = { id ->
-            vm.cogload(CogloadCommand.Cancel, JSONObject().put("id", id)) { _, error ->
+            vm.cogloadSession.cogload(CogloadCommand.Cancel, JSONObject().put("id", id)) { _, error ->
                 notice = error
                 load("Queue")
             }
         },
         onMerge = { tab ->
-            vm.cogload(CogloadCommand.Merge, JSONObject().put("tab", tab)) { _, error ->
+            vm.cogloadSession.cogload(CogloadCommand.Merge, JSONObject().put("tab", tab)) { _, error ->
                 notice = error
                 load("Queue")
             }

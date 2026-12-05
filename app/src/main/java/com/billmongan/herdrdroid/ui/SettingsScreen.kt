@@ -135,7 +135,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                         quiet = it
                         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, it)
                         com.billmongan.herdrdroid.cogload.TypingHold.pulse()
-                        vm.syncTypingHold()
+                        vm.cogloadSession.syncTypingHold()
                     })
                 }
                 Text(

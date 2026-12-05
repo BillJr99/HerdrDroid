@@ -13804,62 +13804,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    private var cogloadRootCache: Pair<Any?, String?>? = null
-    private var cogloadHoldSent: Boolean? = null
-    private var cogloadHoldAt = 0L
-
-    /** Drop the cached plugin root so the next read looks it up again. */
-    internal fun cogloadForgetRoot() { cogloadRootCache = null }
-
-    /**
-     * One coordinator plugin call on the open server. Plugins do not run on herdr-core.
-     * A missing plugin is a message, not an install.
-     */
-    internal fun cogload(
-        command: com.billmongan.herdrdroid.cogload.CogloadCommand,
-        body: org.json.JSONObject = org.json.JSONObject(),
-        done: (org.json.JSONObject?, String?) -> Unit,
-    ) {
-        viewModelScope.launch {
-            val h = herdr
-            val conn = h?.connectionIdentity
-            if (h == null || conn == null || h.backend == Backend.CORE) {
-                done(null, "Connect to a herdr server first.")
-                return@launch
-            }
-            try {
-                val cached = cogloadRootCache
-                val root = if (cached != null && cached.first === conn) cached.second
-                    else h.cogloadRoot(conn).also { cogloadRootCache = conn to it }
-                if (root == null) {
-                    done(null, "The coordinator plugin is not enabled on this server.")
-                    return@launch
-                }
-                done(h.cogloadEndpoint(root, conn).request(command, body), null)
-            } catch (e: Exception) {
-                done(null, e.message ?: "The coordinator plugin did not answer.")
-            }
-        }
-    }
-
-    /** Post the typing hold while it is on, and again every 12 seconds so the server timestamp stays fresh. */
-    internal fun syncTypingHold(now: Long = System.currentTimeMillis()) {
-        val h = herdr ?: return
-        val conn = h.connectionIdentity ?: return
-        if (h.backend == Backend.CORE) return
-        val cached = cogloadRootCache
-        if (cached != null && cached.first === conn && cached.second == null) return
-        val app = getApplication<android.app.Application>()
-        val forced = com.billmongan.herdrdroid.cogload.CogloadPrefs.quiet(app)
-        val hold = forced || com.billmongan.herdrdroid.cogload.TypingHold.held(now)
-        val refresh = hold && now - cogloadHoldAt >= 12_000
-        if (cogloadHoldSent == hold && !refresh) return
-        cogloadHoldAt = now
-        cogload(com.billmongan.herdrdroid.cogload.CogloadCommand.Quiet,
-            org.json.JSONObject().put("typing", hold).put("forced", forced)) { reply, _ ->
-            if (reply?.opt("ok") == true) cogloadHoldSent = reply.opt("hold") == true
-        }
-    }
+    internal val cogloadSession = com.billmongan.herdrdroid.cogload.CogloadSession(viewModelScope, { herdr }, getApplication())
 
     /**
      * 2.2.8: everything this view model started that its scope doesn't own: the reconnect, the

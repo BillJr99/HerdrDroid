@@ -1,9 +1,14 @@
 package com.billmongan.herdrdroid.cogload
 
+import android.app.Application
 import android.content.Context
 import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardServer
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal const val COGLOAD_PLUGIN_ID = "herdrdroid.cogload"
@@ -193,6 +198,62 @@ internal fun cardsForSummary(state: Map<String, BoardServer>, serverId: String?)
     val here = serverId?.let { state[it]?.cards?.values }
     val cards = if (!here.isNullOrEmpty()) here.toList() else state.values.flatMap { it.cards.values }
     return cards.distinctBy { it.id }
+}
+
+/**
+ * Plugin calls for the open server. Kept out of AppViewModel so that file stays under its size budget.
+ * The phone does not install the plugin.
+ */
+internal class CogloadSession(
+    private val scope: CoroutineScope,
+    private val client: () -> Herdr?,
+    private val app: Application,
+) {
+    private var rootCache: Pair<Any?, String?>? = null
+    private var holdSent: Boolean? = null
+    private var holdAt = 0L
+
+    fun forgetRoot() { rootCache = null }
+
+    fun cogload(command: CogloadCommand, body: JSONObject = JSONObject(), done: (JSONObject?, String?) -> Unit) {
+        scope.launch {
+            val h = client()
+            val conn = h?.connectionIdentity
+            if (h == null || conn == null || h.backend == Backend.CORE) {
+                done(null, "Connect to a herdr server first.")
+                return@launch
+            }
+            try {
+                val cached = rootCache
+                val root = if (cached != null && cached.first === conn) cached.second
+                    else h.cogloadRoot(conn).also { rootCache = conn to it }
+                if (root == null) {
+                    done(null, "The coordinator plugin is not enabled on this server.")
+                    return@launch
+                }
+                done(h.cogloadEndpoint(root, conn).request(command, body), null)
+            } catch (e: Exception) {
+                done(null, e.message ?: "The coordinator plugin did not answer.")
+            }
+        }
+    }
+
+    /** Post the typing hold while it is on, and again every 12 seconds so the server timestamp stays fresh. */
+    fun syncTypingHold(now: Long = System.currentTimeMillis()) {
+        val h = client() ?: return
+        val conn = h.connectionIdentity ?: return
+        if (h.backend == Backend.CORE) return
+        val cached = rootCache
+        if (cached != null && cached.first === conn && cached.second == null) return
+        val forced = CogloadPrefs.quiet(app)
+        val hold = forced || TypingHold.held(now)
+        val refresh = hold && now - holdAt >= 12_000
+        if (holdSent == hold && !refresh) return
+        holdAt = now
+        cogload(CogloadCommand.Quiet, JSONObject().put("typing", hold).put("forced", forced)) { reply, _ ->
+            if (reply?.opt("ok") == true) holdSent = reply.opt("hold") == true
+        }
+    }
 }
 
 /** Counts from the board the app already has. No model call. */
