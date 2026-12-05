@@ -2218,6 +2218,11 @@ def mask_shell(cmd, limit=240, depth=0):
             # too, and a header (-H "Authorization: Bearer x") by the text patterns.
             inner = mask_shell(w, 1 << 20, depth + 1) if depth < 4 else redact_text(w)
             out.append("'" + inner + "'")
+        elif re.search(r"[\"']", w):
+            # A word holding a quote character (the value after sshpass -p, "hunter's2"): quoted whole with the other
+            # quote, so the text patterns read it as one value and never stop inside it (review of final round 2, B1).
+            q = "'" if "'" not in w else '"'
+            out.append(q + w.replace(q, "") + q)
         else:
             out.append(mask_args([w], limit=1 << 20))
             hide_next = bool(re.match(r"^-{1,2}[\w.-]+$", w) and SECRET_ARG.search(w))

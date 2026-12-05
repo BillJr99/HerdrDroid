@@ -320,7 +320,9 @@ class BgTaskViewer2215Test {
     /** Final review round 2 (agy 1): a task title made from its command is masked at least as strongly as the command. */
     @Test fun finalR2ACommandTitleIsMaskedLikeItsCommandOnThePhone() {
         val cmds = listOf("curl -s --token fakeTitleTok1 https://example.test/api", "python3 app.py --password fakeTitlePw2 --host db.internal",
-            "tool --auth 'fake two'Tail3 go", "app --api-key=fakeKey4 run")
+            "tool --auth 'fake two'Tail3 go", "app --api-key=fakeKey4 run",
+            // Review of round 2 (S1): quote-joined shell words are masked whole on the phone too.
+            "TOKEN='fake b'Tail5 ./run", "mysql -u r -p'fakeHun'Tail6 -e x", "sshpass -p \"fake'sTail7\" ssh h")
         val tasks = JSONArray()
         cmds.forEachIndexed { i, c -> tasks.put(JSONObject().put("id", "b$i").put("file", "/y$i").put("title", c).put("command", c)) }
         val json = JSONObject().put("ok", true).put("tasks", tasks)
@@ -328,10 +330,11 @@ class BgTaskViewer2215Test {
                 .put("shell", "run --token fakeShell6")))
         val w = parseWork(json.toString())
         val flat = (w.tasks.flatMap { listOf(it.title, it.command!!) } + w.procs.single().cmd + w.procs.single().shell!!).joinToString("\n")
-        for (s in listOf("fakeTitleTok1", "fakeTitlePw2", "fake two", "Tail3", "fakeKey4", "fakeCmd5", "fakeShell6")) assertFalse(flat, s in flat)
+        for (s in listOf("fakeTitleTok1", "fakeTitlePw2", "fake two", "Tail3", "fakeKey4", "fakeCmd5", "fakeShell6", "Tail5", "fakeHun", "Tail6", "Tail7", "fake b")) assertFalse(flat, s in flat)
         assertEquals("curl -s --token ••• https://example.test/api", w.tasks[0].title)
         assertEquals("python3 app.py --password ••• --host db.internal", w.tasks[1].title)
         assertEquals(w.tasks[1].command, w.tasks[1].title)
+        assertEquals("TOKEN=••• ./run", w.tasks[4].title)
         // Ordinary flags and prose are left alone.
         val plain = parseWork(JSONObject().put("ok", true).put("tasks", JSONArray().put(JSONObject().put("id", "b").put("file", "/y")
             .put("title", "./gradlew test --tests Foo --info"))).toString())
