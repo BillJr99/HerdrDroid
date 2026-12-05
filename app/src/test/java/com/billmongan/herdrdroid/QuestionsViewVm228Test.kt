@@ -117,6 +117,8 @@ class QuestionsViewVm228Test {
     @Test fun claudeExitDialogMoveToBackgroundFromFocusTwoIsJustEnter() = fixture("claude", claudeExit()) {
         frame = frame.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.")
         val e = readEntry()
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(e, choiceIndex = 2)
         assertEquals(listOf("enter"), sent)
     }
@@ -210,6 +212,8 @@ class QuestionsViewVm228Test {
         assertTrue("two reads confirmed it", visibleReads >= 2)
         val prompt = checkNotNull(e.prompt)
         assertTrue(prompt.choices.any { it.label == "Yes, proceed" } && prompt.choices.any { it.label.startsWith("No, reject") })
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(e)
         assertEquals(listOf("enter"), sent)
         assertEquals(1, cardChecks)
@@ -375,6 +379,8 @@ class QuestionsViewVm228Test {
 
     @Test fun aSentAnswerLeavesNoNoteOnTheEntry() = fixture {
         val e = readEntry()
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(e)
         assertEquals(listOf("y"), sent)
         assertNull(note())

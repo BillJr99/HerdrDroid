@@ -3611,6 +3611,16 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
         val key = if (to > from) "down" else "up"
         return List(kotlin.math.abs(to - from)) { key } + if (isCheckbox(choice.label)) "space" else "enter"
     }
+    // 2.2.15 (Bill, 2026-12-04: "an option: arrows to the option, then Enter"): Hermes's clarify card moves the
+    // highlight it was read with to the option and locks it with Enter, as at the keyboard; Other opens the answer
+    // line the same way ("✎ ❯ type your answer here"), which the card then shows to type into.
+    if (prompt.hermesClarify && !prompt.hermesTypedClarify && choice in prompt.choices) {
+        // The tenth option's digit is "0".
+        fun row(k: String?) = k?.toIntOrNull()?.let { if (it == 0) 10 else it }
+        val from = row(prompt.selected) ?: return null
+        val to = row(choice.keys) ?: return null
+        return List(kotlin.math.abs(to - from)) { if (to > from) "down" else "up" } + "enter"
+    }
     if ((prompt.numberKeys || prompt.letterKeys) && choice in prompt.choices) return listOf(choice.keys)
     // "No, and tell Copilot what to do differently (Esc to stop)": Enter on that row does nothing in
     // Copilot, and in Codex and Claude it opens a feedback box; Esc answers it in all three. Vibe's
@@ -3695,7 +3705,10 @@ internal fun vibeStyledSelection(styled: String, p: Prompt): Prompt {
     val focused = reverse.singleOrNull()
         ?: p.choices.lastOrNull()?.takeIf { reverse.isEmpty() && isTypedAnswerChoice(it.label) &&
             stripAnsi(styled).lines().any { l -> VIBE_WRITE_IN_FOOTER.containsMatchIn(l) } }?.keys
-    return p.copy(selected = focused?.takeIf { k -> p.choices.any { it.keys == k } })
+    // 2.2.15 (Bill: "I can click approve but it just comes back up again"): keep the parser's dialog
+    // rows. A plain copy dropped them, so the card's guard fell back to the whole screen, where Vibe's
+    // spinner over the dialog changes every frame: the check refused every answer and nothing was typed.
+    return p.copy(selected = focused?.takeIf { k -> p.choices.any { it.keys == k } }).withSpanOf(p)
 }
 
 fun showsQuestionDialog(text: String): Boolean {
@@ -3796,6 +3809,8 @@ internal fun screenWakeRegex(agent: String?): String? = when {
     isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required|^\s*┃\s+Questions\s*$"""
     // 2.2.7: Hermes's approval, confirm and clarify hints, drawn only while that prompt is open.
     agent == "hermes" -> """(?m)^\s*(?:(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)|type your answer and press Enter(?:[ \t]+\(\d+s\))?[ \t]*$)"""
+    // 2.2.15: Vibe's permission and question dialogs (herdr reports Vibe done or idle under them).
+    agent == "vibe" -> """(?m)↑↓(?:/jk)? navigate\s+Enter select"""
     else -> extraScreenWakeRegex(agent)
 }
 
@@ -3980,9 +3995,38 @@ internal fun copilotNeedsYouReason(tail: String): String? {
 /** 2.2.13: the needs-you reason for an agent's own update prompt; the pane then shows "Update waiting". */
 internal const val UPDATE_PROMPT_OPEN = "an update prompt is open"
 
-/** 2.2.13: Vibe's release dialog, read as [detectVibeRelease] reads it (the complete live modal only). */
-internal fun vibeNeedsYouReason(tail: String): String? =
-    detectVibeRelease(tail)?.takeIf { it.vibeRelease }?.let { UPDATE_PROMPT_OPEN }
+/**
+ * 2.2.13: Vibe's release dialog, read as [detectVibeRelease] reads it (the complete live modal only).
+ * 2.2.15 (Bill: "Vibe shows Idle even though it has a question card open and should be Yellow Blocked"):
+ * herdr reports Vibe done or idle while its permission or question dialog waits, so the dialog itself,
+ * live at the bottom of the screen ([vibeLiveDialogAtBottom]) and read as a card, marks it as needing you.
+ */
+internal fun vibeNeedsYouReason(tail: String): String? {
+    detectVibeRelease(tail)?.takeIf { it.vibeRelease }?.let { return UPDATE_PROMPT_OPEN }
+    val plain = stripAnsi(tail)
+    if (vibeScrolledAsk(plain) != null) return "a question dialog is open"
+    if (!vibeLiveDialogAtBottom(plain)) return null
+    val p = detectPrompt(plain, blocked = true, agent = "vibe") ?: return null
+    if (p.choices.isEmpty() && !p.terminalReview) return null
+    return if (plain.lines().any { VIBE_PERMISSION_TITLE.containsMatchIn(it) }) "an approval dialog is open" else "a question dialog is open"
+}
+
+private val VIBE_PERMISSION_TITLE = Regex("""^\s*│\s*Permission for the \S+ tool\b""")
+private val VIBE_DIALOG_BOTTOM = Regex("""^└─+┘$""")
+
+/**
+ * 2.2.15: Vibe's dialog is open now: its key hint row ("↑↓/jk navigate  Enter select  Esc reject", or the
+ * write-in row's "Ctrl+J newline" hint) inside the box's frame, the box's bottom edge right under it, and
+ * under that at most Vibe's own one-row footer. An answered dialog left above newer output does not count.
+ */
+internal fun vibeLiveDialogAtBottom(plain: String): Boolean {
+    val rows = plain.lines().map(String::trim).filter(String::isNotEmpty)
+    val bottom = rows.indexOfLast { VIBE_DIALOG_BOTTOM.matches(it) }
+    if (bottom < 1 || rows.size - 1 - bottom > 1) return false
+    val hint = rows[bottom - 1]
+    if (!hint.startsWith("│") || !hint.endsWith("│")) return false
+    return VIBE_CARD_FOOTER.containsMatchIn(hint) || VIBE_WRITE_IN_FOOTER.containsMatchIn(hint)
+}
 
 internal fun codexNeedsYouReason(tail: String): String? {
     val plain = stripAnsi(tail)
@@ -7165,7 +7209,12 @@ internal fun cardOccupantDigest(p: JSONObject): String {
 private val CARD_TIMER_LINE = Regex("""^(?:(type [0-9/]+, or )?↑/↓ to select, enter to confirm|↑/↓ to select, enter to lock, tab next question|type your answer and press enter)[ \t\r\u000B\u000C]*\([0-9]+s\)$""")
 /** Hermes's hint row under a live prompt, with or without its countdown (a clarify with no deadline has none). */
 private val CARD_HERMES_HINT = Regex("""^(?:(type [0-9/]+, or )?↑/↓ to select, enter to confirm|↑/↓ to select, enter to lock, tab next question|type your answer and press enter)(?:[ \t\r\u000B\u000C]*\([0-9]+s\))?$""")
-private val CARD_HERMES_RULE = Regex("""^──.*─$""")
+/**
+ * 2.2.15 (Bill, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
+ * a long question's title on the rule is cut by Hermes with "..." where the rule's last "─" would be, so the
+ * rule ends in "─", "..." or "…". Without that, the rule's spinner and running time made every check refuse.
+ */
+private val CARD_HERMES_RULE = Regex("""^──.*(?:─|\.\.\.|…)$""")
 private val CARD_HERMES_INPUT = Regex("""^(?:⚠|\?|✎|🔐|🔑|⚙)\uFE0F?[ \t]*[❯›](?:[ \t].*)?$""")
 private val CARD_HERMES_BOTTOM = Regex("""^─+$""")
 /** Hermes's footer as [cardShown] gives it: "☤ <model> · ~188k/500k · …" (the model, then the context gauge). */
@@ -7606,7 +7655,7 @@ internal val CARD_SEND_CHECK = """
     # Hermes's composer under a live prompt (hermesComposerRows in Herdr.kt): its top rule and footer only.
     HERMES_HINT = re.compile(b'^' + HINTS + rb'(?:[ \t\r\x0b\x0c]*\([0-9]+s\))?$')
     RULE = '\u2500'.encode('utf-8')
-    HERMES_RULE = re.compile(b'^' + RULE + RULE + b'.*' + RULE + b'$')
+    HERMES_RULE = re.compile(b'^' + RULE + RULE + b'.*(?:' + RULE + rb'|\.\.\.|' + '\u2026'.encode('utf-8') + b')$')
     HERMES_INPUT = re.compile(b'^(?:' + b'|'.join(re.escape(c.encode('utf-8')) for c in ('\u26a0', '?', '\u270e', '\U0001f510', '\U0001f511', '\u2699')) +
                               b')(?:' + '\ufe0f'.encode('utf-8') + b')?[ \t]*(?:' + '\u276f'.encode('utf-8') + b'|' + '\u203a'.encode('utf-8') + b')(?:[ \t].*)?$')
     HERMES_BOTTOM = re.compile(b'^(?:' + RULE + b')+$')
