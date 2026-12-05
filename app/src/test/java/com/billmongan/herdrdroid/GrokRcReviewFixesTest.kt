@@ -95,9 +95,14 @@ class GrokRcReviewFixesTest {
         val said = vm.sendVoiceMessage(target, "HD211_VOICE", { true })
         assertNotEquals("Message sent.", said)
         assertTrue(fake.writes().toString(), fake.writes().isEmpty())
-        // The same path still sends to an ordinary empty Claude box.
+        // 2.2.15 refusal audit: held, the dictated message is queued for when the pane is ready, not dropped.
+        assertEquals(com.billmongan.herdrdroid.herdr.VOICE_QUEUED, said)
+        assertEquals(listOf("HD211_VOICE"), vm.queued.map { it.text })
+        vm.queued.forEach(vm::cancelQueued)
+        // The same path still sends to an ordinary empty Claude box, and submits it (herdr's agent prompt).
         fake.screen = emptyClaude
         assertEquals("Message sent.", vm.sendVoiceMessage(target, "HD211_VOICE", { true }))
+        assertTrue(fake.writes().toString(), fake.writes().any { "HD211_VOICE" in it })
     }
 
     // ---- H1: no typed reply from an alert into the sessions list ------------------------------

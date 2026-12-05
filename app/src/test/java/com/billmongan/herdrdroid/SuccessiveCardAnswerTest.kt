@@ -1361,12 +1361,21 @@ class SuccessiveCardAnswerTest {
         (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.CONNECTED
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("not sent after the reconnect either", sent.isEmpty())
-        // Another session in the pane: nothing.
+        // 2.2.15: a new terminal or session of the same agent is not another occupant: Stop goes.
         val pane = checkNotNull(vm.pane("p1"))
         terminal = "replacement"
         vm.stopPane(pane)
-        drainUntil { vm.notice.orEmpty().contains("something else") }
+        drainUntil { sent.isNotEmpty() }
+        assertEquals(listOf("esc"), sent)
+        sent.clear()
+        // Another agent on both reads: nothing typed, and Stop anyway offered with both readings.
+        com.billmongan.herdrdroid.herdr.RefusalPolicy.REREAD_MS = 0
+        liveAgent = "codex"
+        vm.stopPane(pane)
+        drainUntil { com.billmongan.herdrdroid.herdr.SendAnyway.ask != null }
         assertTrue(sent.isEmpty())
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+        com.billmongan.herdrdroid.herdr.RefusalPolicy.REREAD_MS = 400
     }
 
     /** Codex's review: the app locking (or the server changing) during Stop's pane read stops the keys. */
@@ -3576,6 +3585,8 @@ class SuccessiveCardAnswerTest {
         /** 2.2.15: herdr's agent prompt (an idle pane's send) is recorded for every agent, not only Hermes. */
         var recordPrompts = false
         var terminal = "t1"
+        /** 2.2.15: another agent in the pane (herdr's pane list and pane get report it), or null for [agent]. */
+        var liveAgent: String? = null
         var liveScrollOffset = 0
         var recentReads = 0
         var recentResult: ExecResult? = null
@@ -3607,7 +3618,7 @@ class SuccessiveCardAnswerTest {
             statusNow = status
             sessionNow = sessionId
             state("panes", listOf(
-            Pane("p1", "tab", "w1", agent, status, "", "/fixture", sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
+            Pane("p1", "tab", "w1", liveAgent ?: agent, status, "", "/fixture", sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
             ))
         }
 
@@ -3922,7 +3933,7 @@ class SuccessiveCardAnswerTest {
 
         /** A raw agent_status for the live pane (e.g. one herdr does not report), over [statusNow]. */
         var agentStatusRaw: String? = null
-        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${agentStatusRaw ?: when (statusNow) {
+        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"${liveAgent ?: agent}","agent_status":"${agentStatusRaw ?: when (statusNow) {
             Status.IDLE -> "idle"; Status.DONE -> "done"; Status.WORKING -> "working"; else -> "blocked"
         }}","cwd":"/fixture","terminal_id":"$terminal"${sessionNow?.let { ""","agent_session":{"agent":"$agent","kind":"id","value":"$it"}""" } ?: ""},"scroll":{"offset_from_bottom":$liveScrollOffset}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
