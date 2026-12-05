@@ -54,6 +54,7 @@ import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.readOnly
+import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
@@ -706,6 +707,9 @@ class AppViewModel internal constructor(
         if (hostOffsets[sid] != best) hostOffsets = hostOffsets + (sid to best)
     }
     private var transcriptPane: String? = null
+    internal val transcriptPaneId: String? get() = transcriptPane
+    /** 2.2.15: "!" commands agents asked you to run (BangCards.kt). */
+    internal val bangCards = com.billmongan.herdrdroid.questions.BangCardStore()
     private var transcriptCursor = ""
     private val transcriptScript: ByteArray by lazy {
         getApplication<Application>().assets.open("transcript.py").use { it.readBytes() }
@@ -2528,8 +2532,12 @@ class AppViewModel internal constructor(
         paneId: String, action: Herdr.LoginAction, shown: com.billmongan.herdrdroid.herdr.LoginPrompt,
         code: String?, onResult: (LoginResult) -> Unit,
         submit: suspend (CardTarget, String?, () -> Boolean) -> Boolean,
-    ) {
-        val target = cardTarget(paneId) ?: return onResult(LoginResult.NOT_SENT)
+    ) = runGuardedPaneWrite(cardTarget(paneId), onResult) { t, allowed -> submit(t, code, allowed) }
+
+    /** One guarded write into [target]'s pane (sign-in steps; 2.2.15 "!" command cards): foreground, current, lane clear, one at a time. */
+    internal fun runGuardedPaneWrite(to: CardTarget?, onResult: (LoginResult) -> Unit, submit: suspend (CardTarget, () -> Boolean) -> Boolean) {
+        val target = to ?: return onResult(LoginResult.NOT_SENT)
+        val paneId = target.pane.id
         val key = target.server to paneId
         fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId) &&
             !writeGate.isClosing(key)
@@ -2537,7 +2545,7 @@ class AppViewModel internal constructor(
         val release = paneDispatch.tryAcquire(key) ?: return onResult(LoginResult.BUSY)
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val result = try {
-                if (submit(target, code, ::allowed)) LoginResult.SENT else LoginResult.NOT_SENT
+                if (submit(target, ::allowed)) LoginResult.SENT else LoginResult.NOT_SENT
             } catch (c: CancellationException) {
                 throw c
             } catch (_: DeliveryUncertain) {
@@ -4278,6 +4286,7 @@ class AppViewModel internal constructor(
         }
         for (p in fresh) {
             val was = before[p.id] ?: continue
+            if (was.status != p.status && (screen as? Screen.Agent)?.paneId != p.id) bangCards.dropPane(sid, p.id)
             if (was.status == p.status || p.id == transcriptPane || !hasTranscriptReader(p.id)) continue
             val key = "$sid|${p.id}"
             if (hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)) continue
@@ -8099,7 +8108,7 @@ class AppViewModel internal constructor(
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
         visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        hermesPromptCards.size + additionalGatewayPrompts.size
+        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsShown().size
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 

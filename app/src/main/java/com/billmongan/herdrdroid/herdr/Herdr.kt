@@ -1181,6 +1181,36 @@ class Herdr internal constructor(
         return false
     }
 
+    /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
+    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED }
+
+    /**
+     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed with Enter
+     * into [pane] only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input
+     * box positively empty and no question open, and the occupant and screen are byte for byte what that read saw
+     * (the checks of an update's quit command). [DeliveryUncertain] when it may have gone.
+     */
+    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean): BangSend {
+        if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
+        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
+        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
+        val agent = after.agent ?: return BangSend.NOT_CHECKED
+        if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
+        if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport) ||
+            detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
+        val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
+        if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
+        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, text), connection, WritePermit(allowed))
+        if (result.exit == 0) return BangSend.SENT
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+            throw DeliveryUncertain("The command may have gone through.")
+        return BangSend.NOT_CHECKED
+    }
+
     /** How a resume launch after an update ended. */
     internal sealed interface UpdateRestart {
         /** The launch ran and herdr (or the pane) took it. */
