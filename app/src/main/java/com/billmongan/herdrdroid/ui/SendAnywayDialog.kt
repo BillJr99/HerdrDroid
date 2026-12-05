@@ -18,6 +18,15 @@ import com.billmongan.herdrdroid.herdr.SendAnyway
  */
 /** The connection, server or lock changed while the dialog was up. */
 internal const val SEND_ANYWAY_STALE = "Not sent: the connection changed while this was shown. Tap the action again."
+/** Final review of 2.2.15 (codex finding 1): a newer request replaced the one this button was drawn for. */
+internal const val SEND_ANYWAY_REPLACED = "Not sent: a newer request replaced this one. Check the dialog now shown."
+
+/** The toast for a tap that did not act, or null when it did. */
+internal fun sendAnywayTapNote(t: SendAnyway.Tap): String? = when (t) {
+    SendAnyway.Tap.DONE -> null
+    SendAnyway.Tap.STALE -> SEND_ANYWAY_STALE
+    SendAnyway.Tap.REPLACED -> SEND_ANYWAY_REPLACED
+}
 
 @Composable
 internal fun SendAnywayPrompt() {
@@ -25,8 +34,10 @@ internal fun SendAnywayPrompt() {
     val context = androidx.compose.ui.platform.LocalContext.current
     // A choice for another server, or while locked, is never shown (and never acts: see SendAnyway.confirm).
     if (!ask.valid()) return
+    // Each button is bound to the request it was drawn for (codex finding 1), never to whatever is live at the tap.
+    fun note(t: SendAnyway.Tap) = sendAnywayTapNote(t)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
     AlertDialog(
-        onDismissRequest = { SendAnyway.dismiss() },
+        onDismissRequest = { SendAnyway.dismiss(ask) },
         modifier = Modifier.semantics { contentDescription = "Send anyway" },
         title = { Text(ask.title) },
         text = {
@@ -37,13 +48,11 @@ internal fun SendAnywayPrompt() {
         },
         confirmButton = {
             Row {
-                if (ask.paneId != null) TextButton(onClick = { SendAnyway.showTerminal() }) { Text("Show terminal") }
-                // Never a dead button (review): a choice that went stale while shown says so.
-                ask.onConfirm?.let { TextButton(onClick = {
-                    if (!SendAnyway.confirm()) android.widget.Toast.makeText(context, SEND_ANYWAY_STALE, android.widget.Toast.LENGTH_LONG).show()
-                }) { Text(ask.confirmLabel) } }
+                if (ask.paneId != null) TextButton(onClick = { note(SendAnyway.showTerminal(ask)) }) { Text("Show terminal") }
+                // Never a dead button (review): a choice that went stale or was replaced while shown says so.
+                ask.onConfirm?.let { TextButton(onClick = { note(SendAnyway.confirm(ask)) }) { Text(ask.confirmLabel) } }
             }
         },
-        dismissButton = { TextButton(onClick = { SendAnyway.dismiss() }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { SendAnyway.dismiss(ask) }) { Text("Cancel") } },
     )
 }

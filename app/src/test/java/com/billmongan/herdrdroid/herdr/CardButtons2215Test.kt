@@ -80,4 +80,19 @@ class CardButtons2215Test {
         val rows = CardMatrix2215.rows(CardMatrix2215.sources().single { it.id == id })
         assertTrue(rows.joinToString("\n") { it.tsv() }, rows.all { it.status == "OK" })
     }
+
+    /**
+     * Final review of 2.2.15 (agy finding 5): two numbered columns in ordinary output ("1. Install    2. Configure")
+     * are not buttons for any agent but Vibe, whose trust dialog is the only one drawn so with its hint scrolled off.
+     */
+    @Test fun numberedColumnsInOrdinaryOutputAreNoCard() {
+        val out = "Here is the plan for the setup:\n\n  1. Install packages    2. Configure the service\n"
+        assertNull(detectButtonRow(out))
+        for (agent in listOf("claude", "codex", "grok", "hermes", "kiro", null))
+            for (blocked in listOf(false, true))
+                assertTrue("$agent blocked=$blocked", detectPrompt(out, blocked = blocked, agent = agent)?.horizontal != true)
+        // Vibe's own dialog at a small size (hint scrolled off) is still its card.
+        val vibe = checkNotNull(javaClass.getResource("/captures/hd2215-cards/vibe/trust-44x22.recent.txt")).readText()
+        assertEquals(listOf("Trust folder", "Don't trust"), detectPrompt(vibe, blocked = true, agent = "vibe")?.choices?.map { it.label })
+    }
 }

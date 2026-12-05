@@ -136,7 +136,7 @@ class KeyOccupant2215Test {
         val moved = JSONObject(foreground.toString()).put("foreground_cwd", "/tmp")
         val seam = Seam(mutableListOf(moved))
         val digests = mutableListOf<String>()
-        val went = herdr(seam).withKeyRebind("w2:pV1", seam.connection!!, bound) { d ->
+        val went = herdr(seam).withKeyRebind("w2:pV1", seam.connection!!, bound, pauseMs = 1) { d ->
             digests += d
             if (d != cardOccupantDigest(moved)) throw OccupantChanged()
             true
@@ -144,10 +144,11 @@ class KeyOccupant2215Test {
         assertTrue(went)
         assertEquals(listOf(cardOccupantDigest(foreground), cardOccupantDigest(moved)), digests)
 
-        val replaced = Seam(mutableListOf(JSONObject(foreground.toString()).put("agent", "codex")))
+        val codex = JSONObject(foreground.toString()).put("agent", "codex")
+        val replaced = Seam(mutableListOf(codex, codex))
         var tries = 0
         val thrown = runCatching {
-            herdr(replaced).withKeyRebind("w2:pV1", replaced.connection!!, bound) { _ -> tries++; throw OccupantChanged() }
+            herdr(replaced).withKeyRebind("w2:pV1", replaced.connection!!, bound, pauseMs = 1) { _ -> tries++; throw OccupantChanged() }
         }.exceptionOrNull()
         assertTrue(thrown is OccupantChanged)
         assertEquals("no retry for another agent", 1, tries)
@@ -155,7 +156,7 @@ class KeyOccupant2215Test {
         val flapping = Seam(mutableListOf(foreground, foreground, foreground))
         var sent = 0
         val gaveUp = runCatching {
-            herdr(flapping).withKeyRebind("w2:pV1", flapping.connection!!, bound) { _ -> sent++; throw OccupantChanged() }
+            herdr(flapping).withKeyRebind("w2:pV1", flapping.connection!!, bound, pauseMs = 1) { _ -> sent++; throw OccupantChanged() }
         }.exceptionOrNull()
         assertTrue(gaveUp is OccupantChanged)
         assertEquals("one try and two retries", 3, sent)
@@ -188,5 +189,45 @@ class KeyOccupant2215Test {
         val text = checkNotNull(backgroundOutcomeText(keyBindOutcome(b), "Grok"))
         assertTrue(text, "scrolled back" in text)
         assertFalse(text, "couldn't be read" in text)
+    }
+
+    /**
+     * Final review of 2.2.15 (codex finding 5): the computer refused the digest (the same harness restarted) and the
+     * rebind's fresh reads then failed, showed a scrolled pane, or disagreed. Each keeps its own reason; only two reads
+     * that agree on one other harness are a replacement.
+     */
+    @Test fun aRebindThatCannotReadKeepsItsReasonAndNeverClaimsAReplacement() = runBlocking {
+        val was = paneOf(foreground)
+        val bound = KeyBind.Bound(was, cardOccupantDigest(foreground))
+        suspend fun rebind(vararg answers: Any): Throwable? {
+            val seam = Seam(answers.toMutableList())
+            return runCatching {
+                herdr(seam).withKeyRebind("w2:pV1", seam.connection!!, bound, pauseMs = 1) { _ -> throw OccupantChanged() }
+            }.exceptionOrNull()
+        }
+        // Reads that fail: unread, not replaced.
+        val unread = rebind("fail", "fail", "fail")
+        assertTrue("$unread", unread is KeyRebindRefused)
+        assertEquals(KEY_UNREAD, (unread as KeyRebindRefused).refused.why)
+        assertEquals(Backgrounder.Outcome.UNREADABLE, keyBindOutcome(unread.refused))
+        // A pane scrolled back on every read: scrolled, not replaced.
+        val scrolled = JSONObject(foreground.toString()).put("scroll", JSONObject().put("offset_from_bottom", 4))
+        val s = rebind(scrolled, scrolled, scrolled)
+        assertTrue("$s", s is KeyRebindRefused)
+        assertEquals(KEY_SCROLLED, (s as KeyRebindRefused).refused.why)
+        assertEquals(Backgrounder.Outcome.SCROLLED, keyBindOutcome(s.refused))
+        // One read of another harness, then failures: one read is no proof.
+        val codex = JSONObject(foreground.toString()).put("agent", "codex")
+        val once = rebind(codex, "fail", "fail")
+        assertTrue("$once", once is KeyRebindRefused)
+        assertEquals(KEY_UNREAD, (once as KeyRebindRefused).refused.why)
+        // Two reads that disagree (codex, then grok): not a confirmed replacement either.
+        val grok = JSONObject(foreground.toString()).put("agent", "grok")
+        val disagree = rebind(codex, grok)
+        assertTrue("$disagree", disagree is KeyRebindRefused)
+        assertEquals(KEY_UNREAD, (disagree as KeyRebindRefused).refused.why)
+        assertEquals("both readings kept for the dialog", 3, disagree.refused.readings.size)
+        // Two reads that agree on codex: the replacement, as before.
+        assertTrue(rebind(codex, codex) is OccupantChanged)
     }
 }

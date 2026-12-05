@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.herdr.CardGuard
 import com.billmongan.herdrdroid.herdr.CardInput
 import com.billmongan.herdrdroid.herdr.hasNativeClaudeChatAnswer
 import com.billmongan.herdrdroid.herdr.withKeyRebind
+import com.billmongan.herdrdroid.herdr.KeyRebindRefused
 import com.billmongan.herdrdroid.herdr.sameKeyOccupant
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
@@ -3915,7 +3916,7 @@ class AppViewModel internal constructor(
 
         if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
         val parseText = styledCardText(paneId, text) ?: text
-        val card = detectPrompt(parseText, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId))?.forCard()
+        val card = com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(detectPrompt(parseText, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId)), pane)?.forCard()
         // 2.2.15: a tall Claude question the screen shows only part of: the whole of it from Claude's log, to read.
         return if (pane.agent.equals("claude", true))
             com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId))?.forCard()
@@ -6515,8 +6516,8 @@ class AppViewModel internal constructor(
      * others). Now each goes as Terminal's keys go: after a fresh read of the pane shows the very dialog [card]
      * shows, under the same occupant check, once.
      */
-    internal fun sendCardReviewKey(paneId: String, card: Prompt, key: String) =
-        sendTerminalInput(paneId, null, expected = card) { h, live, connection, current ->
+    internal fun sendCardReviewKey(paneId: String, card: Prompt, key: String, occupant: Pane? = null) =
+        sendTerminalInput(paneId, null, expected = card, occupant = occupant) { h, live, connection, current ->
             h.sendTerminalKeys(live, listOf(key), connection, current)
         }
 
@@ -6544,7 +6545,7 @@ class AppViewModel internal constructor(
      * shown frame is stale (a scan ran or is running, or none is painted yet), wait for the scan to end,
      * read the terminal again, and use that frame if it is the same occupant. Null when it can't be verified.
      */
-    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean, expected: Prompt? = null): TerminalFrame? {
+    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean, expected: Prompt? = null, occupant: Pane? = null): TerminalFrame? {
         val server = current?.id ?: return null
         val scanKey = "$server|$paneId"
         val deadline = System.currentTimeMillis() + terminalScanWaitMs
@@ -6557,8 +6558,10 @@ class AppViewModel internal constructor(
         if (shown == null) {
             // Nothing was shown to press against: a key goes only where no dialog is waiting for it.
             // grok's review, finding 4: typed text as a key: never into a dialog the user was not shown.
-            // 2.2.15: or into the very dialog the user was shown on its card ([sendCardReviewKey]).
-            return fresh.takeIf { f -> dialog(f).let { it == null || expected != null && it == expected.forCard() } }
+            // 2.2.15: or into the very dialog the user was shown on its card ([sendCardReviewKey]): never a closed
+            // or replaced one, nor another occupant (final review, agy finding 3).
+            if (expected != null) return fresh.takeIf { com.billmongan.herdrdroid.herdr.reviewKeyFits(expected, occupant, it.live, it.text, versionOf(paneId)) }
+            return fresh.takeIf { dialog(it) == null }
         }
         if (!com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, fresh.live)) return null
         // codex REREVIEW2213TQ BLOCK 1 still holds: a key never lands on a dialog other than the one shown,
@@ -6567,7 +6570,7 @@ class AppViewModel internal constructor(
     }
 
     private fun sendTerminalInput(paneId: String, shown: TerminalFrame?, delivered: () -> Unit = {},
-        finished: () -> Unit = {}, typing: Boolean = false, expected: Prompt? = null,
+        finished: () -> Unit = {}, typing: Boolean = false, expected: Prompt? = null, occupant: Pane? = null,
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
         if (refuseUnconfirmedSend(paneId)) { finished(); return }
@@ -6578,7 +6581,7 @@ class AppViewModel internal constructor(
         }
         if (current == null) { error = refusal; finished(); return }
         viewModelScope.launch {
-            val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected)
+            val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected, occupant)
             if (fresh == null) { error = refusal; finished(); return@launch }
             com.billmongan.herdrdroid.diag.DiagLog.log("terminal", "$paneId: terminal input waited for a fresh verified frame")
             dispatchTerminalInput(paneId, fresh, delivered, finished, send)
@@ -9353,8 +9356,11 @@ class AppViewModel internal constructor(
                 reread("The selected permission button was not visible. Try the current card.")
                 return@answerOnce
             }
-            // 2.2.15 (Codex's review 2): Copilot's and Grok's ask dialogs take keys only under a screen check.
-            if ((fresh.copilotAsk || fresh.grokAsk) && guard == null) {
+            // 2.2.15 (Codex's review 2): Copilot's and Grok's ask dialogs take keys only under a screen check; the
+            // Hermes Telegram pane's command and Enter only as one checked request, and only in that pane (final review:
+            // codex finding 7, agy finding 6).
+            if ((fresh.copilotAsk || fresh.grokAsk || fresh.hermesTelegram) && guard == null ||
+                com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(fresh, target.pane) == null) {
                 reread(FREE_TEXT_NO_CHECK)
                 return@answerOnce
             }
@@ -9423,6 +9429,7 @@ class AppViewModel internal constructor(
                 try {
                     sendCheckedCardInput(h, target.server, paneId, fresh,
                         if (keys != null) CardInput.Keys(keys)
+                        else if (fresh.hermesTelegram && choice.pressEnter) CardInput.Submit(choice.keys)
                         else CardInput.Text(choice.keys, choice.pressEnter), guard, connection)
                 } catch (e: com.billmongan.herdrdroid.herdr.CardChanged) {
                     // The atomic guard refused before any keys. Only a second complete read of
@@ -11937,6 +11944,8 @@ class AppViewModel internal constructor(
             Backgrounder(target.agent, port, limits).run()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: KeyRebindRefused) {
+            com.billmongan.herdrdroid.herdr.keyBindOutcome(e.refused)
         } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
             Backgrounder.Outcome.TARGET_CHANGED
         } catch (e: DeliveryUncertain) {
@@ -12184,6 +12193,8 @@ class AppViewModel internal constructor(
                             val permit = writeGate.open(lane, WritePermit(::same)) ?: return@launch flash("Not sent: this pane is closing.")
                             try { client.sendBackgroundKey(paneId, step, before, d, connection, permit, key = key.key, composerRegion = region) } finally { writeGate.finish(lane, permit) }
                         }
+                    } catch (e: KeyRebindRefused) {
+                        return@launch flash(e.refused.why)
                     } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
                         return@launch flash("Not sent: the pane occupant changed. No key went to its new occupant.")
                     } catch (e: DeliveryUncertain) {
