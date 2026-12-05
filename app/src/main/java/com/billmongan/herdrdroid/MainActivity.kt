@@ -196,7 +196,7 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) {
                     while (true) {
                         kotlinx.coroutines.delay(8_000)
-                        vm.syncTypingHold()
+                        vm.cogloadSession.syncTypingHold()
                     }
                 }
                 // A tablet, an unfolded phone or a wide window shows the list and the open agent
