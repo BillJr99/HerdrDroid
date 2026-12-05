@@ -147,44 +147,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-sealed interface Screen {
-    data object Servers : Screen
-    /** Add or edit a server; a new one can start with an address and name found on the network. */
-    data class EditServer(val server: Server?, val prefillHost: String? = null, val prefillName: String? = null) : Screen
-    data object Tabs : Screen
-    /**
-     * 2.2.7: the main screen with no agent open: the chat's place, with the left drawer of every
-     * pane, when no server is open or none of its agents is remembered. Back from the server list
-     * comes here rather than leaving the app.
-     */
-    data object Home : Screen
-    data class Agent(val paneId: String) : Screen
-    data class Settings(val back: Screen) : Screen
-    data class Files(val path: String, val back: Screen) : Screen
-    /**
-     * What runs under a pane: processes, subagents and background tasks. With [kind] "sub" or
-     * "task", one subagent's conversation or one task's output ([file]), read-only.
-     */
-    data class Work(val paneId: String, val kind: String? = null, val file: String? = null, val title: String? = null) : Screen
-    /** Search every agent's past conversations on this server. */
-    data object Search : Screen
-    /** Every agent's usage on this server, with a week of history. */
-    data object Usage : Screen
-    /** The pane's past sessions; with [session] set, that one session, read-only. */
-    data class History(val paneId: String, val session: PastSession? = null) : Screen
-    /** 2.2.8: every open question on the servers the app can see, with its answers ([com.billmongan.herdrdroid.ui.QuestionsScreen]). */
-    data object Questions : Screen
-    data object Board : Screen
-}
-
-/** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */
-enum class TranscriptMode { UNKNOWN, ON, OFF }
-
-/** The state of the SSH link while a server is open. Only OFFLINE is shown as a problem. */
-enum class Link { CONNECTED, RECONNECTING, OFFLINE }
-
-data class PendingHostKey(val server: Server, val password: String?, val remember: Boolean, val fingerprint: String)
-
 /** A tap the user made while the link was down, sent in order once it is back. */
 private class Queued(
     val paneId: String?,
@@ -13827,64 +13789,3 @@ class AppViewModel internal constructor(
         super.onCleared()
     }
 }
-
-/**
- * 2.2.7: how unsent drafts are sealed on the phone: the chats' Keystore key, bound to its own
- * associated data. A seam for tests, where the Android Keystore is not there.
- */
-internal object DraftSeal {
-    private val AAD = "herdrdroid-composer-drafts".toByteArray()
-    @Volatile var seal: (ByteArray) -> ByteArray = { com.billmongan.herdrdroid.store.ChatVault.seal(it, AAD) }
-    @Volatile var open: (ByteArray) -> ByteArray = { com.billmongan.herdrdroid.store.ChatVault.open(it, AAD) }
-}
-
-/** 2.2.7: the toast the first time a server's card answers fall back to the shell check. */
-internal fun shellCheckToast(serverLabel: String) = "python3 isn't on $serverLabel, so answers are checked with the shell version."
-
-/** 2.2.8: the note when a message queued behind a question finds another occupant in the pane. */
-internal const val QUEUED_OCCUPANT_CHANGED = "Not sent: another agent or session is in that pane now. Your message is back in the message box."
-
-/** 2.2.8: a held bound message's last look before the write found another occupant; nothing was typed. */
-internal class BoundOccupantChanged : Exception("the pane changed")
-
-/** The session tapped in the Hermes menu is gone. [rows] is the list just read, so the dialog can show it without another read. */
-internal class HermesSessionGone(message: String, val rows: List<PastSession>) : IllegalStateException(message)
-
-/** 2.2.8: why a bound send that failed after its write began is kept, not sent again by itself. */
-internal const val MAY_HAVE_SENT = "it may have reached the agent; check the agent before sending it again"
-
-/** 2.2.8: an answer refused before anything was sent because another agent or session is in the pane. */
-internal const val OCCUPANT_REFUSAL = "Not sent. Another agent or session is in this pane now."
-
-/** 2.2.8: agents whose approval or Ask dialog waits while herdr may call them working: the Questions view reads them too. */
-internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy")
-
-/** 2.2.8: a card answer whose keys failed after the check passed. */
-internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer may have been sent. Check the pane before answering again."
-
-/** 2.2.8: what the app says when the card was brought up to date at a tap instead of sending. */
-internal const val CURRENT_CARD_NOTE = "Choose an answer on the current card."
-/** 2.2.15: an agent's update is approved on its card, never by voice (it quits and restarts the agent). */
-internal const val UPDATE_VOICE_NOTE = "Not sent by voice: approve the update on its card."
-/** 2.2.15: one followed update per pane at a time. */
-internal const val UPDATE_RUNNING_NOTE = "An update is already running in this pane. Its card shows how it is going."
-internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
-internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
-/** 2.2.15: refusals and notes of the Copilot "Other" and Grok write-in answers. */
-internal const val FREE_TEXT_TOO_LONG = "That answer is too long for the answer field or matches its placeholder. Shorten or rephrase it and try again."
-internal const val FREE_TEXT_FIELD_HOLDS_TEXT = "Not sent. The answer field already holds text: clear it in the terminal first."
-internal const val FREE_TEXT_NOT_READ_BACK = "Not submitted. The typed text could not be read back in the answer field, so Enter was not pressed; check the terminal."
-internal const val FREE_TEXT_NO_RECEIPT = "Sent. The question moved on, but the agent's receipt was not seen; check the terminal."
-internal const val GROK_TYPE_ON_LAST = "Not sent. Choose an option for this question; Grok sends every answer when a typed answer is entered, so type yours on the last question."
-internal const val FREE_TEXT_STILL_SHOWN = "Sent. Enter was pressed, but the question still shows; check the terminal before answering again."
-internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
-internal const val FREE_TEXT_NO_CHECK = "Not sent. This answer needs a screen check the computer can't do here; answer in the terminal."
-
-/** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */
-internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: tap Show the whole command first."
-
-/** 2.2.12: short feedback after tapping Read the whole question on any card. */
-internal const val QUESTION_RESCAN_OK = "question re-read"
-internal const val QUESTION_RESCAN_FAILED = "could not read the whole question; open the terminal"
-/** 2.2.12: the pane's note when a screen read failed in a way the read itself did not handle. */
-internal const val SCREEN_READ_FAILED = "the screen could not be read"
