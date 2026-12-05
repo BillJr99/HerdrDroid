@@ -109,15 +109,17 @@ fun parseWork(json: String): WorkInfo {
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
             ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), it.optString("cmd"),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
-                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") },
+                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }?.let(::redactSecrets),
                 it.optInt("pgid"), it.optInt("parent_pgid"), it.optStr("output"))
         },
         subagents = o.list("subagents").map {
-            SubagentInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
+            // Titles and commands are masked here too (codex final review P1 2): the list, the reader's header and
+            // the Markdown export all take the title from these rows.
+            SubagentInfo(it.optString("id"), it.optString("file"), redactSecrets(it.optString("title")), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
         },
         tasks = o.list("tasks").map {
-            TaskInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("running"), it.optInt("kb"),
-                it.optStr("command"), it.optStr("status"), if (it.has("exit") && !it.isNull("exit")) it.optInt("exit") else null)
+            TaskInfo(it.optString("id"), it.optString("file"), redactSecrets(it.optString("title")), it.optLong("updated"), it.optBoolean("running"), it.optInt("kb"),
+                it.optStr("command")?.let(::redactSecrets), it.optStr("status"), if (it.has("exit") && !it.isNull("exit")) it.optInt("exit") else null)
         },
         agentOwnedOnly = agentOwnedOnly,
         subagentsVerified = o.optBoolean("subagents_verified"),

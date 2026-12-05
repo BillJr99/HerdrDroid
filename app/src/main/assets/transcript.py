@@ -517,11 +517,12 @@ def claude(cwd, cur):
         elif t == "system" and r.get("subtype") == "compact_boundary":
             items.append({"k": "c%d" % off, "t": "note", "text": "Conversation compacted"})
     if sub:
-        # 2.2.15: a subagent's transcript is masked for secret-looking tokens before it leaves the computer.
+        # 2.2.15: a subagent's transcript is masked for secret-looking tokens before it leaves the computer,
+        # structured edits included (an apply_patch body, a Write's content, an Edit's old and new text).
         for it in items:
-            for f in ("text", "out", "input", "title"):
-                if isinstance(it.get(f), str):
-                    it[f] = redact_text(it[f])
+            redact_item(it)
+        if isinstance(title, str):
+            title = redact_text(title)
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
 
 
@@ -1992,22 +1993,85 @@ def mask_args(args, limit=240):
 # they leave the computer. Kept in step with SECRET_TEXT in BgTasks.kt. A quoted value's closing quote is
 # optional, so a value cut at the line end (password="hunter2 with no closing quote) is masked too; each
 # alternative is still one linear scan.
+# Follow-up (review r2, codex final review): a PEM private key's body is masked whole, from its BEGIN line to its
+# END line (or to the end of the text when the END is not there yet); pass=, pwd= and DB_PASS= style keys count;
+# a value is masked up to the next space or quote, so , ; and & inside it no longer end it; and an all-digit value
+# is masked too (DB_PASSWORD=123456), except under a key that names a count or a limit (input_tokens=1234,
+# max_tokens: 4096), which is ordinary output.
+SECRET_KEY_WORDS = r"token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"
+STRONG_KEY = re.compile(r"(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key")
+WEAK_KEY = {"pass", "pwd"}
+COUNT_KEY = {"tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl", "expiry",
+             "expires", "used", "remaining", "budget", "num"}
+KEY_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+NUMBER_VALUE = re.compile(r"[\d][\d,._]*")
+PEM_BLOCK = re.compile(r"(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\Z)")
+KEY_VALUE = re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:" + SECRET_KEY_WORDS + r")[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)")
+
+
+def key_parts(key):
+    """[key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens."""
+    return [w.lower() for w in KEY_PARTS.findall(key)]
+
+
+def key_value_rep(m):
+    """The masked form of one key=value match, or the match itself when it is not a secret after all."""
+    key, sep, value = m.group(1), m.group(2), m.group(3)
+    parts = key_parts(key)
+    if not STRONG_KEY.search(key):
+        weak = [w for w in parts if w in WEAK_KEY]
+        if not weak:
+            return m.group(0)  # bypass=1, compass: north
+        if ":" in sep and len(parts) == 1:
+            return m.group(0)  # a test summary's "PASS: 12" or "pass: 3"
+        if weak == ["pwd"] and value[:1] in ("/", "~"):
+            return m.group(0)  # PWD=/srv/app, the working folder
+    bare = value.strip("\"'")
+    tail = ""
+    if len(value) > 1 and value[0] not in "\"'" and value[-1] in ",;.)]}":
+        tail = value[-1]  # punctuation after the value, as in {"password": 1234, ...}
+        bare = bare[:-1]
+    if NUMBER_VALUE.fullmatch(bare) and any(w in COUNT_KEY for w in parts):
+        return m.group(0)  # input_tokens=1234, max_tokens: 4096
+    return key + sep + "•••" + tail
+
+
+def pem_rep(m):
+    return m.group(1) + ("\n•••\n" if m.group(2) else "") + m.group(3)
+
+
+# (pattern, replacement, groups kept at the start of a match: what secret_spans leaves showing)
 SECRET_TEXT = [
-    (re.compile(r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})"), "sk-•••"),
-    (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})"), "gh•••"),
-    (re.compile(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})"), "xox•••"),
-    (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"), "AKIA•••"),
-    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1•••"),
-    (re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&\"']))(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s,;&\"']+)"), r"\1\2•••"),
-    (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@"),
+    (PEM_BLOCK, pem_rep, 1),
+    (re.compile(r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})"), "sk-•••", 0),
+    (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})"), "gh•••", 0),
+    (re.compile(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})"), "xox•••", 0),
+    (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"), "AKIA•••", 0),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1•••", 1),
+    (KEY_VALUE, key_value_rep, 2),
+    (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
 
 
 def redact_text(t):
-    """Masks secret-looking tokens (sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) in text."""
-    for rx, rep in SECRET_TEXT:
+    """Masks secret-looking tokens (PEM private keys, sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key)
+    in text."""
+    for rx, rep, _ in SECRET_TEXT:
         t = rx.sub(rep, t)
     return t
+
+
+def redact_item(it):
+    """One transcript item masked in place: its text fields and its structured edits (patch, diff old and new)."""
+    for f in ("text", "out", "input", "title", "patch"):
+        if isinstance(it.get(f), str):
+            it[f] = redact_text(it[f])
+    d = it.get("diff")
+    if isinstance(d, dict):
+        for f in ("old", "new"):
+            if isinstance(d.get(f), str):
+                d[f] = redact_text(d[f])
+    return it
 
 
 def proc_table():
@@ -2097,7 +2161,7 @@ def pane_procs(pane, table=None, pids=None):
                     "age": int(age), "cpu": round(100.0 * (cpu / hz) / age, 1) if age > 1 else 0.0, "rss": rss_kb}
         shell = claude_shell_command(args)
         if shell is not None:
-            row["shell"] = shell
+            row["shell"] = redact_text(shell)
         out.append(row)
         for c in sorted(kids.get(pid, [])):
             walk(c, depth + 1)
@@ -2142,11 +2206,11 @@ def claude_subagents(log, now, titles=True, paths=None):
                         if m and isinstance(m.get("content"), list):
                             for b in m["content"]:
                                 if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict) and b["input"].get("description"):
-                                    title = title or b["input"]["description"]
+                                    title = title or redact_text(str(b["input"]["description"]))
                         if m and m.get("role") == "user" and not r.get("isMeta"):
                             t = (text_of(m.get("content")) or "").strip()
                             if t and not t.startswith("<"):
-                                title = title or first_line(t, 100)
+                                title = title or first_line(redact_text(t), 100)
                         if title:
                             break
             except Exception:
@@ -2267,7 +2331,9 @@ def claude_tasks(cwd, log, open_files, titles=True):
                             continue
                         if b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
                             i = b["input"]
-                            uses[b.get("id")] = i.get("description") or first_line(str(i.get("command") or i.get("prompt") or b.get("name")), 100)
+                            # The row's title is masked before it is shortened (codex final review P1 2).
+                            uses[b.get("id")] = redact_text(str(i["description"])) if i.get("description") else \
+                                first_line(redact_text(str(i.get("command") or i.get("prompt") or b.get("name"))), 100)
                             if isinstance(i.get("command"), str):
                                 commands[b.get("id")] = i["command"]
                         elif b.get("type") == "tool_result":
@@ -2503,14 +2569,31 @@ def utf8_start(data):
 def secret_spans(t):
     """(match start, start, end) of every part of [t] that redact_text would replace, found on [t] itself."""
     spans = []
-    for rx, rep in SECRET_TEXT:
-        keep = rep.count("\\")  # r"\1\2•••" keeps groups 1 and 2; "sk-•••" replaces the whole match
+    for rx, rep, keep in SECRET_TEXT:
         for m in rx.finditer(t):
+            if callable(rep) and rep(m) == m.group(0):
+                continue  # not a secret after all (input_tokens=1234, bypass=1)
             spans.append((m.start(), m.end(keep) if keep else m.start(), m.end()))
     return spans
 
 
 TAIL_CONTEXT = 1024
+PEM_LOOKBACK = 16384  # an 8192-bit RSA key is under 7 KB of PEM text
+PEM_BEGIN_B = re.compile(rb"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
+PEM_END_B = re.compile(rb"-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
+PEM_END = re.compile(r"-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
+
+
+def in_pem_block(path, start):
+    """True when byte [start] of [path] is inside a PEM private key: a BEGIN line in the 16 KB before it with no
+    END line after that BEGIN."""
+    with open(path, "rb") as f:
+        f.seek(max(0, start - PEM_LOOKBACK))
+        before = f.read(start - max(0, start - PEM_LOOKBACK))
+    last = None
+    for last in PEM_BEGIN_B.finditer(before):
+        pass
+    return last is not None and not PEM_END_B.search(before, last.end())
 
 
 def redact_read(path, start, end, data):
@@ -2529,6 +2612,13 @@ def redact_read(path, start, end, data):
     word, if it went on, would be a secret (Bearer tok, password=hun, sk-ant-ab): a prompt such as "Password:"
     still shows. This costs a word of ordinary output only on those rare cuts, and never shows part of a secret."""
     text = data.decode("utf-8", "replace")
+    if start > 0 and text and in_pem_block(path, start):
+        # The read starts inside a PEM private key whose BEGIN line an earlier read had: its body up to the END
+        # line (or all of this read) is masked, so a key written over several reads never shows in part.
+        m = PEM_END.search(text)
+        cut = m.start() if m else len(text)
+        if cut:
+            text = "•••\n" + text[cut:] if m else "•••"
     ctx = b""
     if start > 0 and data:
         with open(path, "rb") as f:

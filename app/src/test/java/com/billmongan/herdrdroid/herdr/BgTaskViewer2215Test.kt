@@ -157,6 +157,69 @@ class BgTaskViewer2215Test {
         assertEquals(text, redactSecrets(text))
     }
 
+    // ---- Follow-ups (review r2, codex final review P1 2-4); every value is a made-up placeholder -----------------
+
+    private val pemBegin = "-----BEGIN " + "RSA PRIVATE KEY-----"
+    private val pemEnd = "-----END " + "RSA PRIVATE KEY-----"
+    private val pemBody = listOf("FAKEKEYLINEONEaaaaaaaaaaaaaaaaaaaa", "FAKEKEYLINETWObbbbbbbbbbbbbbbbbbbb", "FAKEKEYLINETHREEcccccc==")
+
+    @Test fun passwordStyleKeysDigitValuesAndPunctuationInValuesAreMasked() {
+        val cases = mapOf(
+            "pass=fakepw1" to "pass=•••", "DB_PASS=fakepw2" to "DB_PASS=•••", "pwd=fakepw3" to "pwd=•••",
+            "MYSQL_PWD=fakepw4" to "MYSQL_PWD=•••", "passwd: fakepw5" to "passwd: •••", "dbPass=fakepw6" to "dbPass=•••",
+            "DB_PASSWORD=123456" to "DB_PASSWORD=•••", "secret=424242" to "secret=•••", "token: 98765" to "token: •••",
+            "{\"password\": 1234, \"x\": 1}" to "{\"password\": •••, \"x\": 1}", "password='777'" to "password=•••",
+            "password=fake,pw;x&y" to "password=•••", "api_key=ab&cd" to "api_key=•••", "client_secret=1,2;3" to "client_secret=•••",
+            "https://h.test/cb?token=fakeq&user=dev" to "https://h.test/cb?token=•••",
+        )
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+    }
+
+    @Test fun ordinaryOutputAndProseAreNotMasked() {
+        for (line in listOf("input_tokens=1234", "max_tokens: 4096", "Total tokens: 51,234", "token_count=5", "maxTokens=200",
+                "PASS: 12", "# PASS:  3", "pass: 3", "bypass=1", "compass: north", "Tests passed: 12",
+                "PWD=/srv/app/proj", "OLDPWD=/tmp", "passing tests: 4", "the password is required",
+                "Password:", "git sha 0123456789abcdef", "a, b; c & d")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+    }
+
+    @Test fun aPemPrivateKeyBodyIsMaskedWhole() {
+        val block = (listOf(pemBegin) + pemBody + pemEnd).joinToString("\n")
+        assertEquals("before\n$pemBegin\n•••\n$pemEnd\nafter\n", redactSecrets("before\n$block\nafter\n"))
+        // No END yet: masked to the end of the text.
+        val open = redactSecrets("x\n$pemBegin\n${pemBody[0]}\n")
+        assertFalse(open, "FAKEKEY" in open)
+        assertTrue(open, pemBegin in open)
+        // Split between two reads: the joined window (what the view masks) hides the whole body.
+        val w = OutputWindow().append(0, "$pemBegin\n${pemBody[0]}\n", 40).append(40, "${pemBody[1]}\n$pemEnd\nafter\n", 120)
+        val shown = redactSecrets(w.text)
+        assertFalse(shown, "FAKEKEY" in shown)
+        assertTrue(shown, shown.endsWith("$pemEnd\nafter\n"))
+        val pub = "-----BEGIN " + "PUBLIC KEY-----\nFAKEPUBLICaaaa\n-----END " + "PUBLIC KEY-----"
+        assertEquals(pub, redactSecrets(pub))
+    }
+
+    @Test fun keyPartsSplitOnSeparatorsAndCase() {
+        assertEquals(listOf("db", "pass"), keyParts("DB_PASS"))
+        assertEquals(listOf("db", "password"), keyParts("dbPassword"))
+        assertEquals(listOf("max", "tokens"), keyParts("maxTokens"))
+        assertEquals(listOf("bypass"), keyParts("bypass"))
+    }
+
+    @Test fun taskAndSubagentTitlesAndCommandsAreMaskedOnThePhone() {
+        val tok = "ghp_" + "FAKEFAKEFAKEFAKEFAKE1234"
+        val json = JSONObject().put("ok", true)
+            .put("subagents", JSONArray().put(JSONObject().put("id", "a1").put("file", "/x").put("title", "Use $tok now")))
+            .put("tasks", JSONArray().put(JSONObject().put("id", "b1").put("file", "/y").put("title", "deploy --password=fakepw7")
+                .put("command", "deploy --password=fakepw7 DB_PASS=fakepw8")))
+            .put("procs", JSONArray().put(JSONObject().put("pid", 1).put("name", "bash").put("cmd", "bash").put("shell", "run token=fakeshell9")))
+        val w = parseWork(json.toString())
+        val flat = listOf(w.subagents.single().title, w.tasks.single().title, w.tasks.single().command!!, w.procs.single().shell!!).joinToString("\n")
+        for (s in listOf("FAKEFAKE", "fakepw7", "fakepw8", "fakeshell9")) assertFalse(flat, s in flat)
+        assertEquals("Use gh••• now", w.subagents.single().title)
+    }
+
     // ---- JSONL transcript rendering ------------------------------------------------------------------------------
 
     @Test fun subagentTranscriptRendersAsAChatNewestLast() {
