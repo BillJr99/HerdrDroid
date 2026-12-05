@@ -55,6 +55,7 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.bangCardsShown
 import kotlinx.coroutines.delay
 
 /*
@@ -157,6 +158,14 @@ fun QuestionsScreen(vm: AppViewModel) {
                     onOpen = { vm.openHermesConversation(card.session) },
                 ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } }
             },
+            bang = vm.bangCardsShown(),
+            bangCard = { card ->
+                Column(Modifier.padding(horizontal = 12.dp)) {
+                    BangCommandCardFor(vm, card)
+                    TextButton(onClick = { vm.drawerOpen = false; vm.switchTo(card.serverId, card.paneId) },
+                        modifier = Modifier.testTag("bang-open")) { Text("Open ${card.agentName}'s chat") }
+                }
+            },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -236,8 +245,11 @@ internal fun QuestionsList(
     hermesActivity: List<HermesPromptActivity> = emptyList(),
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
+    /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
+    bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
+    bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
 ) {
-    if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty()) {
+    if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No open questions", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
             if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
@@ -264,6 +276,13 @@ internal fun QuestionsList(
             items(hermes, key = { "hermes:" + it.id }) { hermesCard(it) }
         }
         if (hermesActivity.isNotEmpty()) item(key = "hermes-activity") { HermesPromptActivityList(hermesActivity, now) }
+        if (bang.isNotEmpty()) {
+            item(key = "bang-header") {
+                Text("COMMANDS TO RUN", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            }
+            items(bang, key = { "bang:" + it.key }) { bangCard(it) }
+        }
         val groups = entries.groupBy { it.source.serverId }
         for ((serverId, rows) in groups) {
             item(key = "h:$serverId") {
