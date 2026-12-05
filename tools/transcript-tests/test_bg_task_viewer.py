@@ -359,13 +359,75 @@ class BgTaskViewer(unittest.TestCase):
             "-H 'Authorization: FAKEFAKEFAKEFAKE1234'": "-H 'Authorization: •••'",
             "Cookie: _ga=1; SID=fakesid1; HSID=fakesid2": "Cookie: •••",
             "Set-Cookie: sid=fakesid3; Path=/; HttpOnly\nnext": "Set-Cookie: •••\nnext",
-            'curl -H "Cookie: a=fakec1; b=fakec2" x': 'curl -H "Cookie: •••" x',
+            'curl -H "Cookie: a=fakec1; b=fakec2" x': 'curl -H "Cookie: •••',
+            'Cookie: a="fakeq"; b=1': "Cookie: •••",
             "PGPASS=fakepg1": "PGPASS=•••", "DBPASS=fakepg2": "DBPASS=•••", "OLDPWD=fakepw": "OLDPWD=•••",
         }
         for line, want in cases.items():
             self.assertEqual(want, self.r.redact_text(line), line)
         for line in ("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news"):
             self.assertEqual(line, self.r.redact_text(line), line)
+
+    def test_a_value_that_is_not_a_secret_is_still_searched_for_one(self):
+        # Opus review B1: an exempt match used to hide a secret later in its value from the scan.
+        for line, secret in (("https://h.test/cb?bypass=1&token=fakeTOK123", "fakeTOK123"),
+                             ("compass=n&api_key=fakeKEY1", "fakeKEY1"), ("PWD=/srv/app;PASSWORD=fakePW1", "fakePW1"),
+                             ("bypass=x;password=fakePW2", "fakePW2"), ("trespass=0,DB_PASS=fakePW3", "fakePW3"),
+                             ("PASS: x,secret=fakeSEC1", "fakeSEC1"), ("max_tokens=1,token=fakeTOK2", "fakeTOK2")):
+            self.assertNotIn(secret, self.r.redact_text(line), line)
+            # The read-edge logic sees the same spans.
+            self.assertTrue(any(line[s:e].find(secret) >= 0 for _, s, e in self.r.secret_spans(line)), line)
+        self.assertEqual("bypass=1&token=•••", self.r.redact_text("bypass=1&token=fakeTOK4"))
+        # A lower-case single word with a colon and a word value is a password; a test summary is not.
+        self.assertEqual("pass: •••", self.r.redact_text("pass: fakepw10"))
+        self.assertEqual("pwd: •••", self.r.redact_text("pwd: fakepw11"))
+        self.assertEqual("PASS: TestFoo", self.r.redact_text("PASS: TestFoo"))
+
+    def test_cookie_masking_is_linear(self):
+        import time
+        t0 = time.time()
+        self.r.redact_text("cookie: x " * 26214)
+        self.r.redact_text("Cookie: abc " * 21845)
+        self.r.secret_spans("cookie: x " * 26214)
+        self.assertLess(time.time() - t0, 3.0)
+
+    def test_a_shells_process_row_masks_its_wrapper_command_too(self):
+        cmd = "mysql -u root --password fakepw12 && PGPASSWORD=fakepw13 psql"
+        wrapper = ["/bin/bash", "-c", "source /h/.claude/shell-snapshots/snap.sh && eval '" + cmd
+                   + "' < /dev/null && pwd -P >| /tmp/claude-1a2b-cwd"]
+        shell = self.r.claude_shell_command(wrapper)
+        self.assertNotIn("fakepw12", shell)
+        self.assertNotIn("fakepw13", shell)
+        self.assertIn("psql", shell)  # the rest of the command still shows
+        self.assertIn("--password •••", shell)
+        # A quoted value is one word: no part of it shows.
+        out = self.r.mask_shell("tool --password 'fake horse battery'")
+        self.assertNotIn("horse", out)
+        self.assertNotIn("fake", self.r.mask_shell("gpg --passphrase fakepw14 -d f.gpg"))
+        # The process row built from the same wrapper.
+        real_open = open
+
+        def fake_open(path, *a, **k):
+            if path == "/proc/4242/cmdline":
+                import io
+                return io.BytesIO(("\0".join(wrapper) + "\0").encode())
+            return real_open(path, *a, **k)
+        with patch("builtins.open", side_effect=fake_open):
+            rows = self.r.pane_procs("p1", table={4242: (1, 0, 0, 0, 0, 4242)}, pids=[4242])[0]
+        self.assertEqual(1, len(rows))
+        self.assertIn("shell", rows[0])
+        flat = json.dumps(rows)
+        self.assertNotIn("fakepw12", flat)
+        self.assertNotIn("fakepw13", flat)
+
+    def test_a_read_that_starts_inside_the_pem_end_line_shows_what_follows(self):
+        f = self.env.tasks / "b3running1.output"
+        f.write_text(self.PEM_BEGIN + "\n" + self.PEM_BODY[0] + "\n" + self.PEM_END + "\nafter text\n")
+        raw = f.read_bytes()
+        at = raw.index(b"-----END") + 6
+        out = self.r.tail_file(str(f), at)
+        self.assertIn("after text", out["text"])
+        self.assertNotIn("FAKEKEY", out["text"])
 
     def test_a_running_shells_command_is_masked_word_by_word(self):
         def shell(cmd):

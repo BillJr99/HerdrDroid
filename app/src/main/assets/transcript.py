@@ -1960,7 +1960,7 @@ def fetch_blob(db, h):
 
 # ---- Work under a pane: processes, Claude's subagents and background tasks -------------------
 
-SECRET_ARG = re.compile(r"(?i)(token|secret|passw(or)?d|passwd|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)")
+SECRET_ARG = re.compile(r"(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)")
 LONG_RANDOM = re.compile(r"(?<![/\w.-])[A-Za-z0-9_\-+=]{32,}")
 
 
@@ -2015,26 +2015,40 @@ def key_parts(key):
     return [w.lower() for w in KEY_PARTS.findall(key)]
 
 
-def key_value_rep(m):
-    """The masked form of one key=value match, or the match itself when it is not a secret after all."""
-    key, sep, value = m.group(1), m.group(2), m.group(3)
-    parts = key_parts(key)
-    if not STRONG_KEY.search(key):
-        weak = [w for w in parts if w.endswith(("pass", "pwd")) and w not in NOT_A_PASS]
-        if not weak:
-            return m.group(0)  # bypass=1, compass: north
-        if ":" in sep and len(parts) == 1:
-            return m.group(0)  # a test summary's "PASS: 12" or "pass: 3"
-        if all(w.endswith("pwd") for w in weak) and value[:1] in ("/", "~"):
-            return m.group(0)  # PWD=/srv/app or OLDPWD=/tmp, the working folder
+def value_parts(value):
+    """(the value without quotes and trailing punctuation, that trailing punctuation)."""
     bare = value.strip("\"'")
     tail = ""
     if len(value) > 1 and value[0] not in "\"'" and value[-1] in ",;.)]}":
         tail = value[-1]  # punctuation after the value, as in {"password": 1234, ...}
         bare = bare[:-1]
+    return bare, tail
+
+
+def key_value_secret(m):
+    """Whether one KEY_VALUE match is a secret (its value is masked) or ordinary output."""
+    key, sep, value = m.group(1), m.group(2), m.group(3)
+    parts = key_parts(key)
+    bare, _ = value_parts(value)
+    if not STRONG_KEY.search(key):
+        weak = [w for w in parts if w.endswith(("pass", "pwd")) and w not in NOT_A_PASS]
+        if not weak:
+            return False  # bypass=1, compass: north
+        if ":" in sep and len(parts) == 1 and (key.isupper() or NUMBER_VALUE.fullmatch(bare)):
+            return False  # a test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret
+        if all(w.endswith("pwd") for w in weak) and value[:1] in ("/", "~"):
+            return False  # PWD=/srv/app or OLDPWD=/tmp, the working folder
     if NUMBER_VALUE.fullmatch(bare) and any(w in COUNT_KEY for w in parts):
-        return m.group(0)  # input_tokens=1234, max_tokens: 4096
-    return key + sep + "•••" + tail
+        return False  # input_tokens=1234, max_tokens: 4096
+    return True
+
+
+def key_value_rep(m):
+    """The masked form of one key=value match. A value that is not a secret is still searched for key=value pairs
+    of its own (review: bypass=1&token=x would otherwise hide the token from the scan), then kept."""
+    if key_value_secret(m):
+        return m.group(1) + m.group(2) + "•••" + value_parts(m.group(3))[1]
+    return m.group(1) + m.group(2) + KEY_VALUE.sub(key_value_rep, m.group(3))
 
 
 def pem_rep(m):
@@ -2052,8 +2066,8 @@ SECRET_TEXT = [
     # Other Authorization schemes (Basic, Token, Digest ...), or a bare long credential after the header name.
     (re.compile(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|negotiate|ntlm|apikey|key)\s+)(?![•\s])[^\s\"']+"), r"\1•••", 1),
     (re.compile(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?)(?!•)[A-Za-z0-9._~+/=-]{16,}"), r"\1•••", 1),
-    # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end or the closing quote.
-    (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])(?=[^\r\n\"']*=)[^\r\n\"']+"), r"\1•••", 1),
+    # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
+    (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])[^\s=;\"'\r\n]+=[^\r\n]*"), r"\1•••", 1),
     (KEY_VALUE, key_value_rep, 2),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
@@ -2127,12 +2141,31 @@ def claude_shell_command(args):
     m = CLAUDE_EVAL.search(args[2])
     if not m:
         return None
-    cmd = m.group(1).replace("'\"'\"'", "'")
-    # Masked word by word too (agy final review 1: --token VALUE and PASSWORD=x inside the one string went out raw).
-    # When no word is masked the command keeps its own spacing, so the phone still matches it to the one Claude shows.
-    words = mask_args(cmd.split(), limit=1 << 20)
-    shown = mask_args([cmd]) if words == " ".join(cmd.split()) else mask_args([words])
-    return redact_text(shown)
+    return mask_shell(m.group(1).replace("'\"'\"'", "'"))
+
+
+def mask_shell(cmd, limit=240):
+    """A shell command masked word by word (--token X, PASSWORD=x; agy final review 1) and by the text patterns, then
+    cut to [limit]. Words are split the way the shell would (a quoted value is one word). When no word is masked the
+    command keeps its own spacing, so the phone still matches it to the one Claude shows."""
+    import shlex
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = cmd.split()
+    out, hide_next = [], False
+    for w in words:
+        if hide_next:
+            out.append("•••")  # the value after --password, a quoted one included
+            hide_next = False
+        elif re.search(r"\s", w):
+            out.append("'" + w + "'")  # a quoted phrase (-H "Authorization: Bearer x"): left to the text patterns
+        else:
+            out.append(mask_args([w], limit=1 << 20))
+            hide_next = bool(re.match(r"^-{1,2}[\w.-]+$", w) and SECRET_ARG.search(w))
+    changed = any(o != w and not (o == "'" + w + "'") for o, w in zip(out, words))
+    shown = redact_text(" ".join(out) if changed else cmd)
+    return shown if len(shown) <= limit else shown[:limit] + "…"
 
 
 def pane_procs(pane, table=None, pids=None):
@@ -2172,7 +2205,13 @@ def pane_procs(pane, table=None, pids=None):
                     "age": int(age), "cpu": round(100.0 * (cpu / hz) / age, 1) if age > 1 else 0.0, "rss": rss_kb}
         shell = claude_shell_command(args)
         if shell is not None:
-            row["shell"] = redact_text(shell)
+            row["shell"] = shell
+            # The wrapper's own command line carries the same command inside its eval: show it masked the same way.
+            m = CLAUDE_EVAL.search(args[2])
+            row["cmd"] = mask_args(args[:2]) + " " + args[2][:m.start(1)] + mask_shell(m.group(1).replace("'\"'\"'", "'"), 1 << 20) + args[2][m.end(1):]
+            row["cmd"] = row["cmd"] if len(row["cmd"]) <= 240 else row["cmd"][:240] + "…"
+        else:
+            row["cmd"] = redact_text(row["cmd"])
         out.append(row)
         for c in sorted(kids.get(pid, [])):
             walk(c, depth + 1)
@@ -2368,7 +2407,7 @@ def claude_tasks(cwd, log, open_files, titles=True):
                "updated": int(st.st_mtime), "running": running, "kb": st.st_size // 1024}
         if tid in cmds:
             # The whole command, one line, masked like a command line (the phone ellipsizes it).
-            row["command"] = redact_text(mask_args(cmds[tid].split(), limit=4000))
+            row["command"] = re.sub(r"\s*[\r\n]+\s*", " ", mask_shell(cmds[tid], 4000))
         if tid in notes and not running:
             row["status"], row["exit"] = notes[tid]
         out.append(row)
@@ -2581,11 +2620,21 @@ def secret_spans(t):
     """(match start, start, end) of every part of [t] that redact_text would replace, found on [t] itself."""
     spans = []
     for rx, rep, keep in SECRET_TEXT:
+        if rx is KEY_VALUE:
+            key_value_spans(t, 0, len(t), spans)
+            continue
         for m in rx.finditer(t):
-            if callable(rep) and rep(m) == m.group(0):
-                continue  # not a secret after all (input_tokens=1234, bypass=1)
             spans.append((m.start(), m.end(keep) if keep else m.start(), m.end()))
     return spans
+
+
+def key_value_spans(t, pos, endpos, spans):
+    """secret_spans for KEY_VALUE: a match that is not a secret is searched inside its value, as key_value_rep does."""
+    for m in KEY_VALUE.finditer(t, pos, endpos):
+        if key_value_secret(m):
+            spans.append((m.start(), m.end(2), m.end()))
+        else:
+            key_value_spans(t, m.start(3), m.end(3), spans)
 
 
 TAIL_CONTEXT = 1024
@@ -2626,8 +2675,14 @@ def redact_read(path, start, end, data):
     if start > 0 and text and in_pem_block(path, start):
         # The read starts inside a PEM private key whose BEGIN line an earlier read had: its body up to the END
         # line (or all of this read) is masked, so a key written over several reads never shows in part.
-        m = PEM_END.search(text)
-        cut = m.start() if m else len(text)
+        # The END line may itself be cut at the read edge: it is looked for with the rest of its line before it.
+        with open(path, "rb") as f:
+            f.seek(max(0, start - 64))
+            head = f.read(start - max(0, start - 64))
+        head = head[max(head.rfind(b"\n"), head.rfind(b"\r")) + 1:]
+        head = head[utf8_start(head):].decode("utf-8", "replace")
+        m = PEM_END.search(head + text)
+        cut = max(0, m.start() - len(head)) if m else len(text)
         if cut:
             text = "•••\n" + text[cut:] if m else "•••"
     ctx = b""

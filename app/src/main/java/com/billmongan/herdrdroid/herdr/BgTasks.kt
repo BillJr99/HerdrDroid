@@ -42,27 +42,42 @@ private val KEY_VALUE =
 /** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
 internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()
 
-/** The masked form of one key=value match, or the match itself when it is not a secret after all. */
-private fun keyValueRep(m: MatchResult): String {
-    val key = m.groupValues[1]
-    val sep = m.groupValues[2]
-    val value = m.groupValues[3]
-    val parts = keyParts(key)
-    if (!STRONG_KEY.containsMatchIn(key)) {
-        val weak = parts.filter { (it.endsWith("pass") || it.endsWith("pwd")) && it !in NOT_A_PASS }
-        if (weak.isEmpty()) return m.value // bypass=1, compass: north
-        if (':' in sep && parts.size == 1) return m.value // a test summary's "PASS: 12" or "pass: 3"
-        if (weak.all { it.endsWith("pwd") } && value.take(1) in setOf("/", "~")) return m.value // PWD=/srv/app, OLDPWD=/tmp
-    }
+/** (the value without quotes and trailing punctuation, that trailing punctuation). */
+private fun valueParts(value: String): Pair<String, String> {
     var bare = value.trim('"', '\'')
     var tail = ""
     if (value.length > 1 && value[0] != '"' && value[0] != '\'' && value.last() in ",;.)]}") {
         tail = value.last().toString() // punctuation after the value, as in {"password": 1234, ...}
         bare = bare.dropLast(1)
     }
-    if (NUMBER_VALUE.matches(bare) && parts.any { it in COUNT_KEY }) return m.value // input_tokens=1234
-    return key + sep + "•••" + tail
+    return bare to tail
 }
+
+/** Whether one KEY_VALUE match is a secret (its value is masked) or ordinary output. */
+private fun keyValueSecret(m: MatchResult): Boolean {
+    val key = m.groupValues[1]
+    val sep = m.groupValues[2]
+    val value = m.groupValues[3]
+    val parts = keyParts(key)
+    val bare = valueParts(value).first
+    if (!STRONG_KEY.containsMatchIn(key)) {
+        val weak = parts.filter { (it.endsWith("pass") || it.endsWith("pwd")) && it !in NOT_A_PASS }
+        if (weak.isEmpty()) return false // bypass=1, compass: north
+        // A test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret.
+        if (':' in sep && parts.size == 1 && (key.uppercase() == key || NUMBER_VALUE.matches(bare))) return false
+        if (weak.all { it.endsWith("pwd") } && value.take(1) in setOf("/", "~")) return false // PWD=/srv/app, OLDPWD=/tmp
+    }
+    if (NUMBER_VALUE.matches(bare) && parts.any { it in COUNT_KEY }) return false // input_tokens=1234
+    return true
+}
+
+/**
+ * The masked form of one key=value match. A value that is not a secret is still searched for key=value pairs of its
+ * own (review: bypass=1&token=x would otherwise hide the token from the scan), then kept.
+ */
+private fun keyValueRep(m: MatchResult): String =
+    if (keyValueSecret(m)) m.groupValues[1] + m.groupValues[2] + "•••" + valueParts(m.groupValues[3]).second
+    else m.groupValues[1] + m.groupValues[2] + KEY_VALUE.replace(m.groupValues[3], ::keyValueRep)
 
 private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     PEM_BLOCK to { m: MatchResult -> m.groupValues[1] + (if (m.groupValues[2].isNotEmpty()) "\n•••\n" else "") + m.groupValues[3] },
@@ -75,8 +90,8 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:basic|token|digest|negotiate|ntlm|apikey|key)\s+)(?![•\s])[^\s"']+""") to
         { m: MatchResult -> m.groupValues[1] + "•••" },
     Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?!•)[A-Za-z0-9._~+/=-]{16,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
-    // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end or the closing quote.
-    Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])(?=[^\r\n"']*=)[^\r\n"']+""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
+    Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     KEY_VALUE to ::keyValueRep,
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )
