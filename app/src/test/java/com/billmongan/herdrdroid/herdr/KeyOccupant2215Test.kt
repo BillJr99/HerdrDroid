@@ -158,8 +158,37 @@ class KeyOccupant2215Test {
         val gaveUp = runCatching {
             herdr(flapping).withKeyRebind("w2:pV1", flapping.connection!!, bound, pauseMs = 1) { _ -> sent++; throw OccupantChanged() }
         }.exceptionOrNull()
-        assertTrue(gaveUp is OccupantChanged)
+        // Final review round 2 (codex R1-5): every rebind found the same Claude, so this is no replacement: the
+        // unread refusal (Try again), never OccupantChanged.
+        assertTrue("$gaveUp", gaveUp is KeyRebindRefused)
+        assertEquals(KEY_UNREAD, (gaveUp as KeyRebindRefused).refused.why)
+        assertEquals(Backgrounder.Outcome.UNREADABLE, keyBindOutcome(gaveUp.refused))
         assertEquals("one try and two retries", 3, sent)
+    }
+
+    /**
+     * Final review round 2 (codex R1-5): the first bind's two reads disagree (codex, then grok): a third read decides,
+     * and only two reads that agree on one other harness refuse as another agent.
+     */
+    @Test fun twoDisagreeingReadsTakeAThirdBeforeAnyReplacement() = runBlocking {
+        val was = paneOf(foreground)
+        val codex = JSONObject(foreground.toString()).put("agent", "codex")
+        val grok = JSONObject(foreground.toString()).put("agent", "grok")
+        // codex, grok, then the same Claude: bound on the third read.
+        val back = Seam(mutableListOf(codex, grok, foreground))
+        assertTrue(herdr(back).bindKey("w2:pV1", back.connection!!, was, pauseMs = 1) is KeyBind.Bound)
+        assertEquals(3, back.gets)
+        // codex, grok, grok: two reads agree on grok: another agent.
+        val agree = Seam(mutableListOf(codex, grok, grok))
+        val r = herdr(agree).bindKey("w2:pV1", agree.connection!!, was, pauseMs = 1) as KeyBind.Refused
+        assertEquals(KEY_OTHER_AGENT, r.why)
+        assertEquals(Backgrounder.Outcome.TARGET_CHANGED, keyBindOutcome(r))
+        // codex, grok, then a failed read: never confirmed, so unread (with what was read), not replaced.
+        val never = Seam(mutableListOf(codex, grok, "fail"))
+        val n = herdr(never).bindKey("w2:pV1", never.connection!!, was, pauseMs = 1) as KeyBind.Refused
+        assertEquals(KEY_UNREAD, n.why)
+        assertEquals(3, n.readings.size)
+        assertEquals(Backgrounder.Outcome.UNREADABLE, keyBindOutcome(n))
     }
 
     /** 2.2.15 integration (to-do d): a pane gone from the computer's list says so, not "couldn't be read". */

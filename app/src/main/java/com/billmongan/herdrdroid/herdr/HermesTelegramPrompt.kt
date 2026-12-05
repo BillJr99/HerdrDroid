@@ -132,6 +132,10 @@ internal object HermesTelegramPrompt {
             break
         }
         var prev = ""
+        // Final review round 2 (codex new P1 1): a command row wider than the pane is hard-wrapped, and the screen read
+        // trims the spaces at each cut, so how many spaces stood at the wrap (one, several, none) cannot be known. The
+        // card shows the command joined as well as it can, but offers no approval for it: only Deny, or Terminal.
+        var wrapped = false
         for (r in body) {
             val c = COMMAND.matchEntire(r)
             when {
@@ -140,20 +144,24 @@ internal object HermesTelegramPrompt {
                 r.startsWith("command: ") -> text += r
                 r.startsWith("reason: ") -> text += r.removePrefix("reason: ")
                 // A command row wider than the pane, wrapped onto a row without its "  | " mark.
-                command.isNotEmpty() && text.isEmpty() && r.isNotBlank() ->
+                command.isNotEmpty() && text.isEmpty() && r.isNotBlank() -> {
                     command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                    wrapped = true
+                }
                 r.isNotBlank() -> text += r
             }
             prev = r
         }
         val choices = buildList {
-            if (whole && "once" in offered) add(Choice("Allow once", "/approve $n once", pressEnter = true))
+            if (whole && !wrapped && "once" in offered) add(Choice("Allow once", "/approve $n once", pressEnter = true))
             if ("deny" in offered) add(Choice("Deny", "/deny $n", pressEnter = true))
         }
         val extra = buildList {
             if (offered.any { it == "session" || it == "always" })
                 add("Allow for this session and Always ask for a typed confirmation: use Terminal (/approve $n session or always).")
             if (!whole) add("The whole command is not shown, so it can only be denied.")
+            if (whole && wrapped && "once" in offered)
+                add("The command wraps at the pane's edge, so its exact spacing can't be read: to allow it, use Terminal (/approve $n once) or Telegram.")
             note?.let { add(it.removePrefix("(").removeSuffix(")")) }
         }
         val blocks = listOf(QBlock(QKind.HEADING, heading)) +

@@ -7,6 +7,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 - **A-guard**: a real safety guard only: (1) it would type over text the user is typing at the computer, (2) the pane holds a different agent, seen on two reads, (3) it would answer a different approval than the one shown, (4) an explicit setting; plus the user's own input being invalid, the target being gone, and errors after a write began. Where it applies, the user sees what was read and gets Send anyway or Show terminal.
 - **B-soft**: the message shows, but the action is not dropped: re-read and went, queued with a visible status, Resend, or Send anyway.
 - **B-open**: a heuristic refusal not converted yet. Allowed only with the card that owns its fix.
+- **Withheld, not refused** (final review round 2): a card leaves out an approve option it cannot bind to one request, and says why on the card, with no refusal message. A regular Hermes approval whose command is cut ("… (choose Show full command)") offers only Deny and Show full command, since its hidden part is in no screen row and the panel has no request id: two commands with the same visible start would share a stale Allow once. Show full command expands the panel, and the whole command gets its usual card. A Hermes Telegram approval whose command row wraps at the pane's edge offers only Deny (the read trims the spaces at the cut), and names `/approve N once` for Terminal or Telegram.
 
 | Message | Class | Reason |
 |---|---|---|

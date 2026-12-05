@@ -55,9 +55,10 @@ internal suspend fun Herdr.bindKey(paneId: String, connection: Any, expected: Pa
             now == null -> why = KEY_UNREAD
             !sameKeyOccupant(expected, now.first) -> {
                 others += now.first
-                if (others.size >= 2 || attempts == 1)
-                    return KeyBind.Refused(KEY_OTHER_AGENT, listOf("For: ${occupantReading(expected)}") +
-                        others.map { "In the pane now: ${occupantReading(it)}" }, others.toList())
+                // Final review round 2 (codex R1-5): two reads that disagree (codex, then grok) are no proof; the next
+                // read decides. Only two reads that agree on one other harness ([confirmedOther]) refuse as another agent.
+                if (confirmedOther(others) || attempts == 1)
+                    return KeyBind.Refused(KEY_OTHER_AGENT, otherReadings(expected, others), others.toList())
                 why = KEY_UNREAD
             }
             now.first.scrollOffset != 0 -> why = KEY_SCROLLED
@@ -66,13 +67,25 @@ internal suspend fun Herdr.bindKey(paneId: String, connection: Any, expected: Pa
     }
     // Review of 2.2.15 (to-do d): a pane gone from the computer's list is said as such, not as an unreadable pane.
     if (!read && listed != null && runCatching { listed() }.getOrNull() == false) return KeyBind.Refused(PANE_NOT_LISTED)
+    // Reads of other harnesses that never agreed: unread, with what each read saw for the dialog.
+    if (why == KEY_UNREAD && others.isNotEmpty()) return KeyBind.Refused(KEY_UNREAD, otherReadings(expected, others), others.toList())
     return KeyBind.Refused(why)
 }
+
+/** Whether [others] (reads of another harness) hold two reads that agree on one harness. */
+internal fun confirmedOther(others: List<Pane>): Boolean =
+    others.groupingBy { ruleAgent(it.agent) }.eachCount().values.any { it >= 2 }
+
+private fun otherReadings(expected: Pane, others: List<Pane>) =
+    listOf("For: ${occupantReading(expected)}") + others.map { "In the pane now: ${occupantReading(it)}" }
 
 /**
  * Runs [send] with [bound]'s digest. When the computer's own check refuses it as another occupant
  * ([OccupantChanged]: nothing was typed), the pane is read again ([bindKey], up to three reads) and, while the same
  * agent is still there ([sameKeyOccupant]), the key is tried again with the fresh digest, up to [retries] times.
+ *
+ * Final review round 2: when the retries run out and every rebind found the same harness, the refusal is the unread one
+ * ([KeyRebindRefused], Try again), never [OccupantChanged].
  *
  * Final review of 2.2.15 (codex finding 5): a digest mismatch also happens when the same harness restarts, so a
  * replacement is claimed (the original [OccupantChanged]) only when two reads agree on one different harness. Any
@@ -87,9 +100,12 @@ internal suspend inline fun <T> Herdr.withKeyRebind(paneId: String, connection: 
         try {
             return send(digest)
         } catch (e: OccupantChanged) {
-            if (left-- <= 0) throw e
+            // The pane is read again first, also after the last retry (final review round 2, codex R1-5): when every
+            // rebind found the same harness and the computer still refused, that is no replacement but a pane whose
+            // check could not be passed just now: the unread refusal, with Try again.
             digest = when (val b = bindKey(paneId, connection, bound.pane, pauseMs = pauseMs)) {
-                is KeyBind.Bound -> b.digest
+                is KeyBind.Bound -> if (left-- <= 0) throw KeyRebindRefused(KeyBind.Refused(KEY_UNREAD,
+                    listOf("For: ${occupantReading(bound.pane)}", "In the pane now: ${occupantReading(b.pane)}"))) else b.digest
                 is KeyBind.Refused -> throw rebindRefusal(b) ?: e
             }
         }
@@ -101,8 +117,7 @@ internal class KeyRebindRefused(val refused: KeyBind.Refused) : Exception(refuse
 
 /** Null when [b] is a confirmed replacement (two reads agree on one other harness), else the refusal to keep. */
 internal fun rebindRefusal(b: KeyBind.Refused): KeyRebindRefused? {
-    val others = b.others.map { ruleAgent(it.agent) }
-    if (b.why == KEY_OTHER_AGENT && others.size >= 2 && others.distinct().size == 1) return null
+    if (b.why == KEY_OTHER_AGENT && confirmedOther(b.others)) return null
     return KeyRebindRefused(if (b.why == KEY_OTHER_AGENT) KeyBind.Refused(KEY_UNREAD, b.readings) else b)
 }
 

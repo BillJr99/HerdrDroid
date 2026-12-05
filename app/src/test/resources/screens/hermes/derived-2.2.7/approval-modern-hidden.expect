@@ -1,4 +1,4 @@
 card: options
-options: Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command
+options: Deny | Show full command
 blocked: false
 source: derived for 2.2.7 from Hermes's classic CLI program text (hermes_cli/cli_tui_mixin.py, cli_modern_layout.py, locales/en.yaml at caafe5389a: exact strings, modern layout order); demo content only
