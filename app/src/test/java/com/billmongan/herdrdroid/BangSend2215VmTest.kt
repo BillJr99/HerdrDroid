@@ -1,0 +1,212 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.runBangCommand
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.2.15: Run in chat on a "!" command card types "! <command>" with Enter into that agent's pane only, through the
+ * guarded write, and only when a fresh read shows the agent idle with its input box empty and no question open; a
+ * draft or a busy agent keeps the card and says why; Dismiss and copy-only cards type nothing.
+ */
+@RunWith(RobolectricTestRunner::class)
+class BangSend2215VmTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private val rule = "─".repeat(60)
+    private val example = "Please run this yourself:\n\n```\n! python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart\n```"
+    private fun claudeScreen(box: String = "") =
+        (1..10).joinToString("\n") { "earlier output $it" } + "\n\n$rule\n❯ $box\n$rule\n  ? for shortcuts"
+
+    private fun fixture(agent: String, screen: String, block: Fixture.() -> Unit) {
+        val f = Fixture(agent, screen)
+        try { f.block() } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun runInChatTypesTheExactCommandWithEnterIntoOnlyThatPane() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        assertTrue(card.runnable)
+        assertEquals(listOf(card), vm.bangCardsShown())
+        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        val sent = writes()
+        assertEquals(1, sent.size)
+        val w = sent.single()
+        assertTrue(w, w.contains("'pane' 'run' 'p1' '! python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart'"))
+        // The occupant and the exact idle screen are checked on the computer before anything is typed.
+        assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
+        assertTrue(w.contains(" bottom idle"))
+        // Sent: the card goes and is never offered again for the same turn.
+        assertTrue(vm.bangCards.cards.isEmpty())
+        vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
+        assertTrue(vm.bangCards.cards.isEmpty())
+        // A second tap on the old card types nothing more.
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun aDraftInTheAgentsBoxKeepsTheCardAndSaysWhy() = fixture("claude", claudeScreen("half a message")) {
+        val card = card(example)
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(writes().isEmpty())
+        assertEquals(listOf(card), vm.bangCards.cards)
+        val note = vm.bangCards.notes[card.key].orEmpty()
+        assertTrue(note, note.contains("input box has text"))
+        // Cleared at the computer: the same card now goes.
+        viewport = claudeScreen()
+        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun aWorkingAgentKeepsTheCardAndSaysWhy() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        agentStatus = "working"
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(writes().isEmpty())
+        assertTrue(vm.bangCards.notes[card.key].orEmpty().contains("working or showing a question"))
+        // The Questions view lists only idle panes' cards.
+        setPaneStatus(Status.WORKING)
+        assertTrue(vm.bangCardsShown().isEmpty())
+    }
+
+    @Test fun anotherAgentInThePaneGetsNothing() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        paneAgent = "vibe"
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test fun aNewSessionInThePaneNeverGetsTheOldCommand() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        setPane(pane.copy(sessionId = "session-2"))
+        // Not listed in the Questions view, and Run in chat types nothing and retires the card.
+        assertTrue(vm.bangCardsShown().isEmpty())
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(writes().isEmpty())
+        assertTrue(vm.bangCards.cards.isEmpty())
+    }
+
+    @Test fun aTurnTakenWhileTheChatIsNotOnScreenDropsItsCards() = fixture("claude", claudeScreen()) {
+        card(example)
+        val working = pane.copy(status = Status.WORKING)
+        // The chat on screen: its own read decides, a status change leaves the card.
+        maintainChats(mapOf(pane.id to pane), listOf(working))
+        assertEquals(1, vm.bangCards.cards.size)
+        // In the Questions view (the chat's transcript still loaded): the change drops it until the chat is read again.
+        vm.screen = Screen.Questions
+        maintainChats(mapOf(pane.id to pane), listOf(working))
+        assertTrue(vm.bangCards.cards.isEmpty())
+        assertTrue(vm.bangCardsShown().isEmpty())
+    }
+
+    @Test fun copyOnlyCardsAndDismissTypeNothing() {
+        fixture("vibe", "earlier\n> ") {
+            val card = card(example)
+            assertFalse(card.runnable)
+            assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+            assertTrue(commands.isEmpty())
+        }
+        fixture("claude", claudeScreen()) {
+            val card = card("```\n! git status\n! git log -3\n```")
+            assertNull(card.request.sendText)
+            assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+            vm.bangCards.settle(card)
+            assertTrue(vm.bangCards.cards.isEmpty())
+            assertTrue(commands.isEmpty())
+        }
+    }
+
+    private class Fixture(agent: String, screen: String) : Herdr.Commands {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
+        private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+        override val connection = Any()
+        private val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
+        var pane = Pane("p1", "tab", "w1", agent, Status.IDLE, "", ".", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
+            private set
+        var viewport: String = screen
+        var agentStatus = "idle"
+        var paneAgent: String? = agent
+        val commands = mutableListOf<String>()
+
+        init {
+            field("herdr").set(vm, client)
+            state("current", server)
+            state("link", Link.CONNECTED)
+            state("panes", listOf(pane))
+            vm.screen = Screen.Agent(pane.id)
+        }
+
+        fun card(text: String): BangCard {
+            vm.bangCards.seen("bang", pane, BangCommands.find(text), 1)
+            return vm.bangCards.cards.single()
+        }
+
+        fun setPaneStatus(status: Status) = setPane(pane.copy(status = status))
+
+        fun setPane(p: Pane) {
+            pane = p
+            state("panes", listOf(pane))
+        }
+
+        fun maintainChats(before: Map<String, Pane>, fresh: List<Pane>) {
+            AppViewModel::class.java.getDeclaredMethod("maintainChats", Map::class.java, List::class.java)
+                .apply { isAccessible = true }.invoke(vm, before, fresh)
+        }
+
+        fun writes() =commands.filter { it.contains("'pane' 'run'") || it.contains("'pane' 'send-keys'") }
+
+        fun run(card: BangCard): AppViewModel.LoginResult {
+            var result: AppViewModel.LoginResult? = null
+            vm.runBangCommand(card) { result = it }
+            repeat(50) { if (result == null) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) } }
+            return checkNotNull(result) { "no result" }
+        }
+
+        override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            commands += command
+            val data = when {
+                "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",
+                    "tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
+                    "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":".","terminal_id":"${pane.terminalId}",
+                    "scroll":{"offset_from_bottom":0}}}}"""
+                "'pane' 'read'" in command -> viewport
+                "'pane' 'run'" in command || "'pane' 'send-keys'" in command -> ""
+                else -> error("Unexpected command: $command")
+            }
+            return ExecResult(0, data, "")
+        }
+
+        private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun state(name: String, value: Any) {
+            (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value
+        }
+    }
+}

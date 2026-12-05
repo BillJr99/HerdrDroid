@@ -623,6 +623,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
+        // 2.2.15: "!" commands the agent asked you to run, each a card with Run in chat (BangCommandCard).
+        PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
         val questionCoversDraft = prompt != null || status == Status.NEEDS_YOU
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
