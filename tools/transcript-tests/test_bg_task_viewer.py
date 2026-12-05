@@ -412,6 +412,7 @@ class BgTaskViewer(unittest.TestCase):
         t0 = time.time()
         self.r.redact_text("mysql " * 43690)
         self.r.redact_text("sshpass -a" * 26214)
+        self.r.redact_text("sshpass" + " -a" * 87000 + " -p fakeSP9")
         self.r.redact_text("password=a&" * 23831)
         self.r.secret_spans("mysql " * 43690)
         self.assertLess(time.time() - t0, 3.0)

@@ -2101,7 +2101,7 @@ SECRET_TEXT = [
     # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])[^\s=;\"'\r\n]+=[^\r\n]*"), r"\1•••", 1),
     # sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
-    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*)*\s+-p\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), r"sshpass\1•••", 1),
+    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*){0,8}\s+-p\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), r"sshpass\1•••", 1),
     (re.compile(r"(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb[\w-]*))([^\r\n|;&]{0,200}?\s-p)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), mysql_rep, 1),
     (KEY_VALUE, None, 2),  # key_value_sub
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
