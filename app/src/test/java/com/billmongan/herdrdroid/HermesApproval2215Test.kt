@@ -183,10 +183,29 @@ class HermesApproval2215Test {
         assertEquals("the hidden part differs, the cards do not", a, b)
         for (c in listOf(a, b)) {
             assertTrue(c.choices.map { it.label }.toString(), c.choices.none { it.label.startsWith("Allow") || it.label.startsWith("Add to") })
-            assertTrue(c.shownParts().details.any { "Show full command" in it && "approve" in it })
+            assertTrue(c.shownParts().details.any { com.billmongan.herdrdroid.herdr.HERMES_CUT_COMMAND_NOTE in it })
         }
         // The whole command (after Show full command) is approved from its own card as before.
         assertEquals(labels, checkNotNull(card(liveText())).choices.map { it.label })
+    }
+
+    // 2.2.15 (Bill: "Always show full automatically"): a cut command gets Show full command pressed for it, with no tap.
+    @Test fun aCutCommandIsExpandedAutomaticallyOnce() {
+        val cut = hidden(live(), row2)
+        fixture(cut) {
+            status(Status.DONE)
+            readSelectedPane()
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(1, sent.size)
+            assertTrue(sent.toString(), sent[0].endsWith("enter") && sent[0].startsWith("down"))
+            readSelectedPane()
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals("pressed once for the same card (screen unchanged: at most 3 tries)", true, sent.size <= 3)
+        }
+    }
+
+    @Test fun theCutNoteSaysTheFullCommandIsComing() {
+        assertFalse(com.billmongan.herdrdroid.herdr.HERMES_CUT_COMMAND_NOTE.contains("can't be approved"))
     }
 
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

@@ -647,9 +647,13 @@ class SuccessiveCardAnswerTest {
         var delivered = false
         vm.sendChatAnswerDraft(target, original, draft) { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
-        assertFalse(delivered)
+        // 2.2.15 (Bill: "never refuses or fails"): the text is not dropped and not typed into the new card: it is
+        // queued as a plain message behind the question, and the draft is consumed.
+        assertTrue(delivered)
         assertTrue(sent.isEmpty())
-        assertEquals(draft, vm.chatAnswerDraft("fixture", "p1"))
+        assertNull(vm.chatAnswerDraft("fixture", "p1"))
+        assertTrue(vm.queued.any { it.text == "Compact ledger" })
+        vm.setChatAnswerDraft("fixture", "p1", draft)
 
         val focused = robustClaude("custom-draft")
         afterKeys = { keys -> when (keys) {
@@ -663,6 +667,15 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("down down", "text:Compact ledger", "enter"), sent)
         assertTrue(delivered)
     }
+
+    // 2.2.15 (Bill: "Draft kept, reopen the original terminal"): a reconnect makes a new client and connection for the
+    // same terminal: it is the same destination.
+    @Test fun aReconnectIsTheSameChatAnswerDestination() = fixture("claude", robustClaude("second")) {
+        val target = checkNotNull(vm.cardTarget("p1"))
+        assertTrue(vm.sameChatAnswerDestination(target, target.copy(connection = Any())))
+        assertFalse(vm.sameChatAnswerDestination(target, target.copy(server = "other")))
+    }
+
 
     private fun Fixture.confirmedClaudeChatCard(): Prompt {
         readSelectedPane()
