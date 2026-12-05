@@ -16,14 +16,17 @@ import com.billmongan.herdrdroid.transcript.UserItem
  * to output and transcript text on the phone (the computer masks the same patterns first, in transcript.py).
  */
 
-/** Secret-looking tokens. Kept in step with SECRET_TEXT in transcript.py. */
+/**
+ * Secret-looking tokens. Kept in step with SECRET_TEXT in transcript.py. A quoted value's closing quote is optional,
+ * so a value cut at the line end (password="hunter2 with no closing quote) is masked too; still one linear scan.
+ */
 private val SECRET_TEXT: List<Pair<Regex, String>> = listOf(
     Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})""") to "sk-•••",
     Regex("""\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})""") to "gh•••",
     Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to "xox•••",
     Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to "AKIA•••",
     Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to "$1•••",
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&"']))("[^"\n]*"|'[^'\n]*'|[^\s,;&"']+)""") to "$1$2•••",
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&"']))("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;&"']+)""") to "$1$2•••",
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to "://•••@",
 )
 
@@ -101,10 +104,16 @@ fun subagentTranscriptUnavailable(agent: String?, agentName: String?, file: Stri
 const val TASK_OUTPUT_CAP = 256 * 1024
 
 /**
- * A task's output on the phone: [text] is the file's bytes from [start] to [end] (as decoded on the computer),
- * capped at [TASK_OUTPUT_CAP] characters. New output is appended at the end; an earlier page is put in front.
+ * A task's output on the phone: [text] is the file's bytes from [start] to [end] (as decoded and masked on the
+ * computer), capped at [TASK_OUTPUT_CAP] characters. New output is appended at the end; an earlier page is put in
+ * front. [start] and [end] are byte offsets in the file (what the computer's reads carry), never character counts,
+ * so "Load earlier output" asks for exactly the bytes before [start] and a page of non-ASCII output joins with
+ * nothing repeated or missing. [marks] are where each read begins in [text]: (character index, byte offset).
  */
-data class OutputWindow(val text: String = "", val start: Long = -1, val end: Long = -1) {
+data class OutputWindow(
+    val text: String = "", val start: Long = -1, val end: Long = -1,
+    val marks: List<Pair<Int, Long>> = emptyList(),
+) {
     /** Whether there is output before what is shown. */
     val hasEarlier get() = start > 0
 
@@ -113,20 +122,58 @@ data class OutputWindow(val text: String = "", val start: Long = -1, val end: Lo
         val first = start < 0 || end < 0 || readStart != end
         val merged = if (first) add else text + add
         val begin = if (first) readStart.coerceAtLeast(0) else start
-        if (merged.length <= TASK_OUTPUT_CAP) return OutputWindow(merged, begin, next)
-        // Dropped from the front: the window starts later. Characters stand in for bytes; it only decides
-        // whether "Load earlier" is offered, and any dropped text is still there to page back to.
-        // The cut moves on to the next line start, so no part of a token is left at the front edge.
+        val base = if (first) listOf(0 to begin) else marks.ifEmpty { listOf(0 to begin) }
+        val m = if (first || add.isEmpty() || text.isEmpty()) base else base + (text.length to readStart)
+        if (merged.length <= TASK_OUTPUT_CAP) return OutputWindow(merged, begin, next, m)
+        // Dropped from the front: the window starts later, at the next line start after the cut, so no part of a
+        // token is left at the front edge. Its byte offset is exact: the read the cut falls in began at a known
+        // byte, and the text before the cut in that read is the file's own bytes when nothing in it was masked
+        // (a mask always contains '•', and an undecodable byte shows as U+FFFD), so its UTF-8 length counts them.
+        // Otherwise the cut moves on to the next read's start (or keeps the last read whole, a little over the cap).
         val cut = merged.length - TASK_OUTPUT_CAP
-        val drop = merged.indexOf('\n', cut).let { if (it in cut until merged.length - 1) it + 1 else cut }
-        return OutputWindow(merged.substring(drop), (begin + drop).coerceAtLeast(1), next)
+        var drop = merged.indexOf('\n', cut).let { if (it in cut until merged.length - 1) it + 1 else cut }
+        if (drop < merged.length && Character.isLowSurrogate(merged[drop])) drop++
+        val seg = m.indexOfLast { it.first <= drop }.coerceAtLeast(0)
+        val (segAt, segByte) = m[seg]
+        val prefix = merged.substring(segAt, drop)
+        val newStart: Long
+        if (prefix.none { it == '•' || it == '\uFFFD' }) {
+            newStart = segByte + utf8Length(prefix)
+        } else {
+            val nextMark = m.getOrNull(seg + 1)
+            if (nextMark != null) { drop = nextMark.first; newStart = nextMark.second } else { drop = segAt; newStart = segByte }
+        }
+        if (drop == 0) return OutputWindow(merged, begin, next, m)
+        val kept = listOf(0 to newStart) + m.filter { it.first > drop }.map { (it.first - drop) to it.second }
+        return OutputWindow(merged.substring(drop), newStart.coerceAtLeast(1), next, kept)
     }
 
     /** Puts an earlier page (that ends where this window begins) in front, keeping the cap from the front. */
     fun prepend(pageStart: Long, page: String): OutputWindow {
         val merged = page + text
-        val kept = if (merged.length <= TASK_OUTPUT_CAP) merged else merged.substring(0, TASK_OUTPUT_CAP)
-        val newEnd = if (merged.length <= TASK_OUTPUT_CAP) end else -1
-        return OutputWindow(kept, pageStart, newEnd)
+        val m = listOf(0 to pageStart) + (if (page.isNotEmpty() && text.isNotEmpty()) listOf(page.length to start) else emptyList()) +
+            marks.filter { it.first > 0 }.map { (it.first + page.length) to it.second }
+        if (merged.length <= TASK_OUTPUT_CAP) return OutputWindow(merged, pageStart, end, m)
+        // Cut from the end (detached until "Back to the end"), never between the two halves of a surrogate pair.
+        var n = TASK_OUTPUT_CAP
+        if (Character.isHighSurrogate(merged[n - 1])) n--
+        return OutputWindow(merged.substring(0, n), pageStart, -1, m.filter { it.first < n })
     }
+}
+
+/** The UTF-8 length in bytes of [s] (a lone surrogate counts as the 3-byte replacement the encoder writes). */
+internal fun utf8Length(s: CharSequence): Long {
+    var n = 0L
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        n += when {
+            c.code < 0x80 -> 1
+            c.code < 0x800 -> 2
+            Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> { i++; 4 }
+            else -> 3
+        }
+        i++
+    }
+    return n
 }

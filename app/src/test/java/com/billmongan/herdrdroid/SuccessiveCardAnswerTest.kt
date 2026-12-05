@@ -1909,13 +1909,15 @@ class SuccessiveCardAnswerTest {
         assertEquals(1, vm.queued.size)
 
         gatewaySnapshot("""{"sessions":[]}""")
-        terminal = "replacement"
+        // 2.2.15 (refusal policy A-guard 2): a replacement is another agent; a restarted terminal of the same Hermes is not.
+        liveAgent = "codex"
         status(Status.IDLE)
         readSelectedPane()
         vm.sendQueuedImmediately(vm.queued.single())
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
         assertTrue(sent.isEmpty())
         assertEquals(1, vm.queued.size)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 
     @Test fun hermesUsageHoldsEvenAForcedSendUntilLiveComposerReturns() = fixture("hermes", hermesUsage) {
@@ -3790,6 +3792,23 @@ class SuccessiveCardAnswerTest {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
+            // 2.2.15 integration: Send draft's input-box check (DRAFT_REGION_CHECK), as the computer would run it: the
+            // occupant, then the same box rows with the same words and edges on the screen as it is now.
+            if ("def same_edge" in command) {
+                beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
+                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)!!.groupValues[1]
+                val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
+                val screen = ansiFrame()
+                val args = Regex("""'([^']*)' '([^']*)' '([^']*)' '(\d+)' '(\d+)' '(\d+)' && echo""").find(command)!!.groupValues.drop(1)
+                val region = args[3].toInt()..args[4].toInt()
+                val rows = screen.split('\n')
+                val same = now == occupant && liveScrollOffset == 0 && rows.size == args[5].toInt() && region.last < rows.size &&
+                    com.billmongan.herdrdroid.herdr.draftRegionArgs(screen, region) == args
+                if (!same) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
+                val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
+                val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
+            }
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {

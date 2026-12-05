@@ -185,6 +185,112 @@ class BgTaskViewer(unittest.TestCase):
         self.assertNotIn("hunter2", out)
         self.assertNotIn("abc123x", out)
 
+    def test_a_quoted_value_with_no_closing_quote_is_masked(self):
+        # Review r4 NOTE 1: a quoted value cut at the line end (no closing quote) used to pass through.
+        for line, secret in (('password="hunter2abc', "hunter2abc"), ('password="hunter2abc\n', "hunter2abc"),
+                             ("password='hun\r", "hun"), ('{"api_key": "' + "sk-" + "projabcd1234\n", "abcd1234"),
+                             ('"client_secret": "zq9x', "zq9x")):
+            self.assertNotIn(secret, self.r.redact_text(line), line)
+        self.assertEqual('{"password": •••, "x": 1}\n', self.r.redact_text('{"password": "hunter2", "x": 1}\n'))
+        import time
+        t0 = time.time()
+        self.r.redact_text(('password="' + "a" * 1000) * 256)
+        self.r.redact_text('token="' * 40000)
+        self.r.redact_text("'" * 262144)
+        self.assertLess(time.time() - t0, 3.0)
+
+    def no_part(self, secret, *texts):
+        """No three characters of [secret] in a row show in any of [texts]."""
+        for i in range(len(secret) - 2):
+            for t in texts:
+                self.assertNotIn(secret[i:i + 3], t, (secret, texts))
+
+    def test_a_line_cut_mid_value_never_shows_its_tail_in_the_next_read(self):
+        # Review r4 NOTE 2: a line sent before its line end (5 s quiet rule, or 16 KB or more) used to have the
+        # rest of a split secret shown in clear by the next read, which starts mid-line.
+        f = self.env.tasks / "b3running1.output"
+        cases = (("password=", "hunter2xyz"), ("Authorization: Bearer ", "tok.abc-12345678"),
+                 ('{"api_key": "', "abcd1234efgh9\"}"), ("export TOKEN=", "zzq8wv7u6t"), ("key ", "sk-" + "ant-abcdef123456"))
+        for key, value in cases:
+            for k in range(0, len(value)):
+                # No line end at all in the read, and quiet: the unfinished line is sent as it is.
+                f.write_bytes((key + value[:k]).encode())
+                os.utime(f, (1, 1))
+                first = self.r.tail_file(str(f), -1)
+                with open(f, "ab") as h:
+                    h.write((value[k:] + " done\n").encode())
+                more = self.r.tail_file(str(f), first["next"])
+                self.assertEqual(f.stat().st_size, more["next"])
+                self.no_part(value.rstrip('"}').replace("sk-", ""), first["text"], more["text"])
+                self.assertIn("done", more["text"])
+        # Ordinary words on such a line still show, a prompt included.
+        f.write_bytes(b"Password:")
+        os.utime(f, (1, 1))
+        first = self.r.tail_file(str(f), -1)
+        self.assertEqual("Password:", first["text"])
+        f.write_bytes(b"Downloading layer 3 of 7")
+        os.utime(f, (1, 1))
+        first = self.r.tail_file(str(f), -1)
+        self.assertEqual("Downloading layer 3 of 7", first["text"])
+        with open(f, "ab") as h:
+            h.write(b" ok\n")
+        self.assertEqual(" ok\n", self.r.tail_file(str(f), first["next"])["text"])
+        # A long line still being written waits at its last space, so the word in progress is read whole.
+        f.write_bytes(b"w " * 8200 + b"sk-" + b"ant-ab")
+        first = self.r.tail_file(str(f), -1)
+        self.assertTrue(first["text"].endswith("w "))
+        self.assertNotIn("ant-ab", first["text"])
+        with open(f, "ab") as h:
+            h.write(b"cdefgh12345\n")
+        more = self.r.tail_file(str(f), first["next"])
+        self.assertEqual("sk-•••\n", more["text"])
+        # A long word with no space to wait at is sent; the next read's first word is masked (its start was cut off).
+        f.write_bytes(b"y" * 20000)
+        first = self.r.tail_file(str(f), -1)
+        self.assertEqual(20000, first["next"])
+        with open(f, "ab") as h:
+            h.write(b"tail after\n")
+        self.assertEqual("••• after\n", self.r.tail_file(str(f), first["next"])["text"])
+        # A page back that ends mid-word masks that word; reading on from there masks the rest of it.
+        f.write_bytes(b"x\npassword=hunter2xyz and more\n")
+        for k in range(len("x\npassword="), len("x\npassword=hunter2xyz")):
+            page = self.r.tail_file(str(f), 0, k)
+            on = self.r.tail_file(str(f), k)
+            self.no_part("hunter2xyz", page["text"], on["text"])
+        # Reads that start and end on a line are unchanged (no extra masking of ordinary words).
+        f.write_bytes(b"first line\nsecond line\n")
+        self.assertEqual("second line\n", self.r.tail_file(str(f), len(b"first line\n"))["text"])
+
+    def test_non_ascii_pages_join_by_byte_offsets(self):
+        # Review NOTE (r2 to r4): offsets are bytes, so pages of non-ASCII output past the phone's 256 KB cap
+        # join with nothing repeated and nothing missing.
+        f = self.env.tasks / "b3running1.output"
+        body = "".join("é漢😀 line %d ünïcödé\n" % i for i in range(16000))
+        raw = body.encode()
+        self.assertGreater(len(raw), 262144 + 65536)
+        f.write_bytes(raw)
+        first = self.r.tail_file(str(f), -1)
+        self.assertEqual(len(raw), first["next"])
+        self.assertEqual(raw[first["start"]:].decode(), first["text"])
+        text, start = first["text"], first["start"]
+        while start > 0:
+            page = self.r.tail_file(str(f), 0, start)
+            self.assertEqual(start, page["next"])
+            self.assertEqual(raw[page["start"]:page["next"]].decode(), page["text"])
+            text, start = page["text"] + text, page["start"]
+        self.assertEqual(body, text)
+        # One long line with no line end: pages and partial sends still begin and end on whole characters.
+        f.write_bytes(("漢" * 30000).encode())  # 90000 bytes, no line end, no space
+        first = self.r.tail_file(str(f), -1)
+        self.assertNotIn("�", first["text"])
+        page = self.r.tail_file(str(f), 0, first["start"])
+        self.assertNotIn("�", page["text"])
+        self.assertEqual(first["start"], page["next"])
+        f.write_bytes(("😀" * 4097).encode() + "漢".encode()[:2])  # a fresh line over 16 KB, last character cut
+        sent = self.r.tail_file(str(f), 0)
+        self.assertEqual(4097 * 4, sent["next"])
+        self.assertNotIn("�", sent["text"])
+
     def test_shell_output_is_its_stdout_file_in_this_sessions_tasks_folder(self):
         target = str(self.env.tasks / "b3running1.output")
         procs = [{"pid": 11, "shell": "while true; do date; sleep 5; done"}, {"pid": 12, "shell": "x"}, {"pid": 13}]

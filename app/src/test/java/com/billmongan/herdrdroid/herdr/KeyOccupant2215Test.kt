@@ -85,12 +85,15 @@ class KeyOccupant2215Test {
         }
     }
 
-    @Test fun anotherAgentOrANewTerminalIsStillAChange() {
+    /** 2.2.15 integration: one rule with the refusal policy's A-guard (2): only another agent is a change, not a new terminal. */
+    @Test fun anotherAgentIsAChangeButANewTerminalOfTheSameAgentIsNot() {
         val was = paneOf(foreground)
         assertFalse(sameKeyOccupant(was, paneOf(JSONObject(foreground.toString()).put("agent", "codex").also {
             it.getJSONObject("agent_session").put("agent", "codex")
         })))
-        assertFalse(sameKeyOccupant(was, paneOf(JSONObject(foreground.toString()).put("terminal_id", "term_0000000000000001"))))
+        val restarted = paneOf(JSONObject(foreground.toString()).put("terminal_id", "term_0000000000000001"))
+        assertTrue(sameKeyOccupant(was, restarted))
+        assertEquals(sameHarness(was, restarted), sameKeyOccupant(was, restarted))
         // A pane with no agent (a plain shell) is never a key's occupant.
         assertFalse(sameKeyOccupant(paneOf(json("shell-idle")), paneOf(json("shell-idle"))))
     }
@@ -104,9 +107,18 @@ class KeyOccupant2215Test {
         assertEquals(cardOccupantDigest(moved), (b as KeyBind.Bound).digest)
         assertEquals(3, seam.gets)
 
-        val other = Seam(mutableListOf(JSONObject(foreground.toString()).put("agent", "codex"), foreground))
-        assertEquals(KeyBind.Refused(KEY_OTHER_AGENT), herdr(other).bindKey("w2:pV1", other.connection!!, was, pauseMs = 1))
-        assertEquals("another agent refuses at once", 1, other.gets)
+        // Another agent on one read and the same Claude on the next: the two-read rule binds.
+        val flicker = Seam(mutableListOf(JSONObject(foreground.toString()).put("agent", "codex"), foreground))
+        assertTrue(herdr(flicker).bindKey("w2:pV1", flicker.connection!!, was, pauseMs = 1) is KeyBind.Bound)
+        assertEquals(2, flicker.gets)
+        // Another agent on two reads refuses, with what each read saw for the dialog.
+        val codex = JSONObject(foreground.toString()).put("agent", "codex")
+        val other = Seam(mutableListOf(codex, codex, foreground))
+        val refused = herdr(other).bindKey("w2:pV1", other.connection!!, was, pauseMs = 1) as KeyBind.Refused
+        assertEquals(KEY_OTHER_AGENT, refused.why)
+        assertEquals(3, refused.readings.size)
+        assertTrue(refused.readings.toString(), refused.readings.drop(1).all { "codex" in it })
+        assertEquals("another agent refuses on the second read", 2, other.gets)
 
         val failing = Seam(mutableListOf("fail", "fail", "fail"))
         assertEquals(KeyBind.Refused(KEY_UNREAD), herdr(failing).bindKey("w2:pV1", failing.connection!!, was, pauseMs = 1))
@@ -132,13 +144,13 @@ class KeyOccupant2215Test {
         assertTrue(went)
         assertEquals(listOf(cardOccupantDigest(foreground), cardOccupantDigest(moved)), digests)
 
-        val replaced = Seam(mutableListOf(JSONObject(foreground.toString()).put("terminal_id", "term_0000000000000001")))
+        val replaced = Seam(mutableListOf(JSONObject(foreground.toString()).put("agent", "codex")))
         var tries = 0
         val thrown = runCatching {
             herdr(replaced).withKeyRebind("w2:pV1", replaced.connection!!, bound) { _ -> tries++; throw OccupantChanged() }
         }.exceptionOrNull()
         assertTrue(thrown is OccupantChanged)
-        assertEquals("no retry for a new terminal", 1, tries)
+        assertEquals("no retry for another agent", 1, tries)
 
         val flapping = Seam(mutableListOf(foreground, foreground, foreground))
         var sent = 0
@@ -147,5 +159,34 @@ class KeyOccupant2215Test {
         }.exceptionOrNull()
         assertTrue(gaveUp is OccupantChanged)
         assertEquals("one try and two retries", 3, sent)
+    }
+
+    /** 2.2.15 integration (to-do d): a pane gone from the computer's list says so, not "couldn't be read". */
+    @Test fun aPaneGoneFromTheListIsSaidAsGone() = runBlocking {
+        val was = paneOf(foreground)
+        val gone = Seam(mutableListOf("fail", "fail", "fail"))
+        var listReads = 0
+        val b = herdr(gone).bindKey("w2:pV1", gone.connection!!, was, pauseMs = 1, listed = { listReads++; false })
+        assertEquals(KeyBind.Refused(PANE_NOT_LISTED), b)
+        assertEquals("the list is read again once", 1, listReads)
+        assertEquals(Backgrounder.Outcome.NOT_LISTED, keyBindOutcome(b))
+        // Still listed (or the list could not be read): the pane could not be read.
+        val unread = Seam(mutableListOf("fail", "fail", "fail"))
+        assertEquals(KeyBind.Refused(KEY_UNREAD), herdr(unread).bindKey("w2:pV1", unread.connection!!, was, pauseMs = 1, listed = { true }))
+        val unknown = Seam(mutableListOf("fail", "fail", "fail"))
+        assertEquals(KeyBind.Refused(KEY_UNREAD), herdr(unknown).bindKey("w2:pV1", unknown.connection!!, was, pauseMs = 1, listed = { null }))
+    }
+
+    /** 2.2.15 integration (to-do d): a scrolled pane in the Background flow is said as scrolled, never as unreadable. */
+    @Test fun aScrolledPaneIsSaidAsScrolledInTheBackgroundFlow() = runBlocking {
+        val was = paneOf(foreground)
+        val scrolled = JSONObject(foreground.toString()).put("scroll", JSONObject().put("offset_from_bottom", 4))
+        val stays = Seam(mutableListOf(scrolled, scrolled, scrolled))
+        val b = herdr(stays).bindKey("w2:pV1", stays.connection!!, was, pauseMs = 1, listed = { true })
+        assertEquals(KeyBind.Refused(KEY_SCROLLED), b)
+        assertEquals(Backgrounder.Outcome.SCROLLED, keyBindOutcome(b))
+        val text = checkNotNull(backgroundOutcomeText(keyBindOutcome(b), "Grok"))
+        assertTrue(text, "scrolled back" in text)
+        assertFalse(text, "couldn't be read" in text)
     }
 }

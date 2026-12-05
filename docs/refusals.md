@@ -60,7 +60,6 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. Type your answer for this choice.` | A-guard | A-input: this choice needs a typed answer. |
 | `Not sent. Use the Type to deny and steer row to type into this approval.` | A-guard | Guard 3: typing into an approval goes through its steer row. |
 | `Not sent. Voice control stopped or the pane closed.` | A-guard | A-gone: voice control stopped or the pane closed. |
-| `Not sent: Claude in that pane changed since you were asked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude no longer shows queued messages behind a running turn.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude now runs a different command than the one you picked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude now shows a task it can move. Use Background instead.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
@@ -79,9 +78,6 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the check on the computer failed.` | B-open | Claude Background check failed; owned by hd2215-background-occupant. |
 | `Not sent: the connection changed since you were asked. Nothing was sent.` | B-open | Claude Send now flow; owned by hd2215-background-occupant. |
 | `Not sent: the connection changed while this was shown. Tap the action again.` | A-guard | A-gone: a Send anyway choice is bound to its server, connection and the app lock; after a switch, lock or reconnect it never acts on what may be another pane, and the toast says so instead of a dead button. Tapping the action again re-reads and asks afresh. |
-| `Not sent: the pane changed or isn't at the bottom of its screen.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
-| `Not sent: the pane changed since that row was shown.` | B-open | Claude Background row; owned by hd2215-background-occupant. |
-| `Not sent: the pane changed.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
 | `Not sent: the pane cut this option's label off, so it could be the one that approves everything. Widen the pane, or use the terminal.` | A-guard | Guard 3: a cut-off label could be the approve-everything row. |
 | `Not sent: the pane occupant changed. No key went to its new occupant.` | B-open | Claude Background occupant; owned by hd2215-background-occupant. |
 | `Not sent: the send was cancelled before it reached the computer.` | A-guard | A-error: the send was cancelled (pane closing or app locked) before it reached the computer. |
@@ -99,3 +95,17 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not submitted. The typed text could not be read back in the answer field, so Enter was not pressed; check the terminal.` | A-guard | Guard 1 / 3: the typed text could not be read back, so Enter could submit something else; check the terminal. |
 | `{}: the draft changed at the computer. Nothing was typed. Check the new text and try again.` | B-open | Draft changed at the computer (draft race, vibe); owned by hd2215-background-occupant. |
 | `{}: {} isn't ready (a question, a scrolled-back screen, another send, or a screen that couldn't be read). Nothing was typed.` | B-soft | Send draft / Clear draft: read again once, then a dialog with what was read and Show terminal (a bare Enter could pick a question's row, so no Send anyway). |
+| `Not sent to {}: another agent is in the pane` | A-guard | Guard 2: title of the Background / Ctrl+Enter dialog when two reads ([bindKey]) show another agent; it lists both readings and offers Show terminal (a key to another agent is never sent blind). |
+| `Not sent: another agent is in this pane now. No key went to it.` | A-guard | Guard 2: Background / Ctrl+Enter key, another agent seen on two fresh reads (KeyOccupant.bindKey, the same rule as RefusalPolicy.harnessChanged); the dialog shows both readings and Show terminal. A new folder, session, tab or terminal of the same agent is not a change. |
+| `Not sent: the pane couldn't be read just now. Try again.` | B-soft | Background / Ctrl+Enter: three reads failed and the pane is still in the computer's list; the dialog offers Try again (the whole checked action again, never a bare key) and Show terminal. |
+| `Not sent: {} couldn't be read` | B-soft | Title of the dialog for the unread key case above: Try again and Show terminal. |
+| `Not sent: the pane is scrolled back at the computer. Scroll it to the bottom and try again.` | A-guard | Guard 1: a pane scrolled back at the computer means someone is reading it there, and the key's screen check cannot see the live bottom; read three times first, then the dialog offers Show terminal. No longer said as "couldn't be read" in the Background flow (Outcome.SCROLLED). |
+| `Not sent: {} is scrolled back at the computer` | A-guard | Title of the dialog for the scrolled key case above, with Show terminal. |
+| `Not sent: open {}'s chat to run it there.` | A-guard | A-input: a `!` command card runs only from the open chat or Questions view of its pane, so the guarded write can check the occupant; the card stays. |
+| `Not sent: the app is still sending to this pane. Try again in a moment.` | B-soft | `!` command card: another guarded write to the pane is in flight; the card stays with Run in chat. |
+| `Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed.` | B-soft | `!` command card: the fresh read failed or a queued message comes first; the card stays with Run in chat. |
+| `Not sent: this pane is on another server. Open it there.` | A-guard | A-gone: the `!` card belongs to another server; it never types into a pane on the current one. |
+| `Not sent: {} is working or showing a question. Tap Run in chat again once it is idle.` | A-guard | Guard 3: a `!` command typed while the agent shows a question could answer it; the card stays with Run in chat. |
+| `Not sent: {}'s input box has text in it. Send or clear that first, then tap Run in chat again.` | A-guard | Guard 1: the agent's input box holds text typed at the computer; the card stays, and the chat offers Send draft / Clear draft. |
+| `{}: the draft changed at the computer ({}). Nothing was typed. Check the new text and try again.` | A-guard | Guard 1: other words are in the input box than the draft shown (compared by words, so a rewrap is not a change); the note says what changed, the chat shows the new draft, and a refusal before any key is re-read once then offers Show terminal. |
+| `{}: the draft is unchanged, but the computer's last check of {}'s input box didn't pass (the screen moved, or it couldn't be checked there). Nothing was typed. Try again; if this repeats, use the terminal view.` | B-soft | Draft reads the same but the computer's input-box check (DRAFT_REGION_CHECK) did not pass; re-read once, then Show terminal; the draft card stays with Send draft. |

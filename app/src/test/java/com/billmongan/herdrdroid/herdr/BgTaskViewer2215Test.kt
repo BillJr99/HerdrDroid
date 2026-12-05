@@ -228,6 +228,107 @@ class BgTaskViewer2215Test {
         assertEquals(-1, back.end)
     }
 
+    @Test fun aQuotedValueWithNoClosingQuoteIsMasked() {
+        // Review r4 NOTE 1: a quoted value cut at the line end (no closing quote) used to pass through.
+        val cases = listOf("password=\"hunter2abc" to "hunter2abc", "password=\"hunter2abc\n" to "hunter2abc",
+            "password='hun\r" to "hun", "{\"api_key\": \"" + "sk-" + "projabcd1234\n" to "abcd1234", "\"client_secret\": \"zq9x" to "zq9x")
+        for ((line, secret) in cases) assertFalse(line, secret in redactSecrets(line))
+        assertEquals("{\"password\": •••, \"x\": 1}\n", redactSecrets("{\"password\": \"hunter2\", \"x\": 1}\n"))
+        // Still linear on adversarial input.
+        val t0 = System.nanoTime()
+        redactSecrets(("password=\"" + "a".repeat(1000)).repeat(256))
+        redactSecrets("token=\"".repeat(40000))
+        redactSecrets("'".repeat(TASK_OUTPUT_CAP))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
+    /** The computer's tail_file reads, without the masking: whole lines, byte offsets (transcript.py). */
+    private class FakeComputer(var raw: ByteArray) {
+        fun forward(offset: Long): TailRead {
+            var start = if (offset < 0) maxOf(0, raw.size - 65536) else offset.toInt()
+            var data = raw.copyOfRange(start, minOf(raw.size, start + 262144))
+            if (offset < 0 && start > 0) {
+                val nl = data.indexOf('\n'.code.toByte())
+                if (nl in 0 until data.size - 1) { data = data.copyOfRange(nl + 1, data.size); start += nl + 1 }
+            }
+            val end = data.lastIndexOf('\n'.code.toByte())
+            data = if (end >= 0) data.copyOfRange(0, end + 1) else ByteArray(0)
+            return TailRead(String(data, Charsets.UTF_8), (start + data.size).toLong(), raw.size.toLong(), start > 0, start.toLong())
+        }
+
+        fun before(at: Long): TailRead {
+            val end = at.toInt()
+            var start = maxOf(0, end - 65536)
+            var data = raw.copyOfRange(start, end)
+            if (start > 0) {
+                val nl = data.indexOf('\n'.code.toByte())
+                if (nl in 0 until data.size - 1) { data = data.copyOfRange(nl + 1, data.size); start += nl + 1 }
+            }
+            return TailRead(String(data, Charsets.UTF_8), end.toLong(), raw.size.toLong(), start > 0, start.toLong())
+        }
+    }
+
+    @Test fun nonAsciiPagesPastTheCapJoinByByteOffsets() {
+        // Review NOTE (r2 to r4): the window's start counted characters, so after the 256 KB cap "Load earlier
+        // output" asked for the wrong bytes and pages of non-ASCII output overlapped or left a gap.
+        val lines = (0 until 40000).map { "é漢😀 line $it ünïcödé ${"ß".repeat(it % 7)}\n" }
+        val all = lines.joinToString("").toByteArray(Charsets.UTF_8)
+        assertTrue(all.size > 4 * TASK_OUTPUT_CAP)
+        fun decoded(from: Long, to: Long) = String(all.copyOfRange(from.toInt(), to.toInt()), Charsets.UTF_8)
+        val pc = FakeComputer(all.copyOfRange(0, 100_000))
+        var w = OutputWindow()
+        val r0 = pc.forward(-1)
+        w = w.append(r0.start, r0.text, r0.next)
+        // The task keeps writing; the phone follows and drops from the front past the cap.
+        var size = 100_000
+        var trimmed = 0
+        while (size < all.size) {
+            size = minOf(all.size, size + 70_001)
+            pc.raw = all.copyOfRange(0, size)
+            val r = pc.forward(w.end)
+            val before = w.start
+            w = w.append(r.start, r.text, r.next)
+            if (w.start != before) trimmed++
+            assertTrue(w.text.length <= TASK_OUTPUT_CAP)
+            assertEquals("window text is the file's bytes from start to end", decoded(w.start, w.end), w.text)
+        }
+        assertTrue(trimmed > 3)
+        assertTrue(w.hasEarlier)
+        // Load earlier output, page by page: each page ends exactly where the window begins.
+        repeat(8) {
+            if (!w.hasEarlier) return@repeat
+            val at = w.start
+            val page = pc.before(at)
+            assertEquals(at, page.next)
+            w = w.prepend(page.start, page.text)
+            val expect = decoded(w.start, if (w.end >= 0) w.end else all.size.toLong())
+            assertEquals(expect.take(w.text.length), w.text)
+            if (w.end >= 0) assertEquals(expect, w.text)
+        }
+        assertEquals(4L, utf8Length("😀"))
+        assertEquals(3L, utf8Length("漢"))
+        assertEquals(2L, utf8Length("é"))
+    }
+
+    @Test fun aMaskedReadAtTheCutMovesTheWindowToTheNextReadStart() {
+        // The computer's masked text is not the file's bytes ("password=•••" stands for "password=hunter2"), so the
+        // front cut never counts bytes through a mask: it moves on to the next read, whose byte offset is known.
+        val read1 = "password=•••\nxx\n" // the file has "password=hunter2\nxx\n" (20 bytes)
+        val read2 = "y".repeat(TASK_OUTPUT_CAP - 10) + "\n"
+        val w = OutputWindow().append(0, read1, 20).append(20, read2, 20L + read2.length)
+        assertEquals(20, w.start)
+        assertEquals(read2, w.text)
+        // Unmasked text in the same read is counted exactly, in bytes.
+        val first = "é漢\n" + ("z".repeat(99) + "\n").repeat(2621)
+        val firstBytes = first.toByteArray(Charsets.UTF_8).size.toLong()
+        val v = OutputWindow().append(0, first, firstBytes).append(firstBytes, "e".repeat(50) + "\n", firstBytes + 51)
+        // The cut moves to the second line start: after "é漢\n" and one z line, 6 + 100 bytes (103 characters).
+        assertEquals(106, v.start)
+        assertTrue(v.text.startsWith("z".repeat(99) + "\n"))
+        assertTrue(v.text.endsWith("e\n"))
+    }
+
     @Test fun tailReadsCarryWhereTheyBegin() {
         val r = parseTail(JSONObject().put("ok", true).put("text", "abc").put("start", 5).put("next", 8).put("size", 8).put("cut", true).toString())
         assertEquals(5, r.start)

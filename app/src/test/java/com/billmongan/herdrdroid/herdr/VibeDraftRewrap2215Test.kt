@@ -53,8 +53,9 @@ class VibeDraftRewrap2215Test {
         assertEquals(
             listOf(
                 "e76f56b1a709fc45899a6d32ef4ae2b9b242b97f8e6e1f640c27bd442a63b9ac",
-                "7c2358012f5c8fdc0667ae627a6a3a71ed98a250790a0cc58b441f763471cd4c",
-                "d336901ae833bec67c86f26a92cf364c99b93c02416006a05682ba9f4eef5b0b",
+                // 2.2.15 integration: drawn rules are compared by their box characters only ("r:", [ruleShape]).
+                "r:d336901ae833bec67c86f26a92cf364c99b93c02416006a05682ba9f4eef5b0b",
+                "r:d336901ae833bec67c86f26a92cf364c99b93c02416006a05682ba9f4eef5b0b",
                 "40", "45", "47",
             ),
             argsA,
@@ -160,6 +161,37 @@ class VibeDraftRewrap2215Test {
         val rows = a.split('\n')
         val shifted = (rows.subList(2, 46) + rows.subList(0, 2) + rows.subList(46, rows.size)).joinToString("\n")
         assertEquals(CARD_CHANGED_EXIT, run(shifted))
+        dir.deleteRecursively()
+    }
+
+    /**
+     * 2.2.15 integration (to-do d): Vibe writes its model name and mode into the box's top rule ("GLM 5.3 Flash (Mistral
+     * Hosted)[high] · accept edits"). That text changing (a /model switch, the mode cycling) is not the box changing, so
+     * Send draft goes; a box edge that is no longer a rule, or other words in the box, still refuses.
+     */
+    @Test fun `a model name changing in Vibe's top rule does not refuse Send draft`() {
+        val renamed = a.replace("GLM 5.3 Flash (Mistral Hosted)[", "Devstral 2 XL (Mistral Hosted)[")
+        assertNotEquals(a, renamed)
+        assertEquals(40..45, draftRegion(renamed, "vibe"))
+        assertEquals(draftRegionArgs(a, 40..45), draftRegionArgs(renamed, 40..45))
+        assertEquals(ruleShape(a.split('\n')[40]), ruleShape(renamed.split('\n')[40]))
+        val py = python()
+        assumeTrue("needs python3", py != null)
+        val dir = createTempDirectory("draft-region-rule").toFile()
+        val herdr = File(dir, "herdr").apply { writeText(FAKE_HERDR); setExecutable(true) }
+        val args = draftRegionArgs(a, 40..45)
+        fun run(screen: String): Int {
+            val f = File(dir, "screen.ansi").apply { writeText(screen) }
+            val p = ProcessBuilder(listOf(py!!, "-c", DRAFT_REGION_CHECK, herdr.path, "p1") + args)
+                .redirectErrorStream(true).apply { environment()["FAKE_SCREEN"] = f.path }.start()
+            p.inputStream.readBytes()
+            return p.waitFor()
+        }
+        assertEquals(0, run(renamed))
+        // Still refused: other words in the box, or a top edge that is a plain line now (a dialog over the box).
+        assertEquals(CARD_CHANGED_EXIT, run(renamed.replace("blocking findings", "blocking issues")))
+        val rows = renamed.split('\n').toMutableList()
+        assertEquals(CARD_CHANGED_EXIT, run(rows.also { it[40] = "Allow this command? (y/n)" }.joinToString("\n")))
         dir.deleteRecursively()
     }
 
