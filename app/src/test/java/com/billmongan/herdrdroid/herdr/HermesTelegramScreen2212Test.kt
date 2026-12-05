@@ -173,10 +173,15 @@ class HermesTelegramScreen2212Test {
     }
 
     @Test fun noCapturedHermesScreenRaisesAQuestion() {
-        for (name in listOf("list-134.txt", "pending-134.txt", "stream-134.txt", "stream-60.txt", "stream-60-unwrapped.txt")) {
+        // 2.2.15 (Bill: "Make sure hermes pane questions and approvals render right both regular and telegram"): a
+        // prompt block that is the newest thing on the pane, with only its empty input line under it, is a card
+        // (HermesTelegramPrompt2215Test); pending-134 ends that way. The others go on after their blocks.
+        for (name in listOf("list-134.txt", "stream-134.txt", "stream-60.txt", "stream-60-unwrapped.txt")) {
             assertNull(name, detectPrompt(res(name), blocked = false, agent = ""))
             assertNull(name, detectPrompt(res(name), blocked = false, agent = "hermes"))
         }
+        assertTrue(detectPrompt(res("pending-134.txt"), blocked = false, agent = "")!!.hermesTelegram)
+        assertNull(detectPrompt(res("pending-134.txt"), blocked = false, agent = "hermes"))
         val dir = java.io.File(checkNotNull(javaClass.getResource("/screens/hermes/captured-2.2.12-render/idle-134.txt")).toURI()).parentFile
         for (f in dir.listFiles { x -> x.name.endsWith(".txt") }!!.sortedBy { it.name }) {
             assertNull(f.name, detectPrompt(f.readText().replace("\r", ""), blocked = false, agent = "hermes"))

@@ -81,7 +81,7 @@ class QuestionFormatTest {
         assertFalse(cardAnswerStillFits(fallback, fallback.copy(region = listOf("Pick?", "other prompt"))))
     }
 
-    @Test fun hermesTruncatedApprovalOnlyOffersExpansionWhenProved() {
+    @Test fun hermesTruncatedApprovalOffersEveryOptionWhenProved() {
         val screen = """
             ╭───────────────────────────────────────────╮
             │ ⚠️  Dangerous Command                     │
@@ -98,14 +98,15 @@ class QuestionFormatTest {
             ⚠ ❯
         """.trimIndent()
         val card = requireNotNull(detectPrompt(screen, blocked = true, agent = "hermes"))
-        assertEquals("Review the full command", card.question)
+        // 2.2.15 (Bill: "For hermes sometimes it just says show full command as a button"): every option, Allow once first.
+        assertTrue(card.question.startsWith("⚠️  Dangerous Command execute_code"))
         assertFalse(card.terminalReview)
-        assertTrue(card.hermesExpandCommand)
-        assertEquals(listOf("Show full command"), card.choices.map { it.label })
-        assertTrue(com.billmongan.herdrdroid.notify.alertPlan(card).buttons.isEmpty())
-        assertEquals("execute_code <<'PY'\nprint('preview')", card.shownParts().command)
-        val oldEsc = com.billmongan.herdrdroid.notify.NotifyAction("demo", "p1", "esc", false, card.question, isKey = true)
-        assertFalse(com.billmongan.herdrdroid.notify.notificationAnswerStillFits(card, oldEsc))
+        assertFalse(card.hermesExpandCommand)
+        assertEquals(listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
+            card.choices.map { it.label })
+        assertEquals("execute_code <<'PY'\nprint('preview')\n… (choose Show full command)", card.shownParts().command)
+        assertEquals(listOf("enter"), menuKeys(card, card.choices[0]))
+        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(card, card.choices[3]))
         val clipped = screen.lines().drop(2).joinToString("\n")
         val clippedCard = requireNotNull(detectPrompt(clipped, blocked = false, agent = "hermes"))
         assertTrue(clippedCard.terminalReview)
