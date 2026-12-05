@@ -193,9 +193,9 @@ class HermesTelegramPrompt2215Test {
      * command is never approved from the card: Deny stays, Allow once is withheld, and the card says why.
      */
     @Test fun aWrappedCommandIsNeverApprovedFromTheCard() {
-        val logical = "> == approval #9 ==\n$WHOLE_ROW\n  | echo 'abc     def'   && printf '%s' \"x      y\" > out.txt\nreason: writes a file\n" +
+        val logical = "> == approval #9 ==\n$WHOLE_ROW\n  | echo 'abc     def'   && printf '%s' \"x      y\" > out.txt\nreason: writes a file in the working folder so that the next step can read it back\n" +
             "choices: once, deny   (/approve 9 CHOICE, /deny 9)\n>"
-        // Unwrapped: Allow once and Deny.
+        // Unwrapped: Allow once and Deny (the reason row is the widest, so the command row does not look cut at the pane's edge).
         assertEquals(listOf("/approve 9 once", "/deny 9"), checkNotNull(card(logical)).choices.map { it.keys })
         var cut = 0
         for (w in listOf(24, 30, 40, 47, 55)) {
@@ -214,6 +214,30 @@ class HermesTelegramPrompt2215Test {
         val t = checkNotNull(card(tricky))
         assertTrue(t.shownParts().command!!, "'abcdefghijklmnopq rs'" in t.shownParts().command!!)
         assertEquals(listOf("/deny 9"), t.choices.map { it.keys })
+    }
+
+    /**
+     * Final review round 3 (codex P1): at 60 columns a printf command can wrap so that "reason: continued argument" opens
+     * the second physical row. That row is the rest of the command, not a reason, and Allow once stays withheld.
+     */
+    @Test fun aWrapContinuationThatLooksLikeAReasonRowNeverKeepsAllowOnce() {
+        val head = "  | printf '%s' \"" + "x".repeat(42)
+        val logical = "> == approval #9 ==\n$WHOLE_ROW\n$head reason: continued argument\"\nreason: prints a line\n" +
+            "choices: once, deny   (/approve 9 CHOICE, /deny 9)\n>"
+        val wrapped = hardWrap(logical, 60)
+        assertTrue(wrapped, wrapped.lines().contains("reason: continued argument\""))
+        assertTrue(wrapped, wrapped.lines().any { it.length == 59 && it.startsWith("  | printf") })
+        val c = checkNotNull(card(wrapped)) { "no card:\n$wrapped" }
+        assertEquals(listOf("/deny 9"), c.choices.map { it.keys })
+        assertTrue(c.shownParts().command!!, "reason: continued argument" in c.shownParts().command!!)
+        assertTrue(c.shownParts().details.any { "wraps at the pane's edge" in it })
+        // The same command row with a real reason row after it (the command row is not full width) keeps Allow once.
+        val short = "> == approval #9 ==\n$WHOLE_ROW\n  | echo hi\nreason: prints a line\nchoices: once, deny   (/approve 9 CHOICE, /deny 9)\n>"
+        assertEquals(listOf("/approve 9 once", "/deny 9"), checkNotNull(card(short)).choices.map { it.keys })
+        // A continuation that opens with the command mark is also withheld.
+        val mark = "> == approval #9 ==\n$WHOLE_ROW\n$head   | grep y\nreason: ok\nchoices: once, deny   (/approve 9 CHOICE, /deny 9)\n>"
+        val m = checkNotNull(card(hardWrap(mark, 60)))
+        assertEquals(listOf("/deny 9"), m.choices.map { it.keys })
     }
 
     /** A wrapped Telegram-only note still withholds the buttons (and still gives a card). */
