@@ -563,7 +563,8 @@ fun prettyClaudeModel(id: String): String {
 }
 
 fun footerModel(agent: String?, screen: String): String? {
-    val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(12)
+    // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
+    val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
     val found = when (ruleAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.
@@ -588,9 +589,17 @@ fun footerModel(agent: String?, screen: String): String? {
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
             ?.substringBefore(" (default)")?.trim()?.take(48)
         // " π > ⬢ llmproxy/flagship > 📁 ~/agents/omp ▶───41%───"
+        // 2.2.15 (Bill: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
+        // "⬢": " π > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶───49%───", and while it works the spinner
+        // and time take the "π" ("⠸ 2m > ◑ llmproxy/flagship__free > 📁 …"). The model is the segment before
+        // the folder, whatever glyph comes first.
         "omp" -> lastMatch(Regex("""⬢\s+(\S+)"""))
-        // "0.0%/128k (auto)          (compat-llmproxy) llmproxy/flagship__free"
-        "pi" -> lastMatch(Regex("""\)\s+(\S+/\S+)\s*$""")) ?: lastMatch(Regex("""%/\S+.*\s{3,}(\S+)\s*$"""))
+            ?: lastMatch(Regex("""(?:^|\s)>\s+(?:\S\s+)?([A-Za-z0-9][\w.:@+/-]*)\s+>\s+📁"""))
+        // "0.0%/128k (auto)          (compat-llmproxy) llmproxy/flagship__free"; 2.2.15 (pi 1.7):
+        // "0.0%/128k (auto)          llmproxy/flagship__free • medium" (the model, then its thinking level).
+        "pi" -> lines.asReversed().firstNotNullOfOrNull { PI_FOOTER_MODEL.find(it) }
+            ?.let { m -> m.groupValues[1] + (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") }
+            ?: lastMatch(Regex("""\)\s+(\S+/\S+)\s*$""")) ?: lastMatch(Regex("""%/\S+.*\s{3,}(\S+)\s*$"""))
         // Kiro shows the selected model (or Auto) next to the agent name and context usage.
         "kiro", "kiro-cli" -> lastMatch(Regex("""^\s*[^·│]+?\s+·\s+(\S[^·│]*?)\s+·\s+[◔◕◑◐○●]"""))
             ?.let { if (it.equals("auto", ignoreCase = true)) "Auto" else it }
@@ -605,6 +614,9 @@ fun footerModel(agent: String?, screen: String): String? {
     return found?.takeIf { it.length in 2..48 }
 }
 
+
+/** pi's footer row: the context use, then the model (after an optional "(provider)") and its thinking level. */
+private val PI_FOOTER_MODEL = Regex("""%/\S+.*?\s{3,}(?:\([^)]*\)\s+)?(\S+/\S+?)(?:\s+•\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
 
 private val LIMIT_WORDS = Regex("""(?i)week|session|day|hour|month|limit|model|opus|sonnet|fable|haiku|token|request|credit|premium|quota|usage|context|plan|all models""")
 

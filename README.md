@@ -800,6 +800,10 @@ To keep a new test class safe:
 - **No duplicate answer.** A second Send of an answer still in flight says "Already sending this answer." and is not queued.
 - **Commit checks.** `tools/repo-checks/` checks for leaks and house style before each commit and in CI, with a reviewed baseline.
 - **Live captures** for OpenCode's permission dialog, Hermes's Dangerous Command approval, Claude Code's changed question and narrow panes.
+- **Messages and commands reach Vibe.** herdr does not run its prompt command for Vibe, so the app now types the text into Vibe's box and presses Enter when herdr says so. Model commands and queued messages go in the same way, and only when Vibe's box is empty.
+- **Send draft works for long drafts in Vibe.** A draft line that is only a file path no longer makes the app treat the draft as a menu.
+- **Model pickers.** The picker opens and lists its choices for Claude Code, Codex, Pi, Vibe, Antigravity, Kiro, Hermes (provider first, then model) and Muse Code. OpenCode's picker opens in Terminal. For Grok, Oh My Pi and Copilot the dialog explains why to pick in Terminal instead of showing an error.
+- **Model names in the side menu.** Oh My Pi and Pi now show their model. Each row's model comes from that pane's own screen, and a label is cleared when a new session starts in the pane, so a row never keeps an old model.
 
 ### 2.2.14
 
