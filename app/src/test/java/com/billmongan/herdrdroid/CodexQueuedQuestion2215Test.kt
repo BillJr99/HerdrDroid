@@ -29,8 +29,8 @@ class CodexQueuedQuestion2215Test {
     private fun res(name: String) = checkNotNull(javaClass.getResource("/screens/codex/derived-2.2.15-queued-question/$name")) { name }
         .readText().trimEnd()
 
-    private val question = "Minipc has 8.5 GiB free and the remaining Ferrite checks reuse a task-owned Docker build-cache volume. " +
-        "The approval hook blocked scripted removal. After the active run exits, may I remove only codex-ferrite-build on minipc " +
+    private val question = "The build host has 8.5 GiB free and the remaining Ferrite checks reuse a task-owned Docker build-cache volume. " +
+        "The approval hook blocked scripted removal. After the active run exits, may I remove only codex-ferrite-build on the build host " +
         "and rebuild that cache for the remaining checks?"
     private val options = listOf("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the remaining checks at the disk limit")
 
