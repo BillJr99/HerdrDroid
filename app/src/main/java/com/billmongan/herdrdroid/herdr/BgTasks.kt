@@ -19,22 +19,121 @@ import com.billmongan.herdrdroid.transcript.UserItem
 /**
  * Secret-looking tokens. Kept in step with SECRET_TEXT in transcript.py. A quoted value's closing quote is optional,
  * so a value cut at the line end (password="hunter2 with no closing quote) is masked too; still one linear scan.
+ * Follow-up (review r2, codex final review): a PEM private key's body is masked whole, BEGIN line to END line (or to
+ * the end of the text); pass=, pwd= and DB_PASS= style keys count; a value runs to the next space or quote, so , ; and
+ * & inside it no longer end it (unless another key= follows them, as in a URL query); and an all-digit value is masked too (DB_PASSWORD=123456), except under a key that
+ * names a count or a limit (input_tokens=1234, max_tokens: 4096), which is ordinary output.
  */
-private val SECRET_TEXT: List<Pair<Regex, String>> = listOf(
-    Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})""") to "sk-•••",
-    Regex("""\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})""") to "gh•••",
-    Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to "xox•••",
-    Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to "AKIA•••",
-    Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to "$1•••",
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&"']))("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;&"']+)""") to "$1$2•••",
-    Regex("""://[^/\s:@]+:[^/\s@]+@""") to "://•••@",
+private const val SECRET_KEY_WORDS =
+    """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"""
+private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
+/** A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not. */
+private val NOT_A_PASS = setOf("bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass",
+    "onepass", "firstpass", "secondpass")
+private val COUNT_KEY = setOf("tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl",
+    "expiry", "expires", "used", "remaining", "budget", "num")
+private val KEY_PARTS = Regex("""[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+""")
+private val NUMBER_VALUE = Regex("""\d[\d,._]*""")
+private val PEM_BLOCK =
+    Regex("""(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\z)""")
+// The unquoted value uses possessive quantifiers: java.util.regex recurses per repetition of an alternation group and
+// overflowed the stack on a value of about 5000 characters (review 2). Same matches as the Python pattern.
+private val KEY_VALUE =
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|(?=[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))[^\s"',;&?]*+(?:[,;&?](?![\w.-]{1,40}=)[^\s"',;&?]*+)*+)""")
+
+/** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
+internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()
+
+/** (the value without quotes and trailing punctuation, that trailing punctuation). */
+private fun valueParts(value: String): Pair<String, String> {
+    var bare = value.trim('"', '\'')
+    var tail = ""
+    if (value.length > 1 && value[0] != '"' && value[0] != '\'' && value.last() in ",;.)]}") {
+        tail = value.last().toString() // punctuation after the value, as in {"password": 1234, ...}
+        bare = bare.dropLast(1)
+    }
+    return bare to tail
+}
+
+/** Whether one KEY_VALUE match is a secret (its value is masked) or ordinary output. */
+private fun keyValueSecret(m: MatchResult): Boolean {
+    val key = m.groupValues[1]
+    val sep = m.groupValues[2]
+    val value = m.groupValues[3]
+    val parts = keyParts(key)
+    val bare = valueParts(value).first
+    if (!STRONG_KEY.containsMatchIn(key)) {
+        val weak = parts.filter { (it.endsWith("pass") || it.endsWith("pwd")) && it !in NOT_A_PASS }
+        if (weak.isEmpty()) return false // bypass=1, compass: north
+        // A test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret.
+        if (':' in sep && parts.size == 1 && (key.uppercase() == key || NUMBER_VALUE.matches(bare))) return false
+        if (weak.all { it.endsWith("pwd") } && value.take(1) in setOf("/", "~")) return false // PWD=/srv/app, OLDPWD=/tmp
+    }
+    if (NUMBER_VALUE.matches(bare) && parts.any { it in COUNT_KEY }) return false // input_tokens=1234
+    return true
+}
+
+/**
+ * [text] with the values of its secret key=value pairs masked. Kept in step with key_value_matches in transcript.py.
+ * An unquoted value runs over , ; & and ? but stops before one that starts another key= pair, so a pair that is not a
+ * secret never hides the next one (review: bypass=1&token=x, PWD=/srv;PASSWORD=x). A secret's value then runs on to the
+ * next space or quote (a password that itself holds "&w=x" is masked whole), except in a URL query (the key right after
+ * ? or &), where &name= starts the next parameter and an & inside a value would be written %26. Linear: a value is
+ * extended only for a secret, and the scan goes on after it.
+ */
+private fun keyValueSub(text: String): String {
+    var out: StringBuilder? = null
+    var last = 0
+    var pos = 0
+    while (pos <= text.length) {
+        val m = KEY_VALUE.find(text, pos) ?: break
+        var end = m.range.last + 1
+        if (keyValueSecret(m)) {
+            val value = m.groupValues[3]
+            val before = if (m.range.first > 0) text[m.range.first - 1] else ' '
+            if (value[0] != '"' && value[0] != '\'' && before != '?' && before != '&') {
+                while (end < text.length && !text[end].isWhitespace() && text[end] != '"' && text[end] != '\'') end++
+            }
+            val sb = out ?: StringBuilder(text.length).also { out = it }
+            val valueStart = m.groups[3]!!.range.first
+            sb.append(text, last, valueStart).append("•••").append(valueParts(text.substring(valueStart, end)).second)
+            last = end
+        }
+        pos = end
+    }
+    return out?.append(text, last, text.length)?.toString() ?: text
+}
+
+private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
+    PEM_BLOCK to { m: MatchResult -> m.groupValues[1] + (if (m.groupValues[2].isNotEmpty()) "\n•••\n" else "") + m.groupValues[3] },
+    Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})""") to { _: MatchResult -> "sk-•••" },
+    Regex("""\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})""") to { _: MatchResult -> "gh•••" },
+    Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to { _: MatchResult -> "xox•••" },
+    Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to { _: MatchResult -> "AKIA•••" },
+    Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // Other Authorization schemes (Basic, Token, Digest ...), or a bare long credential after the header name.
+    Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:basic|token|digest|negotiate|ntlm|apikey|key)\s+)(?![•\s])[^\s"']+""") to
+        { m: MatchResult -> m.groupValues[1] + "•••" },
+    Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?!•)[A-Za-z0-9._~+/=-]{16,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
+    Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
+    // The flag group is bounded and possessive: an open group loop recursed in java.util.regex (stack overflow).
+    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*+(?:\s+[^\s-]\S*+)?+){0,8}+\s+-p\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+        { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
+    // Named tools only, ended by (?![\w.-]) (mariadb[\w-]* was quadratic, review 3 B1); quoted arguments before -p may
+    // hold ; or |; gcc's -pthread is not a password.
+    Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p)(?![•\s]|thread\b)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+        { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
+    KEY_VALUE to { _: MatchResult -> "" }, // keyValueSub, see redactSecrets
+    Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )
 
-/** [text] with secret-looking tokens (sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) masked. */
+/** [text] with secret-looking tokens (PEM private keys, sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) masked. */
 fun redactSecrets(text: String): String {
     if (text.isEmpty()) return text
     var out = text
-    for ((rx, rep) in SECRET_TEXT) out = rx.replace(out, rep)
+    for ((rx, rep) in SECRET_TEXT) out = if (rx === KEY_VALUE) keyValueSub(out) else rx.replace(out, rep)
     return out
 }
 
