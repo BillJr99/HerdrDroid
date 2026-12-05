@@ -7681,9 +7681,20 @@ private val CARD_UNDER_GLYPH = Regex("[\u2800-\u28FF·✢✳✶✻✽◐◓◑�
  * [CARD_SEND_CHECK] and card-check.sh.
  */
 internal val CARD_STATUS_ROW = Regex("^(?:(?:[\u2800-\u28FF]|◆|◇|◈) .*\\[stop]$|(?:[\u2800-\u28FF]|✻|✶|✳|✢|·|✽|◇|◆|•) .*\\(.*esc to interrupt\\)$|─+ [\u2800-\u28FF] Working)")
-internal fun cardUnderRow(row: String): String {
+private val CODEX_QUEUE_AGE = Regex("""^(\? [1-9][0-9]* questions?)(?: · (?:[0-9]+[dhms] ?)+)?$""")
+
+private val CODEX_QUEUE_WORKING = Regex(
+    """^([•◦] .+ \()(?:[0-9]+h )?(?:[0-9]+m )?[0-9]+s( • esc to interrupt\) · [0-9]+ background terminals? running · /ps to view · /stop to close)$"""
+)
+
+internal fun cardUnderRow(row: String, agent: String? = null): String {
     val trimmed = cardRegionRow(row)
-    if (!CARD_STATUS_ROW.containsMatchIn(cardRegionRow(CARD_CSI.replace(row, "")))) return trimmed
+    val shown = cardRegionRow(CARD_CSI.replace(row, ""))
+    if (agent == "codex") {
+        CODEX_QUEUE_AGE.matchEntire(shown)?.let { return it.groupValues[1] }
+        CODEX_QUEUE_WORKING.matchEntire(shown)?.let { return it.groupValues[1] + "T" + it.groupValues[2] }
+    }
+    if (!CARD_STATUS_ROW.containsMatchIn(shown)) return trimmed
     // Each run of text between two styles on its own: the styles stay where they are.
     val out = StringBuilder()
     var spun = false
@@ -7737,7 +7748,7 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
     val start = rows.size - r.below - r.count
     if (r.count < 1 || r.below < 0 || start < 0) return null
     val t = rows.subList(start, rows.size - r.below).joinToString("") { cardRegionRow(it) + "\n" } +
-        CARD_UNDER_MARK + "\n" + rows.subList(rows.size - r.below, rows.size).joinToString("") { cardUnderRow(it) + "\n" }
+        CARD_UNDER_MARK + "\n" + rows.subList(rows.size - r.below, rows.size).joinToString("") { cardUnderRow(it, agent) + "\n" }
     return sha256Hex(t.toByteArray(Charsets.UTF_8))
 }
 
@@ -7746,10 +7757,12 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
  * for the dialog's rows, or the whole screen's digest when they can't be found.
  */
 internal fun cardGuardScreen(raw: String, p: Prompt?, agent: String? = null): String {
-    val r = p?.let { cardRegion(raw, it) } ?: return cardScreenDigest(raw, agent)
-    val d = cardRegionDigest(raw, r, agent) ?: return cardScreenDigest(raw, agent)
-    return "r:${r.below}:${r.count}:$d"
+    val r = if (p?.codexQueued == true) CodexQueuedQuestion.queuedRegion(raw) else p?.let { cardRegion(raw, it) }
+    return r?.let { cardGuardScreen(raw, it, agent) } ?: cardScreenDigest(raw, agent)
 }
+
+internal fun cardGuardScreen(raw: String, r: CardRegion, agent: String?): String? =
+    cardRegionDigest(raw, r, agent)?.let { "r:${r.below}:${r.count}:$it" }
 
 /** Whether [raw] still matches a guard's [screen] argument, as the checks on the computer decide it. */
 internal fun cardGuardScreenMatches(raw: String, screen: String, agent: String? = null): Boolean {
@@ -7843,10 +7856,22 @@ internal val CARD_SEND_CHECK = """
             else:
                 out += t[i:st + 1]
                 i = st + 1
-    def shape(line):
+    QUEUE_AGE = re.compile(rb'^(\? [1-9][0-9]* questions?)(?: ' + '\u00b7'.encode('utf-8') + rb' (?:[0-9]+[dhms] ?)+)?$')
+    QUEUE_WORKING = re.compile(rb'^((?:' + alt('\u2022\u25e6') + rb') .+ \()(?:[0-9]+h )?(?:[0-9]+m )?[0-9]+s( ' +
+                               '\u2022'.encode('utf-8') + rb' esc to interrupt\) ' + '\u00b7'.encode('utf-8') +
+                               rb' [0-9]+ background terminals? running ' + '\u00b7'.encode('utf-8') + rb' /ps to view ' +
+                               '\u00b7'.encode('utf-8') + rb' /stop to close)$')
+    def shape(line, agent):
         # cardUnderRow in Herdr.kt: a running status row's moving parts as tokens, every other byte as it is.
         x = line.strip(b' \t\r\x0b\x0c')
-        if not STATUS.search(CSI.sub(b'', x).strip(b' \t\r\x0b\x0c')):
+        shown = CSI.sub(b'', x).strip(b' \t\r\x0b\x0c')
+        queue_age = QUEUE_AGE.fullmatch(shown) if agent == 'codex' else None
+        if queue_age:
+            return queue_age.group(1)
+        queue_clock = QUEUE_WORKING.fullmatch(shown) if agent == 'codex' else None
+        if queue_clock:
+            return queue_clock.group(1) + b'T' + queue_clock.group(2)
+        if not STATUS.search(shown):
             return x
         out = b''
         spun = False
@@ -8016,7 +8041,7 @@ internal val CARD_SEND_CHECK = """
                 # Codex's review 4B: the rows under the dialog by their shape (cardUnderRow in Herdr.kt).
                 under = r[len(r) - below:]
                 seen = hashlib.sha256(b''.join(x.strip(b' \t\r\x0b\x0c') + b'\n' for x in seg) + b'@@under@@\n' +
-                                      b''.join(shape(x) + b'\n' for x in under)).hexdigest()
+                                      b''.join(shape(x, SEEN.get('agent')) + b'\n' for x in under)).hexdigest()
             if before == after == occupant and seen == want:
                 sys.exit(0)
             # The dialog's rows changed or aren't there: refused, as the whole-screen check refuses.

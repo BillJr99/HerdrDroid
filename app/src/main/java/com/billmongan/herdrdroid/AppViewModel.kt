@@ -9249,11 +9249,6 @@ class AppViewModel internal constructor(
     ) {
         // The answer goes into the history only once it was sent (1.3.2, from a code review).
         if (prompt.terminalReview) return
-        if (prompt.codexQueued) {
-            if (voiceAllowed == null) answerCodexQueued(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
-            else feedback?.invoke("Open Chat to answer this question.")
-            return
-        }
         if (target != null && target.pane.id != paneId) {
             flash("Not sent. The question belongs to another pane."); feedback?.invoke("Not sent. The question belongs to another pane."); return
         }
@@ -9288,6 +9283,11 @@ class AppViewModel internal constructor(
         }
         com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(prompt, choice)?.let { report(it); return }
         if (prompt.clipped) { report(CLIPPED_NOTE); return }
+        if (prompt.codexQueued) {
+            if (voiceAllowed == null) answerCodexQueued(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
+            else feedback?.invoke("Open Chat to answer this question.")
+            return
+        }
         val agentName = pane(paneId)?.agentName ?: "the agent"
         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: tapped \"${choice.label.take(60)}\" (option ${choice.keys}, highlighted ${prompt.selected})")
         val nativeChat = voiceAllowed == null && target?.questionsVisit == -1L &&
@@ -9756,11 +9756,10 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** 2.2.15: a Codex question queued under "Queued follow-up inputs" (CodexQueuedQuestion.answer). */
     private fun answerCodexQueued(target: CardTarget?, shown: Prompt, choice: Choice?, text: String?,
         feedback: ((String) -> Unit)?, delivered: (() -> Unit)?) {
         val queued = com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
-        val other = choice?.label == queued.OTHER_LABEL
+        val other = choice?.keys == queued.OTHER_KEYS
         if (choice == null || choice !in shown.choices || other && (text.isNullOrBlank() || text.any(Char::isISOControl)) || !other && text != null) {
             flash(queued.USAGE); feedback?.invoke(queued.USAGE); return
         }
@@ -9770,10 +9769,12 @@ class AppViewModel internal constructor(
             feedback = feedback, refusal = { note }) { h, t, fresh ->
             val id = t.pane.id
             if (!fresh.codexQueued || choice !in fresh.choices) return@answerCardInput false
-            val first = guard ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            val first = guard?.takeIf { it.screen.startsWith("r:") }
+                ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            fun current() = foreground && t.isCurrent(h)
             val io = queued.io(
-                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, remembered = false) },
-                look = { queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } })
+                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
+                look = { if (current()) queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } else null })
             note = queued.answer(fresh, choice, text, first, io)
             note == null
         }
@@ -13662,7 +13663,7 @@ class AppViewModel internal constructor(
 
     /** The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one. */
     private fun composerTypedChoice(question: Prompt): Choice? =
-        if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk)?.first
+        if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk || question.codexQueued)?.first
             ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
             ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isCardTypedRow(question, it) }.singleOrNull()
 

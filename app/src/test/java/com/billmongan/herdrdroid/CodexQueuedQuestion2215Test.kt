@@ -6,6 +6,9 @@ import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.isCardTypedRow
+import com.billmongan.herdrdroid.herdr.shownChoices
+import com.billmongan.herdrdroid.voice.voiceCardKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,7 +46,7 @@ class CodexQueuedQuestion2215Test {
             assertFalse(card.terminalReview)
             assertEquals(question, card.question)
             assertEquals(options + listOf("Other", "Skip"), card.choices.map { it.label })
-            assertEquals(listOf("1", "2", "3", CodexQueuedQuestion.SKIP_KEYS), card.choices.map { it.keys })
+            assertEquals(listOf("1", "2", CodexQueuedQuestion.OTHER_KEYS, CodexQueuedQuestion.SKIP_KEYS), card.choices.map { it.keys })
         }
     }
 
@@ -131,6 +134,40 @@ class CodexQueuedQuestion2215Test {
         vm.answerChoice("p1", card, card.choices[1], target = checkNotNull(vm.paneTextTarget))
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("shift+left", "down", "enter"), sent)
+    }
+
+    @Test fun modelOptionsWithWriteInLabelsStaySelectable() = withFixture {
+        for (label in listOf("None of the above", "Chat about this", "Other")) {
+            val queued = res("probe-queued.txt").replace("  • Large", "  • $label")
+            val card = checkNotNull(detectPrompt(queued, true, "codex"))
+            val picker = checkNotNull(CodexQueuedQuestion.picker(res("probe-picker.txt").replace("2. Large", "2. $label")))
+            assertTrue(CodexQueuedQuestion.matches(card, picker))
+            assertEquals(card.choices, shownChoices(card.choices, card.copilotAsk || card.codexQueued))
+            assertFalse(isCardTypedRow(card, card.choices[1]))
+            assertTrue(isCardTypedRow(card, card.choices[2]))
+            assertNull(voiceCardKeys(card, card.choices[0]))
+        }
+    }
+
+    @Test fun aQueuedAnswerCannotUseAnotherPaneTarget() = withFixture {
+        val card = chat()
+        var said: String? = null
+        vm.answerChoice("p2", card, card.choices[0], target = checkNotNull(vm.paneTextTarget), feedback = { said = it })
+        assertEquals("Not sent. The question belongs to another pane.", said)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun backgroundingDuringThePickerStopsBeforeTheAnswer() = withFixture {
+        val card = chat()
+        afterKeys = { keys ->
+            if (keys == "shift+left") {
+                vm.onBackground()
+                res("picker.txt")
+            } else null
+        }
+        vm.answerChoice("p1", card, card.choices[0], target = checkNotNull(vm.paneTextTarget))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("shift+left"), sent)
     }
 
     @Test fun firstOptionNeedsNoMove() = withFixture {

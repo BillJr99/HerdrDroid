@@ -28,6 +28,7 @@ package com.billmongan.herdrdroid.herdr
 internal object CodexQueuedQuestion {
     const val SKIP_KEYS = "queued-skip"
     const val SKIP_LABEL = "Skip"
+    const val OTHER_KEYS = "queued-other"
     const val OTHER_LABEL = "Other"
     const val USAGE = "Not sent. Choose one of the listed answers, or type one line for Other."
     const val STALE = "Not sent. Codex's picker did not show this same question and row. Check the terminal."
@@ -43,7 +44,7 @@ internal object CodexQueuedQuestion {
     data class Picker(val question: String, val options: List<String>, val cursor: Int)
 
     /** The question block the entry points at: text and bullet options, from the "? " row above the queue. */
-    private data class Block(val text: String, val options: List<String>)
+    private data class Block(val text: String, val options: List<String>, val top: Int, val bottom: Int)
 
     private fun norm(s: String) = s.trim().replace(Regex("""\s+"""), " ")
 
@@ -66,7 +67,7 @@ internal object CodexQueuedQuestion {
             }
             i++
         }
-        return Block(norm(text.joinToString(" ")), options)
+        return Block(norm(text.joinToString(" ")), options, start, i - 1)
     }
 
     /** The card for a queued entry (or a terminal-only card for a picker or an entry that can't be read whole), else null. */
@@ -84,7 +85,7 @@ internal object CodexQueuedQuestion {
         val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
         val m = COUNT.matchEntire(rows[count]) ?: return null
         if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
-        val n = m.groupValues[1].toInt()
+        val n = m.groupValues[1].toIntOrNull() ?: return null
         val block = blockAbove(rows, title)
         if (n != 1 || block == null || block.text.isBlank() || block.options.isEmpty() || block.options.any { it.isBlank() }) {
             val q = if (n == 1 && block != null && block.text.isNotBlank()) block.text
@@ -93,7 +94,7 @@ internal object CodexQueuedQuestion {
                 parts = questionParts(listOf(QLine(q), QLine(TERMINAL_NOTE))))
         }
         val choices = block.options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) } +
-            Choice(OTHER_LABEL, "${block.options.size + 1}", false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
+            Choice(OTHER_LABEL, OTHER_KEYS, false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
         return Prompt(block.text, choices, selected = "1", parts = questionParts(listOf(QLine(block.text))),
             codexQuestion = true, codexQueued = true)
     }
@@ -134,11 +135,29 @@ internal object CodexQueuedQuestion {
      * then Other when Codex offers it. Anything else means the screen is another question: nothing more is sent.
      */
     fun matches(shown: Prompt, p: Picker): Boolean {
-        val bullets = shown.choices.filter { it.keys != SKIP_KEYS }.map { it.label }
-        val wantOther = bullets.lastOrNull() == OTHER_LABEL
-        val own = if (wantOther) bullets.dropLast(1) else bullets
-        return norm(shown.question) == norm(p.question) &&
-            (p.options == own || p.options == own + OTHER_LABEL && wantOther)
+        val options = shown.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }.map { it.label }
+        return norm(shown.question) == norm(p.question) && (p.options == options || p.options == options + OTHER_LABEL)
+    }
+
+    private fun viewportRows(raw: String): List<String> =
+        cardRows(raw).map { stripAnsi(stripUntrustedAnsi(it)).trimEnd() }
+
+    /** Keep the transcript question and options in the guard; the working and queue rows are below them. */
+    fun queuedRegion(raw: String): CardRegion? {
+        val rows = viewportRows(raw)
+        val title = rows.indexOfLast { it == TITLE }
+        if (title < 0) return null
+        val block = blockAbove(rows, title)?.takeIf { it.options.isNotEmpty() } ?: return null
+        return CardRegion(rows.lastIndex - block.bottom, block.bottom - block.top + 1)
+    }
+
+    /** The picker has its own static title-to-footer region, below the live working clock. */
+    fun pickerRegion(raw: String): CardRegion? {
+        val rows = viewportRows(raw)
+        val title = rows.indexOfLast { it == TITLE }
+        if (title < 0 || pickerAt(rows, title) == null) return null
+        val footer = (title + 1 until rows.size).first { PICKER_FOOTER.matches(rows[it]) }
+        return CardRegion(rows.lastIndex - footer, footer - title + 1)
     }
 
     /** A fresh read of [pane]'s screen (text, and its check), or null when the pane or its occupant changed or is scrolled. */
@@ -147,7 +166,9 @@ internal object CodexQueuedQuestion {
         if (occ == null || !same(now) || now.scrollOffset != 0) return null
         val raw = h.readStyledViewport(id, connection).takeUnless { it.isBlank() } ?: return null
         val plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
-        return stripAnsi(plain) to CardGuard(occ, cardScreenDigest(raw, now.agent))
+        val region = pickerRegion(raw) ?: return null
+        val screen = cardGuardScreen(raw, region, now.agent) ?: return null
+        return stripAnsi(plain) to CardGuard(occ, screen)
     }
 
     /** What the answer needs from the pane: keys sent under a screen check, and a fresh read (screen text and its check). */
@@ -170,7 +191,10 @@ internal object CodexQueuedQuestion {
         }
         var (pk, g) = look { matches(fresh, it) } ?: return STALE
         if (choice.keys == SKIP_KEYS) { io.send(CardInput.Keys(listOf("ctrl+]")), g); return null }
-        val row = choice.keys.toIntOrNull()?.takeIf { it in 1..pk.options.size } ?: return STALE
+        val row = if (choice.keys == OTHER_KEYS) {
+            if (pk.options.size != fresh.choices.size - 1 || pk.options.last() != OTHER_LABEL) return STALE
+            pk.options.size
+        } else choice.keys.toIntOrNull()?.takeIf { it in 1..pk.options.size } ?: return STALE
         val steps = row - pk.cursor
         if (steps != 0) {
             io.send(CardInput.Keys(List(kotlin.math.abs(steps)) { if (steps > 0) "down" else "up" }), g)
