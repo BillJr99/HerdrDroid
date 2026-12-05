@@ -3409,6 +3409,9 @@ private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remain
 // 1.4.1 (from a code review): a refusal ("No, don't trust this", "Never allow") grants nothing.
 private val REFUSAL_LABEL = Regex("""^\W*(no|deny|reject|cancel|never|quit|don'?t (trust|allow))\b|\b(don'?t|do not|not|never) (trust|always)\b|\bdeny rule\b|^\W*block\b""", RegexOption.IGNORE_CASE)
 // A curly apostrophe ("don’t ask again", Claude's MCP and skill rows) reads as a straight one (1.4.9).
+/** 2.2.15: a row that refuses or cancels ("No", "Deny", "Reject", "Don't trust"): a card with one is a permission dialog. */
+internal fun isRefusalLabel(label: String): Boolean = REFUSAL_LABEL.containsMatchIn(label.replace('\u2019', '\''))
+
 fun grantsStandingPermission(label: String): Boolean = label.replace('\u2019', '\'').let { (ALWAYS_LABEL.containsMatchIn(it) || it.equals("Allow All", ignoreCase = true)) &&
         !REFUSAL_LABEL.containsMatchIn(it) }
 
@@ -3490,22 +3493,40 @@ private val INPUT_ROW_UNDER = Regex("""^[\s\u00A0│┃|]*[>❯›»](?![\s\u00A
  * right move it; Esc answers a refusal.
  */
 fun detectButtonRow(text: String): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(12)
-    val hint = Regex("""(⇆|←→)\s*select""")
-    val at = lines.indexOfLast { hint.containsMatchIn(it) }
-    if (at < 0 || at < lines.size - 4) return null
+    val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(14)
+    // 2.2.15: Vibe 3.2.1 says "←→ navigate  Enter select" and prints the settings path under it.
+    val hint = Regex("""(⇆|←→)\s*(select|navigate)""")
     fun buttons(l: String): List<String> = l.trim().trim { it in "│┃|" }.substringBefore("⇆").substringBefore("←→")
         .trim().split(Regex("""\s{3,}""")).map { it.trim() }.filter { it.isNotEmpty() }
+    // Vibe 3.2.1 numbers its buttons ("1. Trust folder    2. Don't trust"); at a small size its hint is scrolled off.
+    val numberedButton = Regex("""^(\d)\.\s+(\S.*)$""")
+    fun numbered(b: List<String>) = b.size >= 2 && b.withIndex().all { (i, x) -> numberedButton.find(x)?.groupValues?.get(1) == "${i + 1}" }
+    var at = lines.indexOfLast { hint.containsMatchIn(it) }
+    if (at < 0 || at < lines.size - 7) {
+        at = lines.indexOfLast { numbered(buttons(it)) }
+        if (at < 0 || at < lines.size - 4) return null
+    } else if (at < lines.size - 4 && lines.drop(at + 1).none { it.contains("Setting will be saved", true) }) return null
     val here = buttons(lines[at])
-    val (row, labels) = if (here.size >= 2) at to here else (at - 1) to (if (at >= 1) buttons(lines[at - 1]) else emptyList())
+    // The buttons are on the hint's row or just above it; Vibe 3.2.1 draws an empty box row between them.
+    val (row, raw) = if (here.size >= 2) at to here else {
+        val r = (at - 1 downTo maxOf(0, at - 2)).firstOrNull { buttons(lines[it]).size >= 2 } ?: (at - 1)
+        r to (if (r >= 0) buttons(lines[r]) else emptyList())
+    }
+    val labels = if (numbered(raw)) raw.map { numberedButton.find(it)!!.groupValues[2].trim() } else raw
     if (labels.size !in 2..5 || labels.any { it.length > 40 || !it.first().isLetter() }) return null
-    // Not when the agent went on under it (from Grok's review): an old prompt in the scrollback.
-    if (agentWentOn(lines.drop(at + 1))) return null
+    // Not when the agent went on under it (from Grok's review): an old prompt in the scrollback. Vibe 3.2.1's
+    // "Setting will be saved in:" and its path under the hint are part of the dialog.
+    if (agentWentOn(lines.drop(at + 1).filterNot {
+            it.contains("Setting will be saved in", true) || it.trim().trim { c -> c in "│┃| " }.endsWith("trusted_folders.toml")
+        })) return null
     val clean = { l: String -> l.trim().trim { it in "│┃|△ " }.trim() }
     val above = (row - 1 downTo maxOf(0, row - 10)).map { clean(lines[it]) }.filter { it.any(Char::isLetterOrDigit) }.reversed()
     val question = above.lastOrNull { it.endsWith("?") } ?: above.firstOrNull { it.contains("required", true) || it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
     val parts = questionParts(above.map { QLine(it) })
-    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, "1", escRejects = true,
+    // 2.2.15 (live Vibe 3.2.1 trust dialog, captures/hd2215-cards/vibe/trust-after-esc): Esc answers the refusal only
+    // where the dialog names Esc; Vibe's trust dialog ignores it, so its refusal goes as arrows and Enter.
+    val namesEsc = lines.drop(maxOf(0, row - 10)).any { Regex("""(?i)\besc\b|⎋""").containsMatchIn(it) }
+    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, "1", escRejects = namesEsc,
         parts = parts.takeIf { above.isNotEmpty() }, horizontal = true)
 }
 
@@ -4332,12 +4353,29 @@ fun detectUnnumberedMenu(text: String): Prompt? {
             .firstNotNullOfOrNull { tool.find(it) }
             ?.let { m -> kiroCmd = m.groupValues[2].trim(); question = "$question: $kiroCmd" }
     }
-    val selected = rows.indexOfFirst { it.first == at } + 1
+    // 2.2.15 (live Kiro V3 at 44 columns, captures/hd2215-cards/kiro/approval-echo-44x22): Kiro wraps a long option
+    // ("Create allow rule to approve" over "future similar actions"); a row that goes on in lower case right under
+    // another is the rest of that option, not an option of its own (it was a button that sent the wrong row).
+    var shownRows = rows
+    var shownLabels = labels
+    if (question.contains("requires approval")) {
+        val keep = mutableListOf<Pair<Int, String>>()
+        val joined = mutableListOf<String>()
+        rows.forEachIndexed { i, r ->
+            val l = labels[i]
+            if (keep.isNotEmpty() && r.first == keep.last().first + (joined.last().count { it == '\n' } + 1) && l.firstOrNull()?.isLowerCase() == true && r.first != at)
+                joined[joined.size - 1] = joined.last() + "\n" + l
+            else { keep += r; joined += l }
+        }
+        shownRows = keep
+        shownLabels = joined.map { it.replace('\n', ' ') }
+    }
+    val selected = shownRows.indexOfFirst { it.first == at } + 1
     val parts = kiroCmd?.let { cmd ->
         val head = question.substringBefore(": ").replaceFirstChar { it.uppercase() }
         QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, head), QBlock(QKind.COMMAND, kiroRows?.joinToString("\n") ?: cmd)))
     }
-    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, selected.toString(), parts = parts)
+    return Prompt(question, shownLabels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, selected.toString(), parts = parts)
 }
 
 /**
@@ -5598,6 +5636,18 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
+    if (agent.equals("vibe", true)) {
+        // 2.2.15 (Bill, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
+        // an "Asked" block Vibe already answered (its subagent's ask refused with "Only the main agent can ask the user
+        // a question", or the agent went on after it) is history, never a card.
+        val plain = stripAnsi(text)
+        val history = vibeAnsweredAsks(plain)
+        if (history != plain) return detectPrompt(history, blocked, agent, version)
+        val p = detectPromptDrawn(text, blocked, agent, version)
+        // Herdr says Vibe waits on you, the main view shows only "Waiting for N subagent": never a status without a card.
+        if (p == null || p.terminalReview && p.choices.isEmpty() && !p.vibeRelease) vibeSubagentWait(plain, blocked)?.let { return it }
+        return p
+    }
     val p = detectPromptDrawn(text, blocked, agent, version) ?: return null
     return if (agent.equals("claude", true) && p.terminalReview && p.choices.isEmpty() && !p.topOffScreen)
         withDrawnOptions(p, stripAnsi(sanitizeLivePaneText(text))).withSpanOf(p) else p
@@ -7972,3 +8022,53 @@ internal fun detectMuseTrustDialog(plain: String): Prompt? {
         museTrust = true,
     )
 }
+
+/** Vibe's line while its main agent waits on subagents: "◷ Waiting for 1 subagent… (25m18s Esc/Ctrl+C to interrupt)". */
+private val VIBE_SUBAGENT_WAIT = Regex("""^\s*\S?\s*Waiting for (\d+) subagents?\b""")
+
+/** What the card says when Vibe is reported waiting but its main view shows no question, only a subagent wait (2.2.15). */
+const val VIBE_SUBAGENT_WAIT_NOTE =
+    "Vibe is reported waiting for you, but its main view shows no question: it is waiting for a subagent. " +
+        "A subagent's question or approval shows only in Vibe's subagent view (Ctrl+X, then s, choose the subagent, Enter; Esc returns). " +
+        "Vibe's subagents can't ask you questions themselves (Vibe refuses with \"Only the main agent can ask the user a question\")."
+
+/**
+ * 2.2.15: herdr's wait on a Vibe pane whose main view shows only "Waiting for N subagent" (the newest status row, nothing
+ * under it but the input box): a card that says where any question would be, so no wait shows without a card.
+ */
+internal fun vibeSubagentWait(plain: String, blocked: Boolean): Prompt? {
+    if (!blocked) return null
+    val lines = plain.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
+    val at = lines.indexOfLast { VIBE_SUBAGENT_WAIT.containsMatchIn(it) }
+    if (at < 0 || at < lines.size - 6) return null
+    // Only Vibe's input chrome under it: the model rule, the "> " input row, the rule, the sessions footer.
+    val chrome = Regex("""^\s*([─━]|>|←|Tip:)""")
+    if (lines.drop(at + 1).any { !chrome.containsMatchIn(it) }) return null
+    return Prompt(VIBE_SUBAGENT_WAIT_NOTE, emptyList(), region = listOf(lines[at].trim()), terminalReview = true)
+}
+
+/**
+ * 2.2.15: [plain] with each Vibe "Asked" block that is already over blanked: one whose rows end in Vibe's refusal
+ * ("└ Error: Only the main agent can ask the user a question"), or one the agent went on after (any later row that
+ * is not Vibe's input box). A pending question is drawn as Vibe's own dialog, not as an "Asked" row.
+ */
+internal fun vibeAnsweredAsks(plain: String): String {
+    val lines = plain.lines().toMutableList()
+    val asked = Regex("""^\s{0,2}[⏷⏵▾▸•●]?\s*Asked\b""")
+    val chrome = Regex("""^\s*([─━]|>|←|Tip:)""")
+    var changed = false
+    var i = 0
+    while (i < lines.size) {
+        if (!asked.containsMatchIn(lines[i])) { i++; continue }
+        // The block: the Asked row and the indented rows under it.
+        var end = i + 1
+        while (end < lines.size && (lines[end].isBlank() || lines[end].startsWith("  ") && !asked.containsMatchIn(lines[end]))) end++
+        val block = lines.subList(i, end).toList()
+        val refused = block.any { it.contains("Only the main agent can ask the user a question", ignoreCase = true) }
+        val wentOn = lines.drop(end).any { it.isNotBlank() && !chrome.containsMatchIn(it) }
+        if (refused || wentOn) { for (k in i until end) lines[k] = ""; changed = true }
+        i = end
+    }
+    return if (changed) lines.joinToString("\n") else plain
+}
+

@@ -55,7 +55,9 @@ class CardCoverageTest {
         assertEquals("1", pi.selected)
         assertEquals(listOf(true, true, true, false, false), pi.choices.map { grantsStandingPermission(it.label) })
         val vibe = card("vibe", "0801")
-        assertEquals(listOf(listOf("enter"), listOf("esc")), keys(vibe))
+        // 2.2.15: Vibe's trust dialog names no Esc and ignores it (live 3.2.1, captures/hd2215-cards/vibe/trust-after-esc):
+        // "No" is Right then Enter from the focused first button, as its "←→ select  Enter confirm" footer says.
+        assertEquals(listOf(listOf("enter"), listOf("right", "enter")), keys(vibe))
     }
 
     @Test fun codexShortcutsAndCautions() {

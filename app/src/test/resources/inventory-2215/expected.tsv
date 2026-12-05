@@ -411,3 +411,10 @@ captures/hd2215-long/claude/preauth-long-134x47	CARD	Pre-authorizing the Hermes 
 captures/hd2215-long/claude/preauth-long-134x47-again	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
 captures/hd2215-long/claude/preauth-long-44x21	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
 captures/hd2215-long/claude/preauth-long-50x24	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-cards/hermes/dangerous-cmd-2256-134x47	CARD		Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
+captures/hd2215-cards/kiro/approval-echo-134x47	CARD	Run Command requires approval	Allow once | Deny once | Create allow rule to approve future similar actions | Create deny rule to block future similar actions	
+captures/hd2215-cards/kiro/approval-echo-134x47-again	CARD	Run Command requires approval	Allow once | Deny once | Create allow rule to approve future similar actions | Create deny rule to block future similar actions	
+captures/hd2215-cards/kiro/approval-echo-44x22	CARD	Run Command requires approval	Allow once | Deny once | Create allow rule to approve future similar actions | Create deny rule to block future similar actions	
+captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | Don't trust	
+captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
+captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
