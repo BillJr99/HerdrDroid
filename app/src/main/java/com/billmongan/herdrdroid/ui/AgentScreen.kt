@@ -197,6 +197,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var pickerMenu by remember { mutableStateOf<Prompt?>(null) }
     /** 2.2.0: which picker is being read ("model" or "session"), and the mode, thinking and sessions dialogs. */
     var pickerWhat by remember { mutableStateOf("model") }
+    /** 2.2.15: the question of the picker step just answered, while the next step is read. */
+    var pickerStep by remember { mutableStateOf<String?>(null) }
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
@@ -1332,15 +1334,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         LaunchedEffect(readingPicker) {
             if (!readingPicker) return@LaunchedEffect
             var found: Prompt? = null
+            val after = pickerStep
             repeat(12) {
                 kotlinx.coroutines.delay(500)
-                vm.guardScreenRead(paneId) { vm.readPane(paneId) }
-                found = detectPrompt(vm.paneText, blocked = true)?.takeIf { it.choices.size >= 2 }
-                    ?: com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(vm.paneText)
                 if (found != null) return@repeat
+                vm.guardScreenRead(paneId) { vm.readPane(paneId) }
+                found = nextPickerMenu(vm.paneText, after, pane?.agent)
             }
             readingPicker = false
-            if (found != null) pickerMenu = found else { fullTerminal = true; vm.setKeysShown(true) }
+            pickerStep = null
+            // 2.2.15: after a step of a picker with more than one (Hermes: provider, then model), the next menu
+            // is listed the same way; when none follows, the choice was the last step and nothing else opens.
+            if (found != null) pickerMenu = found else if (after == null) { fullTerminal = true; vm.setKeysShown(true) }
         }
         pickerMenu?.let { menuNow ->
             AlertDialog(
@@ -1353,7 +1358,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             Surface(
                                 shape = RoundedCornerShape(12.dp), color = if (now) Palette.BlueSoft else Palette.Card,
                                 border = BorderStroke(1.dp, if (now) Palette.Blue else Palette.Line),
-                                modifier = Modifier.fillMaxWidth().clickable { pickerMenu = null; vm.answerChoice(paneId, menuNow, c) },
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    pickerMenu = null
+                                    vm.answerChoice(paneId, menuNow, c)
+                                    if (pickerWhat == "model" && pickerHasNextStep(menuNow)) { pickerStep = menuNow.question; readingPicker = true }
+                                },
                             ) {
                                 Text(c.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
                             }
@@ -1457,14 +1466,15 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
                         }
                     }
                 }
+                val note = ModelPresets.pickerNote(pane.agent)
                 Text(
-                    "\"Open the picker\" sends the agent's own model command, reads its menu, and lists it here; your choice is sent as the keys.",
-                    color = Palette.Muted, fontSize = 12.5.sp,
+                    note ?: ModelPresets.pickerHint(pane.agent),
+                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("model-picker-note"),
                 )
             }
         },
         confirmButton = {
-            TextButton(enabled = idle, onClick = {
+            if (ModelPresets.pickerNote(pane.agent) == null) TextButton(enabled = idle, onClick = {
                 onClose()
                 vm.runCommand(paneId, ModelPresets.pickerCommand(pane.agent)) { onPicker() }
             }) { Text("Open the picker") }
@@ -2591,3 +2601,21 @@ internal fun ApproveAllDialog(vm: AppViewModel, pending: AppViewModel.ApproveAll
         dismissButton = if (ask.reason == null) ({ TextButton(onClick = { vm.cancelApproveAll() }, modifier = Modifier.testTag("approve-all-cancel")) { Text("Cancel") } }) else null,
     )
 }
+
+/**
+ * 2.2.15: the menu the "Open the picker" read lists from [screen]: a numbered question or a menu without
+ * numbers, with at least two rows; after a picker step ([after] is its question), only a menu with another
+ * question, so the step just answered is never listed again.
+ */
+internal fun nextPickerMenu(screen: String, after: String?, agent: String? = null): Prompt? {
+    // Read as the agent's own card reader reads it (Claude's /model card, Vibe's highlight), so the
+    // answer's fresh read finds the same rows; the generic readers only when that finds none.
+    val found = agent?.let { detectPrompt(screen, blocked = true, agent = it) }?.takeIf { it.choices.size >= 2 }
+        ?: detectPrompt(screen, blocked = true)?.takeIf { it.choices.size >= 2 }
+        ?: com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(screen)
+    return found?.takeIf { after == null || it.question != after }
+}
+
+/** 2.2.15: a picker step that leads to another (Hermes's provider list, "← current" on a provider with "N models"). */
+internal fun pickerHasNextStep(menu: Prompt): Boolean =
+    menu.choices.count { Regex("""\(\d+ models?\)""").containsMatchIn(it.label) } >= 2
