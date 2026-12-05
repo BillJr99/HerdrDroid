@@ -1,0 +1,88 @@
+package com.billmongan.herdrdroid
+
+import android.os.Looper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram"):
+ * a card on the herdr "Hermes Telegram" pane (no agent herdr knows) types exactly the pane's command for the button,
+ * naming the block's own number, then Enter, once, through the screen check.
+ */
+@RunWith(AndroidJUnit4::class)
+class HermesTelegramCard2215Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private fun pending() =
+        checkNotNull(javaClass.getResource("/screens/hermes-telegram/captured-2.2.12-render/pending-134.txt")).readText()
+
+    /** The approval block alone, as the pane showed it before the question arrived. */
+    private fun approval(): String {
+        val rows = pending().lines()
+        val at = rows.indexOfFirst { it == "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)" }
+        return (rows.take(at + 1) + "Lab phone chat about>").joinToString("\n")
+    }
+
+    @Test fun allowOnceTypesTheApproveCommandForThatNumber() = fixture(approval()) {
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        val card = displayed()
+        assertEquals(listOf("Allow once", "Deny"), card.choices.map { it.label })
+        afterTextFn = { approval() + " /approve 1 once\napproval answered: once\nLab phone chat about>" }
+        answer(card, index = 0)
+        drainUntil { !vm.answerInFlight("p1") && sent.isNotEmpty() }
+        assertEquals("text:/approve 1 once", sent.first())
+        assertTrue("$sent", sent.count { it == "enter" } == 1)
+        assertEquals(0, cardChecksRefused)
+    }
+
+    @Test fun denyTypesTheDenyCommand() = fixture(approval()) {
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        val card = displayed()
+        answer(card, index = card.choices.indexOfFirst { it.label == "Deny" })
+        drainUntil { !vm.answerInFlight("p1") && sent.isNotEmpty() }
+        assertEquals("text:/deny 1", sent.first())
+    }
+
+    @Test fun aQuestionChoiceTypesItsAnswerCommand() = fixture(pending()) {
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        val card = displayed()
+        assertEquals(listOf("main", "dev", "Skip"), card.choices.map { it.label })
+        answer(card, index = 1)
+        drainUntil { !vm.answerInFlight("p1") && sent.isNotEmpty() }
+        assertEquals("text:/answer @2 #2", sent.first())
+    }
+
+    @Test fun aScreenThatChangedBeforeTheCheckSendsNothing() = fixture(approval()) {
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        val card = displayed()
+        // Typed at the computer after the card was read: the check refuses, nothing is typed.
+        beforeCheck = { ansiOverride = approval() + " /de" }
+        answer(card, index = 0)
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue("$sent", sent.none { it.startsWith("text:") })
+        assertEquals(1, cardChecksRefused)
+    }
+
+    private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("", screen)
+        com.billmongan.herdrdroid.diag.DiagLog.clear()
+        try {
+            f.test()
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}\nsent=${f.sent}\n" + com.billmongan.herdrdroid.diag.DiagLog.text(), e)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+}

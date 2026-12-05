@@ -2010,6 +2010,11 @@ data class Prompt(
     internal val hermesClarify: Boolean = false,
     internal val hermesTypedClarify: Boolean = false,
     internal val hermesExpandCommand: Boolean = false,
+    /**
+     * 2.2.15: a prompt block of the herdr "Hermes Telegram" pane ([HermesTelegramPrompt]); each choice's keys are the
+     * pane command typed for it ("/approve 3 once"), then Enter, never arrows or digits.
+     */
+    internal val hermesTelegram: Boolean = false,
     /** Codex request_user_input overlay, not a numbered approval menu. */
     internal val codexQuestion: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
@@ -3612,6 +3617,8 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
+    if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
     if (prompt.ompForm != null) return if (choice.keys == OmpAsk.FORM_SUBMIT && choice in prompt.choices &&
         prompt.selected in setOf(OmpAsk.FORM_EDIT, OmpAsk.FORM_SUBMIT)) listOf("enter") else null
@@ -3879,7 +3886,9 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
             extraScreenAskable(it.agent)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
-        (it.agent == "hermes" && it.status != Status.NEEDS_YOU)
+        (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
+        // 2.2.15: the Hermes Telegram pane has no agent herdr knows; its prompt blocks are read from its screen.
+        (it.agent.isNullOrBlank() && !it.isProbe && it.status != Status.NEEDS_YOU && HermesTelegramScreen.identified(it))
 }
 
 /**
@@ -3908,6 +3917,11 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
+        if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
+            val open = tail != null && HermesTelegramPrompt.detect(tail)?.choices?.isNotEmpty() == true
+            if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
+            return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
+        }
         val why = when {
             tail == null -> null
             p.agent == "claude" -> claudeNeedsYouReason(tail)
@@ -5479,7 +5493,8 @@ private val HERMES_APPROVAL_FOOTER =
  */
 private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
 private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
-private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?5\. Show full command$""", RegexOption.IGNORE_CASE)
+/** The panel's "Show full command" row: the fifth of five, or (2.2.15) the third of Hermes's three-row form. */
+private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?[35]\. Show full command$""", RegexOption.IGNORE_CASE)
 private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
 private val CODEX_COMMAND_HEADING = Regex("""^Would you like to run the following command\?$""", RegexOption.IGNORE_CASE)
 private val CODEX_OTHER_APPROVAL = Regex(
@@ -5540,17 +5555,35 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     if (!HERMES_COMMAND_HEADING.matches(body.firstOrNull()?.trim().orEmpty())) return null
     val hidden = body.indexOfFirst { HERMES_HIDDEN_COMMAND.matches(it.trim()) }
     if (hidden < 1 || body.drop(hidden + 1).none { HERMES_SHOW_COMMAND.matches(it.trim()) }) return null
-    val preview = terminalCommandReview(body.subList(1, hidden).dropWhile { it.isBlank() }.joinToString("\n"))
-    val options = body.drop(hidden + 1).mapNotNull { row ->
-        Regex("""^\s*(❯\s+)?([1-5])\.\s+(.+)$""").matchEntire(row)
-    }
-    val focus = options.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
-    if (options.map { it.groupValues[2] } != listOf("1", "2", "3", "4", "5") ||
-        options.map { it.groupValues[3] } != listOf("Allow once", "Allow for this session",
-            "Add to permanent allowlist", "Deny", "Show full command")) return preview
-    return preview.copy(choices = listOf(Choice("Show full command", "5", false)), selected = focus.groupValues[2],
-        terminalReview = false, hermesExpandCommand = true, approvalIdentity = body.joinToString("\n"))
+    val shownCommand = body.subList(1, hidden).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
+    val preview = terminalCommandReview(shownCommand.joinToString("\n"))
+    val optionRows = body.drop(hidden + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
+    val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
+    val labels = optionRows.map { it.groupValues[3].trim() }
+    if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
+    // 2.2.15 (Bill, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
+    // every option the panel does, Allow once first; Show full command is one of them, never the only one. The
+    // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.
+    val reason = body.drop(body.indexOfLast { HERMES_APPROVAL_OPTION.matches(it) } + 1).map { it.trim() }.filter { it.isNotEmpty() }
+    val heading = body.first().trim()
+    val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[hidden].trim()).joinToString("\n"))) +
+        listOfNotNull(reason.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it.joinToString(" ")) })
+    return Prompt(
+        question = (listOf(heading) + shownCommand.map { it.trim() } + body[hidden].trim()).joinToString(" "),
+        choices = optionRows.map { Choice(it.groupValues[3].trim(), it.groupValues[2], false) },
+        selected = focus.groupValues[2],
+        parts = QuestionParts(emptyList(), blocks),
+        approvalIdentity = body.joinToString("\n"),
+    )
 }
+
+/** One option row of Hermes's Dangerous Command panel: "❯ 1. Allow once", "  4. Deny". */
+private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")
+/** The option lists Hermes draws on its Dangerous Command panel: five rows (v0.23.6), or three (captures/hd2215/hermes/20-approval-try). */
+private val HERMES_APPROVAL_LABELS = setOf(
+    listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
+    listOf("Allow once", "Deny", "Show full command"),
+)
 
 /** Hermes's slash-command confirm hint, under its panel as the approval hint is (2.2.7). */
 private val HERMES_CONFIRM_HINT =
@@ -5636,6 +5669,8 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
+    // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.
+    if (agent.isNullOrBlank()) HermesTelegramPrompt.detect(text)?.let { return it }
     val p = detectPromptDrawn(text, blocked, agent, version) ?: return null
     return if (agent.equals("claude", true) && p.terminalReview && p.choices.isEmpty() && !p.topOffScreen)
         withDrawnOptions(p, stripAnsi(sanitizeLivePaneText(text))).withSpanOf(p) else p

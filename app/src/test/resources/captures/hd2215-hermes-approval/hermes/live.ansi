@@ -1,0 +1,47 @@
+[0m[1mon X; (3) rerun the Asana harness on your own pinned runtime (it trips its process trap only under rebuilt deps); (4) take up the new[0m
+[0m[1m AGENTS.md rules (CI always green; active temporary items in ~/Documents/workspace/active, never ~/scratch, no keep- prefixes; worktr[0m
+[0m[1mees detached before moving to scratch) and decide whether anna-scratch-proposal.py's keep-* skip should stay; (5) then complete and c[0m
+[0m[1mlose all your own cards; (6) adapt tests/hermes_cli/test_process_identity_supervisor.py ~654-720 stdio-wiring tests to the carried KI[0m
+[0m[1m-10 filter (or strict xfail with a card); never weaken the filter. Keep cron/kanban_evening_receipts.py in every future candidate (cr[0m
+[0m[1mon/scheduler_script.py:508 imports it on every script spawn); record both as KI/OL notes (review port-47/review-c67.md findings 1 and[0m
+[0m[1m 3). Reply with one line when done: HERMES POSTUPDATE vault <sha> x <id> cards closed <n>.[0m
+
+[0m[1mPaths (all under /home/user/Documents/workspace/outputs/hermes-update-0236-prep/): port-47/seal-c67.md, port-47/dispositions.md, port[0m
+[0m[1m-47/result.md, cutover-ready-1204.md. Card: hermes-approved-update-1130.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+⚠ This profile sets HF_TOKEN, GITHUB_TOKEN, but the 'athena' platform plugin for Athena is not installed, so the gateway does not ser
+ve it (Hermes installs community-tier plugins only when you ask). Run `hermes plugins install athena`.
+
+📚 [0m[1mSkill[0m anna-hermes-approved-update  [0m[2m0.8s[0m
+📚 [0m[1mSkill[0m anna-obsidian  [0m[2m0.8s[0m
+📚 [0m[1mSkill[0m anna-test-driven-development  [0m[2m0.9s[0m
+
+[0m[2m[3m⚠ Approval: Terminal command preview: printf 'pane=%s tab=%s\n' "$HERDR_PANE_ID" "$HERDR_TAB_ID"; herdr tab list; herdr agent list;… [0m
+[0m[2m[3m→ allowed once[0m
+💻 [0m[1m$[0m printf 'pane=%s tab=%s\n' "$HERDR_PANE_ID" "$HERDR_TAB_ID" + 6 commands  [0m[2m2.4s[0m
+📖 [0m[1mRead[0m result.md
+📖 [0m[1mRead[0m review-c67.md
+
+[0m[2m[3m⚠ Approval: Terminal command preview: anna-kanban.py show hermes-approved-update-1130 | tail -12 → allowed once[0m
+[0m[38;5;173m╭───────────────────────────────────────────────────────────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;214m⚠️  Dangerous Command                                     [0m[38;5;173m │[0m
+[0m[38;5;173m│                                                           │[0m
+[0m[38;5;173m│ [0m[3m[38;5;136mTerminal command preview:                                [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[3m[38;5;136manna-agent-tasks.py list | rg -i                         [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[3m[38;5;136m"open.*(vault|postupdate|asuna|stdio|hermes)"            [0m[38;5;173m │[0m
+[0m[38;5;173m│                                                           │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m❯ 1. Allow once                                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  2. Allow for this session                              [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  3. Add to permanent allowlist                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  4. Deny                                                [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  5. Show full command                                   [0m[38;5;173m │[0m
+[0m[38;5;173m│                                                           │[0m
+[0m[38;5;173m│ [0m[1m[38;5;230mNeeds Anna's approval: the policy hook could not run     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;230mHermes's command parser                                  [0m[38;5;173m │[0m
+[0m[38;5;173m╰───────────────────────────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to confirm[0m[38;5;173m  (86286s)[0m
+[0m[38;5;102m── ⠼ 🐍 from hermes_tools import terminal for cmd in ['anna-kanban.py show hermes-approved-update-1130 | tail -12','anna-agent-tas...[0m
+[0m[3m[38;5;136m⚠ ❯ [0m
+[0m[38;5;102m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 222K/500K · [0m[1m[38;5;108m[████░░░░░░][0m[38;5;101m [0m[1m[38;5;108m44%[0m[38;5;101m · [0m[1m[38;5;220m◎ 47.1%[0m[38;5;101m · [0m[1m[38;5;108m● live 27m[0m[38;5;101m · ◷ 6.8s · ↑ 32 t/s · 6m · ⏱ 5m 47s · ~/Documents/workspace[0m
