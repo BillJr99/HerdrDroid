@@ -351,6 +351,34 @@ class BgTaskViewer(unittest.TestCase):
                      "Password:", "git sha 0123456789abcdef", "a, b; c & d"):
             self.assertEqual(line, self.r.redact_text(line), line)
 
+    def test_other_auth_schemes_cookie_headers_and_pass_suffix_keys_are_masked(self):
+        # agy final review 2.
+        cases = {
+            "Authorization: Basic ZmFrZTpmYWtl": "Authorization: Basic •••",
+            "Authorization: Token fake9a8b7c6d5e": "Authorization: Token •••",
+            "-H 'Authorization: FAKEFAKEFAKEFAKE1234'": "-H 'Authorization: •••'",
+            "Cookie: _ga=1; SID=fakesid1; HSID=fakesid2": "Cookie: •••",
+            "Set-Cookie: sid=fakesid3; Path=/; HttpOnly\nnext": "Set-Cookie: •••\nnext",
+            'curl -H "Cookie: a=fakec1; b=fakec2" x': 'curl -H "Cookie: •••" x',
+            "PGPASS=fakepg1": "PGPASS=•••", "DBPASS=fakepg2": "DBPASS=•••", "OLDPWD=fakepw": "OLDPWD=•••",
+        }
+        for line, want in cases.items():
+            self.assertEqual(want, self.r.redact_text(line), line)
+        for line in ("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news"):
+            self.assertEqual(line, self.r.redact_text(line), line)
+
+    def test_a_running_shells_command_is_masked_word_by_word(self):
+        def shell(cmd):
+            return self.r.claude_shell_command(["/bin/bash", "-c", "source /h/.claude/shell-snapshots/snap.sh && eval '"
+                                                + cmd + "' < /dev/null && pwd -P >| /tmp/claude-1a2b-cwd"])
+        out = shell("curl -s --token fakeflag1 https://example.test/api")
+        self.assertNotIn("fakeflag1", out)
+        self.assertIn("--token •••", out)
+        out = shell("env PASSWORD=fakeenv2 ./deploy.sh")
+        self.assertNotIn("fakeenv2", out)
+        # Nothing to mask: the command keeps its own spacing, so the phone still matches it.
+        self.assertEqual("while true;  do date; done", shell("while true;  do date; done"))
+
     def test_a_pem_private_key_body_is_masked_whole(self):
         block = "\n".join([self.PEM_BEGIN] + self.PEM_BODY + [self.PEM_END])
         out = self.r.redact_text("before\n" + block + "\nafter\n")

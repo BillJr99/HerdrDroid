@@ -184,6 +184,22 @@ class BgTaskViewer2215Test {
         }
     }
 
+    @Test fun otherAuthSchemesCookieHeadersAndPassSuffixKeysAreMasked() {
+        val cases = mapOf(
+            "Authorization: Basic ZmFrZTpmYWtl" to "Authorization: Basic •••",
+            "Authorization: Token fake9a8b7c6d5e" to "Authorization: Token •••",
+            "-H 'Authorization: FAKEFAKEFAKEFAKE1234'" to "-H 'Authorization: •••'",
+            "Cookie: _ga=1; SID=fakesid1; HSID=fakesid2" to "Cookie: •••",
+            "Set-Cookie: sid=fakesid3; Path=/; HttpOnly\nnext" to "Set-Cookie: •••\nnext",
+            "curl -H \"Cookie: a=fakec1; b=fakec2\" x" to "curl -H \"Cookie: •••\" x",
+            "PGPASS=fakepg1" to "PGPASS=•••", "DBPASS=fakepg2" to "DBPASS=•••", "OLDPWD=fakepw" to "OLDPWD=•••",
+        )
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+        for (line in listOf("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+    }
+
     @Test fun aPemPrivateKeyBodyIsMaskedWhole() {
         val block = (listOf(pemBegin) + pemBody + pemEnd).joinToString("\n")
         assertEquals("before\n$pemBegin\n•••\n$pemEnd\nafter\n", redactSecrets("before\n$block\nafter\n"))
