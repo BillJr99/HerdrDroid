@@ -148,6 +148,7 @@ class HermesTelegramPrompt2215Test {
     }
 
     private val widths = listOf(40, 47, 60, 80)
+    private val WHOLE_ROW = "command (redacted by Hermes, shown in full):"
 
     @Test fun theApprovalSurvivesEveryNarrowWrapIncludingMidWordSplitsOfTheHint() {
         val logical = upTo(screen("captured-2.2.12-render/pending-134.txt"), "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)",
@@ -184,6 +185,35 @@ class HermesTelegramPrompt2215Test {
             assertTrue("$w", c.shownParts().details.any { it.contains("Choice #2") && it.contains("altered") })
             assertTrue("$w: the wrapped several-choices note is still read", c.shownParts().details.any { it.contains("Several choices are allowed") })
         }
+    }
+
+    /**
+     * Final review round 2 (codex new P1 1): a command row wider than the pane is hard-wrapped and the read trims the
+     * spaces at each cut, so a quoted argument with several spaces at the wrap could be shown with one. A wrapped
+     * command is never approved from the card: Deny stays, Allow once is withheld, and the card says why.
+     */
+    @Test fun aWrappedCommandIsNeverApprovedFromTheCard() {
+        val logical = "> == approval #9 ==\n$WHOLE_ROW\n  | echo 'abc     def'   && printf '%s' \"x      y\" > out.txt\nreason: writes a file\n" +
+            "choices: once, deny   (/approve 9 CHOICE, /deny 9)\n>"
+        // Unwrapped: Allow once and Deny.
+        assertEquals(listOf("/approve 9 once", "/deny 9"), checkNotNull(card(logical)).choices.map { it.keys })
+        var cut = 0
+        for (w in listOf(24, 30, 40, 47, 55)) {
+            val wrapped = hardWrap(logical, w)
+            val c = checkNotNull(card(wrapped)) { "no card at $w:\n$wrapped" }
+            cut++
+            assertEquals("$w", listOf("/deny 9"), c.choices.map { it.keys })
+            assertTrue("$w", c.choices.none { it.keys.startsWith("/approve") })
+            assertTrue("$w", c.shownParts().details.any { "wraps at the pane's edge" in it && "/approve 9 once" in it })
+        }
+        assertEquals(5, cut)
+        // Three spaces at the cut are trimmed by the read and shown as one: the card's command is not the real one, so
+        // it offers no approval.
+        val tricky = hardWrap(logical.replace("'abc     def'", "'abcdefghijklmnopq   rs'"), 30)
+        assertTrue(tricky, tricky.lines().any { it == "  | echo 'abcdefghijklmnopq" })
+        val t = checkNotNull(card(tricky))
+        assertTrue(t.shownParts().command!!, "'abcdefghijklmnopq rs'" in t.shownParts().command!!)
+        assertEquals(listOf("/deny 9"), t.choices.map { it.keys })
     }
 
     /** A wrapped Telegram-only note still withholds the buttons (and still gives a card). */

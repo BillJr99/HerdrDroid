@@ -38,8 +38,10 @@ private val PEM_BLOCK =
     Regex("""(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\z)""")
 // The unquoted value uses possessive quantifiers: java.util.regex recurses per repetition of an alternation group and
 // overflowed the stack on a value of about 5000 characters (review 2). Same matches as the Python pattern.
+// A backslash-escaped quote inside a quoted value no longer ends it (codex final review round 2, P1 2); the quoted forms
+// repeat possessively, which java.util.regex runs as a loop, not by recursion.
 private val KEY_VALUE =
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|(?=[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))[^\s"',;&?]*+(?:[,;&?](?![\w.-]{1,40}=)[^\s"',;&?]*+)*+)""")
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|(?=[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))[^\s"',;&?]*+(?:[,;&?](?![\w.-]{1,40}=)[^\s"',;&?]*+)*+)""")
 
 /** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
 internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()
@@ -119,11 +121,11 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     // sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
     // The flag group is bounded and possessive: an open group loop recursed in java.util.regex (stack overflow).
-    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*+(?:\s+[^\s-]\S*+)?+){0,8}+\s+-p\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*+(?:\s+[^\s-]\S*+)?+){0,8}+\s+-p\s*)(?![•\s])("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
     // Named tools only, ended by (?![\w.-]) (mariadb[\w-]* was quadratic, review 3 B1); quoted arguments before -p may
     // hold ; or |; gcc's -pthread is not a password.
-    Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p)(?![•\s]|thread\b)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+    Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p)(?![•\s]|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
     KEY_VALUE to { _: MatchResult -> "" }, // keyValueSub, see redactSecrets
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
@@ -135,6 +137,28 @@ fun redactSecrets(text: String): String {
     var out = text
     for ((rx, rep) in SECRET_TEXT) out = if (rx === KEY_VALUE) keyValueSub(out) else rx.replace(out, rep)
     return out
+}
+
+/** A flag naming a secret, as SECRET_ARG in transcript.py (mask_args, mask_shell). */
+private val SHELL_SECRET_ARG =
+    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)""")
+/** A --flag and the whole shell word after it (a quoted part, an escaped quote and an adjacent tail included). */
+private val FLAG_AND_VALUE =
+    Regex("""(?<!\S)(-{1,2}[\w.-]+)(\s+|=)(?![-•\s])((?:"(?:[^"\\\r\n]|\\[^\r\n])*+"?|'[^'\r\n]*+'?|[^\s"']++)++)""")
+
+/**
+ * A command line, or a task title made from one, masked on the phone at least as strongly as transcript.py's
+ * mask_shell (final review round 2): the whole shell word after --token, --password, --auth ... (a quoted value, a
+ * value with an escaped quote and a quoted value with a tail joined to it included), then the text patterns of
+ * [redactSecrets]. Used for task titles and commands and process command lines, so a title never shows what the
+ * command field hides.
+ */
+fun redactCommandText(text: String): String {
+    if (text.isEmpty()) return text
+    val flags = FLAG_AND_VALUE.replace(text) { m ->
+        if (SHELL_SECRET_ARG.containsMatchIn(m.groupValues[1])) m.groupValues[1] + m.groupValues[2] + "•••" else m.value
+    }
+    return redactSecrets(flags)
 }
 
 /** One transcript item with its text masked by [redactSecrets]; attachments are left as they are. */

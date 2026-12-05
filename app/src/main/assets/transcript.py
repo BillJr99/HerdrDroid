@@ -1993,6 +1993,8 @@ def mask_args(args, limit=240):
 # they leave the computer. Kept in step with SECRET_TEXT in BgTasks.kt. A quoted value's closing quote is
 # optional, so a value cut at the line end (password="hunter2 with no closing quote) is masked too; each
 # alternative is still one linear scan.
+# Review round 3 (codex final review P1 2): a backslash-escaped quote inside a quoted value (password="ab\"cd") no
+# longer ends it, so the rest of the value is never shown.
 # Follow-up (review r2, codex final review): a PEM private key's body is masked whole, from its BEGIN line to its
 # END line (or to the end of the text when the END is not there yet); pass=, pwd= and DB_PASS= style keys count;
 # a value is masked up to the next space or quote, so , ; and & inside it no longer end it (unless another key=
@@ -2008,7 +2010,7 @@ COUNT_KEY = {"tokens", "count", "limit", "len", "length", "size", "max", "min", 
 KEY_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 NUMBER_VALUE = re.compile(r"[\d][\d,._]*")
 PEM_BLOCK = re.compile(r"(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\Z)")
-KEY_VALUE = re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:" + SECRET_KEY_WORDS + r")[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|(?:[^\s\"',;&?]|[,;&?](?![\w.-]{1,40}=))+)")
+KEY_VALUE = re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:" + SECRET_KEY_WORDS + r")[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s])(\"(?:[^\"\\\r\n]|\\[^\r\n])*\"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|(?:[^\s\"',;&?]|[,;&?](?![\w.-]{1,40}=))+)")
 
 
 def key_parts(key):
@@ -2105,8 +2107,8 @@ SECRET_TEXT = [
     # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])[^\s=;\"'\r\n]+=[^\r\n]*"), r"\1•••", 1),
     # sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
-    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*(?:\s+[^\s-]\S*)?){0,8}\s+-p\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), sshpass_rep, 1),
-    (re.compile(r"(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|\"[^\"\r\n]*\"|[^\r\n|;&'\"]){0,200}?\s-p)(?![•\s]|thread\b)(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), mysql_rep, 1),
+    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*(?:\s+[^\s-]\S*)?){0,8}\s+-p\s*)(?![•\s])(\"(?:[^\"\\\r\n]|\\[^\r\n])*\"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s\"']+)"), sshpass_rep, 1),
+    (re.compile(r"(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|\"[^\"\r\n]*\"|[^\r\n|;&'\"]){0,200}?\s-p)(?![•\s]|thread\b)(\"(?:[^\"\\\r\n]|\\[^\r\n])*\"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s\"']+)"), mysql_rep, 1),
     (KEY_VALUE, None, 2),  # key_value_sub
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
@@ -2201,6 +2203,10 @@ def mask_shell(cmd, limit=240, depth=0):
         if hide_next:
             out.append("•••")  # the value after --password, a quoted one included
             hide_next = False
+        elif pm and pm.group(1) != "-p" and pm.group(2) and "•" in redact_text(pm.group(1) + "'" + pm.group(2).replace("'", "") + "'"):
+            # A secret assignment or --flag=value (TOKEN='a b'c, PASSWORD="ab\"cd"): the whole parsed value is replaced,
+            # never a part the text patterns happened to find (codex final review P1 2).
+            out.append(pm.group(1) + "•••")
         elif pm and re.search(r"[\s\"']", pm.group(2)):
             # A flag or assignment whose value holds a space or a quote (-p'a b', PASSWORD='a b', --token="x'y"): shown
             # as prefix plus a quoted value, the form the text patterns read as one value (review 3 B2, B3).
@@ -2217,8 +2223,14 @@ def mask_shell(cmd, limit=240, depth=0):
             hide_next = bool(re.match(r"^-{1,2}[\w.-]+$", w) and SECRET_ARG.search(w))
     masked_word = any("•" in o and "•" not in w for o, w in zip(out, words))
     own, joined = redact_text(cmd), redact_text(" ".join(out))
-    # The command's own text (its spacing, which the phone matches on) unless the word-by-word form hides more.
-    shown = joined if masked_word or joined.count("•") > own.count("•") else own
+    # The command's own text (its spacing, which the phone matches on) only when the word-by-word form masks nothing
+    # or strictly less. A tie goes to the word-by-word form: the text patterns can stop inside a shell word
+    # (-p'hun'ter2 read as -p•••ter2), while each parsed word is masked whole (codex final review P1 2). A masked
+    # command never matches a screen row anyway (sameCommand in Backgrounder.kt), so its spacing does not matter.
+    if masked_word or "•" in joined:
+        shown = own if own.count("•") > joined.count("•") else joined
+    else:
+        shown = own
     return shown if len(shown) <= limit else shown[:limit] + "…"
 
 
@@ -2436,8 +2448,14 @@ def claude_tasks(cwd, log, open_files, titles=True):
                         if b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
                             i = b["input"]
                             # The row's title is masked before it is shortened (codex final review P1 2).
-                            uses[b.get("id")] = redact_text(str(i["description"])) if i.get("description") else \
-                                first_line(redact_text(str(i.get("command") or i.get("prompt") or b.get("name"))), 100)
+                            # With no description the title is the command, masked like the row's command field
+                            # (mask_shell: --token VALUE, --password VALUE), never more weakly (final review round 2).
+                            if i.get("description"):
+                                uses[b.get("id")] = redact_text(str(i["description"]))
+                            elif isinstance(i.get("command"), str) and i["command"]:
+                                uses[b.get("id")] = first_line(mask_shell(i["command"], 4000), 100)
+                            else:
+                                uses[b.get("id")] = first_line(redact_text(str(i.get("prompt") or b.get("name"))), 100)
                             if isinstance(i.get("command"), str):
                                 commands[b.get("id")] = i["command"]
                         elif b.get("type") == "tool_result":

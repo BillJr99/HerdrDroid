@@ -317,6 +317,41 @@ class BgTaskViewer2215Test {
         assertEquals("Use gh••• now", w.subagents.single().title)
     }
 
+    /** Final review round 2 (agy 1): a task title made from its command is masked at least as strongly as the command. */
+    @Test fun finalR2ACommandTitleIsMaskedLikeItsCommandOnThePhone() {
+        val cmds = listOf("curl -s --token fakeTitleTok1 https://example.test/api", "python3 app.py --password fakeTitlePw2 --host db.internal",
+            "tool --auth 'fake two'Tail3 go", "app --api-key=fakeKey4 run")
+        val tasks = JSONArray()
+        cmds.forEachIndexed { i, c -> tasks.put(JSONObject().put("id", "b$i").put("file", "/y$i").put("title", c).put("command", c)) }
+        val json = JSONObject().put("ok", true).put("tasks", tasks)
+            .put("procs", JSONArray().put(JSONObject().put("pid", 1).put("name", "bash").put("cmd", "bash -c x --password fakeCmd5")
+                .put("shell", "run --token fakeShell6")))
+        val w = parseWork(json.toString())
+        val flat = (w.tasks.flatMap { listOf(it.title, it.command!!) } + w.procs.single().cmd + w.procs.single().shell!!).joinToString("\n")
+        for (s in listOf("fakeTitleTok1", "fakeTitlePw2", "fake two", "Tail3", "fakeKey4", "fakeCmd5", "fakeShell6")) assertFalse(flat, s in flat)
+        assertEquals("curl -s --token ••• https://example.test/api", w.tasks[0].title)
+        assertEquals("python3 app.py --password ••• --host db.internal", w.tasks[1].title)
+        assertEquals(w.tasks[1].command, w.tasks[1].title)
+        // Ordinary flags and prose are left alone.
+        val plain = parseWork(JSONObject().put("ok", true).put("tasks", JSONArray().put(JSONObject().put("id", "b").put("file", "/y")
+            .put("title", "./gradlew test --tests Foo --info"))).toString())
+        assertEquals("./gradlew test --tests Foo --info", plain.tasks.single().title)
+    }
+
+    /** Final review round 2 (codex P1 2): an escaped quote inside a quoted value never ends it, so no suffix shows. */
+    @Test fun finalR2AnEscapedQuoteNeverEndsAQuotedSecret() {
+        for (t in listOf("password=\"fakeEsc\\\"Tail1\" next", "{\"password\": \"fakeEsc\\\"Tail1\"}", "token='fakeEsc\\'Tail1' x",
+            "sshpass -p \"fakeEsc\\\"Tail1\" ssh h", "mysql -u u -p\"fakeEsc\\\"Tail1\" db")) {
+            val out = redactSecrets(t)
+            assertFalse("$t -> $out", "Tail1" in out || "fakeEsc" in out)
+        }
+        // Many escaped quotes: no stack overflow, and quick.
+        val start = System.nanoTime()
+        val long = redactSecrets("password=\"" + "\\\"".repeat(50_000) + "\" tail")
+        assertTrue(long, long.startsWith("password=•••"))
+        assertTrue((System.nanoTime() - start) < 5_000_000_000L)
+    }
+
     // ---- JSONL transcript rendering ------------------------------------------------------------------------------
 
     @Test fun subagentTranscriptRendersAsAChatNewestLast() {
