@@ -27,6 +27,8 @@ package com.billmongan.herdrdroid.herdr
  */
 internal object HermesTelegramPrompt {
     private val HEADER = Regex("""^(?:([^>]{0,20})> )?== (approval|question) #(\d+) ==$""")
+    /** Spaces the screen read may have trimmed at a hard wrap before a row that opens like a reason or command row. */
+    private const val WRAP_SLACK = 3
     private val COMMAND = Regex("""^ {2}\| ?(.*)$""")
     private val CHOICE = Regex("""^ {2}#(\d{1,3}) (.*)$""")
     private val ALTERED = "   (altered for display: type your answer, or use Telegram)"
@@ -138,7 +140,17 @@ internal object HermesTelegramPrompt {
         var wrapped = false
         for (r in body) {
             val c = COMMAND.matchEntire(r)
+            // Final review round 3 (codex P1): whether a row continues a wrapped command row is decided from the row
+            // geometry before the row is classified. When the command row before it filled the pane (the read trims up
+            // to a few spaces at the cut), a row that opens with "reason: ", "command: " or the command mark can be
+            // the rest of that command, so it is taken as its continuation and Allow once is withheld.
+            val continues = command.isNotEmpty() && text.isEmpty() && r != WHOLE && prev.length >= width - WRAP_SLACK &&
+                (c != null || r.startsWith("reason: ") || r.startsWith("command: "))
             when {
+                continues -> {
+                    command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                    wrapped = true
+                }
                 r == WHOLE -> whole = true
                 c != null -> command += c.groupValues[1]
                 r.startsWith("command: ") -> text += r

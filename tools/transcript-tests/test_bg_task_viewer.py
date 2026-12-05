@@ -660,6 +660,23 @@ class BgTaskViewer(unittest.TestCase):
         r.mask_shell('PASSWORD="' + '\\"' * 20000 + '" ./run')
         self.assertLess(time.time() - start, 5)
 
+    def test_final_r3_sshpass_password_with_space_and_single_quote_never_shows_a_suffix(self):
+        # agy final review round 3, BLOCK: a password holding both a space and a single quote was wrapped in single
+        # quotes, the text patterns stopped at the inner quote and the tie-break picked that partly masked form.
+        r = self.r
+        for cmd in ('sshpass -p "my \'secret\'" ssh host', 'sshpass -p "foo \'bar baz" ssh host',
+                    'sshpass -p "my \'super secret\' pw" ssh host'):
+            out = r.mask_shell(cmd, 4000)
+            for leak in ("secret", "bar", "baz", "super", "pw'", "foo", "my"):
+                self.assertNotIn(leak, out.replace("sshpass", ""), (cmd, out))
+            self.assertEqual("sshpass -p ••• ssh host", out, cmd)
+        # Existing shapes keep masking.
+        for cmd, prefix in (("mysql -u root -p'fakeHun'Tail2 -e x", "-p•••"), ("TOKEN='fake b'Tail3 ./run", "TOKEN=•••"),
+                            ('PASSWORD="fakeEsc\\"Tail4" ./run', "PASSWORD=•••")):
+            out = r.mask_shell(cmd)
+            self.assertNotIn("Tail", out, (cmd, out))
+            self.assertIn(prefix, out, (cmd, out))
+
     def test_main_log_still_skips_sidechain_records(self):
         self.assertTrue(self.r.is_subagent_log(str(self.env.sub)))
         self.assertFalse(self.r.is_subagent_log(str(self.env.log)))

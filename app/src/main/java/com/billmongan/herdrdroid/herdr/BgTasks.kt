@@ -119,13 +119,15 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?!•)[A-Za-z0-9._~+/=-]{16,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // A value that starts with ••• but goes on in the same shell word (•••secret'') is a part-masked leak and is masked whole;
+    // a value that is only ••• is already masked (final review round 3).
     // sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
     // The flag group is bounded and possessive: an open group loop recursed in java.util.regex (stack overflow).
-    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*+(?:\s+[^\s-]\S*+)?+){0,8}+\s+-p\s*)(?![•\s])("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
+    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*+(?:\s+[^\s-]\S*+)?+){0,8}+\s+-p\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
     // Named tools only, ended by (?![\w.-]) (mariadb[\w-]* was quadratic, review 3 B1); quoted arguments before -p may
     // hold ; or |; gcc's -pthread is not a password.
-    Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p)(?![•\s]|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
+    Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p)(?!\s|•+(?:\s|$)|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
     KEY_VALUE to { _: MatchResult -> "" }, // keyValueSub, see redactSecrets
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
