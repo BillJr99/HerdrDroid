@@ -9,6 +9,8 @@ import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
 import com.billmongan.herdrdroid.board.boardSetupStillOffered
 import com.billmongan.herdrdroid.board.boardSetupBundle
+import com.billmongan.herdrdroid.herdr.HermesTelegramPrompt
+import com.billmongan.herdrdroid.herdr.HermesTelegramScreen
 import com.billmongan.herdrdroid.herdr.bindKey
 import com.billmongan.herdrdroid.herdr.KeyBind
 import com.billmongan.herdrdroid.herdr.ClaudeOffer
@@ -8058,14 +8060,14 @@ class AppViewModel internal constructor(
                     plain.isBlank() -> null
                     agent == "pi" -> activePiQuestion(plain, version)
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
-                    else -> detectPrompt(parseText, blocked, agent, version)
+                    else -> HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 }
                 val cachedTall = if (parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
                 if (cachedTall != null) {
                     plain = cachedTall.first
                     raw = cachedTall.first
                     parseText = cachedTall.second ?: cachedTall.first
-                    parsed = detectPrompt(parseText, blocked, agent, version)
+                    parsed = HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 } else if (parsed?.topOffScreen == true && claude &&
                     (parsed.choices.isNotEmpty() || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) {
                     val recovered = recoverTallClaudeAsk(
@@ -8087,7 +8089,7 @@ class AppViewModel internal constructor(
                         plain = recovered.plain
                         raw = recovered.plain
                         parseText = recovered.styled ?: recovered.plain
-                        parsed = detectPrompt(parseText, blocked, agent, version)
+                        parsed = HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                     }
                 } else if (parsed?.claudeExitControl != true && isClippedDialogViewport(raw, agent) &&
                     (parsed == null || parsed.terminalReview || parsed.topOffScreen)) {
@@ -10719,7 +10721,7 @@ class AppViewModel internal constructor(
                     if (!isActive || probePane(serverId, p.id)) return@launch
                     // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
                     if (text.isBlank()) { Notify.unread(app, serverId, serverLabel, p.id, p.agentName); return@launch }
-                    val prompt = detectPrompt(text, blocked = true, agent = p.agent)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    val prompt = HermesTelegramPrompt.forPane(detectPrompt(text, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
                     // An agent's error, not a question (1.4.2): its own alert, once per change of state.
                     // 2.2.0: OpenCode's failed turn too, read whole; one already acknowledged raises nothing.
                     val notice = if (prompt == null) com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) else null
@@ -10816,11 +10818,11 @@ class AppViewModel internal constructor(
         alertOrigins[a.serverId to a.paneId] === this && alertSourceCurrent(client, a.serverId, connection)
 
     private data class AlertViewport(val pane: Pane, val raw: String, val occupant: String) {
-        fun prompt() = detectPrompt(
+        fun prompt() = HermesTelegramPrompt.forPane(detectPrompt(
             if (isOpenCode(pane.agent) || pane.agent.equals("muse", true)) raw
             else com.billmongan.herdrdroid.herdr.stripAnsi(raw),
             blocked = true, agent = pane.agent,
-        )
+        ), pane)
         fun guard(prompt: Prompt?) = CardGuard(
             occupant, com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, prompt, pane.agent),
         )
@@ -11046,6 +11048,10 @@ class AppViewModel internal constructor(
                 }
                 if (keys != null) {
                     input = CardInput.Keys(keys)
+                } else if (now.hermesTelegram && choice != null && choice.pressEnter) {
+                    // Final review round 2 (agy 2): one guarded submit (text and Enter in one request), Telegram pane only.
+                    if (!HermesTelegramScreen.identified(destination.pane)) { refuse("The active option could not be verified."); return }
+                    input = CardInput.Submit(choice.keys)
                 } else if (!a.isKey && choice != null && !now.openCodePermission && now.openCodeQuestionFrame == null &&
                     !now.hermesClarify && !now.museQuota && !now.claudeAsk && now.claudeCheckboxAction == null &&
                     !now.copilotAsk && !now.grokAsk) {

@@ -5,9 +5,6 @@
   "kind": "OPTIONS",
   "harness": "hermes",
   "options": [
-    "Allow once",
-    "Allow for this session",
-    "Add to permanent allowlist",
     "Deny",
     "Show full command"
   ],

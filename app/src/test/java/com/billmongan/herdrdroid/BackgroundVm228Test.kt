@@ -389,7 +389,9 @@ class BackgroundVm228Test {
         val cases = listOf(
             Triple(1, com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK, "Ctrl+B may have reached"),
             Triple(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT,
-                com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK, "pane occupant changed"),
+                // Final review round 2 (codex R1-5): the computer refused three times while every fresh read showed the
+                // same Claude: no replacement claimed, the unread refusal with Try again.
+                com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK, "couldn't be read"),
             Triple(4, "", "check on the computer failed"),
         )
         for (push in listOf(false)) for ((exit, marker, expected) in cases) fixture("claude", fg) {

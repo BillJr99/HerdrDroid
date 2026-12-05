@@ -3753,6 +3753,12 @@ class SuccessiveCardAnswerTest {
             }
         }
 
+        /** Final review round 2: the origin a needs-you alert for p1 would carry (null: the alert offers no buttons). */
+        fun alertOrigin(): String? {
+            val h = field("herdr").get(vm) as Herdr
+            return vm.registerAlertOrigin(server.id, checkNotNull(vm.pane("p1")), h, h.connectionIdentity)
+        }
+
         /** [drainUntil], with the main looper's clock moving on, for answers that wait between keys. */
         fun drainWithTime(done: () -> Boolean) {
             val deadline = System.nanoTime() + 10_000_000_000L

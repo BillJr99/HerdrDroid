@@ -113,6 +113,34 @@ class HermesTelegramCard2215Test {
         assertTrue("$sent", sent.isEmpty())
     }
 
+    /**
+     * Final review round 2 (agy 2): a notification for a Telegram block never carries answer buttons, on the Telegram
+     * pane or in a plain shell: an agentless pane has no stable occupant, so its alert gets no origin to bind a tap to
+     * (and noticeChanges raises no needs-you alert for a pane with no agent). The alert's screen reads are also gated
+     * by HermesTelegramPrompt.forPane, and its answer path sends a Telegram answer as one guarded submit, as second
+     * lines of defence that this gate leaves unreachable today.
+     */
+    @Test fun aTelegramBlocksAlertNeverCarriesAnswerButtons() = fixture(approval()) {
+        for (title in listOf("Hermes Telegram", "zsh")) {
+            agentlessTitle = title
+            status(Status.NEEDS_YOU)
+            assertNull(title, alertOrigin())
+        }
+        assertTrue("$sent", sent.isEmpty())
+    }
+
+    /** The control for the test above: an agent's pane does get an alert origin. */
+    @Test fun anAgentsPaneAlertGetsAnOrigin() {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", "Thinking about the build\n")
+        try {
+            f.status(Status.NEEDS_YOU)
+            assertTrue(f.alertOrigin() != null)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("", screen)
         com.billmongan.herdrdroid.diag.DiagLog.clear()

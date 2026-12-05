@@ -5607,16 +5607,27 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.
     val reason = body.drop(body.indexOfLast { HERMES_APPROVAL_OPTION.matches(it) } + 1).map { it.trim() }.filter { it.isNotEmpty() }
     val heading = body.first().trim()
+    // Final review round 2 (codex R1-8): the cut command's hidden part is in no screen row and Hermes's panel carries no
+    // request id, so two different commands with the same visible start would draw the same card, and a stale tap
+    // could approve the newer one. A cut command is therefore never approved from the card: Allow once, Allow for this
+    // session and Add to permanent allowlist are withheld; Deny and Show full command stay. Show full command expands
+    // the panel, and the whole command then gets the usual card with every option (docs/refusals.md, Withheld).
+    val approves = setOf("Allow once", "Allow for this session", "Add to permanent allowlist")
     val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[hidden].trim()).joinToString("\n"))) +
-        listOfNotNull(reason.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it.joinToString(" ")) })
+        listOfNotNull(reason.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it.joinToString(" ")) }) +
+        QBlock(QKind.TEXT, HERMES_CUT_COMMAND_NOTE)
     return Prompt(
         question = (listOf(heading) + shownCommand.map { it.trim() } + body[hidden].trim()).joinToString(" "),
-        choices = optionRows.map { Choice(it.groupValues[3].trim(), it.groupValues[2], false) },
+        choices = optionRows.map { Choice(it.groupValues[3].trim(), it.groupValues[2], false) }.filter { it.label !in approves },
         selected = focus.groupValues[2],
         parts = QuestionParts(emptyList(), blocks),
         approvalIdentity = body.joinToString("\n"),
     )
 }
+
+/** The card's note on a Hermes approval whose command is cut ([detectHermesCommandPreview]). */
+internal const val HERMES_CUT_COMMAND_NOTE =
+    "The command is cut, so it can't be approved from here: tap Show full command, then approve the whole command."
 
 /** One option row of Hermes's Dangerous Command panel: "❯ 1. Allow once", "  4. Deny". */
 private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")
