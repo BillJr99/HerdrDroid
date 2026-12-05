@@ -383,6 +383,39 @@ class BgTaskViewer(unittest.TestCase):
         self.assertEqual("pwd: •••", self.r.redact_text("pwd: fakepw11"))
         self.assertEqual("PASS: TestFoo", self.r.redact_text("PASS: TestFoo"))
 
+    def test_password_tools_and_ampersands_inside_a_secret(self):
+        # Coordinator follow-up: sshpass and MySQL -p forms, a postgres URL, and a secret holding "&name=".
+        cases = {
+            "sshpass -p fakeSP1 ssh host": "sshpass -p ••• ssh host",
+            "sshpass -pfakeSP2 ssh host": "sshpass -p••• ssh host",
+            "sshpass -v -p 'fake SP3' ssh host": "sshpass -v -p ••• ssh host",
+            "mysql -u root -pfakeMY1 db": "mysql -u root -p••• db",
+            "mysqladmin -h db.test -u root -p'fakeMY2' status": "mysqladmin -h db.test -u root -p••• status",
+            "mysqldump --password=fakeMY3 db": "mysqldump --password=••• db",
+            'psql "postgresql://app:fakePG1@db.test/app"': 'psql "postgresql://•••@db.test/app"',
+            "PASSWORD=p@ss&w=rd ./run": "PASSWORD=••• ./run",
+            "export DB_PASS='a&b=c'": "export DB_PASS=•••",
+            "token=x,a=b": "token=•••",
+        }
+        for line, want in cases.items():
+            self.assertEqual(want, self.r.redact_text(line), line)
+            self.assertEqual(want, self.r.redact_text(want), "idempotent: " + want)
+        # Left alone: mysql's bare -p (it prompts), its port flags, and a query string's next parameter.
+        for line in ("mysql -u root -p mydb", "mysql --port=3306 -P 3306 db", "ls -p", "sshpass -f pwfile ssh h"):
+            self.assertEqual(line, self.r.redact_text(line), line)
+        # Pinned (documented): in a URL query, &name= starts the next parameter, so a raw & in a value ends it there.
+        self.assertEqual("https://h.test/cb?password=•••&w=rd", self.r.redact_text("https://h.test/cb?password=p@ss&w=rd"))
+        # A running shell's command gets the same.
+        self.assertNotIn("fakeSP4", self.r.mask_shell("sshpass -p fakeSP4 scp f host:"))
+        self.assertNotIn("fakeMY4", self.r.mask_shell("mysql -u root -pfakeMY4 -e 'select 1'"))
+        import time
+        t0 = time.time()
+        self.r.redact_text("mysql " * 43690)
+        self.r.redact_text("sshpass -a" * 26214)
+        self.r.redact_text("password=a&" * 23831)
+        self.r.secret_spans("mysql " * 43690)
+        self.assertLess(time.time() - t0, 3.0)
+
     def test_cookie_masking_is_linear(self):
         import time
         t0 = time.time()

@@ -2044,32 +2044,43 @@ def key_value_secret(m):
     return True
 
 
+VALUE_REST = re.compile(r"[^\s\"']*")
+
+
 def key_value_matches(t):
-    """The KEY_VALUE matches in [t] that are secrets. An unquoted value runs over , ; & and ? but stops before one that
-    starts another key= pair, so a pair that is not a secret never hides the next one (review: bypass=1&token=x,
-    PWD=/srv;PASSWORD=x), and the scan stays linear."""
+    """(match, value end) for each KEY_VALUE match in [t] that is a secret. An unquoted value runs over , ; & and ? but
+    stops before one that starts another key= pair, so a pair that is not a secret never hides the next one (review:
+    bypass=1&token=x, PWD=/srv;PASSWORD=x). A secret's value then runs on to the next space or quote (a password that
+    itself holds "&w=x" is masked whole), except in a URL query (the key right after ? or &), where &name= starts the
+    next parameter and an & inside a value would be written %26. The scan stays linear: a value is extended only for a
+    secret, and the scan goes on after it."""
     pos = 0
     while True:
         m = KEY_VALUE.search(t, pos)
         if not m:
             return
+        end = m.end()
         if key_value_secret(m):
-            yield m
-            pos = m.end()
-        else:
-            pos = m.end()
+            if m.group(3)[:1] not in ("\"", "'") and t[m.start() - 1:m.start()] not in ("?", "&"):
+                end = VALUE_REST.match(t, end).end()
+            yield m, end
+        pos = end
 
 
 def key_value_sub(t):
     out, last = [], 0
-    for m in key_value_matches(t):
+    for m, end in key_value_matches(t):
         out.append(t[last:m.start(3)])
-        out.append("•••" + value_parts(m.group(3))[1])
-        last = m.end()
+        out.append("•••" + value_parts(t[m.start(3):end])[1])
+        last = end
     if not out:
         return t
     out.append(t[last:])
     return "".join(out)
+
+
+def mysql_rep(m):
+    return m.group(0)[:m.start(2) - m.start()] + "•••"
 
 
 def pem_rep(m):
@@ -2089,6 +2100,9 @@ SECRET_TEXT = [
     (re.compile(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?)(?!•)[A-Za-z0-9._~+/=-]{16,}"), r"\1•••", 1),
     # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])[^\s=;\"'\r\n]+=[^\r\n]*"), r"\1•••", 1),
+    # sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
+    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*)*\s+-p\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), r"sshpass\1•••", 1),
+    (re.compile(r"(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb[\w-]*))([^\r\n|;&]{0,200}?\s-p)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), mysql_rep, 1),
     (KEY_VALUE, None, 2),  # key_value_sub
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
@@ -2645,7 +2659,7 @@ def secret_spans(t):
     spans = []
     for rx, rep, keep in SECRET_TEXT:
         if rx is KEY_VALUE:
-            spans.extend((m.start(), m.end(2), m.end()) for m in key_value_matches(t))
+            spans.extend((m.start(), m.end(2), end) for m, end in key_value_matches(t))
             continue
         for m in rx.finditer(t):
             spans.append((m.start(), m.end(keep) if keep else m.start(), m.end()))
