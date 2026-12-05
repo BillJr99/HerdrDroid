@@ -269,7 +269,13 @@ fun ChatComposer(
     val field: @Composable (Modifier, Int) -> Unit = { m, lines ->
         TextField(
             value = boxValue,
-            onValueChange = { v -> held = v; if (v.text != value) onValueChange(v.text) },
+            onValueChange = { v ->
+                held = v
+                if (v.text != value) {
+                    com.billmongan.herdrdroid.cogload.TypingHold.pulse()
+                    onValueChange(v.text)
+                }
+            },
             placeholder = { Text(placeholder, color = Palette.Muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             textStyle = TextStyle(fontFamily = Fonts.Sans, fontSize = 16.sp, color = Palette.Ink, lineHeight = 22.sp),
             maxLines = lines,

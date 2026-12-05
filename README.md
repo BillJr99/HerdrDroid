@@ -15,6 +15,7 @@ HerdrDroid is for people who already run agents under herdr on a computer they c
   - [Talking to an agent](#talking-to-an-agent)
   - [Questions](#questions)
   - [Board](#board)
+  - [Coordinator](#coordinator)
   - [Staying connected](#staying-connected)
 - [Cross-server messages between agents](#cross-server-messages-between-agents)
   - [Reading a pane on another server](#reading-a-pane-on-another-server)
@@ -297,6 +298,21 @@ From the repository root on each server, run `herdr plugin link --enabled ./herd
 
 Board reads and edits use the existing SSH connection and do not use a model or type
 anything into an agent pane.
+
+### Coordinator
+
+The drawer item **Coordinator** is one place for the work that is waiting on you. It does not call a model.
+
+- **Coordinator pane.** Settings and the Coordinator screen both have the pane name messages go to. It starts as `claude`. The name has to match an open pane's tab (a probe tab is skipped). Copilot is not accepted as the coordinator.
+- **Status.** Counts come from the board the phone already has: needs you, doing, blocked, waiting (and how many of those are ready because every card they wait on is done), review and done. Up to five "needs you" titles are listed. An empty waiting-on list, or a wait on a running job, is not counted as ready. Nothing is asked of an agent.
+- **Needs you.** Cards the board tool marks as needing you, then what finished since you last looked. **Mark seen** moves that mark forward.
+- **Health.** Each pane's tab, model, reasoning, context, quota, skills, queued count, quota hold and stale flag, when the server's health tool answers.
+- **Queue.** What is waiting to be sent, without the message text. **Cancel** drops one pending item. **Merge** folds the pending items for one tab into one send.
+- **Decisions.** The latest lines of the decisions log: time, quote, rule, section and card. A log that is not there yet is an empty list. A line that looks like a secret is left out.
+- **To coordinator.** Type or dictate, then **Send**. Dictate uses the phone's speech recognizer. Send uses the same path as the chat message box, to the pane whose tab matches the coordinator name. A blank message is not sent.
+- **Quiet while I type.** Nudges and kickoffs wait while the switch is on, and for about 20 seconds after you type anywhere in the app. The switch releases within 15 minutes if the phone stops posting it.
+
+The phone talks only to the [coordinator plugin](herdr-plugin/cogload/README.md) over the SSH connection it already has. It does not install the plugin. From the repository root on each server, run `herdr plugin link --enabled ./herdr-plugin/cogload`, then check for the enabled `herdrdroid.cogload` entry in `herdr plugin list --json`. Until that entry is there, Coordinator says the plugin is not enabled. A tool the plugin calls that is not installed yet shows as not available, and the queue still reads the send tool's text report.
 
 ### Staying connected
 
@@ -812,6 +828,7 @@ To keep a new test class safe:
 
 ### 2.2.15
 
+- **Coordinator.** A drawer item and a Settings pane name (claude unless you name another open pane). Status is counted from the board already on the phone, with no model. Needs you, what finished since you last looked, pane health, the send queue (cancel one item or merge a tab) and the decisions log are read through the coordinator plugin. To coordinator types or dictates on the same send path as chat. Quiet while I type holds nudges and kickoffs while the switch is on and for a few seconds after you type. The app does not install the plugin. See [Coordinator](#coordinator).
 - **Refusals registry and Send anyway.** Every refusal message is listed with its reason in `docs/refusals.md` and checked in CI; soft refusals read again once and go, and a guard that holds shows what was read with Send anyway or Show terminal.
 - **Background and Send now keys.** No false "the pane changed": the same agent in the same pane (any folder, session, tab or terminal) gets the key; a scrolled, gone or unreadable pane says exactly that; another agent holds the key only when two reads show it.
 - **Send draft and Draft status.** Drafts compare by their words, the computer checks only the input box (a model name in the box's rule does not count), and an idle pane with a typed draft shows a purple Draft status.
@@ -988,7 +1005,9 @@ Each release's APK is in `release/`, and the git history has the details.
 | `app/src/main/java/.../transcript/` | The chat model, the kept-chat store, and the question history |
 | `app/src/main/java/.../notify/Notify.kt` | Alerts, their answer buttons, and the background Watching service |
 | `app/src/main/java/.../AppViewModel.kt` | App state, connecting and reconnecting, the send queue, usage checks, and answers |
-| `app/src/main/java/.../ui/` | The screens: servers, settings, all agents, one agent, files, and the Hermes chat |
+| `app/src/main/java/.../ui/` | The screens: servers, settings, all agents, one agent, files, the Hermes chat, and Coordinator |
+| `app/src/main/java/.../cogload/Cogload.kt` | Coordinator replies: health, queue, needs-you, decisions, the typing hold, and the board summary |
+| `herdr-plugin/cogload/` | The coordinator plugin the phone runs over SSH |
 | `app/src/test/` | Unit tests and the screen library |
 | `app/src/main/res/font/`, `app/src/main/assets/licenses/` | The bundled fonts (Inter, Source Serif 4, JetBrains Mono) and their SIL Open Font License texts |
 | `build-in-docker.sh` | The containerised build |
