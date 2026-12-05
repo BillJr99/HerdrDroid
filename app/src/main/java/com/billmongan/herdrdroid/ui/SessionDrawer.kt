@@ -103,7 +103,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
-                        warningCount = vm.warningFor(s.pane, s.server.id),
+                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
@@ -207,7 +207,7 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
+private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -216,7 +216,7 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(9.dp).background(look(s.status).ink, CircleShape))
+            Box(Modifier.size(9.dp).background(look(s.status, draft = draft).ink, CircleShape))
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     (if (s.status == Status.NEEDS_YOU) "! " else "") + sessionName(s.pane) + (if (s.pinned) "  ★" else ""),

@@ -9,7 +9,10 @@ import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
 import com.billmongan.herdrdroid.board.boardSetupStillOffered
 import com.billmongan.herdrdroid.board.boardSetupBundle
+import com.billmongan.herdrdroid.herdr.bindKey
 import com.billmongan.herdrdroid.herdr.hasNativeClaudeChatAnswer
+import com.billmongan.herdrdroid.herdr.withKeyRebind
+import com.billmongan.herdrdroid.herdr.sameKeyOccupant
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
@@ -576,6 +579,9 @@ class AppViewModel internal constructor(
         private set
     var previews by mutableStateOf<Map<String, String>>(emptyMap())
         private set
+    /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
+    var paneDrafts by mutableStateOf<Set<String>>(emptySet())
+        private set
     /** The active model in each pane: read from the agent's footer, or for Claude from /status. */
     var models by mutableStateOf<Map<String, String>>(emptyMap())
         private set
@@ -1128,6 +1134,7 @@ class AppViewModel internal constructor(
                 // What was last seen on this server shows at once; fresh reads replace it.
                 panes = serverPanes[saved.id].orEmpty()
                 previews = previewCache[saved.id].orEmpty()
+                paneDrafts = emptySet()
                 models = modelCache[saved.id].orEmpty()
                 efforts = emptyMap()
                 contextUse = emptyMap(); lastContextTry = 0L
@@ -2888,6 +2895,7 @@ class AppViewModel internal constructor(
                     .filter { footerModel(agent, it) == null }
                     .map { com.billmongan.herdrdroid.ui.cardLine(it) }.firstOrNull { it.isNotBlank() } ?: ""
             }
+            paneDrafts = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { pane(it)?.agent }
             forgetReplacedModels(server, snapshot.values)
             peeks.forEach { (id, peek) ->
                 val expected = snapshot[id] ?: return@forEach
@@ -3757,9 +3765,9 @@ class AppViewModel internal constructor(
                     if (!allowed()) return false
                     val bound = quietly { client ->
                         if (client === h) client.boundOccupant(id, target.connection) else null
-                    }?.takeIf { it.first.sameCardOccupant(target.pane) && it.first.scrollOffset == 0 } ?: return false
+                    }?.takeIf { sameKeyOccupant(target.pane, it.first) && it.first.scrollOffset == 0 } ?: return false
                     if (!allowed()) return false
-                    return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, target.connection, permit)
+                    return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, target.connection, permit, agent = target.pane.agent)
                 }
                 override fun linkLost(error: LinkDown) {
                     if (herdr === h) this@AppViewModel.linkLost(error)
@@ -3778,7 +3786,7 @@ class AppViewModel internal constructor(
                 draftReadFor = null
             }
             com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)")
-            val said = com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear)
+            val said = com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear, paneDraftAction.lastChange[lane])
             // A bare Enter could pick a question's row (review), so only Show terminal.
             if (outcome == refused) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
                 listOf("$said (read twice)"), onConfirm = null, valid = on(target.server)))
@@ -6211,9 +6219,9 @@ class AppViewModel internal constructor(
             override suspend fun checkedKeys(id: String, keys: List<String>, viewport: String, permit: WritePermit): Boolean {
                 if (!allowed()) return false
                 val bound = quietly { client -> if (client === h) client.boundOccupant(id, connection) else null }
-                    ?.takeIf { it.first.sameCardOccupant(shown) && it.first.scrollOffset == 0 } ?: return false
+                    ?.takeIf { sameKeyOccupant(shown, it.first) && it.first.scrollOffset == 0 } ?: return false
                 if (!allowed()) return false
-                return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, connection, permit)
+                return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, connection, permit, agent = shown.agent)
             }
             override fun linkLost(error: LinkDown) { if (herdr === h) this@AppViewModel.linkLost(error) }
             override suspend fun pause(ms: Long) = delay(ms)
@@ -11768,7 +11776,7 @@ class AppViewModel internal constructor(
             val outcome = runBackgrounder(client, server, target, pushLimits) { s -> !com.billmongan.herdrdroid.herdr.agentWorking(pane(target.id)?.status ?: Status.UNKNOWN, s) }
             val now = queuedById(item.id)?.takeIf { it.sending && it.sendToken == token } ?: return@launch
             if (outcome == com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.DONE) {
-                val p = pane(target.id)?.takeIf { it.sameCardOccupant(target) }
+                val p = pane(target.id)?.takeIf { sameKeyOccupant(target, it) }
                 if (p != null && current?.id == server) { dispatchQueued(now, p, token); return@launch }
             }
             val why = com.billmongan.herdrdroid.herdr.backgroundOutcomeText(outcome, target.agentName)?.replace("The message is still in its queue.", "")?.trim()
@@ -11857,13 +11865,15 @@ class AppViewModel internal constructor(
         fun same() = permitted() && !locked && foreground && herdr === client && client.connectionIdentity === connection &&
             current?.id == server && link == Link.CONNECTED
         if (!same()) return com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.TARGET_CHANGED
-        val bound = quietly { h -> if (h === client) h.boundOccupant(paneId, connection) else null }
-            ?.takeIf { it.first.sameCardOccupant(target) && it.first.scrollOffset == 0 } ?: return com.billmongan.herdrdroid.herdr.Backgrounder.Outcome.BLOCKED
+        val bound = when (val b = quietly { h -> if (h === client) h.bindKey(paneId, connection, target) else null }) {
+            is com.billmongan.herdrdroid.herdr.KeyBind.Bound -> b
+            else -> return com.billmongan.herdrdroid.herdr.keyBindOutcome(b)
+        }
         val port = object : com.billmongan.herdrdroid.herdr.Backgrounder.Port {
             override suspend fun screen(): String? =
                 if (!same()) null else quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
             override fun blocked(screen: String): Boolean {
-                val p = pane(paneId)?.takeIf { it.sameCardOccupant(target) } ?: return true
+                val p = pane(paneId)?.takeIf { sameKeyOccupant(target, it) } ?: return true
                 return !same() || hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen)
             }
             override fun done(screen: String) = done(screen)
@@ -11871,16 +11881,13 @@ class AppViewModel internal constructor(
                 val release = paneDispatch.tryAcquire(lane) ?: throw com.billmongan.herdrdroid.herdr.CardCheckFailed()
                 try {
                     if (!canPoll || blocked(viewport)) return false
-                    val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same))
-                        ?: throw com.billmongan.herdrdroid.herdr.CardCheckFailed()
-                    try {
-                        val went = client.sendBackgroundKey(paneId, step, viewport, bound.second, connection, permit)
-                        com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: Ctrl+B for ${step.check} ${if (went) "went" else "refused by the check"}")
-                        if (went) onPressed(step)
-                        return went
-                    } finally {
-                        writeGate.finish(lane, permit)
+                    val went = client.withKeyRebind(paneId, connection, bound) { d ->
+                        val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same)) ?: throw com.billmongan.herdrdroid.herdr.CardCheckFailed()
+                        try { client.sendBackgroundKey(paneId, step, viewport, d, connection, permit) } finally { writeGate.finish(lane, permit) }
                     }
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: Ctrl+B for ${step.check} ${if (went) "went" else "refused by the check"}")
+                    if (went) onPressed(step)
+                    return went
                 } finally {
                     release()
                 }
@@ -11977,8 +11984,8 @@ class AppViewModel internal constructor(
      * while a fresh read shows that same task and occupant; a finished A replaced by B gets no key.
      */
     fun backgroundCommand(paneId: String, occupant: Pane, task: String) {
-        val p = pane(paneId)?.takeIf { it.sameCardOccupant(occupant) && it.agent.equals("claude", true) }
-            ?: return flash("Not sent: the pane changed since that row was shown.")
+        val p = pane(paneId)?.takeIf { sameKeyOccupant(occupant, it) && it.agent.equals("claude", true) }
+            ?: return flash(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT)
         if (hasPendingQuestion(p)) return flash("Not sent: ${p.agentName} has a question open. Answer it first.")
         claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_B, { true }, expectTask = task)
     }
@@ -12044,7 +12051,7 @@ class AppViewModel internal constructor(
         claudeSendNowAsk = null
         if (ask.serverId != current?.id || ask.connection == null || herdr?.connectionIdentity !== ask.connection)
             return flash("Not sent: the connection changed since you were asked. Nothing was sent.")
-        val p = pane(paneId)?.takeIf { it.sameCardOccupant(ask.occupant) }
+        val p = pane(paneId)?.takeIf { sameKeyOccupant(ask.occupant, it) }
             ?: return flash("Not sent: Claude in that pane changed since you were asked. Nothing was sent.")
         if (!p.agent.equals("claude", true)) return
         claudeTaskKey(paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER, { true }, queuedOnly = true, ask = ask)
@@ -12063,7 +12070,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.13, best effort and honest: one [key] to Claude, once per tap, never retried. A fresh read just before
+     * 2.2.13, best effort and honest: one [key] to Claude, once per tap (2.2.15: retried only when the computer typed nothing). A fresh read just before
      * must offer it ([claudeKeyOffer]: one running task, empty input box, no dialog), the computer repeats
      * those checks and the occupant check right before the key, and the result is never called a move: "Sent
      * Ctrl+B; check the pane", then what later reads show, neutrally. The residual race (Claude's screen
@@ -12085,13 +12092,15 @@ class AppViewModel internal constructor(
                 fun same() = permitted() && !locked && foreground && herdr === client && client.connectionIdentity === connection &&
                     current?.id == server && link == Link.CONNECTED
                 if (!same()) return@launch flash("Not sent: the view changed. Try again.")
-                val bound = quietly { h -> if (h === client) h.boundOccupant(paneId, connection) else null }
-                    ?.takeIf { it.first.sameCardOccupant(p) && it.first.scrollOffset == 0 }
-                    ?: return@launch flash("Not sent: the pane changed or isn't at the bottom of its screen.")
+                // 2.2.15: the same agent in the pane, its folder or session may move; reads retried.
+                val bound = when (val b = quietly { h -> if (h === client) h.bindKey(paneId, connection, p) else null }) {
+                    is com.billmongan.herdrdroid.herdr.KeyBind.Bound -> b
+                    else -> return@launch flash((b as? com.billmongan.herdrdroid.herdr.KeyBind.Refused)?.why ?: com.billmongan.herdrdroid.herdr.KEY_UNREAD)
+                }
                 suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 val before = read() ?: return@launch flash("Not sent: ${p.agentName}'s screen couldn't be read.")
                 workScreens = workScreens + (paneId to before)
-                val live = pane(paneId)?.takeIf { it.sameCardOccupant(p) } ?: return@launch flash("Not sent: the pane changed.")
+                val live = pane(paneId)?.takeIf { sameKeyOccupant(p, it) } ?: return@launch flash(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT)
                 val step: com.billmongan.herdrdroid.herdr.BackgroundStep
                 val region: String
                 when (val o = claudeOfferOn(live, before)) {
@@ -12113,7 +12122,7 @@ class AppViewModel internal constructor(
                             return@launch flash("Nothing to move to the background; ${p.agentName} holds ${o.queued.size} queued. Confirm Send now (interrupt) to send them.")
                         }
                         // Review round 2: the queue on this fresh read must be the one the confirmation named.
-                        if (ask != null && (ask.queue != queue || !live.sameCardOccupant(ask.occupant)))
+                        if (ask != null && (ask.queue != queue || !sameKeyOccupant(ask.occupant, live)))
                             return@launch flash("Not sent: Claude's queued messages changed since you were asked. Nothing was sent.")
                         step = com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE_QUEUED
                         region = o.composerRegion
@@ -12132,19 +12141,17 @@ class AppViewModel internal constructor(
                 }
                 val release = acquired ?: return@launch flash("Not sent: another action on this pane is still running. Check the pane.")
                 try {
-                    val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same))
-                        ?: return@launch flash("Not sent: this pane is closing.")
                     val went = try {
-                        client.sendBackgroundKey(paneId, step, before, bound.second, connection, permit,
-                            key = key.key, composerRegion = region)
+                        client.withKeyRebind(paneId, connection, bound) { d ->
+                            val permit = writeGate.open(lane, com.billmongan.herdrdroid.herdr.WritePermit(::same)) ?: return@launch flash("Not sent: this pane is closing.")
+                            try { client.sendBackgroundKey(paneId, step, before, d, connection, permit, key = key.key, composerRegion = region) } finally { writeGate.finish(lane, permit) }
+                        }
                     } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
                         return@launch flash("Not sent: the pane occupant changed. No key went to its new occupant.")
                     } catch (e: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
                         return@launch flash("${key.label} may have reached ${p.agentName}. No second key was sent; check the pane.")
                     } catch (e: com.billmongan.herdrdroid.herdr.CardCheckFailed) {
                         return@launch flash("Not sent: the check on the computer failed.")
-                    } finally {
-                        writeGate.finish(lane, permit)
                     }
                     com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: ${key.label} for Claude ${if (went) "went" else "refused by the check"}")
                     if (!went) return@launch flash(if (queuedOnly) "Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog)."

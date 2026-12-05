@@ -72,6 +72,12 @@ class BackgroundVm228Test {
         /** The terminal the computer reports (null: [terminal]). */
         var remoteTerminal: String? = null
         var remoteScroll = 0
+        /** 2.2.15: what the computer reports beyond the app's list: the job's folder, the agent session, another agent. */
+        var remoteCwd: String? = null
+        var remoteSession: String? = null
+        var remoteAgent: String? = null
+        /** 2.2.15: `pane get` reads that fail before one answers. */
+        var failedGets = 0
         var checks = 0
         var backgroundFailure: ExecResult? = null
         var reads = 0
@@ -184,6 +190,7 @@ class BackgroundVm228Test {
                 return ok("")
             }
             return when {
+                command.endsWith("'pane' 'get' 'p1'") && failedGets > 0 -> { failedGets--; ExecResult(1, "", "timed out") }
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":${paneOn(remoteTerminal ?: terminal)}}}""").also { afterFirstGet?.also { afterFirstGet = null }?.invoke() }
                 command.contains("'pane' 'read' 'p1'") -> {
                     reads++
@@ -203,7 +210,12 @@ class BackgroundVm228Test {
             Status.NEEDS_YOU -> "blocked"
             else -> "working"
         }
-        private fun paneOn(t: String) = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$statusWord","cwd":"/fixture","terminal_id":"$t","scroll":{"offset_from_bottom":$remoteScroll}}"""
+        private fun paneOn(t: String): String {
+            val a = remoteAgent ?: agent
+            val fg = remoteCwd?.let { ""","foreground_cwd":"$it"""" }.orEmpty()
+            val session = remoteSession?.let { ""","agent_session":{"agent":"$a","kind":"id","source":"herdr:$a","value":"$it"}""" }.orEmpty()
+            return """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$a","agent_status":"$statusWord","cwd":"/fixture"$fg,"terminal_id":"$t","scroll":{"offset_from_bottom":$remoteScroll}$session}"""
+        }
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -377,7 +389,8 @@ class BackgroundVm228Test {
             backgroundFailure = ExecResult(exit, marker + "\n", "")
             startBackground(push)
             drain()
-            assertEquals(1, checks)
+            // 2.2.15: a refusal as another occupant is tried again (twice) while a fresh read shows the same agent.
+            assertEquals(if (exit == com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT) 3 else 1, checks)
             assertTrue(keys.isEmpty())
             assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains(expected))
         }
@@ -855,5 +868,98 @@ class BackgroundVm228Test {
         assertTrue(keys.isEmpty())
         assertEquals(0, checks)
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("different command"))
+    }
+
+    // -- 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker") --
+
+    @Test fun backgroundGoesWhenTheSameClaudeReportsAnotherFolderOrSession() {
+        // The app's list knows the pane without herdr's foreground folder or session; the fresh read has both
+        // (a foreground job's own directory, and the session Claude reported). Before, that was "the pane changed".
+        val moves: List<Fixture.() -> Unit> = listOf(
+            { remoteCwd = "/fixture/job-dir" },
+            { remoteSession = "5f0c2b8e-0d7a-4c55-9a51-3c1d0e2f4a6b" },
+            { remoteCwd = "/fixture/job-dir"; remoteSession = "5f0c2b8e-0d7a-4c55-9a51-3c1d0e2f4a6b" },
+        )
+        for ((i, move) in moves.withIndex()) fixture("claude", fg) {
+            vm.backgroundCheckMs = 10
+            afterCtrlB = moved
+            move()
+            vm.backgroundForeground("p1")
+            drain()
+            assertEquals("case $i: ${vm.notice}", listOf("ctrl+b"), keys)
+            assertEquals("case $i", 1, checks)
+        }
+    }
+
+    @Test fun theComputersOccupantRefusalForTheSameAgentIsTriedAgainWithAFreshRead() = fixture("claude", fg) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = moved
+        // After the app bound the pane, the same Claude's foreground folder moves: the computer's digest refuses once.
+        afterFirstGet = { remoteCwd = "/fixture/job-dir" }
+        vm.backgroundForeground("p1")
+        drain()
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+b"), keys)
+        assertEquals(2, checks)
+    }
+
+    @Test fun aReadThatFailsIsReadAgainInsteadOfCallingThePaneChanged() = fixture("claude", fg) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = moved
+        failedGets = 2
+        vm.backgroundForeground("p1")
+        drain()
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+b"), keys)
+    }
+
+    @Test fun readsThatKeepFailingSaySoAndSendNothing() = fixture("claude", fg) {
+        failedGets = 99
+        vm.backgroundForeground("p1")
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(0, checks)
+        assertEquals(com.billmongan.herdrdroid.herdr.KEY_UNREAD, vm.notice)
+    }
+
+    @Test fun aRowShownBeforeTheSessionMovedStillSendsItsKey() = fixture("claude", gitFg) {
+        vm.backgroundCheckMs = 10
+        refreshWorkScreen()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
+        // The list now carries the session Claude reported after the row was drawn (same agent, same terminal).
+        state("panes", listOf(occupant.copy(sessionId = "5f0c2b8e-0d7a-4c55-9a51-3c1d0e2f4a6b", cwd = "/fixture/job-dir")))
+        remoteSession = "5f0c2b8e-0d7a-4c55-9a51-3c1d0e2f4a6b"
+        remoteCwd = "/fixture/job-dir"
+        vm.backgroundCommand("p1", occupant, task)
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+b"), keys)
+    }
+
+    // The negative: a genuinely different agent in the pane is still found, and gets no key.
+    @Test fun anotherAgentInThePaneGetsNoKey() = fixture("claude", fg) {
+        remoteAgent = "codex"
+        vm.backgroundForeground("p1")
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(0, checks)
+        assertEquals(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT, vm.notice)
+    }
+
+    @Test fun anotherAgentArrivingBeforeTheComputersCheckGetsNoKeyAndNoRetry() = fixture("claude", fg) {
+        afterFirstGet = { remoteAgent = "codex" }
+        vm.backgroundForeground("p1")
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(1, checks)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("pane occupant changed"))
+    }
+
+    @Test fun aRowShownBeforeAnotherAgentTookThePaneGetsNoKey() = fixture("claude", gitFg) {
+        refreshWorkScreen()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
+        state("panes", listOf(occupant.copy(agent = "codex")))
+        vm.backgroundCommand("p1", occupant, task)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(0, checks)
+        assertEquals(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT, vm.notice)
     }
 }
