@@ -170,7 +170,7 @@ class BgTaskViewer2215Test {
             "DB_PASSWORD=123456" to "DB_PASSWORD=•••", "secret=424242" to "secret=•••", "token: 98765" to "token: •••",
             "{\"password\": 1234, \"x\": 1}" to "{\"password\": •••, \"x\": 1}", "password='777'" to "password=•••",
             "password=fake,pw;x&y" to "password=•••", "api_key=ab&cd" to "api_key=•••", "client_secret=1,2;3" to "client_secret=•••",
-            "https://h.test/cb?token=fakeq&user=dev" to "https://h.test/cb?token=•••",
+            "https://h.test/cb?token=fakeq&user=dev" to "https://h.test/cb?token=•••&user=dev",
         )
         for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
     }
@@ -216,6 +216,9 @@ class BgTaskViewer2215Test {
 
     @Test fun cookieMaskingIsLinear() {
         val t0 = System.nanoTime()
+        // Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.
+        val chain = redactSecrets("bypass=" + "a&bypass=".repeat(30000) + "a&token=fakeTOK5")
+        assertFalse("fakeTOK5" in chain)
         redactSecrets("cookie: x ".repeat(26214))
         redactSecrets("Cookie: abc ".repeat(21845))
         val ms = (System.nanoTime() - t0) / 1_000_000
