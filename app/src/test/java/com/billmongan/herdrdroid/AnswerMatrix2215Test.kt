@@ -32,6 +32,7 @@ class AnswerMatrix2215Test {
                 val prompt = f.displayed()
                 assertTrue("$agent $name renders choices", prompt.choices.isNotEmpty())
                 f.answer(prompt, index = 0)
+                f.drainWithTime { !f.vm.answerInFlight("p1") }
                 assertTrue("$agent $name: the answer was delivered, not dropped", f.sent.isNotEmpty())
             } finally {
                 f.vm.clearForTest()
