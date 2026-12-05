@@ -191,6 +191,18 @@ class AttachTests(Harness):
         self.assertIn("== approval #1 ==", self.text())
         self.assertIn("once, session, always, deny", self.text())
 
+    def test_each_shown_command_ends_with_the_end_marker_before_the_reason(self):
+        # Final review round 4 (agy P2): the card reads where the command stops from this plain ASCII row.
+        app = self.attached()
+        rows = self.text().splitlines()
+        i = rows.index("== approval #1 ==")
+        j = rows.index("-- end of command #1 --", i)
+        self.assertTrue(rows[i + 2].startswith("  | "), rows[i:j + 2])
+        self.assertTrue(all(r.startswith("  | ") for r in rows[i + 2:j]), rows[i:j + 2])
+        self.assertTrue(rows[j].isascii() and not rows[j].startswith("reason:"))
+        self.assertLess(j, next(k for k in range(i, len(rows)) if rows[k].startswith("choices:")))
+        app.shutdown()
+
     def test_plain_detach_never_sends_end_reason(self):
         app = self.attached()
         app.back()
