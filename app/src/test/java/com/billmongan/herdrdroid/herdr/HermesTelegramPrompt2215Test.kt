@@ -298,8 +298,9 @@ class HermesTelegramPrompt2215Test {
         assertTrue(c.shownParts().command!!, "rm -rf ~" in c.shownParts().command!!)
         // A marker row for another number is not this approval's marker: no marker, the width guess withholds it.
         val other = "> == approval #9 ==\n$WHOLE_ROW\n  | echo hi\n-- end of command #8 --\nreason: ok\n" + tail9()
-        assertTrue(checkNotNull(card(other)).choices.none { it.keys.startsWith("/approve") } ||
-            checkNotNull(card(other)).shownParts().command!!.contains("echo hi"))
+        val wrongMarker = checkNotNull(card(other))
+        assertTrue(wrongMarker.choices.none { it.keys.startsWith("/approve") })
+        assertTrue(wrongMarker.shownParts().command!!.contains("echo hi"))
     }
 
     /** Round 5 agy finding 2: a command row one column short of the widest row (its trailing space trimmed) is a possible cut. */
