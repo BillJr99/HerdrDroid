@@ -239,6 +239,7 @@ class BgTaskViewer2215Test {
         val t0 = System.nanoTime()
         redactSecrets("mysql ".repeat(43690))
         redactSecrets("sshpass -a".repeat(26214))
+        redactSecrets("sshpass" + " -a".repeat(87000) + " -p fakeSP9")
         redactSecrets("password=a&".repeat(23831))
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue("took $ms ms", ms < 3_000)

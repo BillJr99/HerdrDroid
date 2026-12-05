@@ -118,7 +118,8 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])[^\s=;"'\r\n]+=[^\r\n]*""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     // sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
-    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*)*\s+-p\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
+    // The flag group is bounded and possessive: an open group loop recursed in java.util.regex (stack overflow).
+    Regex("""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*+){0,8}+\s+-p\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
         { m: MatchResult -> "sshpass" + m.groupValues[1] + "•••" },
     Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb[\w-]*))([^\r\n|;&]{0,200}?\s-p)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
