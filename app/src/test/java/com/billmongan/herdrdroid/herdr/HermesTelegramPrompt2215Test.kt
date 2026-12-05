@@ -131,4 +131,69 @@ class HermesTelegramPrompt2215Test {
         val other = p.copy(title = "zsh")
         assertTrue(screenAskable(listOf(other)).isEmpty())
     }
+
+    // ---- Final review of 2.2.15 (codex finding 6): hard wraps at narrow panes ---------------------------------------
+
+    /** [text] as the pane hard-wraps it at [cols]: each row cut every [cols] characters, each cut's trailing spaces trimmed. */
+    private fun hardWrap(text: String, cols: Int) = text.lines().flatMap { l ->
+        if (l.isEmpty()) listOf("") else l.chunked(cols).map { it.trimEnd() }
+    }.joinToString("\n")
+
+    /** The wrap model is the pane's: the 134-column capture wrapped at 59 is the 60-column capture, block for block. */
+    @Test fun theHardWrapModelReproducesTheRealNarrowCapture() {
+        val wide = screen("captured-2.2.12-render/stream-134.txt")
+        val narrow = screen("captured-2.2.12-render/stream-60.txt")
+        fun tail(s: String) = s.lines().let { it.drop(it.indexOf("A second paragraph after a blank line.")) }
+        assertEquals(tail(narrow), tail(hardWrap(wide, 59)))
+    }
+
+    private val widths = listOf(40, 47, 60, 80)
+
+    @Test fun theApprovalSurvivesEveryNarrowWrapIncludingMidWordSplitsOfTheHint() {
+        val logical = upTo(screen("captured-2.2.12-render/pending-134.txt"), "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)",
+            then = "Lab phone chat about>")
+        val want = checkNotNull(card(logical))
+        for (w in widths) {
+            val wrapped = hardWrap(logical, w)
+            if (w == 47) assertTrue("47 columns split inside /approve", wrapped.lines().any { it.endsWith("(/approv") })
+            val c = checkNotNull(card(wrapped)) { "no card at $w columns:\n$wrapped" }
+            assertEquals("$w", listOf("/approve 1 once", "/deny 1"), c.choices.map { it.keys })
+            assertEquals("$w", want.shownParts().command, c.shownParts().command)
+            assertFalse("$w", c.terminalReview)
+        }
+    }
+
+    @Test fun theQuestionSurvivesEveryNarrowWrap() {
+        val logical = screen("captured-2.2.12-render/pending-134.txt")
+        for (w in widths) {
+            val c = checkNotNull(card(hardWrap(logical, w))) { "no card at $w" }
+            assertEquals("$w", listOf("/answer @2 #1", "/answer @2 #2", "/skip @2"), c.choices.map { it.keys })
+            assertEquals("$w", listOf("main", "dev", "Skip"), c.choices.map { it.label })
+        }
+    }
+
+    /** A wrap inside a choice's altered-for-display mark never leaves a button for that choice. */
+    @Test fun anAlteredChoiceIsWithheldHoweverItWraps() {
+        val logical = "Lab phone chat about> /pending\n== question #7 ==\nWhich colours?\n  #1 red\n" +
+            "  #2 bl\u200bue   (altered for display: type your answer, or use Telegram)\n  #3 a long green choice that is wider than a narrow pane\n" +
+            "(several choices allowed: #1,#3 picks more than one)\n(/answer @7 TEXT or #K, /skip @7)\nLab phone chat about>"
+        for (w in widths + 134) {
+            val c = checkNotNull(card(hardWrap(logical, w))) { "no card at $w" }
+            assertEquals("$w", listOf("/answer @7 #1", "/answer @7 #3", "/skip @7"), c.choices.map { it.keys })
+            assertEquals("$w", "a long green choice that is wider than a narrow pane", c.choices[1].label)
+            assertTrue("$w", c.shownParts().details.any { it.contains("Choice #2") && it.contains("altered") })
+            assertTrue("$w: the wrapped several-choices note is still read", c.shownParts().details.any { it.contains("Several choices are allowed") })
+        }
+    }
+
+    /** A wrapped Telegram-only note still withholds the buttons (and still gives a card). */
+    @Test fun aWrappedTelegramOnlyNoteStillWithholdsTheButtons() {
+        val logical = "> == question #6 ==\nWhich colour?\n  #1 red\n  #2 blue\n(/answer @6 TEXT or #K, /skip @6)\n" +
+            "(this prompt carries no execution generation; it can only be answered in Telegram)\n>"
+        for (w in widths) {
+            val c = checkNotNull(card(hardWrap(logical, w))) { "no card at $w" }
+            assertTrue("$w", c.terminalReview)
+            assertTrue("$w", c.choices.isEmpty())
+        }
+    }
 }

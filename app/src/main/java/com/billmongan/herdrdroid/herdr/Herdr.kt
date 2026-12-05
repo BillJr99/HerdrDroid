@@ -3535,7 +3535,7 @@ private val INPUT_ROW_UNDER = Regex("""^[\s\u00A0│┃|]*[>❯›»](?![\s\u00A
  * first button has the focus when the prompt opens (the focus is drawn only in colour), and left and
  * right move it; Esc answers a refusal.
  */
-fun detectButtonRow(text: String): Prompt? {
+fun detectButtonRow(text: String, numberedOk: Boolean = false): Prompt? {
     val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(14)
     // 2.2.15: Vibe 3.2.1 says "←→ navigate  Enter select" and prints the settings path under it.
     val hint = Regex("""(⇆|←→)\s*(select|navigate)""")
@@ -3546,6 +3546,9 @@ fun detectButtonRow(text: String): Prompt? {
     fun numbered(b: List<String>) = b.size >= 2 && b.withIndex().all { (i, x) -> numberedButton.find(x)?.groupValues?.get(1) == "${i + 1}" }
     var at = lines.indexOfLast { hint.containsMatchIn(it) }
     if (at < 0 || at < lines.size - 7) {
+        // Final review of 2.2.15 (agy finding 5): the hint-less numbered row is Vibe's dialog only ([numberedOk]);
+        // two numbered columns in any other agent's output are not buttons.
+        if (!numberedOk) return null
         at = lines.indexOfLast { numbered(buttons(it)) }
         if (at < 0 || at < lines.size - 4) return null
     } else if (at < lines.size - 4 && lines.drop(at + 1).none { it.contains("Setting will be saved", true) }) return null
@@ -6950,7 +6953,7 @@ private fun detectPlainPrompt(
 
     // Buttons side by side (OpenCode's permission prompt, Vibe's folder trust) and options answered by a
     // letter (Grok's folder trust and plan review), 1.4.9.
-    if (!openCode) detectButtonRow(activeText)?.let { return it }
+    if (!openCode) detectButtonRow(activeText, numberedOk = agent.equals("vibe", true))?.let { return it }
     detectLetterMenu(activeText, blocked)?.let { return it }
 
     // Grok's data-sharing banner, when nothing else is being asked: answered through /privacy.

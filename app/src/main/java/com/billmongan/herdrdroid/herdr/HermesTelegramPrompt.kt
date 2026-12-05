@@ -34,6 +34,17 @@ internal object HermesTelegramPrompt {
     private val ANSWER_END = Regex("""^\(/answer @(\d+) TEXT or #K, /skip @(\d+)\)$""")
     private const val MULTI = "(several choices allowed: #1,#3 picks more than one)"
     private val PROMPT_ROW = Regex("""^[^>]{0,20}>$""")
+    private const val WHOLE = "command (redacted by Hermes, shown in full):"
+
+    /** The first row of the several-choices note, however the pane wrapped it. */
+    private fun isMultiStart(r: String) = r.startsWith("(") && squash(MULTI).startsWith(squash(r))
+
+    /**
+     * Final review of 2.2.15 (agy finding 6): [p], unless it is a Hermes Telegram card on a pane that is not the Hermes
+     * Telegram pane ([HermesTelegramScreen.identified]); a plain shell showing such a block (a log, a cat) is no card,
+     * so no button types /approve into it. [detectPrompt] reads any agentless screen; this binds it to the pane.
+     */
+    fun forPane(p: Prompt?, pane: Pane): Prompt? = p?.takeIf { !it.hermesTelegram || HermesTelegramScreen.identified(pane) }
 
     /** The card for [text], the pane's screen (styles allowed), or null when no live prompt block ends it. */
     fun detect(text: String): Prompt? {
@@ -45,57 +56,95 @@ internal object HermesTelegramPrompt {
         val h = HEADER.matchEntire(rows[header])!!
         val kind = h.groupValues[2]
         val number = h.groupValues[3]
-        // The block's rows, then its end row (a hint wrapped at the pane's edge joined back), then what follows it.
+        // The block's rows, then its end row (a hint hard-wrapped at the pane's edge joined back: [joinWrapped]), then
+        // what follows it.
         var endStart = -1
         var end = -1
         var endRow = ""
         for (i in header + 1 until rows.size) {
             val r = rows[i]
             if (HEADER.matches(r)) return null
-            val wrapped = kind == "approval" && r.startsWith("choices: ") && !r.endsWith(")") && i + 1 < rows.size
-            val joined = if (wrapped) r + " " + rows[i + 1] else r
-            val endMatch = if (kind == "approval") APPROVAL_END.matchEntire(joined) else ANSWER_END.matchEntire(r)
-            if (endMatch != null) {
-                if (endMatch.groupValues.drop(if (kind == "approval") 2 else 1).any { it != number }) return null
-                endStart = i
-                end = if (wrapped) i + 1 else i
-                endRow = joined
-                break
-            }
+            val starts = if (kind == "approval") r.startsWith("choices:") else r.startsWith("(/")
+            if (!starts) continue
+            val (endMatch, last) = joinWrapped(rows, i, if (kind == "approval") APPROVAL_END else ANSWER_END) ?: continue
+            if (endMatch.groupValues.drop(if (kind == "approval") 2 else 1).any { it != number }) return null
+            endStart = i
+            end = last
+            endRow = endMatch.value
+            break
         }
         if (end < 0) return null
+        val width = rows.maxOf { it.length }
         val body = rows.subList(header + 1, endStart)
         var after = rows.drop(end + 1).dropLastWhile { it.isBlank() }
-        // The pane's own notes under a block: Telegram only, or why it can't answer now.
-        val notes = after.takeWhile { it.startsWith("(") && it.endsWith(")") }
-        after = after.drop(notes.size)
+        // The pane's own notes under a block: Telegram only, or why it can't answer now (each joined back when wrapped).
+        val notes = mutableListOf<String>()
+        while (after.isNotEmpty() && after[0].startsWith("(")) {
+            val n = after.indexOfFirst { it.endsWith(")") }
+            if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || PROMPT_ROW.matches(it) }) break
+            notes += glue(after.subList(0, n + 1), width)
+            after = after.drop(n + 1)
+        }
         // Only the empty input line may follow. Any other row (an answer's receipt, a message, a command or typed
         // text on the input line) means the block is no longer the newest thing on the screen, or the input line
         // holds text: no card.
         if (after.any { it.isNotBlank() && !PROMPT_ROW.matches(it) }) return null
         val note = notes.firstOrNull()
         val heading = (if (kind == "approval") "Hermes Telegram approval #" else "Hermes Telegram question #") + number
-        return if (kind == "approval") approval(heading, number, body, endRow, note) else question(heading, number, body, note)
+        return if (kind == "approval") approval(heading, number, body, endRow, note, width) else question(heading, number, body, note, width)
     }
 
-    private fun approval(heading: String, n: String, body: List<String>, endRow: String, note: String?): Prompt? {
+    /**
+     * Final review of 2.2.15 (codex finding 6): the pane hard-wraps a row at its edge, mid-word or at spaces it then
+     * trims from the row's end. The rows from [from] (up to four) joined as such a wrap, each cut closed with 0 to 3
+     * spaces, to the first join [re] matches exactly, with the last row it used. The patterns are exact, so a join
+     * that put a space inside a word ("/approv e") or lost one is never taken.
+     */
+    private fun joinWrapped(rows: List<String>, from: Int, re: Regex): Pair<MatchResult, Int>? {
+        fun go(acc: String, next: Int, left: Int): Pair<MatchResult, Int>? {
+            re.matchEntire(acc)?.let { return it to next - 1 }
+            if (left == 0 || next >= rows.size || rows[next].isBlank()) return null
+            for (gap in 0..3) go(acc + " ".repeat(gap) + rows[next], next + 1, left - 1)?.let { return it }
+            return null
+        }
+        return go(rows[from], from + 1, 3)
+    }
+
+    /** Wrapped rows as one, for display: a full row ([width]) was cut mid-word, a shorter one at a space it trimmed. */
+    private fun glue(parts: List<String>, width: Int): String =
+        parts.drop(1).fold(parts[0] to parts[0]) { (acc, prev), r -> (if (prev.length >= width) acc + r else "$acc $r") to r }.first
+
+    /** [s] without any whitespace, to compare text however the pane wrapped it. */
+    private fun squash(s: String) = s.filterNot { it.isWhitespace() }
+
+    private fun approval(heading: String, n: String, body0: List<String>, endRow: String, note: String?, width: Int): Prompt? {
         val m = APPROVAL_END.matchEntire(endRow) ?: return null
         if (m.groupValues[2] != n || m.groupValues[3] != n) return null
         val offered = m.groupValues[1].split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val command = mutableListOf<String>()
         val text = mutableListOf<String>()
+        // The "shown in full" line opens the block; at a narrow pane it wraps onto a second row.
+        var body = body0
         var whole = false
+        for (k in 1..minOf(2, body.size)) if (squash(body.take(k).joinToString("")) == squash(WHOLE)) {
+            whole = true
+            body = body.drop(k)
+            break
+        }
+        var prev = ""
         for (r in body) {
             val c = COMMAND.matchEntire(r)
             when {
-                r == "command (redacted by Hermes, shown in full):" -> whole = true
+                r == WHOLE -> whole = true
                 c != null -> command += c.groupValues[1]
                 r.startsWith("command: ") -> text += r
                 r.startsWith("reason: ") -> text += r.removePrefix("reason: ")
                 // A command row wider than the pane, wrapped onto a row without its "  | " mark.
-                command.isNotEmpty() && text.isEmpty() && r.isNotBlank() -> command[command.lastIndex] = command.last() + r
+                command.isNotEmpty() && text.isEmpty() && r.isNotBlank() ->
+                    command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
                 r.isNotBlank() -> text += r
             }
+            prev = r
         }
         val choices = buildList {
             if (whole && "once" in offered) add(Choice("Allow once", "/approve $n once", pressEnter = true))
@@ -114,24 +163,52 @@ internal object HermesTelegramPrompt {
         return finish(question, choices, blocks, note)
     }
 
-    private fun question(heading: String, n: String, body: List<String>, note: String?): Prompt {
+    private fun question(heading: String, n: String, body: List<String>, note: String?, width: Int): Prompt {
         val asked = mutableListOf<String>()
         val choices = mutableListOf<Choice>()
         val text = mutableListOf<String>()
         var multi = false
-        for (r in body) {
+        var i = 0
+        while (i < body.size) {
+            val r = body[i]
             val c = CHOICE.matchEntire(r)
+            // Final review of 2.2.15 (codex finding 6): a choice's whole logical row (its wrapped continuation rows
+            // joined back) is read before its altered-for-display mark is checked, so a wrap inside that mark never
+            // leaves a button for a choice the pane withholds.
+            if (c != null) {
+                var j = i + 1
+                while (j < body.size && body[j].isNotBlank() && CHOICE.matchEntire(body[j]) == null && !isMultiStart(body[j])) j++
+                val more = body.subList(i + 1, j)
+                val altered = (0..more.size).firstOrNull { k -> squash(r + more.take(k).joinToString("")).endsWith(squash(ALTERED)) }
+                if (altered != null) {
+                    val whole = glue(listOf(r) + more.take(altered), width)
+                    val label = CHOICE.matchEntire(whole)?.groupValues?.get(2)?.let { l ->
+                        if (l.endsWith(ALTERED)) l.removeSuffix(ALTERED) else l.substringBeforeLast("(").trimEnd()
+                    } ?: c.groupValues[2]
+                    text += "Choice #${c.groupValues[1]} ($label) was altered for display: answer it in Terminal or Telegram."
+                    more.drop(altered).forEach { if (it.isNotBlank()) text += it }
+                } else {
+                    // A choice wider than the pane, wrapped onto the next rows (a row opening with "(" is a note).
+                    val cont = more.takeWhile { !it.startsWith("(") }
+                    val label = CHOICE.matchEntire(glue(listOf(r) + cont, width))?.groupValues?.get(2) ?: c.groupValues[2]
+                    choices += Choice(label, "/answer @$n #${c.groupValues[1]}", pressEnter = true)
+                    more.drop(cont.size).forEach { if (it.isNotBlank()) text += it }
+                }
+                i = j
+                continue
+            }
+            if (isMultiStart(r)) {
+                val k = (i until body.size).firstOrNull { body[it].endsWith(")") } ?: (body.size - 1)
+                val joined = body.subList(i, k + 1)
+                if (squash(joined.joinToString("")) == squash(MULTI)) multi = true else text += glue(joined, width)
+                i = k + 1
+                continue
+            }
             when {
-                c != null && c.groupValues[2].endsWith(ALTERED) ->
-                    text += "Choice #${c.groupValues[1]} (${c.groupValues[2].removeSuffix(ALTERED)}) was altered for display: answer it in Terminal or Telegram."
-                c != null -> choices += Choice(c.groupValues[2], "/answer @$n #${c.groupValues[1]}", pressEnter = true)
-                r == MULTI -> multi = true
                 choices.isEmpty() && text.isEmpty() -> asked += r
-                // A choice wider than the pane, wrapped onto the next row.
-                choices.isNotEmpty() && r.isNotBlank() && !r.startsWith("(") ->
-                    choices[choices.lastIndex] = choices.last().copy(label = choices.last().label + r)
                 r.isNotBlank() -> text += r
             }
+            i++
         }
         val all = choices + Choice("Skip", "/skip @$n", pressEnter = true)
         val extra = buildList {

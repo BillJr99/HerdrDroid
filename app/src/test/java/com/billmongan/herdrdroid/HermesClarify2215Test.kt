@@ -144,7 +144,8 @@ class HermesClarify2215Test {
         assertTrue(com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(card, "enter"))
         assertFalse(com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(card, "ctrl+c"))
         afterSend = capture("long-other-after")
-        vm.sendCardReviewKey("p1", card, "enter")
+        // As the chat passes it: the occupant of the read that drew the card.
+        vm.sendCardReviewKey("p1", card, "enter", checkNotNull(vm.paneTextTarget).pane)
         drainUntil { sent.isNotEmpty() }
         assertEquals(listOf("enter"), sent)
     }
@@ -159,6 +160,59 @@ class HermesClarify2215Test {
         drainUntil { vm.error != null }
         assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
         assertTrue(sent.isEmpty())
+    }
+
+    // ---- Final review of 2.2.15 (agy findings 3 and 4) ----------------------------------------------------------------
+
+    /** The review dialog closed before the key (answered at the computer): an idle pane gets no Enter. */
+    @Test fun aReviewCardsKeyNeverGoesToAPaneWhoseDialogClosed() = fixture("long-other-typed") {
+        status(Status.DONE)
+        readSelectedPane()
+        val card = displayed()
+        frame = "hermes> All done.\n\n❯ \n"
+        assertNull(detectPrompt(frame, blocked = false, agent = "hermes"))
+        vm.sendCardReviewKey("p1", card, "enter", vm.pane("p1"))
+        drainUntil { vm.error != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        assertTrue(sent.isEmpty())
+    }
+
+    /** A dialog only a waiting pane shows replaced the review dialog: it is not taken for "no dialog". */
+    @Test fun aReviewCardsKeyNeverGoesToADialogSeenOnlyAsWaiting() {
+        fun text(name: String) = sanitizeLivePaneText(stripUntrustedAnsi(capture(name)))
+        val card = checkNotNull(card("long-other-typed"))
+        val live = com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "hermes", Status.NEEDS_YOU, "", "/fixture", terminalId = "t1")
+        val candidates = listOf(text("fruit-1"), "Allow this command?\n❯ 1. Yes\n  2. No\n", "Do you want to proceed?\n❯ 1. Yes\n  2. No\n")
+        for (other in candidates) assertFalse(other, com.billmongan.herdrdroid.herdr.reviewKeyFits(card, live, live, other, null))
+        // The seen-only-as-waiting case itself, whichever candidate is one.
+        val blockedOnly = candidates.firstOrNull { detectPrompt(it, false, "hermes") == null && detectPrompt(it, true, "hermes") != null }
+        if (blockedOnly != null) assertFalse(com.billmongan.herdrdroid.herdr.reviewKeyFits(card, live, live, blockedOnly, null))
+        // An idle screen (no dialog at all) is not the review dialog either.
+        assertFalse(com.billmongan.herdrdroid.herdr.reviewKeyFits(card, live, live, "hermes> All done.\n", null))
+        // The very dialog, under the same occupant: fits; under another occupant: not.
+        assertTrue(com.billmongan.herdrdroid.herdr.reviewKeyFits(card, live, live, text("long-other-typed"), null))
+        assertFalse(com.billmongan.herdrdroid.herdr.reviewKeyFits(card, live.copy(terminalId = "t2"), live, text("long-other-typed"), null))
+    }
+
+    /** The key is bound to the occupant the card was drawn for. */
+    @Test fun aReviewCardsKeyNeverGoesToAnotherOccupant() = fixture("long-other-typed") {
+        status(Status.DONE)
+        readSelectedPane()
+        val card = displayed()
+        val drawnFor = checkNotNull(vm.pane("p1")).copy(terminalId = "an-earlier-terminal")
+        vm.sendCardReviewKey("p1", card, "enter", drawnFor)
+        drainUntil { vm.error != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        assertTrue(sent.isEmpty())
+    }
+
+    /** Questions view: a card shown for reading opens its pane for its keys (no false "could not be verified"). */
+    @Test fun theQuestionsViewOpensThePaneForReviewKeys() {
+        val card = checkNotNull(card("long-other-typed"))
+        assertTrue(card.terminalReview)
+        assertEquals(com.billmongan.herdrdroid.ui.QuestionsKeyRoute.OPEN_PANE, com.billmongan.herdrdroid.ui.questionsKeyRoute(card, "enter"))
+        assertEquals(com.billmongan.herdrdroid.ui.QuestionsKeyRoute.OPEN_PANE, com.billmongan.herdrdroid.ui.questionsKeyRoute(card, "down"))
+        assertEquals(com.billmongan.herdrdroid.ui.QuestionsKeyRoute.ANSWER, com.billmongan.herdrdroid.ui.questionsKeyRoute(card, "ctrl+c"))
     }
 
     private fun fixture(name: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
