@@ -47,6 +47,13 @@ jobs:
       - name: repo-checks on the tree
         run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
 
+      # 2.2.15: every refusal message is registered (docs/refusals.md) with its class and reason.
+      - name: refusal registry unit tests
+        run: python3 -I tools/refusal-registry/test_check_refusals.py
+
+      - name: refusal registry
+        run: python3 -I tools/refusal-registry/check_refusals.py
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
