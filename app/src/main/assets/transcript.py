@@ -2079,6 +2079,10 @@ def key_value_sub(t):
     return "".join(out)
 
 
+def sshpass_rep(m):
+    return m.group(0)[:m.start(2) - m.start()] + "•••"
+
+
 def mysql_rep(m):
     return m.group(0)[:m.start(2) - m.start()] + "•••"
 
@@ -2101,8 +2105,8 @@ SECRET_TEXT = [
     # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end (quoted values too).
     (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])[^\s=;\"'\r\n]+=[^\r\n]*"), r"\1•••", 1),
     # sshpass -p VALUE / -pVALUE, and the MySQL client family's -pVALUE (its bare -p asks for the password instead).
-    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*){0,8}\s+-p\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), r"sshpass\1•••", 1),
-    (re.compile(r"(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb[\w-]*))([^\r\n|;&]{0,200}?\s-p)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), mysql_rep, 1),
+    (re.compile(r"(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*(?:\s+[^\s-]\S*)?){0,8}\s+-p\s*)(?![•\s])(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), sshpass_rep, 1),
+    (re.compile(r"(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|\"[^\"\r\n]*\"|[^\r\n|;&'\"]){0,200}?\s-p)(?![•\s]|thread\b)(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s\"']+)"), mysql_rep, 1),
     (KEY_VALUE, None, 2),  # key_value_sub
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
@@ -2179,6 +2183,9 @@ def claude_shell_command(args):
     return mask_shell(m.group(1).replace("'\"'\"'", "'"))
 
 
+WORD_PREFIX = re.compile(r"^(-p|-{1,2}[\w.-]+=|[A-Za-z_][\w.-]*=)(.*)$", re.S)
+
+
 def mask_shell(cmd, limit=240, depth=0):
     """A shell command masked word by word (--token X, PASSWORD=x; agy final review 1) and by the text patterns, then
     cut to [limit]. Words are split the way the shell would (a quoted value is one word). When no word is masked the
@@ -2190,9 +2197,16 @@ def mask_shell(cmd, limit=240, depth=0):
         words = cmd.split()
     out, hide_next = [], False
     for w in words:
+        pm = WORD_PREFIX.match(w)
         if hide_next:
             out.append("•••")  # the value after --password, a quoted one included
             hide_next = False
+        elif pm and re.search(r"[\s\"']", pm.group(2)):
+            # A flag or assignment whose value holds a space or a quote (-p'a b', PASSWORD='a b', --token="x'y"): shown
+            # as prefix plus a quoted value, the form the text patterns read as one value (review 3 B2, B3).
+            v = pm.group(2)
+            q = "'" if "'" not in v else '"'
+            out.append(pm.group(1) + q + v.replace(q, "") + q)
         elif re.search(r"\s", w):
             # A quoted phrase: a nested command (bash -c "mysql --password x", ssh host '...') is masked word by word
             # too, and a header (-H "Authorization: Bearer x") by the text patterns.
@@ -2201,8 +2215,10 @@ def mask_shell(cmd, limit=240, depth=0):
         else:
             out.append(mask_args([w], limit=1 << 20))
             hide_next = bool(re.match(r"^-{1,2}[\w.-]+$", w) and SECRET_ARG.search(w))
-    changed = any(o != w and not (o == "'" + w + "'") for o, w in zip(out, words))
-    shown = redact_text(" ".join(out) if changed else cmd)
+    masked_word = any("•" in o and "•" not in w for o, w in zip(out, words))
+    own, joined = redact_text(cmd), redact_text(" ".join(out))
+    # The command's own text (its spacing, which the phone matches on) unless the word-by-word form hides more.
+    shown = joined if masked_word or joined.count("•") > own.count("•") else own
     return shown if len(shown) <= limit else shown[:limit] + "…"
 
 
