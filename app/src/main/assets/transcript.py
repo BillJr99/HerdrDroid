@@ -2165,7 +2165,7 @@ def claude_shell_command(args):
     return mask_shell(m.group(1).replace("'\"'\"'", "'"))
 
 
-def mask_shell(cmd, limit=240):
+def mask_shell(cmd, limit=240, depth=0):
     """A shell command masked word by word (--token X, PASSWORD=x; agy final review 1) and by the text patterns, then
     cut to [limit]. Words are split the way the shell would (a quoted value is one word). When no word is masked the
     command keeps its own spacing, so the phone still matches it to the one Claude shows."""
@@ -2180,7 +2180,10 @@ def mask_shell(cmd, limit=240):
             out.append("•••")  # the value after --password, a quoted one included
             hide_next = False
         elif re.search(r"\s", w):
-            out.append("'" + w + "'")  # a quoted phrase (-H "Authorization: Bearer x"): left to the text patterns
+            # A quoted phrase: a nested command (bash -c "mysql --password x", ssh host '...') is masked word by word
+            # too, and a header (-H "Authorization: Bearer x") by the text patterns.
+            inner = mask_shell(w, 1 << 20, depth + 1) if depth < 4 else redact_text(w)
+            out.append("'" + inner + "'")
         else:
             out.append(mask_args([w], limit=1 << 20))
             hide_next = bool(re.match(r"^-{1,2}[\w.-]+$", w) and SECRET_ARG.search(w))

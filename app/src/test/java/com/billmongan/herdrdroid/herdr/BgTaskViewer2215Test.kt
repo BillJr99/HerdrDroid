@@ -219,6 +219,10 @@ class BgTaskViewer2215Test {
         // Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.
         val chain = redactSecrets("bypass=" + "a&bypass=".repeat(30000) + "a&token=fakeTOK5")
         assertFalse("fakeTOK5" in chain)
+        // Long unquoted values do not overflow java.util.regex's stack (review 2).
+        assertEquals("token=•••", redactSecrets("token=" + "A".repeat(200_000)))
+        assertFalse(redactSecrets("token=" + "a,".repeat(131_000)).contains("a,a"))
+        assertEquals("token=•••,a=b", redactSecrets("token=x,a=b"))
         redactSecrets("cookie: x ".repeat(26214))
         redactSecrets("Cookie: abc ".repeat(21845))
         val ms = (System.nanoTime() - t0) / 1_000_000

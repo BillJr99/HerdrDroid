@@ -36,8 +36,10 @@ private val KEY_PARTS = Regex("""[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+""")
 private val NUMBER_VALUE = Regex("""\d[\d,._]*""")
 private val PEM_BLOCK =
     Regex("""(-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\z)""")
+// The unquoted value uses possessive quantifiers: java.util.regex recurses per repetition of an alternation group and
+// overflowed the stack on a value of about 5000 characters (review 2). Same matches as the Python pattern.
 private val KEY_VALUE =
-    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|(?:[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))+)""")
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:$SECRET_KEY_WORDS)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s])("[^"\r\n]*"?|'[^'\r\n]*'?|(?=[^\s"',;&?]|[,;&?](?![\w.-]{1,40}=))[^\s"',;&?]*+(?:[,;&?](?![\w.-]{1,40}=)[^\s"',;&?]*+)*+)""")
 
 /** [key] split into lower-case words: DB_PASS -> db, pass; dbPassword -> db, password; maxTokens -> max, tokens. */
 internal fun keyParts(key: String): List<String> = KEY_PARTS.findAll(key).map { it.value.lowercase() }.toList()

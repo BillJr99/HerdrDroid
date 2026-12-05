@@ -408,6 +408,11 @@ class BgTaskViewer(unittest.TestCase):
         out = self.r.mask_shell("tool --password 'fake horse battery'")
         self.assertNotIn("horse", out)
         self.assertNotIn("fake", self.r.mask_shell("gpg --passphrase fakepw14 -d f.gpg"))
+        # A nested command in quotes is masked word by word too (review 2).
+        for cmd, secret in (('bash -c "mysql -u root --password fakepw15"', "fakepw15"),
+                            ("ssh host 'tool --token fakeTOK9 run'", "fakeTOK9"),
+                            ("sh -c 'gpg --passphrase fakePP1 -d f'", "fakePP1")):
+            self.assertNotIn(secret, self.r.mask_shell(cmd), cmd)
         # The process row built from the same wrapper.
         real_open = open
 
