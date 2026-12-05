@@ -98,15 +98,15 @@ class QuestionFormatTest {
             ⚠ ❯
         """.trimIndent()
         val card = requireNotNull(detectPrompt(screen, blocked = true, agent = "hermes"))
-        // 2.2.15 (Bill: "For hermes sometimes it just says show full command as a button"): every option, Allow once first.
+        // 2.2.15 (Bill: "For hermes sometimes it just says show full command as a button"): never Show full command
+        // alone. Final review round 2 (codex R1-8): a cut command is never approved from the card, so Deny and Show
+        // full command are offered.
         assertTrue(card.question.startsWith("⚠️  Dangerous Command execute_code"))
         assertFalse(card.terminalReview)
         assertFalse(card.hermesExpandCommand)
-        assertEquals(listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
-            card.choices.map { it.label })
+        assertEquals(listOf("Deny", "Show full command"), card.choices.map { it.label })
         assertEquals("execute_code <<'PY'\nprint('preview')\n… (choose Show full command)", card.shownParts().command)
-        assertEquals(listOf("enter"), menuKeys(card, card.choices[0]))
-        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(card, card.choices[3]))
+        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(card, card.choices[0]))
         val clipped = screen.lines().drop(2).joinToString("\n")
         val clippedCard = requireNotNull(detectPrompt(clipped, blocked = false, agent = "hermes"))
         assertTrue(clippedCard.terminalReview)

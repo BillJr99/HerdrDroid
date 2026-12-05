@@ -1,4 +1,4 @@
 card: options
-options: Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command
+options: Deny | Show full command
 blocked: true
 source: agy's adversarial corpus for 2.2.8 (corpus-2.2.8/INDEX.md)
