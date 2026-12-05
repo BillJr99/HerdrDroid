@@ -472,6 +472,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val scroll = androidx.compose.runtime.key(paneId) { rememberScrollState() }
     val termScope = androidx.compose.runtime.rememberCoroutineScope() // outlives the Latest chip, so its scroll finishes
     var termFollow by follow::following
+    // 2.2.15: Show terminal on a Send anyway dialog for this pane.
+    androidx.compose.runtime.LaunchedEffect(com.billmongan.herdrdroid.herdr.SendAnyway.terminalFor, paneId) {
+        if (com.billmongan.herdrdroid.herdr.SendAnyway.terminalFor == paneId) {
+            com.billmongan.herdrdroid.herdr.SendAnyway.terminalFor = null
+            fullTerminal = true; termFollow = true
+        }
+    }
     val chatFollow = androidx.compose.runtime.key(paneId) { remember { ChatFollow() } }
     val scrollingScreenText = if (screenView) {
         (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text).orEmpty()

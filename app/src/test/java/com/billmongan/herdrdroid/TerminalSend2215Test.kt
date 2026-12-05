@@ -73,6 +73,11 @@ class TerminalSend2215Test {
     @Test fun hermes() = terminalSendSubmits("hermes", idle = true)
     @Test fun pi() = terminalSendSubmits("pi")
     @Test fun agy() = terminalSendSubmits("agy")
+    // 2.2.15 refusal audit (Bill, 2026-12-05: "I have to hit enter when sending to panes in terminal view"): every
+    // harness's Terminal-view Send types and submits, the rest of the fleet too (Mistral Vibe, Kiro, Muse).
+    @Test fun vibe() = terminalSendSubmits("vibe")
+    @Test fun kiro() = terminalSendSubmits("kiro")
+    @Test fun muse() = terminalSendSubmits("muse")
 
     @Test fun anEmptyMessageIsNeverSent() = fixture("claude", emptyComposer("claude")) {
         readSelectedPane()
