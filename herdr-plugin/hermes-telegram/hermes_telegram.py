@@ -23,8 +23,9 @@ Subcommands: ``tui [--no-attach]`` (the pane), ``startup`` (herdr startup hook: 
 unless the user closed it with /quit), ``open`` (herdr action).
 
 The pane remembers the chat it was attached to (its id only, in ``last-chat.json`` in the plugin's
-state directory) and reattaches to it on the next start, falls back to the list when it is gone, and
-forgets it on /back. ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH=1`` lists instead, and the
+state directory) and reattaches to it on the next start; with none, or when it is gone or will not
+attach, it attaches to the newest Telegram chat, else the newest messaging session, and shows the
+list only when nothing attaches. It forgets the chat on /back. ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH=1`` lists instead, and the
 reattach only resumes as a viewer: it never sends a message, approval or answer.
 """
 from __future__ import annotations
@@ -671,42 +672,74 @@ class App:
                          f"{busy}  {name}" + (f"  - {last}" if last and last != name else ""))
         return rows
 
-    def attach_last(self, enabled=True):
-        """Startup: reopen the chat the pane was on last, else show the list.
+    @staticmethod
+    def startup_candidates(rows, remembered=None):
+        """The startup attach order over ``rows`` (newest first): the remembered chat, then the
+        newest Telegram chat, then the newest messaging session. Each entry is ``(index, why)``
+        with a 1-based index into ``rows``; a session appears at most once."""
+        picks, seen = [], set()
 
-        ``enabled`` is False for ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH``. Attaching here
-        only resumes as a viewer and shows the transcript: it sends no message, approval, answer,
-        mark or unmark, and a reply whose receipt was lost stays kept, exactly as before.
+        def add(i, why):
+            if i not in seen:
+                seen.add(i)
+                picks.append((i, why))
+
+        for i, row in enumerate(rows, 1):
+            if remembered and (row.get("session_id") or row.get("id")) == remembered:
+                add(i, "the chat the pane was on last")
+                break
+        for i, row in enumerate(rows, 1):
+            if str(row.get("source") or "").lower() == "telegram":
+                add(i, "newest Telegram chat")
+                break
+        if rows:
+            add(1, "newest messaging session")
+        return picks
+
+    def attach_last(self, enabled=True):
+        """Startup: attach to a chat so the pane never sits on the picker when one exists.
+
+        The order is the chat the pane was on last, else the newest Telegram chat, else the
+        newest messaging session; an attach that fails falls through to the next candidate, and
+        only when none attaches (or there are no sessions) is the numbered list shown. One line
+        says which chat was picked and why, plus ``/list to switch``.
+
+        ``enabled`` is False for ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH``: then the pane
+        lists without attaching. Attaching here only resumes as a viewer and shows the transcript:
+        it sends no message, approval, answer, mark or unmark, and a reply whose receipt was lost
+        stays kept, exactly as before.
         """
-        if enabled:
-            sid = self.last_chat.load()
-            if sid:
-                try:
-                    rows = self.list_sessions(verbose=False)
-                except GatewayError as exc:
-                    self.out(f"! {clean(exc.reason)}")
-                    return self.listing
-                for i, row in enumerate(rows, 1):
-                    if (row.get("session_id") or row.get("id")) == sid:
-                        name = clean(row.get("title") or row.get("preview") or "Untitled")[:50]
-                        try:
-                            self.open(i)
-                        except GatewayError as exc:
-                            # The chat went away between the listing and the resume (or its snapshot
-                            # would not load): show the picker rather than a hint to type /list.
-                            self.out(f"! could not reattach ({clean(exc.reason)})")
-                            self.list_sessions()
-                            return self.listing
-                        if self.session_id == sid:
-                            self.out(f"reattached to {name}; /list to switch")
-                            return rows
-                        # open() returned without attaching (a superseded snapshot, a gateway that
-                        # answered with another conversation, or a snapshot without a subscription):
-                        # it has already said why, so show the picker instead of a detached pane.
-                        self.list_sessions()
-                        return self.listing
-                if rows:  # an empty list means the gateway listed nothing, not that the chat is gone
-                    self.out("(the chat the pane was on last is gone; /list to choose another)")
+        if not enabled:
+            self.list_sessions()
+            return self.listing
+        sid = self.last_chat.load()
+        try:
+            rows = self.list_sessions(verbose=False)
+        except GatewayError as exc:
+            self.out(f"! {clean(exc.reason)}")
+            return self.listing
+        if sid and rows and not any((r.get("session_id") or r.get("id")) == sid for r in rows):
+            # An empty list means the gateway listed nothing, not that the chat is gone.
+            self.out("(the chat the pane was on last is gone; picking another)")
+        for index, why in self.startup_candidates(rows, sid):
+            row = rows[index - 1]
+            want = row.get("session_id") or row.get("id")
+            name = clean(row.get("title") or row.get("preview") or "Untitled")[:50]
+            self.listing = rows
+            try:
+                self.open(index)
+            except GatewayError as exc:
+                # The chat went away between the listing and the resume (or its snapshot would
+                # not load): try the next candidate, then the picker, never a bare /list hint.
+                self.out(f"! could not attach to {name} ({clean(exc.reason)}); trying the next")
+                continue
+            if self.session_id == want:
+                verb = "reattached" if why == "the chat the pane was on last" else "attached"
+                self.out(f"{verb} to {name} ({why}); /list to switch")
+                return rows
+            # open() returned without attaching (a superseded snapshot, a gateway that answered
+            # with another conversation, or a snapshot without a subscription): it has already
+            # said why, so try the next candidate instead of leaving a detached pane.
         self.list_sessions()
         return self.listing
 
