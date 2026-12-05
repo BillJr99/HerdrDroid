@@ -453,6 +453,29 @@ object ModelPresets {
         else -> emptyList()
     }
 
+    /**
+     * 2.2.15 (Bill: "make sure that's good for all the agents"): why the app does not open [agent]'s own model
+     * picker, or null where it reads and drives it (Claude, Codex, OpenCode, pi, Vibe, Agy, Kiro, Hermes, Muse,
+     * each captured live). Grok's /model is a chain of completions in its input box, Oh My Pi's a two-column
+     * browser of every provider, and Copilot's a grouped list that opens on Copilot Fusion rather than the
+     * current model: picking from them by arrows could choose the wrong model, so they stay in Terminal.
+     */
+    fun pickerNote(agent: String?): String? = when (com.billmongan.herdrdroid.herdr.ruleAgent(agent)) {
+        "grok" -> "Grok picks a model through completions in its input box (/model, then the model, window and effort). Choose it in Terminal, or send /model followed by the model's name."
+        "omp" -> "Oh My Pi's model browser lists every provider in two columns with a search box, which the app can't step through safely. Choose the model in Terminal."
+        "copilot" -> "Copilot's model list is grouped and opens on Copilot Fusion rather than the current model, so the app can't pick from it safely. Choose the model in Terminal, or send /model followed by the model's name."
+        else -> null
+    }
+
+    /**
+     * 2.2.15: what "Open the picker" does for [agent]. OpenCode's model dialog is a searchable list grouped
+     * by recent use and provider, so the app sends /models and opens Terminal on it rather than listing it.
+     */
+    fun pickerHint(agent: String?): String = when (com.billmongan.herdrdroid.herdr.ruleAgent(agent)) {
+        "opencode" -> "\"Open the picker\" sends /models and shows OpenCode's model list in Terminal, where you pick with the keys."
+        else -> "\"Open the picker\" sends the agent's own model command, reads its menu, and lists it here; your choice is sent as the keys."
+    }
+
     /** The command that opens the agent's own model picker. */
     fun pickerCommand(agent: String?): String = when (com.billmongan.herdrdroid.herdr.ruleAgent(agent)) {
         "opencode" -> "/models"

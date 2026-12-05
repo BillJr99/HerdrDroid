@@ -31,7 +31,8 @@ fun tidyHeaderModel(agent: String?, model: String): String {
     }
 }
 
-private val BANNER = Regex("""^\s*[▐▛▜▌▝▘▗▖▙▟█]+\s+((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)\s+·""")
+// 2.2.15 (Claude Code 2.1.337): its banner's second row now ends in "▀" ("▝▜██████▀  Opus 5.5 · Claude Ultra").
+private val BANNER = Regex("""^\s*[▐▛▜▌▝▘▗▖▙▟█▀▄]+\s+((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)\s+·""")
 
 /** Claude's start-up banner, while it is still on the screen: "▝▜█████▛▘  Opus 5.5 · Claude Max". */
 fun bannerModel(agent: String?, screen: String): String? {
