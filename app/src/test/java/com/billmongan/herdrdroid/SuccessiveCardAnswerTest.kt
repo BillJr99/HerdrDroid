@@ -3618,7 +3618,8 @@ class SuccessiveCardAnswerTest {
             statusNow = status
             sessionNow = sessionId
             state("panes", listOf(
-            Pane("p1", "tab", "w1", liveAgent ?: agent, status, "", "/fixture", sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
+            // An agentless pane (2.2.15, the Hermes Telegram pane) has no agent, as herdr's JSON reads ("agent":"").
+            Pane("p1", "tab", "w1", (liveAgent ?: agent).ifBlank { null }, status, "", "/fixture", sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
             ))
         }
 

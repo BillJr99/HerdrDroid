@@ -65,6 +65,7 @@ captures/hd2214-keys/vibe/02-question	CARD	Which color do you prefer?	Red - A wa
 captures/hd2214-keys/vibe/06-q2	CARD	Which animal do you prefer? (You can also type your own answ	Cat - A small, independent companion animal | Dog - A loyal, social companion animal | Fox - A clever, wild canine | Type your answer...	
 captures/hd2214-keys/vibe/07-on-other	CARD	Which animal do you prefer? (You can also type your own answ	Cat - A small, independent companion animal | Dog - A loyal, social companion animal | Fox - A clever, wild canine | Type your answer...	
 captures/hd2214-keys/vibe/08-typed	CARD	Which animal do you prefer? (You can also type your own answ	Cat - A small, independent companion animal | Dog - A loyal, social companion animal | Fox - A clever, wild canine | tiger	
+captures/hd2215-hermes-approval/hermes/live	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
 captures/hd2215-keys/copilot/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
 captures/hd2215-keys/copilot/03-on-other	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
 captures/hd2215-keys/copilot/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other (type your answer)	
