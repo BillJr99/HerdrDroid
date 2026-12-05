@@ -191,13 +191,35 @@ class BgTaskViewer2215Test {
             "-H 'Authorization: FAKEFAKEFAKEFAKE1234'" to "-H 'Authorization: •••'",
             "Cookie: _ga=1; SID=fakesid1; HSID=fakesid2" to "Cookie: •••",
             "Set-Cookie: sid=fakesid3; Path=/; HttpOnly\nnext" to "Set-Cookie: •••\nnext",
-            "curl -H \"Cookie: a=fakec1; b=fakec2\" x" to "curl -H \"Cookie: •••\" x",
+            "curl -H \"Cookie: a=fakec1; b=fakec2\" x" to "curl -H \"Cookie: •••",
+            "Cookie: a=\"fakeq\"; b=1" to "Cookie: •••",
             "PGPASS=fakepg1" to "PGPASS=•••", "DBPASS=fakepg2" to "DBPASS=•••", "OLDPWD=fakepw" to "OLDPWD=•••",
         )
         for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
         for (line in listOf("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news")) {
             assertEquals(line, line, redactSecrets(line))
         }
+    }
+
+    @Test fun aValueThatIsNotASecretIsStillSearchedForOne() {
+        for ((line, secret) in listOf("https://h.test/cb?bypass=1&token=fakeTOK123" to "fakeTOK123",
+                "compass=n&api_key=fakeKEY1" to "fakeKEY1", "PWD=/srv/app;PASSWORD=fakePW1" to "fakePW1",
+                "bypass=x;password=fakePW2" to "fakePW2", "trespass=0,DB_PASS=fakePW3" to "fakePW3",
+                "PASS: x,secret=fakeSEC1" to "fakeSEC1", "max_tokens=1,token=fakeTOK2" to "fakeTOK2")) {
+            assertFalse(line, secret in redactSecrets(line))
+        }
+        assertEquals("bypass=1&token=•••", redactSecrets("bypass=1&token=fakeTOK4"))
+        assertEquals("pass: •••", redactSecrets("pass: fakepw10"))
+        assertEquals("pwd: •••", redactSecrets("pwd: fakepw11"))
+        assertEquals("PASS: TestFoo", redactSecrets("PASS: TestFoo"))
+    }
+
+    @Test fun cookieMaskingIsLinear() {
+        val t0 = System.nanoTime()
+        redactSecrets("cookie: x ".repeat(26214))
+        redactSecrets("Cookie: abc ".repeat(21845))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
     }
 
     @Test fun aPemPrivateKeyBodyIsMaskedWhole() {
