@@ -646,7 +646,7 @@ class SuccessiveCardAnswerTest {
         frame = robustClaude("first")
         var delivered = false
         vm.sendChatAnswerDraft(target, original, draft) { delivered = true }
-        drainWithTime { !vm.answerInFlight("p1") }
+        drainWithTime { delivered }
         // 2.2.15 (Bill: "never refuses or fails"): the text is not dropped and not typed into the new card: it is
         // queued as a plain message behind the question, and the draft is consumed.
         assertTrue(delivered)
