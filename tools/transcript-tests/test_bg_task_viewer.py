@@ -644,7 +644,9 @@ class BgTaskViewer(unittest.TestCase):
             self.assertNotIn("fakeEsc", out, text)
         for cmd, prefix in (("mysql -u root -p'fakeHun'Tail2 -e x", "-p•••"), ("TOKEN='fake b'Tail3 ./run", "TOKEN=•••"),
                             ('PASSWORD="fakeEsc\\"Tail4" ./run', "PASSWORD=•••"), ('export TOKEN="fake"Tail5; echo hi', "TOKEN=•••"),
-                            ("deploy --token='fake x'Tail6 now", "--token=•••")):
+                            ("deploy --token='fake x'Tail6 now", "--token=•••"),
+                            ('sshpass -p "fake\'sTail7" ssh host', "-p •••"), ('sshpass -p "fakeEsc\\"Tail8" ssh host', "-p •••"),
+                            ("sshpass -p fake'Tail9' ssh host", "-p •••")):
             out = r.mask_shell(cmd)
             self.assertNotIn("Tail", out, (cmd, out))
             self.assertNotIn("fake", out, (cmd, out))

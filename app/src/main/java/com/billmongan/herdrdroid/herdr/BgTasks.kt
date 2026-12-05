@@ -155,10 +155,33 @@ private val FLAG_AND_VALUE =
  */
 fun redactCommandText(text: String): String {
     if (text.isEmpty()) return text
-    val flags = FLAG_AND_VALUE.replace(text) { m ->
+    fun masked(t: String) = redactSecrets(FLAG_AND_VALUE.replace(t) { m ->
         if (SHELL_SECRET_ARG.containsMatchIn(m.groupValues[1])) m.groupValues[1] + m.groupValues[2] + "•••" else m.value
+    })
+    // As mask_shell: each shell word holding quotes is read as the shell would join it (TOKEN='a b'c, -p'hun'ter2,
+    // "hunter's2"), so the text patterns never stop inside it; that form is shown whenever it masks anything.
+    val joined = masked(joinShellWords(text))
+    return if ('•' in joined) joined else masked(text)
+}
+
+private val SHELL_WORD_TEXT = Regex("""(?:"(?:[^"\\\r\n]|\\[^\r\n])*+"?|'[^'\r\n]*+'?|[^\s"']++)++""")
+private val SHELL_WORD_PIECE = Regex(""""(?:[^"\\\r\n]|\\[^\r\n])*+"?|'[^'\r\n]*+'?|[^\s"']++""")
+private val WORD_HEAD = Regex("""^(?:-p|-{1,2}[\w.-]+=|[A-Za-z_][\w.-]*=)""")
+
+/** [text] with every shell word that holds a quote joined as the shell would, then quoted whole when it must be. */
+private fun joinShellWords(text: String): String = SHELL_WORD_TEXT.replace(text) { m ->
+    val w = m.value
+    if ('"' !in w && '\'' !in w) return@replace w
+    val head = WORD_HEAD.find(w)?.value.orEmpty()
+    val value = SHELL_WORD_PIECE.findAll(w.substring(head.length)).joinToString("") { p ->
+        when (p.value[0]) {
+            '"' -> p.value.drop(1).removeSuffix("\"").replace(Regex("""\\(.)"""), "$1")
+            '\'' -> p.value.drop(1).removeSuffix("'")
+            else -> p.value
+        }
     }
-    return redactSecrets(flags)
+    if (value.none { it.isWhitespace() || it == '"' || it == '\'' } && head.isNotEmpty()) head + value
+    else { val q = if ('\'' !in value) '\'' else '"'; head + q + value.replace(q.toString(), "") + q }
 }
 
 /** One transcript item with its text masked by [redactSecrets]; attachments are left as they are. */
