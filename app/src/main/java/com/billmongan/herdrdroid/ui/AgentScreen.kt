@@ -184,14 +184,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.usageViewShown(paneId, false) } }
     var menu by remember { mutableStateOf(false) }
     var choosingModel by remember { mutableStateOf(false) }
-    // 2.2.7: Export pane screen's dialog (PaneScreenExportDialog.kt).
-    var exportingScreen by remember(paneId) { mutableStateOf(false) }
-    // 2.2.7: the pane reads kept on this phone (PaneReadPanel.kt).
-    var showingPaneReads by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var hermesMenu by remember { mutableStateOf(false) }
-    var closingSession by remember { mutableStateOf(false) }
     /** The agent's own model menu, read off its screen, while it is open. */
     var readingPicker by remember { mutableStateOf(false) }
     var pickerMenu by remember { mutableStateOf<Prompt?>(null) }
@@ -317,11 +312,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     // Terminal text and its key target come from the same occupant-checked read.
     val screenView = !structured && !live
-    val backgroundAvailable = pane?.let {
-        com.billmongan.herdrdroid.herdr.backgroundSupport(it.agent, it.agentName, manual = true) == null
-    } == true
+    // 2.2.15: Background and Ctrl+Enter left this menu for the running pill's view, so an open menu no longer reads the pane.
     val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
-        commandScreen != null || menu && backgroundAvailable || paneId in vm.backgroundingPanes
+        commandScreen != null || paneId in vm.backgroundingPanes
     val terminalChat = screenView && !fullTerminal
     LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
         if (terminalControls) while (screenReadable && canReadScreen()) {
@@ -795,98 +788,37 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.contextFor(pane, terminalFrame)?.let {
                 ContextPie(it.percent, Modifier.padding(horizontal = 2.dp), it.window, resetKey = paneId)
             }
-            // Everything else lives in one menu, so the header stays readable on a phone.
+            // Everything else lives in one menu, so the header stays readable on a phone. 2.2.15 (Bill, 2026-12-04):
+            // short and grouped (ChatOverflowMenu.kt); the debug tools are in Settings, Diagnostics, Background and
+            // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    // 1.2.7: the per-agent "Usage / Hide usage" toggle is gone. It drew its panel at the top
-                    // of the chat, out of sight when the chat sits at the bottom, so it seemed to do nothing
-                    // (Bill, 2026-11-13). Every agent's usage is on the screen below.
-                    DropdownMenuItem(text = { Text("Usage history, all agents") }, onClick = { menu = false; vm.screen = Screen.Usage })
-                    if (pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null) {
-                        DropdownMenuItem(text = { Text("Warning details") }, onClick = {
-                            menu = false
-                            vm.openPaneWarnings(paneId)
-                        })
-                    }
-                    if (pane != null) DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles(pane.cwd.ifBlank { "~" }) })
-                    if (pane?.agent != null && vm.hasTranscriptReader(paneId)) {
-                        DropdownMenuItem(text = { Text("History") }, onClick = { menu = false; vm.screen = Screen.History(paneId) })
-                    }
-                    if (!live && pane?.agent != null) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; choosingModel = true })
-                    // 2.2.0: the pane's sessions (switch, or start a new one), and its thinking level.
-                    if (!live && com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent) != null)
-                        DropdownMenuItem(text = { Text("Sessions…") }, onClick = { menu = false; choosingSession = true })
-                    if (!live && com.billmongan.herdrdroid.herdr.PaneControls.thinking(pane?.agent) != null)
-                        DropdownMenuItem(text = { Text("Thinking…") }, onClick = { menu = false; choosingThinking = true })
-                    if (structured && vm.transcriptItems.isNotEmpty()) DropdownMenuItem(text = { Text("Find in chat") }, onClick = { menu = false; finding = true })
-                    // 1.4.0: one pane's last screens, the parser's decision and the chat cursor, with
-                    // secrets taken out, for a bug report. Only to this phone's clipboard or share sheet.
-                    DropdownMenuItem(text = { Text("Copy debug bundle") }, onClick = {
-                        menu = false
-                        val text = vm.debugBundle(paneId)
-                        runCatching {
-                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("HerdrDroid debug bundle", text))
-                        }
-                        vm.notice = "Debug bundle copied (${text.length} characters, secrets redacted)"
-                    })
-                    DropdownMenuItem(text = { Text("Share debug bundle") }, onClick = {
-                        menu = false
-                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(android.content.Intent.EXTRA_TEXT, vm.debugBundle(paneId))
-                        runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share debug bundle")) }
-                    })
-                    DropdownMenuItem(text = { Text("Export pane screen") }, onClick = { menu = false; exportingScreen = true })
-                    DropdownMenuItem(text = { Text("Pane reads…") }, onClick = { menu = false; showingPaneReads = true })
-                    if (!live && backgroundAvailable) DropdownMenuItem(
-                        text = { Text("Background task (Ctrl+B)") },
-                        enabled = terminalFrame?.live?.id == paneId,
-                        onClick = { menu = false; vm.backgroundTerminalTask(paneId, terminalFrame) },
-                    )
-                    // 2.2.13: Claude Code's Ctrl+Enter (send now: moves a running task to the background); same checks, one key.
-                    if (!live && backgroundAvailable && pane?.agent.equals("claude", true)) DropdownMenuItem(
-                        text = { Text("Ctrl+Enter (Claude send now)") },
-                        enabled = terminalFrame?.live?.id == paneId,
-                        onClick = { menu = false; vm.ctrlEnterTerminalTask(paneId, terminalFrame) },
-                    )
-                    if (!live && pane?.agent != null) DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; closingSession = true })
-                    if (structured && vm.transcriptItems.isNotEmpty()) {
-                        DropdownMenuItem(text = { Text("Export as Markdown") }, onClick = {
-                            menu = false
-                            vm.exportMarkdown(context, vm.transcriptTitle ?: "${pane?.agentName ?: "Agent"} in ${pane?.folder ?: ""}", pane?.agentName ?: "Agent",
-                                com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
-                        })
-                    }
-                    // Kept out of the header so the agent's name has the room.
-                    if (!live) DropdownMenuItem(text = { Text(if (fullTerminal) "Chat view" else "Terminal view") }, onClick = { menu = false; fullTerminal = !fullTerminal; if (fullTerminal) follow.reopen() })
-                    // The permission mode (plan, accept edits, auto). 2.2.0: where the agent has a verified
-                    // way to switch (PaneControls.modes), a menu of named modes, each switch confirmed from
-                    // the footer; elsewhere the mode is only shown.
-                    // 2.2.2: every mode menu the agent has (Copilot also has Approvals), shown where its
-                    // current setting reads off the screen or every switch sets it outright (Codex).
-                    val menus = com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(pane?.agent)
-                    if (!live && menus.isEmpty()) com.billmongan.herdrdroid.herdr.agentMode(pane?.agent, liveScreenText)?.let { mode ->
-                        DropdownMenuItem(
-                            text = { Text("Mode: " + if (mode == "bypass") "bypass (approves every tool)" else mode) },
-                            enabled = false, onClick = {},
-                        )
-                    }
-                    if (!live) menus.forEach { spec ->
-                        val mode = spec.read(liveScreenText)
-                        if (mode != null || spec.absolute) {
-                            // 2.2.2 (from review): a mode that approves every tool keeps its warning on the item.
-                            val option = spec.options.firstOrNull { it.name == mode }
-                            val label = when {
-                                option == null -> if (mode == "bypass") "bypass (approves every tool)" else mode
-                                option.approvesAll -> option.label
-                                else -> option.label.substringBefore(" (")
-                            }
-                            DropdownMenuItem(
-                                text = { Text(spec.title + (label?.let { ": $it" } ?: "") + "…") },
-                                onClick = { menu = false; choosingMode = spec.title },
-                            )
-                        }
+                val menuItems = chatMenuItems(ChatMenuState(
+                    live = live, fullTerminal = fullTerminal, hasPane = pane != null, hasAgent = pane?.agent != null,
+                    canFind = structured && vm.transcriptItems.isNotEmpty(),
+                    hasHistory = pane?.agent != null && vm.hasTranscriptReader(paneId),
+                    headerShowsModel = identity.known && !headerModelText.isNullOrBlank() && vm.link == Link.CONNECTED,
+                    sessions = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent) != null,
+                    thinking = com.billmongan.herdrdroid.herdr.PaneControls.thinking(pane?.agent) != null,
+                    modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
+                    modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
+                    warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                ))
+                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
+                    menu = false
+                    when (item.key) {
+                        ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; if (fullTerminal) follow.reopen() }
+                        ChatMenuKeys.FIND -> finding = true
+                        ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
+                        ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
+                        ChatMenuKeys.MODEL -> choosingModel = true
+                        ChatMenuKeys.SESSIONS -> choosingSession = true
+                        ChatMenuKeys.THINKING -> choosingThinking = true
+                        ChatMenuKeys.EXPORT_MARKDOWN -> vm.exportMarkdown(context, vm.transcriptTitle ?: "${pane?.agentName ?: "Agent"} in ${pane?.folder ?: ""}", pane?.agentName ?: "Agent",
+                            com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
+                        ChatMenuKeys.WARNINGS -> vm.openPaneWarnings(paneId)
+                        ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
+                        else -> if (item.key.startsWith(ChatMenuKeys.MODE_PREFIX)) choosingMode = item.key.removePrefix(ChatMenuKeys.MODE_PREFIX)
                     }
                 }
             }
@@ -1306,8 +1238,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); opened = null }, onClose = { opened = null })
         }
 
-        if (exportingScreen) PaneScreenExportHost(vm, paneId) { exportingScreen = false }
-        if (showingPaneReads) PaneReadsDialog(vm) { showingPaneReads = false }
 
         // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
         // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
@@ -1369,13 +1299,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 text = { Text(if (pickerWhat == "session") "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(pane?.agent)}.") }, confirmButton = {})
         }
 
-        if (closingSession && pane != null) {
-            val srv = vm.current
-            if (srv != null) CloseSessionDialog(
-                AppViewModel.Session(srv, pane, status, false, true),
-                onDismiss = { closingSession = false },
-            ) { closingSession = false; vm.closeSession(srv.id, pane) }
-        }
 
         if (confirmCtrlC) {
             AlertDialog(
