@@ -27,7 +27,9 @@ import com.billmongan.herdrdroid.transcript.UserItem
 private const val SECRET_KEY_WORDS =
     """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"""
 private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
-private val WEAK_KEY = setOf("pass", "pwd")
+/** A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not. */
+private val NOT_A_PASS = setOf("bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass",
+    "onepass", "firstpass", "secondpass")
 private val COUNT_KEY = setOf("tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl",
     "expiry", "expires", "used", "remaining", "budget", "num")
 private val KEY_PARTS = Regex("""[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+""")
@@ -47,10 +49,10 @@ private fun keyValueRep(m: MatchResult): String {
     val value = m.groupValues[3]
     val parts = keyParts(key)
     if (!STRONG_KEY.containsMatchIn(key)) {
-        val weak = parts.filter { it in WEAK_KEY }
+        val weak = parts.filter { (it.endsWith("pass") || it.endsWith("pwd")) && it !in NOT_A_PASS }
         if (weak.isEmpty()) return m.value // bypass=1, compass: north
         if (':' in sep && parts.size == 1) return m.value // a test summary's "PASS: 12" or "pass: 3"
-        if (weak == listOf("pwd") && value.take(1) in setOf("/", "~")) return m.value // PWD=/srv/app, the working folder
+        if (weak.all { it.endsWith("pwd") } && value.take(1) in setOf("/", "~")) return m.value // PWD=/srv/app, OLDPWD=/tmp
     }
     var bare = value.trim('"', '\'')
     var tail = ""
@@ -69,6 +71,12 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to { _: MatchResult -> "xox•••" },
     Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to { _: MatchResult -> "AKIA•••" },
     Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // Other Authorization schemes (Basic, Token, Digest ...), or a bare long credential after the header name.
+    Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:basic|token|digest|negotiate|ntlm|apikey|key)\s+)(?![•\s])[^\s"']+""") to
+        { m: MatchResult -> m.groupValues[1] + "•••" },
+    Regex("""(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?!•)[A-Za-z0-9._~+/=-]{16,}""") to { m: MatchResult -> m.groupValues[1] + "•••" },
+    // A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end or the closing quote.
+    Regex("""(?i)\b((?:set-)?cookie["']?\s*:\s*)(?![•\s])(?=[^\r\n"']*=)[^\r\n"']+""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     KEY_VALUE to ::keyValueRep,
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )

@@ -2000,7 +2000,8 @@ def mask_args(args, limit=240):
 # max_tokens: 4096), which is ordinary output.
 SECRET_KEY_WORDS = r"token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"
 STRONG_KEY = re.compile(r"(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key")
-WEAK_KEY = {"pass", "pwd"}
+# A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not.
+NOT_A_PASS = {"bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass", "onepass", "firstpass", "secondpass"}
 COUNT_KEY = {"tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl", "expiry",
              "expires", "used", "remaining", "budget", "num"}
 KEY_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -2019,13 +2020,13 @@ def key_value_rep(m):
     key, sep, value = m.group(1), m.group(2), m.group(3)
     parts = key_parts(key)
     if not STRONG_KEY.search(key):
-        weak = [w for w in parts if w in WEAK_KEY]
+        weak = [w for w in parts if w.endswith(("pass", "pwd")) and w not in NOT_A_PASS]
         if not weak:
             return m.group(0)  # bypass=1, compass: north
         if ":" in sep and len(parts) == 1:
             return m.group(0)  # a test summary's "PASS: 12" or "pass: 3"
-        if weak == ["pwd"] and value[:1] in ("/", "~"):
-            return m.group(0)  # PWD=/srv/app, the working folder
+        if all(w.endswith("pwd") for w in weak) and value[:1] in ("/", "~"):
+            return m.group(0)  # PWD=/srv/app or OLDPWD=/tmp, the working folder
     bare = value.strip("\"'")
     tail = ""
     if len(value) > 1 and value[0] not in "\"'" and value[-1] in ",;.)]}":
@@ -2048,6 +2049,11 @@ SECRET_TEXT = [
     (re.compile(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})"), "xox•••", 0),
     (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"), "AKIA•••", 0),
     (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1•••", 1),
+    # Other Authorization schemes (Basic, Token, Digest ...), or a bare long credential after the header name.
+    (re.compile(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|negotiate|ntlm|apikey|key)\s+)(?![•\s])[^\s\"']+"), r"\1•••", 1),
+    (re.compile(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?)(?!•)[A-Za-z0-9._~+/=-]{16,}"), r"\1•••", 1),
+    # A Cookie or Set-Cookie header with name=value pairs: the whole value, to the line end or the closing quote.
+    (re.compile(r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*)(?![•\s])(?=[^\r\n\"']*=)[^\r\n\"']+"), r"\1•••", 1),
     (KEY_VALUE, key_value_rep, 2),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@", 0),
 ]
@@ -2121,7 +2127,12 @@ def claude_shell_command(args):
     m = CLAUDE_EVAL.search(args[2])
     if not m:
         return None
-    return mask_args([m.group(1).replace("'\"'\"'", "'")])
+    cmd = m.group(1).replace("'\"'\"'", "'")
+    # Masked word by word too (agy final review 1: --token VALUE and PASSWORD=x inside the one string went out raw).
+    # When no word is masked the command keeps its own spacing, so the phone still matches it to the one Claude shows.
+    words = mask_args(cmd.split(), limit=1 << 20)
+    shown = mask_args([cmd]) if words == " ".join(cmd.split()) else mask_args([words])
+    return redact_text(shown)
 
 
 def pane_procs(pane, table=None, pids=None):

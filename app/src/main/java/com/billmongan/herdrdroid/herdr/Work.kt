@@ -107,7 +107,7 @@ fun parseWork(json: String): WorkInfo {
     val agentOwnedOnly = o.has("active_procs")
     return WorkInfo(
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
-            ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), it.optString("cmd"),
+            ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), redactSecrets(it.optString("cmd")),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
                 it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }?.let(::redactSecrets),
                 it.optInt("pgid"), it.optInt("parent_pgid"), it.optStr("output"))
