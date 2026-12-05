@@ -11558,7 +11558,7 @@ class AppViewModel internal constructor(
         }
         if (occupantChanged(q, target)) return
         if (q.hermesTarget.otherHarness(target)) return offerQueuedAnyway(q.hermesTarget, target, on(q.serverId)) {
-            queued = queued.filterNot { it.id == q.id }; sendMessage(target, q.text, bound = q.bound()) }
+            if (queued.any { it.id == q.id }) { queued = queued.filterNot { it.id == q.id }; sendMessage(target, q.text, bound = q.bound()) } }
         if (waitingForHermesComposer(target.id)) {
             flash("Waiting for Hermes to return to its composer after Usage.")
             return
