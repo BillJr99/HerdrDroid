@@ -149,23 +149,40 @@ internal object HermesTelegramPrompt {
         // that has no "  | " mark continues the row above it (the pane cut it), and only then is Allow once withheld; a
         // command row that fits keeps it. Rows after the marker are never part of the command. A screen from an older
         // plugin has no marker and keeps the width guess below, which fails closed.
+        // Final review round 5 (agy, three findings): Allow once is offered only when the command shown is certainly exact,
+        // and any doubt withholds it (the screen text is still shown unchanged, no row is dropped or glued away).
+        //  1. The marker is the exact whole row for this approval's own number, the LAST such row before "reason:". A
+        //     marker row seen more than once, or its text inside any command row (a command that prints it), is a doubt.
+        //  2. Any command row at least (width - WRAP_SLACK) long may have been cut by the pane, even with the marker
+        //     present. Accepted trade-off (agy round 4): a command that is itself the widest row on the screen is
+        //     refused, because a cut row and a row that merely fills the pane cannot be told apart. Safety wins.
+        //  3. A row inside the command block that is not a "  | " row (including a row equal to the "shown in full" line)
+        //     is kept as a continuation of the command row above and withholds Allow once; it is never dropped.
         val marker = endMarker(n)
-        val markerAt = body.indexOf(marker)
+        val reasonAt = body.indexOfLast { it.startsWith("reason: ") }
+        val markerAt = body.indices.lastOrNull { body[it] == marker && (reasonAt < 0 || it < reasonAt) } ?: -1
         if (markerAt >= 0) {
+            if (body.count { it == marker } > 1) wrapped = true
             for ((i, r) in body.withIndex()) {
                 val c = COMMAND.matchEntire(r)
                 when {
                     i == markerAt -> {}
-                    r == WHOLE -> whole = true
-                    // A "  | " row straight after a row as wide as the screen can be the tail of a cut row (a pipe written with
-                    // two spaces before it), so it is joined and withheld; a real second command line after the widest
-                    // row is refused the same way (fail closed, only for a multi-line command).
-                    i < markerAt && c != null && !(command.isNotEmpty() && prev.length >= width) -> command += c.groupValues[1]
-                    i < markerAt && command.isNotEmpty() && r.isNotBlank() -> {
-                        command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
-                        wrapped = true
+                    i < markerAt -> {
+                        if (r.length >= width - WRAP_SLACK || marker in r) wrapped = true
+                        when {
+                            c != null -> command += c.groupValues[1]
+                            command.isNotEmpty() && r.isNotBlank() -> {
+                                command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                                wrapped = true
+                            }
+                            else -> {
+                                // A blank row, or a row before any command row: unexpected, shown as text, no approval.
+                                wrapped = true
+                                if (r.isNotBlank()) text += r
+                            }
+                        }
                     }
-                    i > markerAt && r.startsWith("reason: ") -> text += r.removePrefix("reason: ")
+                    r.startsWith("reason: ") -> text += r.removePrefix("reason: ")
                     r.isNotBlank() -> text += r
                 }
                 prev = r
