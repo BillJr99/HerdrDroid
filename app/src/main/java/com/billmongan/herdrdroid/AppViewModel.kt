@@ -198,6 +198,9 @@ private class Queued(
 
 /** 2.1.4: how often the cross-server notice loop looks for agents to tell. */
 private const val NOTICE_TICK_MS = 30_000L
+/** 2.2.15: how long after a card's keys its receipt reads the screen, and the gap before the read that confirms it settled. */
+private const val SUBMIT_RECEIPT_MS = 700L
+private const val SUBMIT_STABLE_MS = 400L
 
 class AppViewModel internal constructor(
     app: Application,
@@ -6441,6 +6444,18 @@ class AppViewModel internal constructor(
             h.sendTerminalKeys(live, keys.toList(), connection, current)
         }
 
+    /**
+     * 2.2.15 (Bill, 2026-12-04: "I can't hit down arrow with any effect"): the key buttons of a card the app shows
+     * for reading (its arrows, Space, Enter and digits under the dialog's rows) are terminal keys. Before, they went
+     * the card-answer way, which takes no keys for such a card, so they did nothing (Hermes) or were refused (the
+     * others). Now each goes as Terminal's keys go: after a fresh read of the pane shows the very dialog [card]
+     * shows, under the same occupant check, once.
+     */
+    internal fun sendCardReviewKey(paneId: String, card: Prompt, key: String) =
+        sendTerminalInput(paneId, null, expected = card) { h, live, connection, current ->
+            h.sendTerminalKeys(live, listOf(key), connection, current)
+        }
+
     /** Paste literal text. Enter is a separate, explicit terminal action. */
     internal fun pasteTerminalText(paneId: String, frame: TerminalFrame?, text: String,
         finished: () -> Unit = {}, delivered: () -> Unit = {},
@@ -6465,7 +6480,7 @@ class AppViewModel internal constructor(
      * shown frame is stale (a scan ran or is running, or none is painted yet), wait for the scan to end,
      * read the terminal again, and use that frame if it is the same occupant. Null when it can't be verified.
      */
-    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean): TerminalFrame? {
+    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean, expected: Prompt? = null): TerminalFrame? {
         val server = current?.id ?: return null
         val scanKey = "$server|$paneId"
         val deadline = System.currentTimeMillis() + terminalScanWaitMs
@@ -6478,7 +6493,8 @@ class AppViewModel internal constructor(
         if (shown == null) {
             // Nothing was shown to press against: a key goes only where no dialog is waiting for it.
             // grok's review, finding 4: typed text as a key: never into a dialog the user was not shown.
-            return fresh.takeIf { dialog(it) == null }
+            // 2.2.15: or into the very dialog the user was shown on its card ([sendCardReviewKey]).
+            return fresh.takeIf { f -> dialog(f).let { it == null || expected != null && it == expected.forCard() } }
         }
         if (!com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, fresh.live)) return null
         // codex REREVIEW2213TQ BLOCK 1 still holds: a key never lands on a dialog other than the one shown,
@@ -6487,7 +6503,7 @@ class AppViewModel internal constructor(
     }
 
     private fun sendTerminalInput(paneId: String, shown: TerminalFrame?, delivered: () -> Unit = {},
-        finished: () -> Unit = {}, typing: Boolean = false,
+        finished: () -> Unit = {}, typing: Boolean = false, expected: Prompt? = null,
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
         if (refuseUnconfirmedSend(paneId)) { finished(); return }
@@ -6498,7 +6514,7 @@ class AppViewModel internal constructor(
         }
         if (current == null) { error = refusal; finished(); return }
         viewModelScope.launch {
-            val fresh = reverifiedTerminalFrame(paneId, shown, typing)
+            val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected)
             if (fresh == null) { error = refusal; finished(); return@launch }
             com.billmongan.herdrdroid.diag.DiagLog.log("terminal", "$paneId: terminal input waited for a fresh verified frame")
             dispatchTerminalInput(paneId, fresh, delivered, finished, send)
@@ -9122,6 +9138,67 @@ class AppViewModel internal constructor(
         return false
     }
 
+    /**
+     * 2.2.15 (Bill, 2026-12-04: "I can click approve but it just comes back up again with the same question
+     * ... I have to go to terminal View and hit enter there"): the receipt of a card's answer. After the
+     * keys, the screen is read again ([com.billmongan.herdrdroid.herdr.submitReceipt]). Gone: answered,
+     * nothing more. The very same dialog with the chosen option highlighted and nothing else changed, read
+     * twice the same: its Enter was lost, so Enter goes once more, under the occupant and exact-screen check
+     * of that read ([sendCheckedCardInput]); never twice, never another option. Anything else, or anything
+     * uncertain, sends nothing more. Returns what to tell the user when the dialog is still waiting.
+     */
+    /** 2.2.15: the receipt's waits, on a background clock (the main thread's clock stands still in tests). */
+    @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(ms) } }
+
+    private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
+        sentKeys: List<String>, before: String, agentName: String): String? {
+        if (before.isEmpty() || !isCurrent(h)) return null
+        val waiting = "$agentName still shows this question: the answer did not go through. Nothing more was sent; answer it again here or in Terminal."
+        suspend fun read(): Triple<Prompt, com.billmongan.herdrdroid.herdr.CardGuard?, String>? {
+            var raw = ""
+            val got = freshAnswerGuarded(h, shown, onViewport = { raw = it }, fits = { _, _ -> true }) ?: return null
+            return Triple(got.first, got.second, raw)
+        }
+        // A look at once (most answers are already gone), then one more after a redraw's time.
+        val glance = read() ?: return null
+        if (com.billmongan.herdrdroid.herdr.submitReceipt(before, glance.third, shown, glance.first, choice, sentKeys) ==
+            com.billmongan.herdrdroid.herdr.SubmitReceipt.GONE) return null
+        submitReceiptPause(SUBMIT_RECEIPT_MS)
+        val first = read() ?: return null
+        when (com.billmongan.herdrdroid.herdr.submitReceipt(before, first.third, shown, first.first, choice, sentKeys)) {
+            com.billmongan.herdrdroid.herdr.SubmitReceipt.GONE -> return null
+            com.billmongan.herdrdroid.herdr.SubmitReceipt.WAITING -> {
+                com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the answered dialog is still showing; nothing more sent")
+                return waiting
+            }
+            com.billmongan.herdrdroid.herdr.SubmitReceipt.LOST_ENTER -> {}
+        }
+        // The same state on a second read, so nothing is still drawing: only then the one extra Enter.
+        submitReceiptPause(SUBMIT_STABLE_MS)
+        val second = read() ?: return null
+        val guard = second.second
+        if (guard == null || second.third != first.third ||
+            com.billmongan.herdrdroid.herdr.submitReceipt(before, second.third, shown, second.first, choice, sentKeys) != com.billmongan.herdrdroid.herdr.SubmitReceipt.LOST_ENTER) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the answered dialog is still showing but not settled; nothing more sent")
+            return waiting
+        }
+        com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: Enter did not land on \"${choice.label.take(40)}\" (still highlighted, nothing else changed); pressing Enter once more")
+        try {
+            sendCheckedCardInput(h, server, pane.id, second.first, com.billmongan.herdrdroid.herdr.CardInput.Keys(listOf("enter")), guard, connection, remembered = false)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the extra Enter was not sent (${e.javaClass.simpleName})")
+            return waiting
+        }
+        submitReceiptPause(SUBMIT_RECEIPT_MS)
+        val third = read() ?: return null
+        return if (com.billmongan.herdrdroid.herdr.cardAnswerStillFits(shown, third.first)) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: still showing after the extra Enter; nothing more sent")
+            waiting
+        } else null
+    }
+
     internal fun answerChoice(paneId: String, prompt: Prompt, choice: Choice,
         voiceAllowed: (() -> Boolean)? = null,
         target: CardTarget? = cardTarget(paneId), confirmed: Boolean = false,
@@ -9345,6 +9422,11 @@ class AppViewModel internal constructor(
             if (updateOffer != null) beginUpdateFollow(target, updateOffer)
             refreshAnsweredModel(target, fresh)
             if (onDelivered != null && target.isCurrent(h)) onDelivered()
+            // 2.2.15 (Bill: "I can click approve but it just comes back up again"): read the screen after
+            // the keys; a lost Enter on the very same dialog is pressed once more, under the same checks.
+            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
+                target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)?.let { report(it) }
+            }
             readPane(paneId)
             viewModelScope.launch { refreshPanes() }
         }

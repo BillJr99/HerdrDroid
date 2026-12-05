@@ -25,8 +25,9 @@ class HermesQuestion228Test {
             assertEquals(name, listOf("1", "2", "3"), p.choices.map { it.keys })
             assertEquals(name, focus, p.selected)
             assertTrue(name, p.hermesClarify && p.numberKeys && !p.terminalReview)
-            // A digit locks the choice at once in Hermes: the card types only that digit.
-            assertEquals(name, listOf("2"), menuKeys(p, p.choices[1]))
+            // 2.2.15 (Bill: "arrows to the option, then Enter"): from the highlight the card was read with.
+            val toSecond = focus.toInt().let { f -> List(kotlin.math.abs(2 - f)) { if (2 > f) "down" else "up" } } + "enter"
+            assertEquals(name, toSecond, menuKeys(p, p.choices[1]))
             assertTrue("$name waits whatever herdr says", hermesScreenWaiting(screen(name)))
         }
     }
@@ -36,7 +37,8 @@ class HermesQuestion228Test {
         assertEquals("Before I publish the demo notes, which of the two prepared summaries should go at the top of the page that readers see first?",
             p.question)
         assertEquals(listOf("The short summary", "The detailed summary", "Other"), p.choices.map { it.label })
-        assertEquals(listOf("3"), menuKeys(p, p.choices.last()))
+        // 2.2.15: arrows to Other and Enter open Hermes's answer line.
+        assertEquals(List(3 - p.selected!!.toInt()) { "down" } + "enter", menuKeys(p, p.choices.last()))
     }
 
     @Test fun inABatchOnlyTheActiveQuestionIsAsked() {
