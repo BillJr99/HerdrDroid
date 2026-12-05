@@ -672,11 +672,16 @@ class App:
                          f"{busy}  {name}" + (f"  - {last}" if last and last != name else ""))
         return rows
 
+    # The most attaches one start tries before it shows the list instead.
+    STARTUP_ATTACH_LIMIT = 5
+
     @staticmethod
-    def startup_candidates(rows, remembered=None):
-        """The startup attach order over ``rows`` (newest first): the remembered chat, then the
-        newest Telegram chat, then the newest messaging session. Each entry is ``(index, why)``
-        with a 1-based index into ``rows``; a session appears at most once."""
+    def startup_candidates(rows, remembered=None, limit=None):
+        """The startup attach order over ``rows`` (newest first): the remembered chat, then every
+        Telegram chat newest first, then every other messaging session newest first, at most
+        ``limit`` of them (``STARTUP_ATTACH_LIMIT``). Each entry is ``(index, why)`` with a 1-based
+        index into ``rows``; a session appears at most once."""
+        limit = App.STARTUP_ATTACH_LIMIT if limit is None else limit
         picks, seen = [], set()
 
         def add(i, why):
@@ -688,20 +693,21 @@ class App:
             if remembered and (row.get("session_id") or row.get("id")) == remembered:
                 add(i, "the chat the pane was on last")
                 break
-        for i, row in enumerate(rows, 1):
-            if str(row.get("source") or "").lower() == "telegram":
-                add(i, "newest Telegram chat")
-                break
-        if rows:
-            add(1, "newest messaging session")
-        return picks
+        telegram = [i for i, row in enumerate(rows, 1) if str(row.get("source") or "").lower() == "telegram"]
+        for n, i in enumerate(telegram):
+            add(i, "newest Telegram chat" if n == 0 else "an older Telegram chat")
+        others = [i for i in range(1, len(rows) + 1) if i not in set(telegram)]
+        for n, i in enumerate(others):
+            add(i, "newest messaging session" if n == 0 else "an older messaging session")
+        return picks[:limit]
 
     def attach_last(self, enabled=True):
         """Startup: attach to a chat so the pane never sits on the picker when one exists.
 
-        The order is the chat the pane was on last, else the newest Telegram chat, else the
-        newest messaging session; an attach that fails falls through to the next candidate, and
-        only when none attaches (or there are no sessions) is the numbered list shown. One line
+        The order is the chat the pane was on last, then every Telegram chat newest first, then
+        every other messaging session newest first (at most ``STARTUP_ATTACH_LIMIT`` tries); an
+        attach that fails falls through to the next candidate, and only when none attaches (or
+        there are no sessions) is the numbered list shown. One line
         says which chat was picked and why, plus ``/list to switch``.
 
         ``enabled`` is False for ``--no-attach`` or ``HERMES_TELEGRAM_NO_ATTACH``: then the pane
