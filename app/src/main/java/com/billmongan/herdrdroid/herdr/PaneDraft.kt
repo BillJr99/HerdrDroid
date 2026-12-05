@@ -124,7 +124,9 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         null
     }
 
-    private fun ready(shown: Pane, fresh: Pane?) = fresh != null && sameOccupant(shown, fresh) &&
+    // 2.2.15: the same agent in the same terminal ([sameKeyOccupant]); its folder or session moving is not a new occupant,
+    // and the box's own words are checked before the key goes.
+    private fun ready(shown: Pane, fresh: Pane?) = fresh != null && sameKeyOccupant(shown, fresh) &&
         fresh.status != Status.NEEDS_YOU && fresh.status != Status.UNKNOWN && (fresh.scrollOffset ?: 0) == 0
 
     /** The draft on [visible], or null when nothing may be done with what it shows. */
@@ -136,6 +138,15 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     }
 
     private fun emptyBox(pane: Pane, visible: String?, display: Boolean = false): Boolean = paneBoxEmpty(visible, pane.agent, display)
+
+    /** 2.2.15: what changed in the box, per pane, when the last action there said CHANGED (for its note). */
+    val lastChange = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
+
+    private fun changed(key: Pair<String, String>, shown: String, now: String?): Outcome {
+        // The draft reads the same on a fresh look: only something else on screen moved (2.2.15).
+        lastChange[key] = if (now != null && sameDraftText(shown, now)) DRAFT_UNCHANGED else draftChangeNote(shown, now)
+        return Outcome.CHANGED
+    }
 
     /** Presses Enter once, only if the box still holds [shownText]. */
     suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome =
@@ -151,11 +162,12 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 val current = port.pane(shown.id)
                 if (!allowed() || current == null || !ready(shown, current)) return@guarded Outcome.REFUSED
                 val still = draftOn(current, last)
-                    ?: return@guarded if (emptyBox(current, last)) Outcome.CHANGED else Outcome.REFUSED
+                    ?: return@guarded if (emptyBox(current, last)) changed(server to shown.id, shownText, null) else Outcome.REFUSED
                 if (!still.bounded) return@guarded Outcome.REFUSED
-                if (still.text != shownText) return@guarded Outcome.CHANGED
+                if (!sameDraftText(still.text, shownText)) return@guarded changed(server to shown.id, shownText, still.text)
                 if (draftSendBlock(still, current.status, current.agentName) != null) return@guarded Outcome.NOT_SENDABLE
-                if (!port.checkedKeys(shown.id, listOf("enter"), last, permit)) return@guarded Outcome.CHANGED
+                if (!port.checkedKeys(shown.id, listOf("enter"), last, permit))
+                    return@guarded changed(server to shown.id, shownText, readOrNull { port.viewport(shown.id) }?.let { draftOn(current, it)?.text })
             } catch (e: WriteRevoked) {
                 return@guarded Outcome.REFUSED
             } catch (c: CancellationException) {
@@ -292,15 +304,16 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         if (!hasStableOccupant(shown) || shownText.isBlank()) return Outcome.REFUSED
         fun valid() = allowed() && !gate.isClosing(key)
         val release = dispatch.tryAcquire(key) ?: return Outcome.REFUSED
+        lastChange.remove(key) // inside the lane (review r2): a second tap can't wipe the first one's note
         try {
             if (!valid()) return Outcome.REFUSED
             val fresh = port.pane(shown.id)
             if (!valid() || !ready(shown, fresh)) return Outcome.REFUSED
             val visible = port.viewport(shown.id)
             if (!valid()) return Outcome.REFUSED
-            val now = draftOn(fresh!!, visible) ?: return if (emptyBox(fresh, visible)) Outcome.CHANGED else Outcome.REFUSED
+            val now = draftOn(fresh!!, visible) ?: return if (emptyBox(fresh, visible)) changed(key, shownText, null) else Outcome.REFUSED
             if (!now.bounded) return Outcome.REFUSED
-            if (now.text != shownText) return Outcome.CHANGED
+            if (!sameDraftText(now.text, shownText)) return changed(key, shownText, now.text)
             // The occupant may have been replaced while the screen was read.
             val last = port.pane(shown.id)
             if (!valid() || !ready(shown, last)) return Outcome.REFUSED
@@ -318,11 +331,15 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
 }
 
 /** What the chat says after Send draft or Clear draft (2.1.0). */
-internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean): String = when (outcome) {
+internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {
     PaneDraftAction.Outcome.SENT -> "Draft sent to $agent."
     PaneDraftAction.Outcome.CLEARED -> "Draft cleared from $agent's input box."
-    PaneDraftAction.Outcome.CHANGED ->
-        "${if (clear) "Not cleared" else "Not sent"}: the draft changed at the computer. Nothing was typed. Check the new text and try again."
+    // 2.2.15: says what changed; when the draft itself reads the same, says that nothing was typed and to try again.
+    PaneDraftAction.Outcome.CHANGED -> when (change) {
+        null -> "${if (clear) "Not cleared" else "Not sent"}: the draft changed at the computer. Nothing was typed. Check the new text and try again."
+        DRAFT_UNCHANGED -> "${if (clear) "Not cleared" else "Not sent"}: the draft is unchanged, but the computer's last check of $agent's input box didn't pass (the screen moved, or it couldn't be checked there). Nothing was typed. Try again; if this repeats, use the terminal view."
+        else -> "${if (clear) "Not cleared" else "Not sent"}: the draft changed at the computer ($change). Nothing was typed. Check the new text and try again."
+    }
     PaneDraftAction.Outcome.REFUSED ->
         "${if (clear) "Not cleared" else "Not sent"}: $agent isn't ready (a question, a scrolled-back screen, another send, or a screen that couldn't be read). Nothing was typed."
     PaneDraftAction.Outcome.PARTIAL ->

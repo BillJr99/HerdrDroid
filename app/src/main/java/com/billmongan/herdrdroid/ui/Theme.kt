@@ -90,6 +90,10 @@ object Palette {
     val CodeString get() = pick(0xFF0F7B4F, 0xFF8BD5A7)
     val CodeNumber get() = pick(0xFFB4530B, 0xFFF2B27A)
     val CodeKeyword get() = pick(0xFF7C3AED, 0xFFC4A5FF)
+    /** 2.2.15: the Draft status (text waiting in an agent's input box). */
+    val Purple get() = pick(0xFF6D28D9, 0xFFC4A5FF)
+    val PurpleSoft get() = pick(0xFFF1EBFE, 0xFF261C3D)
+    val PurpleTile get() = pick(0xFFE7DDFD, 0xFF2E2249)
     val DiffAdd get() = pick(0xFFE7F6EC, 0xFF14281C)
     val DiffDel get() = pick(0xFFFDECEC, 0xFF2C1517)
     val DiffAddInk get() = pick(0xFF146C3E, 0xFF8BDAAA)
@@ -264,7 +268,12 @@ fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light
 
 data class StatusLook(val label: String, val ink: Color, val bg: Color, val tile: Color)
 
-fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false) = when (status) {
+fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false) = when {
+    com.billmongan.herdrdroid.herdr.showsDraft(status, draft) -> StatusLook("Draft", Palette.Purple, Palette.PurpleSoft, Palette.PurpleTile)
+    else -> lookOf(status, backgroundBusy, updatePrompt)
+}
+
+private fun lookOf(status: Status, backgroundBusy: Boolean, updatePrompt: Boolean) = when (status) {
     Status.NEEDS_YOU -> StatusLook(if (updatePrompt) "Update waiting" else "Needs you", Palette.OrangeInk, Palette.OrangeSoft, Palette.OrangeTile)
     Status.WORKING -> StatusLook(if (backgroundBusy) "Busy" else "Working", Palette.Blue, Palette.BlueSoft, Palette.BlueTile)
     Status.DONE -> StatusLook("Done", Palette.Green, Palette.GreenSoft, Palette.Gray)
@@ -273,8 +282,8 @@ fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean 
 }
 
 @Composable
-fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false) {
-    val l = look(status, backgroundBusy, updatePrompt)
+fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false) {
+    val l = look(status, backgroundBusy, updatePrompt, draft)
     Text(
         l.label,
         color = l.ink,
