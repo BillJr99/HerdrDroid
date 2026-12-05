@@ -36,7 +36,7 @@ class GoldenCorpus2212Test {
                 c.openCodeForm -> "TERMINAL:opencode-form"
                 c.unreadQuestion -> "TERMINAL:unread"
                 c.readingQuestion -> "TERMINAL:reading"
-                c.question.startsWith("The beginning of this dialog is cut off") -> "TERMINAL:clipped-open-terminal"
+                c.question.startsWith("The start of this question is above the screen") -> "TERMINAL:clipped-open-terminal"
                 harness == "claude" && c.region != null -> "TERMINAL:claude-review"
                 else -> "TERMINAL:preview-incomplete"
             }

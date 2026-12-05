@@ -1,0 +1,21 @@
+
+  ~/D/w/o/h/_work/grok                              34k / 256k │ [Dashboard]
+
+
+     ❯ Call the ask-user (ask user a question) tool (the built-    3:29 PM
+       in multiple-choice question tool of this harness, not an
+
+   ◆ Waiting for answers: 4 questions…                     17s ⇣34.0k [stop]
+
+  ┃
+  ┃  What size should the card be?
+  ┃
+  ┃
+  ┃  1 (○) Small  One row.
+  ┃  2 (○) Large  Four rows.
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  [1/4] ↑/↓ navigate · ←/→ question · y copy             Enter:select
+  ┃
+
+  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss

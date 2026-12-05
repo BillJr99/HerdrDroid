@@ -2,7 +2,7 @@
 # Format: <rule> | <repo-relative-path> | <line> | <count> | <reason>
 # Only em-dash fixture entries under app/src/test/ may be allow-listed; privacy rules may never be allow-listed.
 
-em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/HermesClarifyTest.kt | 65 | 1 | Asserts literal Hermes CLI timeout banner text containing an em dash
+em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/HermesClarifyTest.kt | 67 | 1 | Asserts literal Hermes CLI timeout banner text containing an em dash
 em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/MuseQuotaTest.kt | 12 | 1 | Constructs synthetic Muse quota menu text matching upstream CLI em dash delimiter
 em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/QuotaTest.kt | 96 | 1 | Tests literal upstream CLI quota warning string containing an em dash
 em-dash | app/src/test/resources/captures/agy-1.5.18/deny-approve-focused.txt | 9 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
@@ -137,3 +137,45 @@ em-dash | app/src/test/resources/screens/opencode/captured-2.2.13-question/quest
 em-dash | app/src/test/resources/screens/opencode/captured-2.2.13-question/question-answered.visible.ansi | 28 | 1 | Byte-exact OpenCode 2.2.13 question capture; the em dash is the CLI's own rendered option text
 em-dash | app/src/test/resources/screens/opencode/captured-2.2.13-question/question-answered.visible.txt | 22 | 1 | Byte-exact OpenCode 2.2.13 question capture; the em dash is the CLI's own rendered option text
 em-dash | app/src/test/resources/screens/opencode/captured-2.2.13-question/question-answered.visible.txt | 28 | 1 | Byte-exact OpenCode 2.2.13 question capture; the em dash is the CLI's own rendered option text
+em-dash | app/src/test/resources/captures/hd2215-submit/vibe/probe-deny-before.ansi | 13 | 1 | Byte-exact Vibe 2.2.15 probe capture; the em dash is the CLI's own rendered result text
+em-dash | app/src/test/resources/captures/hd2215-submit/vibe/probe-deny-after.ansi | 13 | 1 | Byte-exact Vibe 2.2.15 probe capture; the em dash is the CLI's own rendered result text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-1.ansi | 16 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-1.ansi | 17 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-1.ansi | 18 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-1.ansi | 19 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-2.ansi | 16 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-2.ansi | 17 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-2.ansi | 18 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-2.ansi | 19 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-3.ansi | 16 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-3.ansi | 17 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-3.ansi | 18 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-3.ansi | 19 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-down.ansi | 16 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-down.ansi | 17 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-down.ansi | 18 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-down.ansi | 19 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-enter.ansi | 16 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-enter.ansi | 17 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-enter.ansi | 18 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/fruit-after-enter.ansi | 19 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-after.ansi | 1 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-after.ansi | 2 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-after.ansi | 3 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-after.ansi | 4 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-before.ansi | 1 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-before.ansi | 2 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-before.ansi | 3 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-before.ansi | 4 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-on-other.ansi | 1 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-on-other.ansi | 2 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-on-other.ansi | 3 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-on-other.ansi | 4 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-other-editor.ansi | 1 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-other-editor.ansi | 2 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-other-editor.ansi | 3 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-other-editor.ansi | 4 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 1 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 2 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 3 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 4 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text

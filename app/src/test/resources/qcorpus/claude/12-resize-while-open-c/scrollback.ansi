@@ -1,0 +1,28 @@
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+───────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Cache [0m
+
+[0m[2m│ [0m[1mBefore I touch the release pipeline I need one [0m
+[0m[2m│ [0m[1mdecision about how the nightly build should [0m
+[0m[2m│ [0m[1mhandle its dependency cache. Today the job takes [0m
+[0m[2m│ [0m[1mabout 47 minutes and 31 of those are spent [0m
+[0m[2m│ [0m[1mdownloading the same packages again. A named [0m
+[0m[2m│ [0m[1mvolume is fast but can grow past 12 GB on the [0m
+[0m[2m│ [0m[1mbuild host, a clean rebuild is slow but always [0m
+[0m[2m│ [0m[1mreproducible, and the weekly full rebuild on [0m
+[0m[2m│ [0m[1mSundays stays exactly as it is whichever way you [0m
+[0m[2m│ [0m[1mdecide. Which caching strategy should the nightly[0m
+[0m[2m│ [0m[1mjob use from now on?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mNamed volume[0m
+     [0m[38;2;153;153;153mFast, but the volume can grow past 12 GB.[0m
+  [0m[38;2;153;153;153m2. [0mRebuild nightly
+     [0m[38;2;153;153;153mSlow but always clean.[0m
+  [0m[38;2;153;153;153m3. [0mRemote cache
+     [0m[38;2;153;153;153mNeeds a small server.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m───────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

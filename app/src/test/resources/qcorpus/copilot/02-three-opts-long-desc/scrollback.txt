@@ -1,0 +1,66 @@
+ [Current]  Sessions   Issues   Pull requests  →
+
+  ╭─╮╭─╮                                          ┃
+  ╰─╯╰─╯  Copilot v1.0.121 uses AI.               ┃
+  █ ▘▝ █  Check for mistakes.                     ┃
+   ▔▔▔▔                                           ┃
+                                                  ┃
+╭───────────────────────────────────────────────╮ ┃
+│ Discover Copilot Fusion                       │ ┃
+│ Get 30% off Copilot Fusion usage through      │ ┃
+│ December 31, 2026.                            │ ┃
+│ Click here or enter /model fusion to switch   │ ┃
+│ ctrl+x → m switch for this session            │ ┃
+╰───────────────────────────────────────────────╯ ┃
+                                                  ┃
+ ❯ Call the ask_user tool (the built-in     15:38 ┃
+   multiple-choice question tool of this          ┃
+   harness, not an MCP or connector tool)         ┃
+   to ask the user the question(s) given as       ┃
+   JSON in the file                               ┃
+   case-01-long-question-2opt.json in this        ┃
+   folder. Read the file first, then pass         ┃
+   its header, question, label and                ┃
+   description strings EXACTLY unchanged as       ┃
+   the tool arguments (no extra prefixes or       ┃
+   words). Do not answer it yourself and do       ┃
+   nothing else until I answer.                   ┃
+                                                  ┃
+ ❯ Thought for 1s                                 ┃
+                                                  ┃
+ ● Read case-01-long-question-2opt.json           ┃
+                                                  ┃
+ ● Asked user Before I touch the release pipelin… ┃
+   └ User cancelled the request.                  ┃
+                                                  ┃
+ ❯ Call the ask_user tool (the built-in     15:38 ┃
+   multiple-choice question tool of this          ┃
+   harness, not an MCP or connector tool)         ┃
+   to ask the user the question(s) given as       ┃
+   JSON in the file                               ┃
+   case-02-three-opts-long-desc.json in           ┃
+   this folder. Read the file first, then         ┃
+   pass its header, question, label and           ┃
+   description strings EXACTLY unchanged as       ┃
+   the tool arguments (no extra prefixes or       ┃
+   words). Do not answer it yourself and do       ┃
+   nothing else until I answer.                   ┃
+                                                  ┃
+ ● Read case-02-three-opts-long-desc.json         ┃
+                                                  ┃
+ ○ Asking user Which release strategy should we … ┃
+                                                  ┃
+───────────────────────────────────────────────────
+ Copilot needs information.
+ Which release strategy should we use for the next
+ version?
+
+ Strategy:
+ ❯ Rolling release
+   Weekly train
+   Manual gate
+   Other (type your answer)
+
+ ↑/↓ select · enter accept · ctrl+d decline · esc
+ cancel
+───────────────────────────────────────────────────

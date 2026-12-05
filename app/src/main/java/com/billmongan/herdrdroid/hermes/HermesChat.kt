@@ -219,12 +219,50 @@ class HermesChat internal constructor(
     private val pollDelayMs: Long = 5_000L,
     private val gatewayFactory: ((Boolean) -> HermesGatewayPort)? = null,
     private var passive: Boolean = false,
+    /** 2.2.15: the waits before each automatic reconnect ([AutoReconnect]); none in tests unless given. */
+    private val reconnectDelays: List<Long> = emptyList(),
 ) {
     constructor(ssh: HerdrSsh, scope: CoroutineScope, externalFirst: Boolean = false) : this(
         if (externalFirst) HermesGateway.observer(ssh) else HermesGateway(ssh), scope,
         gatewayFactory = { external -> if (external) HermesGateway.observer(ssh) else HermesGateway(ssh) },
         passive = externalFirst,
+        reconnectDelays = com.billmongan.herdrdroid.herdr.AutoReconnect.PRODUCTION,
     )
+
+    // ---- 2.2.15: automatic reconnect ----------------------------------------------------------
+    // Bill, 2026-12-04: recover "automatically preferably by auto detecting and responding automatically".
+    // A dropped gateway is tried again by itself, with growing waits; the Reconnect button stays for
+    // when every automatic try has failed. A reconnect only signs in, lists and resumes: it never
+    // submits a message or answers a prompt.
+    private var closed = false
+    private var autoJob: Job? = null
+    private var autoTries = 0
+    private var offlineWhy: String? = null
+
+    /** Automatic tries made since the last good connection (for tests and the status line). */
+    internal val automaticReconnectTries: Int get() = autoTries
+
+    private fun scheduleAutoReconnect() {
+        if (closed || reconnectDelays.isEmpty() || autoJob?.isActive == true) return
+        autoJob = scope.launch {
+            while (autoTries < reconnectDelays.size) {
+                if (closed || phase != HermesPhase.OFFLINE) return@launch
+                val wait = reconnectDelays[autoTries]
+                autoTries++
+                problem = listOfNotNull(offlineWhy, com.billmongan.herdrdroid.herdr.AutoReconnect.trying(autoTries, reconnectDelays.size))
+                    .joinToString(" ")
+                delay(wait)
+                // Bill tapped Reconnect meanwhile, or the chat closed: that one stands.
+                if (closed || phase != HermesPhase.OFFLINE || connectJob?.isActive == true) return@launch
+                val client = gw
+                val job = scope.launch { connectAndList(client) }
+                connectJob = job
+                job.join()
+            }
+            if (!closed && phase == HermesPhase.OFFLINE)
+                problem = com.billmongan.herdrdroid.herdr.AutoReconnect.gaveUp(autoTries, offlineWhy)
+        }
+    }
 
     private var connectJob: Job? = null
     private var pendingCreate = false
@@ -378,6 +416,8 @@ class HermesChat internal constructor(
         try {
             client.connect()
             if (client !== gw) return
+            autoTries = 0
+            offlineWhy = null
             ownExternalAdmissions.clear()
             if (sessionListConnection !== gw.connectionIdentity) {
                 stopSessionListRefresh()
@@ -412,12 +452,18 @@ class HermesChat internal constructor(
             if (client !== gw) return
             phase = HermesPhase.OFFLINE
             problem = e.message ?: e.javaClass.simpleName
+            offlineWhy = problem
             sessions = emptyList()
+            scheduleAutoReconnect()
         }
     }
 
     fun reconnect() {
         if (connectJob?.isActive == true) return
+        // A tap (or a start) begins a fresh run of automatic tries if this one fails too.
+        closed = false
+        autoJob?.cancel()
+        autoTries = 0
         val client = gw
         connectJob = scope.launch { connectAndList(client) }
     }
@@ -574,7 +620,8 @@ class HermesChat internal constructor(
         if (!gw.open) {
             phase = HermesPhase.OFFLINE
             problem = "Reconnect to read this conversation."
-            if (switched) reconnect()
+            offlineWhy = problem
+            if (switched) reconnect() else scheduleAutoReconnect()
             return
         }
         phase = HermesPhase.CHAT
@@ -1193,6 +1240,8 @@ class HermesChat internal constructor(
     }
 
     fun close() {
+        closed = true
+        autoJob?.cancel()
         connectJob?.cancel()
         pendingCreate = false
         stopSessionListRefresh()
@@ -1218,7 +1267,9 @@ class HermesChat internal constructor(
             if (phase != HermesPhase.CONNECTING) {
                 phase = HermesPhase.OFFLINE
                 problem = "The connection to Hermes closed."
+                offlineWhy = problem
                 running = false
+                scheduleAutoReconnect()
             }
             return
         }

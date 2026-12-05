@@ -102,15 +102,18 @@ class HermesComposer227Test {
         assertFalse(cardAnswerStillFits(shown, detectPrompt(finished, blocked = false, agent = "hermes")))
     }
 
-    @Test fun aTruncatedModernApprovalAsksForTheTerminal() {
+    @Test fun aTruncatedModernApprovalOffersEveryOption() {
         // The live 2026-11-23 case: a heredoc too long for the panel, so Hermes hides its middle.
         val card = requireNotNull(detectPrompt(hidden, blocked = false, agent = "hermes"))
-        assertTrue(card.hermesExpandCommand && !card.terminalReview)
-        assertEquals(listOf("Show full command"), card.choices.map { it.label })
-        assertEquals(listOf("down", "down", "down", "down", "enter"), menuKeys(card, card.choices.single()))
-        assertEquals("Review the full command", card.question)
-        assertEquals("python3 -B - <<'PY'\nimport pathlib,subprocess,sys\nroot=pathlib.Path.home()/'.demo'", card.shownParts().command)
-        assertNull(menuKeys(card, Choice("Allow once", "1", false)))
+        // 2.2.15 (Bill: "For hermes sometimes it just says show full command as a button"): Show full command is never
+        // the only option; the cut command shows Hermes's own "choose Show full command" row. Final review round 2
+        // (codex R1-8): a cut command is never approved from the card (its hidden part binds no tap), so Deny and Show
+        // full command are offered; the expanded panel's card then offers every option.
+        assertTrue(!card.hermesExpandCommand && !card.terminalReview)
+        assertEquals(listOf("Deny", "Show full command"), card.choices.map { it.label })
+        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(card, card.choices[0]))
+        assertEquals(listOf("down", "down", "down", "down", "enter"), menuKeys(card, card.choices[1]))
+        assertEquals("python3 -B - <<'PY'\nimport pathlib,subprocess,sys\nroot=pathlib.Path.home()/'.demo'\n… (choose Show full command)", card.shownParts().command)
         assertTrue(cardAnswerStillFits(card, card))
     }
 

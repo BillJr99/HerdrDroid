@@ -265,7 +265,7 @@ fun TabsScreen(vm: AppViewModel) {
                         paneQuota = p.quotaReading?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
-                        git = vm.gitInfo[p.cwd],
+                        git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,
                     ) { vm.openPane(p.id) }
                 }
             }
@@ -325,6 +325,7 @@ internal fun PaneCard(
     git: com.billmongan.herdrdroid.herdr.GitInfo? = null,
     onClose: (() -> Unit)? = null,
     paneQuota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
+    draft: Boolean = false,
     onClick: () -> Unit,
 ) {
     val needs = p.status == Status.NEEDS_YOU
@@ -346,7 +347,7 @@ internal fun PaneCard(
                         modifier = Modifier.weight(1f),
                     )
                     warningCount?.let { PaneWarningBadge(it) }
-                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt)
+                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft)
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }

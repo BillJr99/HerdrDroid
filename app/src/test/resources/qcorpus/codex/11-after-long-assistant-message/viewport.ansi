@@ -1,0 +1,22 @@
+[0m[1m[2m[38;2;238;238;238m[48;2;68;68;68m› [0m[38;2;238;238;238m[48;2;68;68;68mFirst write a plain-text numbered list … [0m
+     it has no callers.
+ 
+[0m[2m    ▸ Read case-11-after-long-assistant-mes[0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mWhich of the practices above should we[0m
+  [0m[38;2;99;168;248madopt first?[0m
+ 
+  [0m[1m[7m› 1. Small commits      [0m[7mEasier review.[0m[1m[7m [0m
+    2. Fast CI            [0m[2mShort feedback[0m
+                          [0m[2mloops.[0m
+    3. Feature flags      [0m[2mShip dark.[0m
+    4. None of the above  [0m[2mOptionally, add[0m
+                          [0m[2mdetails in[0m
+                          [0m[2mnotes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes
+  [0m[1menter[0m to submit answer
+  [0m[1mesc[0m to interrupt
+ 

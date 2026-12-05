@@ -1,0 +1,19 @@
+│ faster stable channel, others for fewer
+│ updates. Which channel policy should the
+│ next release use?
+
+❯ 1. Beta then stable
+     Keep the two-day beta soak before
+     every stable release.
+  2. Stable only
+     Ship straight to stable; faster, but
+     riskier for everyone.
+  3. Weekly stable
+     Batch changes into one stable release
+     a week.
+  4. Type something.
+──────────────────────────────────────────
+  5. Chat about this
+ ↑ 6 more lines
+Enter to select · Tab/Arrow keys to
+navigate · Esc to cancel

@@ -60,6 +60,10 @@ internal fun needsConfirmation(p: Prompt): Boolean =
  * dialog (its settings box).
  */
 internal fun selfFramed(p: Prompt): Boolean =
+    // 2.2.15: an agent's own update prompt is proven by its parser (Codex's: its exact "Update available · X → Y"
+    // heading, the "enter continue · esc skip" footer as the screen's last row and a single highlight; Vibe's: its
+    // exact box). Its heading is no top edge [dialogRead] knows, so before this the chat card never left "reading".
+    p.updateAvailable ||
     p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p == GROK_PRIVACY_PROMPT
 
 /**
@@ -400,11 +404,18 @@ internal fun isClaudeLabelContinuation(
     wrapWidth: Int = 0,
 ): Boolean {
     if (inDescription) return false
-    if (hasAnsi && styledRow != null) return !isClaudeGreyStyledRow(styledRow)
     val t = plainRow.trim()
+    val firstWord = t.substringBefore(' ')
+    // 2.2.15 (Bill: a long question "didn't render in chat view"): a row with no style at all in a styled read is
+    // either a wrapped label (drawn in the default colour) or a row the plain history read added above the styled
+    // screen ([mergeHistoryReads]), whose grey is lost. A label wraps only when its next word did not fit on the
+    // row above, so such a row continues the label only then; a description row taken for one swallowed half of
+    // option 1's description into its label (captures/hd2215-long/claude/long-44x21).
+    if (hasAnsi && styledRow != null && '\u001B' in styledRow) return !isClaudeGreyStyledRow(styledRow)
+    if (hasAnsi && styledRow != null) return t.isNotEmpty() && wrapWidth >= 20 && prevRowLen > 0 &&
+        (currentLabel.count { it == '(' } > currentLabel.count { it == ')' } || prevRowLen + 1 + firstWord.length >= wrapWidth)
     if (t.isEmpty()) return false
     if (currentLabel.count { it == '(' } > currentLabel.count { it == ')' }) return true
-    val firstWord = t.substringBefore(' ')
     return wrapWidth >= 20 && prevRowLen > 0 && prevRowLen + 1 + firstWord.length >= wrapWidth - 2
 }
 
@@ -1366,7 +1377,24 @@ internal fun claudeClippedAskReview(text: String): Prompt? {
 }
 
 /** Keep an identifiable Claude dialog readable without making unconfirmed choices actionable. */
-internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? {
+/**
+ * [claudeReviewPreviewDrawn], and 2.2.15 (Bill: "It still doesn't render all questions"): a review with no options of
+ * its own lists the numbered rows Claude draws under the question, so the question reads whole in the chat.
+ */
+internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? =
+    claudeReviewPreviewDrawn(text, parsed, maxRows)?.let { p -> if (p.shownParts().details.size > 1) p else withDrawnOptions(p, text, maxRows) }
+
+/** 2.2.15: [p], a review with no options of its own, listing the numbered rows drawn under its question's last row. */
+internal fun withDrawnOptions(p: Prompt, text: String, maxRows: Int = 80): Prompt {
+    if (!p.terminalReview || p.choices.isNotEmpty() || p.topOffScreen) return p
+    val rows = withoutClaudeChromeUnderDialog(stripAnsi(text)).lines().takeLast(maxRows)
+    // Only the rows under the question's own last row: never a numbered list in the chat above it.
+    val tail = p.question.trim().takeLast(24)
+    val from = if (tail.length < 8) -1 else rows.indexOfLast { tail in it.replace(Regex("\\s+"), " ") || it.trimEnd().endsWith(tail.takeLast(12)) }
+    return if (from >= 0) p.reviewKeepingOptions(rows.drop(from + 1)) else p
+}
+
+internal fun claudeReviewPreviewDrawn(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? {
     val rows = withoutClaudeChromeUnderDialog(stripAnsi(text)).lines().takeLast(maxRows)
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last < 0) return null

@@ -25,6 +25,35 @@ permissions:
   contents: write
 
 jobs:
+  # Leak and house-style checks (tools/repo-checks): private addresses, emails, home paths, key and
+  # token shapes, em dashes, README paths and file size budgets, against the reasoned baseline in
+  # .repo-checks.json. The same script runs as the pre-commit hook; CI has no private patterns
+  # file, so it runs the generic rules on every tracked file. Python only, so it takes seconds.
+  # Read-only (PR #31 review 8): it runs Python from the candidate tree, so it gets no write token and the
+  # checkout keeps no credentials.
+  repo-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: repo-checks unit tests
+        run: python3 -I tools/repo-checks/test_repo_checks.py
+
+      - name: repo-checks on the tree
+        run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
+
+      # 2.2.15: every refusal message is registered (docs/refusals.md) with its class and reason.
+      - name: refusal registry unit tests
+        run: python3 -I tools/refusal-registry/test_check_refusals.py
+
+      - name: refusal registry
+        run: python3 -I tools/refusal-registry/check_refusals.py
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -89,7 +118,14 @@ jobs:
           echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
 
       - name: Transcript reader tests
-        run: python3 -I tools/transcript-tests/test_vibe_reader.py
+        run: |
+          python3 -I tools/transcript-tests/test_vibe_reader.py
+          python3 -I tools/transcript-tests/test_claude_questions.py
+          python3 -I tools/transcript-tests/test_bg_task_viewer.py
+
+      - name: Hermes Telegram plugin tests
+        working-directory: herdr-plugin/hermes-telegram/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.

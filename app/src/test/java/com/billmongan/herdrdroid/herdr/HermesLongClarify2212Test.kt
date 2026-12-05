@@ -31,7 +31,7 @@ class HermesLongClarify2212Test {
             assertEquals(ext, "Other", p.choices.last().label)
             assertTrue(ext, isTypedAnswerChoice(p.choices.last().label))
             assertEquals(ext, "1", p.selected)
-            assertEquals(ext, listOf("2"), menuKeys(p, p.choices[1]))
+            assertEquals(ext, listOf("down", "enter"), menuKeys(p, p.choices[1]))
         }
     }
 

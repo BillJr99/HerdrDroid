@@ -185,7 +185,14 @@ class PaneDraftTest {
         assertEquals(PaneDraftAction.Outcome.CHANGED, action().send("srv", shown, draftText, { true }, gone))
         assertTrue(gone.writes.isEmpty())
 
-        for (other in listOf(shown.copy(sessionId = "s-2"), shown.copy(terminalId = "term-2"), shown.copy(agent = "claude"),
+        // 2.2.15 (Bill: "a made up blocker"): the same agent in the same terminal with a new session or folder is the same
+        // occupant; the draft's own words are what is checked. Another agent is still refused. Integration of 2.2.15: one
+        // rule with the refusal policy's A-guard (2), so a restarted terminal of the same agent is the same occupant too.
+        for (same in listOf(shown.copy(sessionId = "s-2"), shown.copy(cwd = "/elsewhere"), shown.copy(terminalId = "term-2"))) {
+            val host = Host(same, listOf(draftScreen, emptyScreen))
+            assertEquals(PaneDraftAction.Outcome.SENT, action().send("srv", shown, draftText, { true }, host))
+        }
+        for (other in listOf(shown.copy(agent = "claude"),
                 shown.copy(status = Status.NEEDS_YOU), shown.copy(scrollOffset = 3), null)) {
             val host = Host(other, listOf(draftScreen, emptyScreen))
             assertEquals(PaneDraftAction.Outcome.REFUSED, action().send("srv", shown, draftText, { true }, host))
@@ -217,9 +224,9 @@ class PaneDraftTest {
      * A Hermes box over a real buffer: Backspace deletes from its end, [drop] keys of the first
      * write are lost on the way, and [extra] more characters than were sent vanish on the first one.
      */
-    private inner class Buffer(var text: String, val drop: Int = 0, val extra: Int = 0) : PaneDraftAction.Port {
+    private inner class Buffer(var text: String, val drop: Int = 0, val extra: Int = 0, val live: Pane = shown) : PaneDraftAction.Port {
         val writes = mutableListOf<List<String>>()
-        override suspend fun pane(id: String) = shown
+        override suspend fun pane(id: String) = live
         override suspend fun viewport(id: String): String {
             val lines = text.split("\n")
             return hermes(*(listOf("❯ " + lines.first()) + lines.drop(1)).toTypedArray())
@@ -329,7 +336,12 @@ class PaneDraftTest {
         assertTrue(unknown.writes.isEmpty())
         for (agent in listOf("claude", "codex", "hermes", "grok")) assertTrue(canClearDraft(agent))
 
-        val replaced = Host(shown.copy(sessionId = "s-9"), listOf(draftScreen, emptyScreen))
+        // 2.2.15: a new session or terminal of the same agent clears; another agent is refused.
+        assertEquals(PaneDraftAction.Outcome.CLEARED,
+            action().clear("srv", shown, draftText, { true }, Buffer(draftText, live = shown.copy(sessionId = "s-9"))))
+        assertEquals(PaneDraftAction.Outcome.CLEARED,
+            action().clear("srv", shown, draftText, { true }, Buffer(draftText, live = shown.copy(terminalId = "term-9"))))
+        val replaced = Host(shown.copy(agent = "claude"), listOf(draftScreen, emptyScreen))
         assertEquals(PaneDraftAction.Outcome.REFUSED, action().clear("srv", shown, draftText, { true }, replaced))
         val changed = Host(shown, listOf(hermes("❯ something else")))
         assertEquals(PaneDraftAction.Outcome.CHANGED, action().clear("srv", shown, draftText, { true }, changed))

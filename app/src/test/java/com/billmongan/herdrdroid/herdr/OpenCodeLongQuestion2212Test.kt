@@ -109,8 +109,10 @@ class OpenCodeLongQuestion2212Test {
         val t = text(p)
         for (want in listOf("The demo stores its fixtures in one database for every run.", "Which database should the demo use?"))
             assertTrue("card text lacks \"$want\":\n$t", t.contains(want))
-        for (chrome in listOf("Database  Cache  Submit", "Questions", "┃", "SQLite"))
+        for (chrome in listOf("Database  Cache  Submit", "Questions", "┃"))
             assertFalse("card text has \"$chrome\":\n$t", t.contains(chrome))
+        // 2.2.15 (Bill: "It still doesn't render all questions"): the options it shows are listed too, to read.
+        assertTrue("card text lacks the options:\n$t", t.contains("1. SQLite (Recommended)") && t.contains("2. Postgres"))
     }
 
     private fun pane(status: Status) = Pane("pane", "tab", "window", "opencode", status, "", "/work", terminalId = "terminal")
