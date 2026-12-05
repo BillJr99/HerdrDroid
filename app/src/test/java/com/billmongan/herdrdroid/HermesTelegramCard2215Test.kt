@@ -4,6 +4,8 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,11 +36,31 @@ class HermesTelegramCard2215Test {
         readSelectedPane()
         val card = displayed()
         assertEquals(listOf("Allow once", "Deny"), card.choices.map { it.label })
-        afterTextFn = { approval() + " /approve 1 once\napproval answered: once\nLab phone chat about>" }
+        afterSend = approval() + " /approve 1 once\napproval answered: once\nLab phone chat about>"
         answer(card, index = 0)
         drainUntil { !vm.answerInFlight("p1") && sent.isNotEmpty() }
         assertEquals("text:/approve 1 once", sent.first())
         assertTrue("$sent", sent.count { it == "enter" } == 1)
+        assertEquals(0, cardChecksRefused)
+    }
+
+    /**
+     * Final review of 2.2.15 (codex finding 7): the command and its Enter go as one checked request (`pane run`), never
+     * as a paste and a separate Enter, so input that changes at the computer between the two can never get the Enter.
+     */
+    @Test fun theApprovalGoesAsOneCheckedRequestSoAChangedInputNeverGetsEnter() = fixture(approval()) {
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        val card = displayed()
+        var pastedAlone = false
+        // Were the text pasted on its own, the input would change before its Enter (typed at the computer meanwhile).
+        afterTextFn = { pastedAlone = true; approval() + " /approve 1 once and more typed" }
+        afterSend = approval() + " /approve 1 once\napproval answered: once\nLab phone chat about>"
+        answer(card, index = 0)
+        drainUntil { !vm.answerInFlight("p1") && sent.isNotEmpty() }
+        assertFalse("no separate paste that a change could follow before Enter: $sent", pastedAlone)
+        assertEquals(1, submits)
+        assertEquals(listOf("text:/approve 1 once", "enter"), sent)
         assertEquals(0, cardChecksRefused)
     }
 
@@ -71,6 +93,24 @@ class HermesTelegramCard2215Test {
         drainUntil { !vm.answerInFlight("p1") }
         assertTrue("$sent", sent.none { it.startsWith("text:") })
         assertEquals(1, cardChecksRefused)
+    }
+
+    /** Final review of 2.2.15 (agy finding 6): the same block in a plain shell (not the Hermes Telegram pane) is no card. */
+    @Test fun aPlainShellShowingAnApprovalBlockGetsNoCardAndNoCommand() = fixture(approval()) {
+        agentlessTitle = "zsh"
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        assertNull(vm.cardParse("p1", frame))
+        // A card read while the pane was the Telegram pane, answered after it became a plain shell: nothing typed.
+        agentlessTitle = "Hermes Telegram"
+        status(Status.UNKNOWN)
+        readSelectedPane()
+        val card = displayed()
+        agentlessTitle = "zsh"
+        status(Status.UNKNOWN)
+        answer(card, index = 0, target = checkNotNull(vm.cardTarget("p1")))
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue("$sent", sent.isEmpty())
     }
 
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

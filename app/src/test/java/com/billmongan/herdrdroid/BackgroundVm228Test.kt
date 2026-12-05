@@ -22,6 +22,7 @@ import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -963,6 +964,27 @@ class BackgroundVm228Test {
         assertTrue(keys.isEmpty())
         assertEquals(1, checks)
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("pane occupant changed"))
+    }
+
+    /**
+     * Final review of 2.2.15 (codex finding 5): the same Claude restarted after the app bound it (the computer refuses the
+     * digest), then the fresh reads fail or show a scrolled pane. Background says that, never that it was replaced.
+     */
+    @Test fun aRebindThatCannotReadSaysSoNotReplaced() {
+        val cases: List<Pair<(Fixture) -> Unit, String>> = listOf(
+            { f: Fixture -> f.remoteCwd = "/fixture/job-dir"; f.failedGets = 99 } to "couldn't be read",
+            { f: Fixture -> f.remoteCwd = "/fixture/job-dir"; f.remoteScroll = 4 } to "scrolled back",
+        )
+        for ((change, expected) in cases) fixture("claude", fg) {
+            afterFirstGet = { change(this) }
+            vm.backgroundForeground("p1")
+            drain(ms = 30, rounds = 120)
+            assertTrue(keys.isEmpty())
+            assertEquals(1, checks)
+            val notice = vm.notice.orEmpty()
+            assertFalse(notice, notice.contains("occupant changed") || notice.contains("replacement"))
+            assertTrue(notice, notice.contains(expected))
+        }
     }
 
     @Test fun aRowShownBeforeAnotherAgentTookThePaneGetsNoKey() = fixture("claude", gitFg) {

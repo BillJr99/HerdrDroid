@@ -12,12 +12,17 @@ import com.billmongan.herdrdroid.herdr.harnessChanged
 import com.billmongan.herdrdroid.herdr.occupantReading
 import com.billmongan.herdrdroid.herdr.otherHarness
 import com.billmongan.herdrdroid.herdr.sameHarness
+import com.billmongan.herdrdroid.ui.SEND_ANYWAY_REPLACED
+import com.billmongan.herdrdroid.ui.SEND_ANYWAY_STALE
+import com.billmongan.herdrdroid.ui.sendAnywayTapNote
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -85,16 +90,18 @@ class RefusalAudit2215Test {
 
     @Test fun sendAnywayRunsTheActionOnlyOnConfirmAndShowTerminalOpensTheTerminal() {
         var ran = 0
-        SendAnyway.offer(SendAnywayAsk("p1", "t", listOf("a", "b"), onConfirm = { ran++ }))
-        SendAnyway.showTerminal()
+        val first = SendAnywayAsk("p1", "t", listOf("a", "b"), onConfirm = { ran++ })
+        SendAnyway.offer(first)
+        assertEquals(SendAnyway.Tap.DONE, SendAnyway.showTerminal(first))
         assertEquals(0, ran)
         assertEquals("p1", SendAnyway.terminalFor)
         assertNull(SendAnyway.ask)
         SendAnyway.terminalFor = null
-        SendAnyway.offer(SendAnywayAsk("p1", "t", listOf("a", "b"), onConfirm = { ran++ }))
-        SendAnyway.confirm()
+        val second = SendAnywayAsk("p1", "t", listOf("a", "b"), onConfirm = { ran++ })
+        SendAnyway.offer(second)
+        assertEquals(SendAnyway.Tap.DONE, SendAnyway.confirm(second))
         assertEquals(1, ran)
-        SendAnyway.confirm()
+        assertNotEquals(SendAnyway.Tap.DONE, SendAnyway.confirm(second))
         assertEquals("a second confirm does nothing", 1, ran)
     }
 
@@ -102,13 +109,48 @@ class RefusalAudit2215Test {
     @Test fun aStaleSendAnywayNeverActs() {
         var ran = 0
         var valid = true
-        SendAnyway.offer(SendAnywayAsk("p1", "t", listOf("a"), onConfirm = { ran++ }, valid = { valid }))
+        val a = SendAnywayAsk("p1", "t", listOf("a"), onConfirm = { ran++ }, valid = { valid })
+        SendAnyway.offer(a)
         valid = false
-        assertFalse("a stale choice reports itself (the dialog toasts), never a dead button", SendAnyway.confirm())
+        assertEquals("a stale choice reports itself (the dialog toasts), never a dead button", SendAnyway.Tap.STALE, SendAnyway.confirm(a))
+        assertEquals(SEND_ANYWAY_STALE, sendAnywayTapNote(SendAnyway.Tap.STALE))
         assertEquals(0, ran)
-        SendAnyway.offer(SendAnywayAsk("p1", "t", listOf("a"), onConfirm = { ran++ }, valid = { false }))
-        SendAnyway.showTerminal()
+        val b = SendAnywayAsk("p1", "t", listOf("a"), onConfirm = { ran++ }, valid = { false })
+        SendAnyway.offer(b)
+        assertEquals(SendAnyway.Tap.STALE, SendAnyway.showTerminal(b))
         assertNull("no terminal opened for another server's pane", SendAnyway.terminalFor)
+    }
+
+    /**
+     * Final review of 2.2.15 (codex finding 1): the dialog drew pane A's request; before it redrew, another offer
+     * replaced it with pane B's. A tap on A's buttons never runs or opens B, says so, and leaves B's dialog up.
+     */
+    @Test fun aTapOnAReplacedRequestNeverActsOnTheNewOne() {
+        var ranA = 0
+        var ranB = 0
+        val a = SendAnywayAsk("pA", "Send to A?", listOf("a"), onConfirm = { ranA++ })
+        val b = SendAnywayAsk("pB", "Send to B?", listOf("b"), onConfirm = { ranB++ })
+        SendAnyway.offer(a)
+        SendAnyway.offer(b)
+        assertEquals(SendAnyway.Tap.REPLACED, SendAnyway.confirm(a))
+        assertEquals(SEND_ANYWAY_REPLACED, sendAnywayTapNote(SendAnyway.Tap.REPLACED))
+        assertEquals(0, ranA)
+        assertEquals("B's action never runs from A's button", 0, ranB)
+        assertSame("B's dialog stays up", b, SendAnyway.ask)
+        assertEquals(SendAnyway.Tap.REPLACED, SendAnyway.showTerminal(a))
+        assertNull("A's Show terminal opens nothing, least of all B's pane", SendAnyway.terminalFor)
+        assertSame(b, SendAnyway.ask)
+        SendAnyway.dismiss(a)
+        assertSame("A's Cancel does not close B", b, SendAnyway.ask)
+        // Two requests that read alike are still two requests: identity, not equality.
+        val lookalike = b.copy()
+        assertEquals(b, lookalike)
+        assertEquals(SendAnyway.Tap.REPLACED, SendAnyway.confirm(lookalike))
+        assertEquals(0, ranB)
+        // B's own button acts on B.
+        assertEquals(SendAnyway.Tap.DONE, SendAnyway.confirm(b))
+        assertEquals(1, ranB)
+        assertNull(SendAnyway.ask)
     }
 
     @Test fun aQueuedMessageForAnotherAgentOffersSendAnywayWithBothReadings() {
@@ -118,7 +160,7 @@ class RefusalAudit2215Test {
         assertEquals(listOf("Queued for: hermes (hermes)", "In the pane now: claude (claude)").size, ask.readings.size)
         assertTrue(ask.readings.toString(), "hermes" in ask.readings[0] && "claude" in ask.readings[1])
         assertEquals(0, sent)
-        SendAnyway.confirm()
+        SendAnyway.confirm(ask)
         assertEquals(1, sent)
     }
 
@@ -157,7 +199,7 @@ class RefusalAudit2215Test {
         assertEquals("Stop anyway", ask.confirmLabel)
         assertEquals(2, ask.readings.size)
         assertTrue(ask.readings.toString(), ask.readings.all { "grok" in it })
-        SendAnyway.confirm()
+        SendAnyway.confirm(ask)
         drainUntil { sent.isNotEmpty() }
         assertEquals(listOf("esc"), sent)
     }

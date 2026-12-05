@@ -19,8 +19,8 @@ internal fun sameKeyOccupant(was: Pane, now: Pane): Boolean = !was.agent.isNullO
 /** The pane a key is bound to, with its occupant digest for the computer's own check, or why not. */
 internal sealed interface KeyBind {
     data class Bound(val pane: Pane, val digest: String) : KeyBind
-    /** [why] is the message; [readings] what each read saw (two for another agent), for the dialog. */
-    data class Refused(val why: String, val readings: List<String> = emptyList()) : KeyBind
+    /** [why] is the message; [readings] what each read saw (two for another agent), for the dialog; [others] those panes. */
+    data class Refused(val why: String, val readings: List<String> = emptyList(), val others: List<Pane> = emptyList()) : KeyBind
 }
 
 internal const val KEY_OTHER_AGENT = "Not sent: another agent is in this pane now. No key went to it."
@@ -57,7 +57,7 @@ internal suspend fun Herdr.bindKey(paneId: String, connection: Any, expected: Pa
                 others += now.first
                 if (others.size >= 2 || attempts == 1)
                     return KeyBind.Refused(KEY_OTHER_AGENT, listOf("For: ${occupantReading(expected)}") +
-                        others.map { "In the pane now: ${occupantReading(it)}" })
+                        others.map { "In the pane now: ${occupantReading(it)}" }, others.toList())
                 why = KEY_UNREAD
             }
             now.first.scrollOffset != 0 -> why = KEY_SCROLLED
@@ -71,12 +71,16 @@ internal suspend fun Herdr.bindKey(paneId: String, connection: Any, expected: Pa
 
 /**
  * Runs [send] with [bound]'s digest. When the computer's own check refuses it as another occupant
- * ([OccupantChanged]: nothing was typed), the pane is read again and, while the same agent is still there
- * ([sameKeyOccupant]), the key is tried again with the fresh digest, up to [retries] times. A different agent
- * or terminal ends it with the original [OccupantChanged].
+ * ([OccupantChanged]: nothing was typed), the pane is read again ([bindKey], up to three reads) and, while the same
+ * agent is still there ([sameKeyOccupant]), the key is tried again with the fresh digest, up to [retries] times.
+ *
+ * Final review of 2.2.15 (codex finding 5): a digest mismatch also happens when the same harness restarts, so a
+ * replacement is claimed (the original [OccupantChanged]) only when two reads agree on one different harness. Any
+ * other fresh refusal (unread, scrolled back, gone, or two reads that disagree) keeps its own reason
+ * ([KeyRebindRefused]), never "replaced".
  */
 internal suspend inline fun <T> Herdr.withKeyRebind(paneId: String, connection: Any, bound: KeyBind.Bound, retries: Int = 2,
-                                                   send: (digest: String) -> T): T {
+                                                   pauseMs: Long = 300, send: (digest: String) -> T): T {
     var digest = bound.digest
     var left = retries
     while (true) {
@@ -84,9 +88,22 @@ internal suspend inline fun <T> Herdr.withKeyRebind(paneId: String, connection: 
             return send(digest)
         } catch (e: OccupantChanged) {
             if (left-- <= 0) throw e
-            digest = (bindKey(paneId, connection, bound.pane, attempts = 1) as? KeyBind.Bound)?.digest ?: throw e
+            digest = when (val b = bindKey(paneId, connection, bound.pane, pauseMs = pauseMs)) {
+                is KeyBind.Bound -> b.digest
+                is KeyBind.Refused -> throw rebindRefusal(b) ?: e
+            }
         }
     }
+}
+
+/** A rebind after the computer's refusal that failed for a reason of its own ([withKeyRebind]): nothing was typed. */
+internal class KeyRebindRefused(val refused: KeyBind.Refused) : Exception(refused.why)
+
+/** Null when [b] is a confirmed replacement (two reads agree on one other harness), else the refusal to keep. */
+internal fun rebindRefusal(b: KeyBind.Refused): KeyRebindRefused? {
+    val others = b.others.map { ruleAgent(it.agent) }
+    if (b.why == KEY_OTHER_AGENT && others.size >= 2 && others.distinct().size == 1) return null
+    return KeyRebindRefused(if (b.why == KEY_OTHER_AGENT) KeyBind.Refused(KEY_UNREAD, b.readings) else b)
 }
 
 /** What a Backgrounder run says when its key could not be bound: another agent, a scrolled or gone pane, or a read that kept failing. */
