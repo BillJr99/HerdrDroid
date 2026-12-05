@@ -1996,7 +1996,7 @@ SECRET_TEXT = [
     (re.compile(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})"), "xox•••"),
     (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"), "AKIA•••"),
     (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1•••"),
-    (re.compile(r"(?i)\b([\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]*)([\"']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&\"']))(\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&\"']+)"), r"\1\2•••"),
+    (re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&\"']))(\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&\"']+)"), r"\1\2•••"),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@"),
 ]
 
@@ -2471,6 +2471,12 @@ def task_output_path(path):
     return real if os.path.isfile(real) else None
 
 
+def first_eol(data):
+    """The first line end (\n or \r) in data, or -1."""
+    ends = [i for i in (data.find(b"\n"), data.find(b"\r")) if i >= 0]
+    return min(ends) if ends else -1
+
+
 def tail_file(path, offset, before=-1):
     """New bytes of a background task's output since [offset] (the last 64 KB the first time). With
     [before] >= 0 (2.2.15, paging back), the 64 KB that end there instead. Secret-looking tokens masked."""
@@ -2484,6 +2490,12 @@ def tail_file(path, offset, before=-1):
         with open(path, "rb") as f:
             f.seek(start)
             data = f.read(end - start)
+        if start > 0:
+            # The page starts on a whole line too.
+            nl = first_eol(data)
+            if 0 <= nl < len(data) - 1:
+                data = data[nl + 1:]
+                start += nl + 1
         return {"ok": True, "text": redact_text(data.decode("utf-8", "replace")), "start": start, "next": end, "size": size, "cut": start > 0}
     start = offset if 0 <= offset <= size else max(0, size - 65536)
     if offset < 0:
@@ -2491,6 +2503,20 @@ def tail_file(path, offset, before=-1):
     with open(path, "rb") as f:
         f.seek(start)
         data = f.read(262144)
+    # Whole lines only, so a secret is never split between two reads (each read is masked on its own):
+    # a first read starts after a newline, and a read ends at its last newline. A line still being
+    # written waits for the next read, unless the file has been quiet for 5 s or it is over 16 KB.
+    # A carriage return counts as a line end too (progress bars redraw a line with \r).
+    if start > 0 and offset < 0:
+        nl = first_eol(data)
+        if 0 <= nl < len(data) - 1:
+            data = data[nl + 1:]
+            start += nl + 1
+    end = max(data.rfind(b"\n"), data.rfind(b"\r"))
+    if end >= 0:
+        data = data[:end + 1]
+    elif len(data) < 16384 and time.time() - os.path.getmtime(path) < 5:
+        data = b""
     return {"ok": True, "text": redact_text(data.decode("utf-8", "replace")), "start": start, "next": start + len(data), "size": size, "cut": start > 0 and offset < 0}
 
 

@@ -109,15 +109,18 @@ class BgTaskViewer(unittest.TestCase):
 
     def test_tail_pages_back_and_follows_forward(self):
         f = self.env.tasks / "b3running1.output"
-        f.write_bytes(b"a" * 70000 + b"b" * 70000)
+        line = b"x" * 99 + b"\n"  # 100-byte lines: every read starts and ends on a line
+        f.write_bytes(line * 1400)
         first = self.r.tail_file(str(f), -1)
-        self.assertEqual(140000 - 65536, first["start"])
         self.assertTrue(first["cut"])
         self.assertEqual(140000, first["next"])
+        self.assertEqual(0, first["start"] % 100)
+        self.assertGreaterEqual(first["start"], 140000 - 65536)
+        self.assertTrue(first["text"].startswith("x") and first["text"].endswith("\n"))
         page = self.r.tail_file(str(f), 0, first["start"])
-        self.assertEqual(first["start"] - 65536, page["start"])
         self.assertEqual(first["start"], page["next"])
-        self.assertEqual(65536, len(page["text"]))
+        self.assertEqual(0, page["start"] % 100)
+        self.assertEqual(page["next"] - page["start"], len(page["text"]))
         with open(f, "ab") as h:
             h.write(b"done\n")
         more = self.r.tail_file(str(f), first["next"])
@@ -134,6 +137,48 @@ class BgTaskViewer(unittest.TestCase):
         self.assertNotIn("ABCDEFGHIJKLMNOP", text)
         self.assertIn("0123456789abcdef0123456789abcdef01234567", text)
         self.assertIn("input_tokens=1234", text)
+
+    def test_a_secret_split_between_writes_is_never_shown_in_part(self):
+        f = self.env.tasks / "b3running1.output"
+        f.write_text("start\npassword=hun")
+        first = self.r.tail_file(str(f), -1)
+        self.assertEqual("start\n", first["text"])  # the line still being written waits
+        with open(f, "a") as h:
+            h.write("ter2\n")
+        more = self.r.tail_file(str(f), first["next"])
+        self.assertEqual("password=•••\n", more["text"])
+        # A quiet file's unfinished last line is shown (a task that ended without a newline).
+        f.write_text("last line")
+        os.utime(f, (1, 1))
+        self.assertEqual("last line", self.r.tail_file(str(f), -1)["text"])
+
+    def test_full_reads_end_on_a_line_and_progress_lines_show(self):
+        f = self.env.tasks / "b3running1.output"
+        body = b"y" * 99 + b"\n"
+        f.write_bytes(b"start\n")
+        first = self.r.tail_file(str(f), -1)
+        with open(f, "ab") as h:
+            h.write(body * 2700 + b"password=hunter2\n" + body * 10)
+        big = self.r.tail_file(str(f), first["next"])
+        self.assertTrue(big["text"].endswith("\n"))
+        rest = self.r.tail_file(str(f), big["next"])
+        self.assertNotIn("hunter2", big["text"] + rest["text"])
+        # A progress bar that only redraws with \r still shows.
+        f.write_bytes(b"10%\r20%\r30%")
+        self.assertEqual("10%\r20%\r", self.r.tail_file(str(f), -1)["text"])
+        # A long line with no line end is shown once it passes 16 KB.
+        f.write_bytes(b"z" * 20000)
+        self.assertEqual(20000, len(self.r.tail_file(str(f), -1)["text"]))
+        self.assertNotIn("leak2", self.r.redact_text("SPRING_DATASOURCE_HIKARI_POOL_CONFIG_SETTINGS_PASSWORD=leak2"))
+
+    def test_masking_is_fast_on_long_tokens(self):
+        import random, time
+        rnd = random.Random(1)
+        blob = "".join(rnd.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") for _ in range(262144))
+        t0 = time.time()
+        self.r.redact_text(blob)
+        self.r.redact_text("a.b-" * 65536)
+        self.assertLess(time.time() - t0, 3.0)
 
     def test_quoted_json_keys_are_masked(self):
         out = self.r.redact_text('{"password": "hunter2", "api_key":"abc123x"}')

@@ -154,7 +154,6 @@ internal fun BgTaskOutputView(vm: AppViewModel, s: Screen.Work) {
             delay(2_000)
         }
     }
-    LaunchedEffect(window.text, follow) { if (follow) scroll.scrollTo(scroll.maxValue) }
     val detached = window.start >= 0 && window.end < 0
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         val state = when {
@@ -188,7 +187,13 @@ internal fun BgTaskOutputView(vm: AppViewModel, s: Screen.Work) {
             if (detached) TextButton(onClick = { window = OutputWindow(); follow = true; epoch++ }) { Text("Back to the end") }
         }
         // Masked as a whole, so a token split between two reads (each masked on the computer) is still caught.
-        val shown = remember(window.text) { redactSecrets(window.text) }
+        // Off the main thread: 256 KB through the patterns is real work on a phone.
+        val shown by androidx.compose.runtime.produceState("", window.text) {
+            val raw = window.text
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { redactSecrets(raw) }
+        }
+        // Keyed on the masked text the view draws, which arrives after the window changes.
+        LaunchedEffect(shown, follow) { if (follow) { delay(30); scroll.scrollTo(scroll.maxValue) } }
         SelectionContainer(Modifier.weight(1f)) {
             Text(
                 shown.ifEmpty { "No output yet." },

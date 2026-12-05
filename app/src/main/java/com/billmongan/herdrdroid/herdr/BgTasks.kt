@@ -23,7 +23,7 @@ private val SECRET_TEXT: List<Pair<Regex, String>> = listOf(
     Regex("""\b(xox[abposr]-[A-Za-z0-9-]{8,})""") to "xox•••",
     Regex("""\b((?:AKIA|ASIA)[0-9A-Z]{16})\b""") to "AKIA•••",
     Regex("""(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}""") to "$1•••",
-    Regex("""(?i)\b([\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]*)(["']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&"']))("[^"\n]*"|'[^'\n]*'|[^\s,;&"']+)""") to "$1$2•••",
+    Regex("""(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})(["']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&"']))("[^"\n]*"|'[^'\n]*'|[^\s,;&"']+)""") to "$1$2•••",
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to "://•••@",
 )
 
@@ -116,7 +116,9 @@ data class OutputWindow(val text: String = "", val start: Long = -1, val end: Lo
         if (merged.length <= TASK_OUTPUT_CAP) return OutputWindow(merged, begin, next)
         // Dropped from the front: the window starts later. Characters stand in for bytes; it only decides
         // whether "Load earlier" is offered, and any dropped text is still there to page back to.
-        val drop = merged.length - TASK_OUTPUT_CAP
+        // The cut moves on to the next line start, so no part of a token is left at the front edge.
+        val cut = merged.length - TASK_OUTPUT_CAP
+        val drop = merged.indexOf('\n', cut).let { if (it in cut until merged.length - 1) it + 1 else cut }
         return OutputWindow(merged.substring(drop), (begin + drop).coerceAtLeast(1), next)
     }
 
