@@ -157,6 +157,166 @@ class BgTaskViewer2215Test {
         assertEquals(text, redactSecrets(text))
     }
 
+    // ---- Follow-ups (review r2, codex final review P1 2-4); every value is a made-up placeholder -----------------
+
+    private val pemBegin = "-----BEGIN " + "RSA PRIVATE KEY-----"
+    private val pemEnd = "-----END " + "RSA PRIVATE KEY-----"
+    private val pemBody = listOf("FAKEKEYLINEONEaaaaaaaaaaaaaaaaaaaa", "FAKEKEYLINETWObbbbbbbbbbbbbbbbbbbb", "FAKEKEYLINETHREEcccccc==")
+
+    @Test fun passwordStyleKeysDigitValuesAndPunctuationInValuesAreMasked() {
+        val cases = mapOf(
+            "pass=fakepw1" to "pass=•••", "DB_PASS=fakepw2" to "DB_PASS=•••", "pwd=fakepw3" to "pwd=•••",
+            "MYSQL_PWD=fakepw4" to "MYSQL_PWD=•••", "passwd: fakepw5" to "passwd: •••", "dbPass=fakepw6" to "dbPass=•••",
+            "DB_PASSWORD=123456" to "DB_PASSWORD=•••", "secret=424242" to "secret=•••", "token: 98765" to "token: •••",
+            "{\"password\": 1234, \"x\": 1}" to "{\"password\": •••, \"x\": 1}", "password='777'" to "password=•••",
+            "password=fake,pw;x&y" to "password=•••", "api_key=ab&cd" to "api_key=•••", "client_secret=1,2;3" to "client_secret=•••",
+            "https://h.test/cb?token=fakeq&user=dev" to "https://h.test/cb?token=•••&user=dev",
+        )
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+    }
+
+    @Test fun ordinaryOutputAndProseAreNotMasked() {
+        for (line in listOf("input_tokens=1234", "max_tokens: 4096", "Total tokens: 51,234", "token_count=5", "maxTokens=200",
+                "PASS: 12", "# PASS:  3", "pass: 3", "bypass=1", "compass: north", "Tests passed: 12",
+                "PWD=/srv/app/proj", "OLDPWD=/tmp", "passing tests: 4", "the password is required",
+                "Password:", "git sha 0123456789abcdef", "a, b; c & d")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+    }
+
+    @Test fun otherAuthSchemesCookieHeadersAndPassSuffixKeysAreMasked() {
+        val cases = mapOf(
+            "Authorization: Basic ZmFrZTpmYWtl" to "Authorization: Basic •••",
+            "Authorization: Token fake9a8b7c6d5e" to "Authorization: Token •••",
+            "-H 'Authorization: FAKEFAKEFAKEFAKE1234'" to "-H 'Authorization: •••'",
+            "Cookie: _ga=1; SID=fakesid1; HSID=fakesid2" to "Cookie: •••",
+            "Set-Cookie: sid=fakesid3; Path=/; HttpOnly\nnext" to "Set-Cookie: •••\nnext",
+            "curl -H \"Cookie: a=fakec1; b=fakec2\" x" to "curl -H \"Cookie: •••",
+            "Cookie: a=\"fakeq\"; b=1" to "Cookie: •••",
+            "PGPASS=fakepg1" to "PGPASS=•••", "DBPASS=fakepg2" to "DBPASS=•••", "OLDPWD=fakepw" to "OLDPWD=•••",
+        )
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+        for (line in listOf("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+    }
+
+    @Test fun aValueThatIsNotASecretIsStillSearchedForOne() {
+        for ((line, secret) in listOf("https://h.test/cb?bypass=1&token=fakeTOK123" to "fakeTOK123",
+                "compass=n&api_key=fakeKEY1" to "fakeKEY1", "PWD=/srv/app;PASSWORD=fakePW1" to "fakePW1",
+                "bypass=x;password=fakePW2" to "fakePW2", "trespass=0,DB_PASS=fakePW3" to "fakePW3",
+                "PASS: x,secret=fakeSEC1" to "fakeSEC1", "max_tokens=1,token=fakeTOK2" to "fakeTOK2")) {
+            assertFalse(line, secret in redactSecrets(line))
+        }
+        assertEquals("bypass=1&token=•••", redactSecrets("bypass=1&token=fakeTOK4"))
+        assertEquals("pass: •••", redactSecrets("pass: fakepw10"))
+        assertEquals("pwd: •••", redactSecrets("pwd: fakepw11"))
+        assertEquals("PASS: TestFoo", redactSecrets("PASS: TestFoo"))
+    }
+
+    @Test fun passwordToolsAndAmpersandsInsideASecret() {
+        val cases = mapOf(
+            "sshpass -p fakeSP1 ssh host" to "sshpass -p ••• ssh host",
+            "sshpass -pfakeSP2 ssh host" to "sshpass -p••• ssh host",
+            "sshpass -v -p 'fake SP3' ssh host" to "sshpass -v -p ••• ssh host",
+            "mysql -u root -pfakeMY1 db" to "mysql -u root -p••• db",
+            "mysqladmin -h db.test -u root -p'fakeMY2' status" to "mysqladmin -h db.test -u root -p••• status",
+            "mysqldump --password=fakeMY3 db" to "mysqldump --password=••• db",
+            "psql \"postgresql://app:fakePG1@db.test/app\"" to "psql \"postgresql://•••@db.test/app\"",
+            "PASSWORD=p@ss&w=rd ./run" to "PASSWORD=••• ./run",
+            "export DB_PASS='a&b=c'" to "export DB_PASS=•••",
+            "token=x,a=b" to "token=•••",
+        )
+        for ((line, want) in cases) {
+            assertEquals(line, want, redactSecrets(line))
+            assertEquals("idempotent: $want", want, redactSecrets(want))
+        }
+        for (line in listOf("mysql -u root -p mydb", "mysql --port=3306 -P 3306 db", "ls -p", "sshpass -f pwfile ssh h")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+        // Pinned (documented): in a URL query, &name= starts the next parameter.
+        assertEquals("https://h.test/cb?password=•••&w=rd", redactSecrets("https://h.test/cb?password=p@ss&w=rd"))
+        val t0 = System.nanoTime()
+        redactSecrets("mysql ".repeat(43690))
+        redactSecrets("sshpass -a".repeat(26214))
+        redactSecrets("sshpass" + " -a".repeat(87000) + " -p fakeSP9")
+        redactSecrets("password=a&".repeat(23831))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
+    @Test fun review3PasswordToolShapes() {
+        val cases = mapOf(
+            "mysql -e 'select 1;' -pfakeMY5" to "mysql -e 'select 1;' -p•••",
+            "sshpass -P assword -p fakeSP5 ssh h" to "sshpass -P assword -p ••• ssh h",
+            "SSHPASS -p fakeSP6 x" to "SSHPASS -p ••• x",
+            "mysql -h db -u root -p'Zq7 Kx9' -e x" to "mysql -h db -u root -p••• -e x",
+            "PASSWORD='Zq7 Kx9' ./run" to "PASSWORD=••• ./run",
+        )
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+        for (line in listOf("gcc -I/usr/include/mysql -pthread x.c", "mysql_config --libs -pfoo", "mysqlclient -px",
+                "mysqld --pid-file=/run/m.pid")) {
+            assertEquals(line, line, redactSecrets(line))
+        }
+        val t0 = System.nanoTime()
+        redactSecrets("mariadb-".repeat(32768))
+        redactSecrets("mysql '".repeat(37449))
+        redactSecrets("sshpass" + " -P a".repeat(52000) + " -p fakeSP9")
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
+    @Test fun cookieMaskingIsLinear() {
+        val t0 = System.nanoTime()
+        // Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.
+        val chain = redactSecrets("bypass=" + "a&bypass=".repeat(30000) + "a&token=fakeTOK5")
+        assertFalse("fakeTOK5" in chain)
+        // Long unquoted values do not overflow java.util.regex's stack (review 2).
+        assertEquals("token=•••", redactSecrets("token=" + "A".repeat(200_000)))
+        assertFalse(redactSecrets("token=" + "a,".repeat(131_000)).contains("a,a"))
+        assertEquals("token=•••", redactSecrets("token=x,a=b"))
+        redactSecrets("cookie: x ".repeat(26214))
+        redactSecrets("Cookie: abc ".repeat(21845))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("took $ms ms", ms < 3_000)
+    }
+
+    @Test fun aPemPrivateKeyBodyIsMaskedWhole() {
+        val block = (listOf(pemBegin) + pemBody + pemEnd).joinToString("\n")
+        assertEquals("before\n$pemBegin\n•••\n$pemEnd\nafter\n", redactSecrets("before\n$block\nafter\n"))
+        // No END yet: masked to the end of the text.
+        val open = redactSecrets("x\n$pemBegin\n${pemBody[0]}\n")
+        assertFalse(open, "FAKEKEY" in open)
+        assertTrue(open, pemBegin in open)
+        // Split between two reads: the joined window (what the view masks) hides the whole body.
+        val w = OutputWindow().append(0, "$pemBegin\n${pemBody[0]}\n", 40).append(40, "${pemBody[1]}\n$pemEnd\nafter\n", 120)
+        val shown = redactSecrets(w.text)
+        assertFalse(shown, "FAKEKEY" in shown)
+        assertTrue(shown, shown.endsWith("$pemEnd\nafter\n"))
+        val pub = "-----BEGIN " + "PUBLIC KEY-----\nFAKEPUBLICaaaa\n-----END " + "PUBLIC KEY-----"
+        assertEquals(pub, redactSecrets(pub))
+    }
+
+    @Test fun keyPartsSplitOnSeparatorsAndCase() {
+        assertEquals(listOf("db", "pass"), keyParts("DB_PASS"))
+        assertEquals(listOf("db", "password"), keyParts("dbPassword"))
+        assertEquals(listOf("max", "tokens"), keyParts("maxTokens"))
+        assertEquals(listOf("bypass"), keyParts("bypass"))
+    }
+
+    @Test fun taskAndSubagentTitlesAndCommandsAreMaskedOnThePhone() {
+        val tok = "ghp_" + "FAKEFAKEFAKEFAKEFAKE1234"
+        val json = JSONObject().put("ok", true)
+            .put("subagents", JSONArray().put(JSONObject().put("id", "a1").put("file", "/x").put("title", "Use $tok now")))
+            .put("tasks", JSONArray().put(JSONObject().put("id", "b1").put("file", "/y").put("title", "deploy --password=fakepw7")
+                .put("command", "deploy --password=fakepw7 DB_PASS=fakepw8")))
+            .put("procs", JSONArray().put(JSONObject().put("pid", 1).put("name", "bash").put("cmd", "bash").put("shell", "run token=fakeshell9")))
+        val w = parseWork(json.toString())
+        val flat = listOf(w.subagents.single().title, w.tasks.single().title, w.tasks.single().command!!, w.procs.single().shell!!).joinToString("\n")
+        for (s in listOf("FAKEFAKE", "fakepw7", "fakepw8", "fakeshell9")) assertFalse(flat, s in flat)
+        assertEquals("Use gh••• now", w.subagents.single().title)
+    }
+
     // ---- JSONL transcript rendering ------------------------------------------------------------------------------
 
     @Test fun subagentTranscriptRendersAsAChatNewestLast() {
