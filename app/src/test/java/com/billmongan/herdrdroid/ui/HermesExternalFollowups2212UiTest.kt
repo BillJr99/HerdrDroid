@@ -120,6 +120,7 @@ class HermesExternalFollowups2212UiTest {
             rule.onNodeWithText("Live chat (streaming, approvals as buttons)", substring = true).performClick()
             rule.onNodeWithContentDescription("More").performClick()
             rule.onNodeWithText("Model…").assertDoesNotExist()
+            rule.onNodeWithText("Terminal view").assertDoesNotExist()
             rule.onNodeWithText("Background task (Ctrl+B)").assertDoesNotExist()
             rule.onNodeWithText("Close session…").assertDoesNotExist()
 
@@ -130,7 +131,10 @@ class HermesExternalFollowups2212UiTest {
             rule.onNodeWithText("This pane (the Hermes CLI)", substring = true).performClick()
             rule.onNodeWithContentDescription("More").performClick()
             rule.onNodeWithText("Model…").assertIsDisplayed()
-            rule.onNodeWithText("Close session…").assertIsDisplayed()
+            // 2.2.15: the pane's CLI commands are back (Terminal view); Close session moved to the drawer's
+            // long-press menu (ChatMenu2215UiTest), so it is in neither menu here.
+            rule.onNodeWithText("Terminal view").assertIsDisplayed()
+            rule.onNodeWithText("Close session…").assertDoesNotExist()
         } finally {
             vm.clearForTest()
         }
