@@ -1917,6 +1917,9 @@ class SuccessiveCardAnswerTest {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
         assertTrue(sent.isEmpty())
         assertEquals(1, vm.queued.size)
+        // Review r1: the guard shows who it was queued for and who is there now, with Send anyway.
+        val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(ask.readings.toString(), ask.readings.any { "codex" in it })
         com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 
@@ -2610,6 +2613,31 @@ class SuccessiveCardAnswerTest {
         waitForDraftAction()
         assertTrue(sent.isEmpty())
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the draft changed"))
+    }
+
+    /** Review r1 B1: the computer's box check failing once on a draft that reads the same is read again, and one Enter goes. */
+    @Test fun sendDraftReadsAgainWhenTheComputersCheckFailsOnAnUnchangedDraft() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        refuseDraftChecks = 1
+        vm.sendPaneDraft(draft)
+        waitForDraftAction()
+        assertEquals(vm.notice.orEmpty(), 0, refuseDraftChecks.coerceAtLeast(0))
+        assertEquals(vm.notice.orEmpty(), 1, sent.count { it == "enter" })
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        // Refused on both reads: the unchanged-draft message, with the dialog (Show terminal only), and no Enter.
+        frame = hermesBox("❯ second draft")
+        readSelectedPane()
+        val second = checkNotNull(vm.paneDraft)
+        sent.clear()
+        refuseDraftChecks = 2
+        vm.sendPaneDraft(second)
+        waitForDraftAction()
+        assertTrue(sent.isEmpty())
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("the draft is unchanged"))
+        assertNull(checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask).onConfirm)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 
     @Test fun sendDraftRefusesAReplacementAtTheHostGuard() = fixture("hermes", hermesBox("❯ first draft")) {
@@ -3780,6 +3808,8 @@ class SuccessiveCardAnswerTest {
         }
         private var denyInstalled = false
         var beforeDraftCheck: (() -> Unit)? = null
+        /** 2.2.15 review r1: how many more Send draft checks on the computer refuse (the screen moved there), then pass. */
+        var refuseDraftChecks = 0
         var afterKeys: ((String) -> String?)? = null
         /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
         var afterAgentStart: (() -> Unit)? = null
@@ -3804,7 +3834,7 @@ class SuccessiveCardAnswerTest {
                 val rows = screen.split('\n')
                 val same = now == occupant && liveScrollOffset == 0 && rows.size == args[5].toInt() && region.last < rows.size &&
                     com.billmongan.herdrdroid.herdr.draftRegionArgs(screen, region) == args
-                if (!same) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
+                if (!same || refuseDraftChecks-- > 0) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 val result = immediate(send, timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
@@ -3821,7 +3851,7 @@ class SuccessiveCardAnswerTest {
                 val digest = Regex("""'p1' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""").find(command)!!.groupValues[1]
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
                 val visible = com.billmongan.herdrdroid.herdr.sha256Hex(ansiFrame().toByteArray())
-                if (now != occupant || visible != digest)
+                if (now != occupant || visible != digest || refuseDraftChecks-- > 0)
                     return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 val result = immediate(send, timeoutSeconds, expectedConnection)

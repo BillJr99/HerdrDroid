@@ -3798,9 +3798,12 @@ class AppViewModel internal constructor(
                 override suspend fun pause(ms: Long) = delay(ms)
             }
             val refused = com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.REFUSED
-            // 2.2.15 (B): a refusal before any key is read again once, then Send anyway.
+            // 2.2.15 (B): a refusal before any key is read again once, then Show terminal; so is the computer's box check
+            // failing on a draft that reads the same (review r1 B1: nothing was typed, so the re-run re-checks everything).
+            fun soft(o: com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome) = o == refused ||
+                o == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CHANGED && paneDraftAction.lastChange[lane] == com.billmongan.herdrdroid.herdr.DRAFT_UNCHANGED
             val outcome = try {
-                RefusalPolicy.rereadOnce({ it == refused }) {
+                RefusalPolicy.rereadOnce(::soft) {
                     if (clear) paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port)
                     else paneDraftAction.send(target.server, target.pane, shown.text, ::allowed, port)
                 }
@@ -3811,7 +3814,7 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)")
             val said = com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear, paneDraftAction.lastChange[lane])
             // A bare Enter could pick a question's row (review), so only Show terminal.
-            if (outcome == refused) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
+            if (soft(outcome)) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
                 listOf("$said (read twice)"), onConfirm = null, valid = on(target.server)))
             when (outcome) {
                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN,
@@ -11908,7 +11911,8 @@ class AppViewModel internal constructor(
             override suspend fun screen(): String? =
                 if (!same()) null else quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
             override fun blocked(screen: String): Boolean {
-                val p = pane(paneId)?.takeIf { sameKeyOccupant(target, it) } ?: return true
+                // Review r1: a lagging list is not the judge; the pane bound by fresh reads stands in (the computer re-checks it).
+                val p = pane(paneId)?.takeIf { sameKeyOccupant(target, it) } ?: bound.pane
                 return !same() || hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen)
             }
             override fun done(screen: String) = done(screen)
