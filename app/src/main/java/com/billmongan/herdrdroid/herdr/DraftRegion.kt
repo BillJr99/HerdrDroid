@@ -26,6 +26,10 @@ private val REGION_RULE = Regex("[\u2500\u2501]+")
 internal fun regionWords(rows: List<String>): String =
     rows.joinToString(" ") { it.replace(REGION_ANSI, "") }.replace(REGION_RULE, "\u2500").split(REGION_SPACE).filter { it.isNotEmpty() }.joinToString(" ")
 
+/** A drawn rule row's box characters only, each run of rule lines one character: the text written into it is dropped. */
+internal fun ruleShape(row: String): String =
+    row.replace(REGION_ANSI, "").filter { it in '\u2500'..'\u257F' }.replace(REGION_RULE, "\u2500")
+
 /** Blank rows allowed between the draft and its box's edge. */
 private const val EDGE_GAP = 2
 
@@ -60,7 +64,9 @@ internal fun draftRegionArgs(viewport: String, region: IntRange): List<String> {
     fun digest(r: List<String>) = sha256Hex(regionWords(r).toByteArray(Charsets.UTF_8))
     // An edge that is not a drawn rule (Codex's "Working (12s)" line, a footer) may tick: it is compared by its words
     // without digits ("d:"), so a timer or gauge moving passes and another line there refuses (review r4).
-    fun edge(row: String) = if (EDGE_RULE.containsMatchIn(row.replace(REGION_ANSI, ""))) digest(listOf(row))
+    // A drawn rule is compared by its box characters only ("r:", [ruleShape]): Vibe writes its model name (and other
+    // live text) into the top rule, and that text changing is not the box changing (2.2.15 integration, to-do d).
+    fun edge(row: String) = if (EDGE_RULE.containsMatchIn(row.replace(REGION_ANSI, ""))) "r:" + sha256Hex(ruleShape(row).toByteArray(Charsets.UTF_8))
         else "d:" + sha256Hex(regionWords(listOf(row)).filterNot(Char::isDigit).toByteArray(Charsets.UTF_8))
     return listOf(
         digest(rows.subList(region.first + 1, region.last)), edge(rows[region.first]), edge(rows[region.last]),
@@ -86,6 +92,9 @@ internal val DRAFT_REGION_CHECK = """
     def digest(rows):
         return hashlib.sha256(words(rows).encode('utf-8')).hexdigest()
     def same_edge(arg, row):
+        if arg.startswith('r:'):
+            shape = RULE.sub('\u2500', ''.join(c for c in ANSI.sub('', row) if '\u2500' <= c <= '\u257f'))
+            return arg[2:] == hashlib.sha256(shape.encode('utf-8')).hexdigest()
         if arg.startswith('d:'):
             return arg[2:] == hashlib.sha256(''.join(c for c in words([row]) if not c.isdecimal()).encode('utf-8')).hexdigest()
         return arg == digest([row])

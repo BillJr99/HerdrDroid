@@ -1989,14 +1989,16 @@ def mask_args(args, limit=240):
 
 
 # 2.2.15 (Bill, 2026-12-04): secret-looking tokens in task output and subagent text are masked before
-# they leave the computer. Kept in step with SECRET_TEXT in BgTaskView.kt.
+# they leave the computer. Kept in step with SECRET_TEXT in BgTasks.kt. A quoted value's closing quote is
+# optional, so a value cut at the line end (password="hunter2 with no closing quote) is masked too; each
+# alternative is still one linear scan.
 SECRET_TEXT = [
     (re.compile(r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})"), "sk-•••"),
     (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})"), "gh•••"),
     (re.compile(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})"), "xox•••"),
     (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"), "AKIA•••"),
     (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1•••"),
-    (re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&\"']))(\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&\"']+)"), r"\1\2•••"),
+    (re.compile(r"(?i)(?<![\w.-])([\w.-]{0,80}?(?:token|secret|passw(?:or)?d|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[\w.-]{0,80})([\"']?\s*[=:]\s*)(?![•\s]|\d+(?![^\s,;&\"']))(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s,;&\"']+)"), r"\1\2•••"),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://•••@"),
 ]
 
@@ -2477,9 +2479,108 @@ def first_eol(data):
     return min(ends) if ends else -1
 
 
+def utf8_end(data):
+    """The length of [data] without a trailing UTF-8 sequence that is not whole yet (0 to 3 bytes shorter)."""
+    n = len(data)
+    i = n - 1
+    while i >= 0 and n - i <= 4 and 0x80 <= data[i] <= 0xBF:
+        i -= 1
+    if i < 0 or n - i > 4:
+        return n
+    lead = data[i]
+    need = 2 if 0xC0 <= lead <= 0xDF else 3 if 0xE0 <= lead <= 0xEF else 4 if 0xF0 <= lead <= 0xF7 else 1
+    return i if n - i < need else n
+
+
+def utf8_start(data):
+    """How many bytes at the front of [data] are the end of a UTF-8 sequence that began earlier (0 to 3)."""
+    i = 0
+    while i < min(3, len(data)) and 0x80 <= data[i] <= 0xBF:
+        i += 1
+    return i
+
+
+def secret_spans(t):
+    """(match start, start, end) of every part of [t] that redact_text would replace, found on [t] itself."""
+    spans = []
+    for rx, rep in SECRET_TEXT:
+        keep = rep.count("\\")  # r"\1\2•••" keeps groups 1 and 2; "sk-•••" replaces the whole match
+        for m in rx.finditer(t):
+            spans.append((m.start(), m.end(keep) if keep else m.start(), m.end()))
+    return spans
+
+
+TAIL_CONTEXT = 1024
+
+
+def redact_read(path, start, end, data):
+    """[data] (the file's bytes from [start] to [end]) decoded and masked, conservatively at a cut mid-line.
+
+    2.2.15 (review r4 NOTE 2): a read normally starts and ends on a line end, so a secret is never split between
+    two reads. Two kinds of read do not: a line of 16 KB or more with no line end, and an unfinished line sent by
+    the 5 s quiet rule; the next read then starts mid-line. Each read is masked on its own, and the phone skips a
+    value that is already masked (password=h became password=•••), so the tail of the value ("unter2") would show.
+    The choice here: a read that starts mid-line is masked together with the rest of its line before it (up to
+    1 KB, read again from the file), so a key=value, Bearer or sk- token cut at the read edge is still matched,
+    and only the masked new part is returned. When the cut is also inside a word (no space before it), the word's
+    first part is in the earlier read, so its kind cannot be known: the leading word is masked whatever it is.
+    At the other edge, a "before" page that ends mid-word masks its last word the same way, and a read that ends
+    on a line still open at the end of the file (the quiet rule, or a 16 KB word) masks its last word when that
+    word, if it went on, would be a secret (Bearer tok, password=hun, sk-ant-ab): a prompt such as "Password:"
+    still shows. This costs a word of ordinary output only on those rare cuts, and never shows part of a secret."""
+    text = data.decode("utf-8", "replace")
+    ctx = b""
+    if start > 0 and data:
+        with open(path, "rb") as f:
+            f.seek(max(0, start - TAIL_CONTEXT))
+            ctx = f.read(start - max(0, start - TAIL_CONTEXT))
+        ctx = ctx[max(ctx.rfind(b"\n"), ctx.rfind(b"\r")) + 1:]
+        ctx = ctx[utf8_start(ctx):]
+    after = b""
+    if data and data[-1:] not in (b"\n", b"\r", b" ", b"\t"):
+        with open(path, "rb") as f:
+            f.seek(end)
+            after = f.read(1)
+    ends = (b"\n", b"\r", b" ", b"\t")
+    open_end = bool(data) and data[-1:] not in ends and after == b""
+    if not ctx and not open_end and after in (b"",) + ends:
+        return redact_text(text)
+    left = ctx.decode("utf-8", "replace")
+    joined = left + text
+    n = len(left)
+    hide = bytearray(len(text))
+    for m0, s, e in secret_spans(joined) if ctx else ():
+        if m0 < n < e:  # a match that crosses the read edge; those wholly in [text] are left to redact_text below
+            a = max(s, n) - n
+            hide[a:e - n] = b"\x01" * (e - n - a)
+    if ctx and not ctx[-1:].isspace():
+        m = re.match(r"\S+", text)
+        if m:
+            hide[:m.end()] = b"\x01" * m.end()
+    last = re.search(r"\S+\Z", text)
+    if last and after not in (b"",) + ends:
+        hide[last.start():] = b"\x01" * (len(text) - last.start())
+    elif last and open_end:
+        # The last word may not be finished: mask it when it would be (part of) a secret if it went on.
+        probe = joined + "X" * 40 + "@"
+        for _, s, e in secret_spans(probe):
+            if s < len(joined) and e > len(joined):
+                a = max(s, n + last.start()) - n
+                hide[a:] = b"\x01" * (len(text) - a)
+    out, pos = [], 0
+    for m in re.finditer(b"\x01+", bytes(hide)):
+        out.append(text[pos:m.start()])
+        out.append("•••")
+        pos = m.end()
+    out.append(text[pos:])
+    return redact_text("".join(out))
+
+
 def tail_file(path, offset, before=-1):
     """New bytes of a background task's output since [offset] (the last 64 KB the first time). With
-    [before] >= 0 (2.2.15, paging back), the 64 KB that end there instead. Secret-looking tokens masked."""
+    [before] >= 0 (2.2.15, paging back), the 64 KB that end there instead. Secret-looking tokens masked.
+    [start] and [next] are byte offsets in the file, and every read begins and ends on a whole UTF-8
+    character, so the phone can join pages of non-ASCII output by these offsets exactly."""
     path = task_output_path(path)
     if not path:
         return {"ok": False, "why": "not a task output file"}
@@ -2491,12 +2592,12 @@ def tail_file(path, offset, before=-1):
             f.seek(start)
             data = f.read(end - start)
         if start > 0:
-            # The page starts on a whole line too.
+            # The page starts on a whole line too (else on a whole character).
             nl = first_eol(data)
-            if 0 <= nl < len(data) - 1:
-                data = data[nl + 1:]
-                start += nl + 1
-        return {"ok": True, "text": redact_text(data.decode("utf-8", "replace")), "start": start, "next": end, "size": size, "cut": start > 0}
+            skip = nl + 1 if 0 <= nl < len(data) - 1 else utf8_start(data)
+            data = data[skip:]
+            start += skip
+        return {"ok": True, "text": redact_read(path, start, end, data), "start": start, "next": end, "size": size, "cut": start > 0}
     start = offset if 0 <= offset <= size else max(0, size - 65536)
     if offset < 0:
         start = max(0, size - 65536)
@@ -2509,15 +2610,24 @@ def tail_file(path, offset, before=-1):
     # A carriage return counts as a line end too (progress bars redraw a line with \r).
     if start > 0 and offset < 0:
         nl = first_eol(data)
-        if 0 <= nl < len(data) - 1:
-            data = data[nl + 1:]
-            start += nl + 1
+        skip = nl + 1 if 0 <= nl < len(data) - 1 else utf8_start(data)
+        data = data[skip:]
+        start += skip
     end = max(data.rfind(b"\n"), data.rfind(b"\r"))
     if end >= 0:
         data = data[:end + 1]
-    elif len(data) < 16384 and time.time() - os.path.getmtime(path) < 5:
-        data = b""
-    return {"ok": True, "text": redact_text(data.decode("utf-8", "replace")), "start": start, "next": start + len(data), "size": size, "cut": start > 0 and offset < 0}
+    else:
+        quiet = time.time() - os.path.getmtime(path) >= 5
+        if len(data) < 16384 and not quiet:
+            data = b""
+        elif not quiet:
+            # A long line still being written: send it up to its last space, so the word being written (perhaps
+            # a token) waits for the next read whole, unless that word is itself over 4 KB.
+            sp = max(data.rfind(b" "), data.rfind(b"\t"))
+            if sp >= 0 and len(data) - sp <= 4096:
+                data = data[:sp + 1]
+        data = data[:utf8_end(data)]
+    return {"ok": True, "text": redact_read(path, start, start + len(data), data), "start": start, "next": start + len(data), "size": size, "cut": start > 0 and offset < 0}
 
 
 def stop_proc(pane, pid, sig):

@@ -51,6 +51,7 @@ class BackgroundVm228Test {
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
         val f = Fixture(agent, frame)
         try { f.test() } finally {
+            com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
             f.vm.viewModelScope.cancel()
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -78,6 +79,8 @@ class BackgroundVm228Test {
         var remoteAgent: String? = null
         /** 2.2.15: `pane get` reads that fail before one answers. */
         var failedGets = 0
+        /** 2.2.15 integration: the pane is gone from the computer (its `pane get` fails, its list is empty). */
+        var paneGone = false
         var checks = 0
         var backgroundFailure: ExecResult? = null
         var reads = 0
@@ -190,6 +193,8 @@ class BackgroundVm228Test {
                 return ok("")
             }
             return when {
+                command.endsWith("'pane' 'get' 'p1'") && paneGone -> ExecResult(1, "", "pane not found")
+                command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[${if (paneGone) "" else paneOn(remoteTerminal ?: terminal)}]}}""")
                 command.endsWith("'pane' 'get' 'p1'") && failedGets > 0 -> { failedGets--; ExecResult(1, "", "timed out") }
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":${paneOn(remoteTerminal ?: terminal)}}}""").also { afterFirstGet?.also { afterFirstGet = null }?.invoke() }
                 command.contains("'pane' 'read' 'p1'") -> {
@@ -370,8 +375,9 @@ class BackgroundVm228Test {
     }
 
     @Test fun anOccupantChangeBeforeTheKeyGetsNoKey() = fixture("claude", fg) {
-        // The computer's pane changes after the app bound the occupant, before the check.
-        afterFirstGet = { remoteTerminal = "replacement" }
+        // The computer's pane changes after the app bound the occupant, before the check. 2.2.15 integration: another
+        // agent (a restarted terminal of the same Claude is the same occupant, rebound by withKeyRebind).
+        afterFirstGet = { remoteAgent = "codex" }
         vm.backgroundForeground("p1")
         drain()
         assertTrue(keys.isEmpty())
@@ -418,7 +424,8 @@ class BackgroundVm228Test {
 
     @Test fun afterTheAppReadBothActionsStopOnLocalTargetReplacement() {
         val changes: List<Fixture.() -> Unit> = listOf(
-            { terminal = "replacement"; status(Status.WORKING) },
+            // 2.2.15 integration: another agent at the computer (the list alone is not the judge; the fresh reads are).
+            { remoteAgent = "codex" },
             { connection = Any() },
             { replaceServer() },
             { status(Status.NEEDS_YOU) },
@@ -429,13 +436,14 @@ class BackgroundVm228Test {
             drain()
             assertTrue("push=$push: the read seam ran", afterRead == null)
             assertEquals("push=$push", emptyList<String>(), keys)
-            assertEquals("push=$push", 0, checks)
+            // Another agent is caught by the computer's own occupant check (one check, no retry for another agent).
+            assertTrue("push=$push", checks <= 1)
         }
     }
 
     @Test fun atTheRemoteCheckBothActionsRefuseAChangedScreenOrOccupant() {
         for (push in listOf(false)) for (replacement in listOf(dialog, moved, null)) fixture("claude", fg) {
-            if (replacement == null) afterRead = { remoteTerminal = "replacement" }
+            if (replacement == null) afterRead = { remoteAgent = "codex" }
             else atCheck = { frame = replacement }
             startBackground(push)
             drain()
@@ -647,9 +655,9 @@ class BackgroundVm228Test {
     @Test fun aReplacedOccupantBeforeConfirmGetsNoKey() = fixture("claude", queuedWriting) {
         refreshWorkScreen()
         vm.askClaudeSendNow("p1")
-        // Claude restarted in the same pane: same pane ID, a new terminal.
-        terminal = "t2"
-        status(Status.WORKING)
+        // Another agent in the same pane now (2.2.15 integration: a restarted terminal of the same Claude is the same
+        // occupant, and the confirmation's queue identity still gates the key).
+        remoteAgent = "codex"
         vm.confirmClaudeSendNow("p1")
         drain()
         assertEquals(0, checks)
@@ -941,6 +949,11 @@ class BackgroundVm228Test {
         assertTrue(keys.isEmpty())
         assertEquals(0, checks)
         assertEquals(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT, vm.notice)
+        // Seen on two reads: the dialog shows both readings and offers Show terminal only (never a blind key).
+        val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(ask.readings.toString(), ask.readings.count { "codex" in it } == 2)
+        assertEquals(null, ask.onConfirm)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 
     @Test fun anotherAgentArrivingBeforeTheComputersCheckGetsNoKeyAndNoRetry() = fixture("claude", fg) {
@@ -956,10 +969,72 @@ class BackgroundVm228Test {
         refreshWorkScreen()
         val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
         state("panes", listOf(occupant.copy(agent = "codex")))
+        remoteAgent = "codex"
         vm.backgroundCommand("p1", occupant, task)
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(0, checks)
         assertEquals(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT, vm.notice)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+    }
+
+    // -- 2.2.15 integration (to-do d): accurate refusals, no made-up "another agent" or "couldn't be read" --
+
+    /** The app's list lagged (another agent there, or no row at all) but the computer shows the same Claude: the key goes. */
+    @Test fun aStaleListIsNotTheJudgeTheFreshReadIs() = fixture("claude", gitFg) {
+        vm.backgroundCheckMs = 10
+        refreshWorkScreen()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
+        state("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>())
+        vm.backgroundCommand("p1", occupant, task)
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+b"), keys)
+    }
+
+    @Test fun aPaneMissingFromTheListSaysItIsGoneNotAnotherAgent() = fixture("claude", gitFg) {
+        refreshWorkScreen()
+        val (occupant, task) = checkNotNull(vm.commandTarget("p1", gitCmd))
+        state("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>())
+        paneGone = true
+        vm.backgroundCommand("p1", occupant, task)
+        drain(ms = 30, rounds = 120)
+        assertTrue(keys.isEmpty())
+        assertEquals(0, checks)
+        assertEquals(com.billmongan.herdrdroid.herdr.PANE_NOT_LISTED, vm.notice)
+        assertEquals(null, com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+    }
+
+    @Test fun aScrolledClaudePaneSaysScrolledWithShowTerminal() = fixture("claude", fg) {
+        remoteScroll = 4
+        vm.backgroundForeground("p1")
+        drain(ms = 30, rounds = 120)
+        assertTrue(keys.isEmpty())
+        assertEquals(com.billmongan.herdrdroid.herdr.KEY_SCROLLED, vm.notice)
+        val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(ask.title, "scrolled back" in ask.title)
+        assertEquals(null, ask.onConfirm)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+    }
+
+    @Test fun aScrolledGrokPaneInTheBackgroundFlowSaysScrolledNotUnreadable() = fixture("grok", grokRunning) {
+        remoteScroll = 4
+        vm.backgroundForeground("p1")
+        drain(ms = 30, rounds = 120)
+        assertTrue(keys.isEmpty())
+        val said = vm.notice.orEmpty()
+        assertTrue(said, "scrolled back" in said)
+        assertTrue(said, "couldn't be read" !in said)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+    }
+
+    @Test fun readsThatKeepFailingOfferTryAgain() = fixture("claude", fg) {
+        failedGets = 99
+        vm.backgroundForeground("p1")
+        drain(ms = 30, rounds = 120)
+        assertTrue(keys.isEmpty())
+        val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertEquals("Try again", ask.confirmLabel)
+        assertTrue(ask.onConfirm != null)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 }
