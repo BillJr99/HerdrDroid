@@ -357,7 +357,7 @@ END {
   f = 0; hr = 0; hf = 0
   for (i = NR; i >= 1; i--) if (row[i] != "") { f = i; break }
   if (agent == "6:hermes" && f >= 5 && row[f] ~ /^☤ [^ ]+ · ~?[0-9][0-9.,]*[km]?\/[0-9][0-9.,]*[km]?( · .*)?$/ && row[f - 1] ~ /^(─)+$/ && row[f - 2] ~ /^(⚠|\?|✎|🔐|🔑|⚙)(️)?[ \t]*(❯|›)([ \t].*)?$/ &&
-      row[f - 3] ~ /^──.*─$/ &&
+      row[f - 3] ~ /^──.*(─|\.\.\.|…)$/ &&
       row[f - 4] ~ /^((type [0-9\/]+, or )?↑\/↓ to select, enter to confirm|↑\/↓ to select, enter to lock, tab next question|type your answer and press enter)([ \t\r\v\f]*\([0-9]+s\))?$/) {
     hr = f - 3; hf = f
   }

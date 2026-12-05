@@ -1,0 +1,36 @@
+[0m[1m, the fresh rollback copy would include protected profile files that Hermes cannot copy or hash. Nothing has been changed. Once the e[0m
+[0m[1mxact-version activation and overlay checks are ready, who should capture the protected rollback copy and provide a credential-free re[0m
+[0m[1mcovery receipt? No backup is needed now.' with exactly these three choices: 'Anna captures the protected rollback copy himself at cut[0m
+[0m[1mover and posts a credential-free manifest as the receipt', 'Claude captures it under a reviewed one-time policy exception', 'Skip the[0m
+[0m[1m rollback copy entirely'. Do nothing else.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m[3m? Clarify: For the Hermes v0.23.6 cutover, the fresh rollback copy would include protected profile files that Hermes cannot copy o… →[0m
+[0m[2m[3m Claude captures it under a reviewed one-time policy exception[0m
+
+❓ [0m[1mClarify[0m For the Hermes v0.23.6 cutover, the fresh rollback copy would include protected profile files that Hermes cannot copy or h
+ash. Nothing has been changed. Once the exact-version activation and overlay checks are ready, who should capture the protected rollb
+ack copy and provide a credential-free recovery receipt? No backup is needed now.  [0m[2m14.2s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mUI test complete. The tool returned “Claude captures it under a reviewed one-time policy exception.” No action was taken.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 22.2s · called 1 tool · 8:12 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mSame again: ask that exact same clarify question with the same three choices. Do nothing else.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m[3m? Clarify: For the Hermes v0.23.6 cutover, the fresh rollback copy would include protected profile files that Hermes cannot copy o… →[0m
+[0m[2m[3m Anna does it[0m
+
+❓ [0m[1mClarify[0m For the Hermes v0.23.6 cutover, the fresh rollback copy would include protected profile files that Hermes cannot copy or h
+ash. Nothing has been changed. Once the exact-version activation and overlay checks are ready, who should capture the protected rollb
+ack copy and provide a credential-free recovery receipt? No backup is needed now.  [0m[2m8.5s[0m
+[0m[38;5;102m── [0m[1m[38;5;214m⠸ [0m(°ロ°) processing...[0m[38;5;101m · 15s · ↓ 130 tok[0m[38;5;102m ───────────────────────────────────────────── [0m[38;5;178mChoose Hermes v0.23.6 rollback copy owner[0m[38;5;102m ─[0m
+[0m[3m[38;5;136m☤ ❯ type to redirect this turn · Tab queues it for after[0m
+[0m[38;5;102m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 21.8K/500K · [0m[1m[38;5;108m[░░░░░░░░░░][0m[38;5;101m [0m[1m[38;5;108m4%[0m[38;5;101m · [0m[1m[38;5;108m◎ 78.8%[0m[38;5;101m · ◷ 2.4s · ↑ 24 t/s · 49s · ⏱ 14s[0m  [0m[1m[38;5;220menter[0m[38;5;101m interrupt · [0m[1m[38;5;220mtab[0m[38;5;101m queue · [0m[1m[38;5;220mctrl+c[0m[38;5;101m stop[0m 

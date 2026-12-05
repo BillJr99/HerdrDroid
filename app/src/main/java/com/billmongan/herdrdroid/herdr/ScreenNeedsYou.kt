@@ -7,6 +7,8 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "kiro" -> """(?im)^\s*(?:❯\s*)?Trust, continue\s*$"""
     "copilot" -> """(?im)Hook permission request"""
     "pi" -> """(?im)escape/ctrl\+c cancel"""
+    // 2.2.15: Oh My Pi's tool approval box runs while its tool does, so herdr can call the pane working.
+    "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
     else -> null
 }
 
@@ -44,6 +46,8 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             rows.any { it.contains("Hook permission request") } && "Do you want to allow this tool call?" in text &&
                 "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = "copilot") != null
         }
+        // 2.2.15: the box whole and live at the bottom of the screen ([ompToolApproval]), never a footer alone.
+        "omp" -> "a tool approval is open".takeIf { ompToolApproval(stripAnsi(screen)) != null }
         "pi" -> "a command approval is open".takeIf {
             "Run this shell command?" in text && hasPiDirectoryFooter(lower) &&
                 detectPrompt(screen, blocked = false, agent = agent) != null

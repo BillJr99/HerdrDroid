@@ -117,7 +117,8 @@ class SuccessiveCardAnswerTest {
             val target = checkNotNull(vm.paneTextTarget)
             assertTrue(sent.isEmpty())
             repeat(2) { answer(card, target, index = 1) }
-            assertEquals(listOf("2"), sent)
+            // 2.2.15 (Bill: "arrows to the option, then Enter"): from the highlight on 1, Down then Enter.
+            assertEquals(listOf("down enter"), sent)
         }
 
     /** 2.2.7 (Bill, "check right before send"): the screen changed after the card's last read: nothing typed, and a new tap can go. */
@@ -137,7 +138,7 @@ class SuccessiveCardAnswerTest {
             ansiOverride = null
             readSelectedPane()
             answer(card, checkNotNull(vm.paneTextTarget), index = 1)
-            assertEquals("not held as already answered", listOf("2"), sent)
+            assertEquals("not held as already answered", listOf("down enter"), sent)
         }
 
     /**
@@ -153,7 +154,7 @@ class SuccessiveCardAnswerTest {
             readSelectedPane()
             val card = displayed()
             answer(card, checkNotNull(vm.paneTextTarget), index = 1)
-            assertEquals(listOf("2"), sent)
+            assertEquals(listOf("down enter"), sent)
             assertEquals(1 to 1, pythonChecks to shellChecks)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("python3 isn't on Fixture, so answers are checked with the shell version.",
@@ -166,7 +167,7 @@ class SuccessiveCardAnswerTest {
             sent.clear()
             answer(next, checkNotNull(vm.paneTextTarget), index = 0)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(listOf("1"), sent)
+            assertEquals(listOf("enter"), sent)
             assertEquals("no Python check this time", 1 to 2, pythonChecks to shellChecks)
             assertEquals(1, org.robolectric.shadows.ShadowToast.shownToastCount())
         }
@@ -208,6 +209,8 @@ class SuccessiveCardAnswerTest {
         assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
         // Its fresh buttons answer it.
         beforeCheck = null
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(displayed(), index = 0)
         assertEquals(listOf("enter"), sent)
     }
@@ -1699,10 +1702,11 @@ class SuccessiveCardAnswerTest {
         vm.answerTyped(target, card, null, "draft") { error("Typed reply sent") }
         assertTrue(sent.isEmpty())
         // 2.1.2 (Bill: "The alert should offer whatever options the question does"): the alert's
-        // option goes in as its card's digit, after the strict re-read shows the same question.
+        // option goes in after the strict re-read shows the same question; 2.2.15: as arrows and Enter, here
+        // the highlighted first option, so Enter alone.
         recentResult = ExecResult(0, hermesClarify, "")
         alert(card)
-        assertEquals(listOf("1"), sent)
+        assertEquals(listOf("enter"), sent)
     }
 
     @Test fun recentOnlyHermesClarifyDoesNotCreateAQuestionFromScrollback() = bothMessagingSettings("hermes", hermesComposer) {
@@ -2163,6 +2167,8 @@ class SuccessiveCardAnswerTest {
             assertTrue(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
             assertTrue(sent.isEmpty())
             frame = focused("Allow once")
+            // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+            afterSend = "Done."
             answer(card, checkNotNull(vm.paneTextTarget))
             assertEquals(listOf("enter"), sent)
         }
@@ -2861,6 +2867,8 @@ class SuccessiveCardAnswerTest {
 
     @Test fun successiveClaudeTabsWithIdenticalQuestionAndOptionsBothSend() = fixture("claude", firstStep) {
         val first = shown()
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(first)
         assertEquals(listOf("enter"), sent)
         assertTrue(vm.notice.orEmpty().startsWith("Sent "))
