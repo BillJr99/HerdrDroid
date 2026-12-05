@@ -36,6 +36,11 @@ DELTA_BYTES = 2 * TAIL_BYTES  # the most one read takes after its cursor; the ne
 FIRST_ROWS = 400             # the same for the SQLite logs
 OUT_CHARS = 6000             # a tool's output is cut here
 IN_CHARS = 4000              # and its input here
+# 2.2.15 (Bill: a long question "didn't render in chat view"): a question tool's input is the question itself, read
+# back as JSON by the app; cut at IN_CHARS it no longer parses and the question vanishes from the chat. Kept whole
+# up to this much (several thousand characters of question and option text with room to spare).
+ASK_IN_CHARS = 64000
+ASK_TOOLS = {"askuserquestion", "question"}
 
 
 def done(obj):
@@ -195,7 +200,8 @@ def tool_item(key, call_id, name, args, out=None, err=None, state="run"):
         if item["kind"] == "edit" and re.search(r"\.(png|jpe?g|gif|webp|bmp)$", str(path), re.I):
             item["image"] = str(path)
     if "diff" not in item and "patch" not in item:
-        item["input"] = clip(a if len(a) != 1 or "input" not in a else a["input"], IN_CHARS)
+        item["input"] = clip(a if len(a) != 1 or "input" not in a else a["input"],
+                             ASK_IN_CHARS if low in ASK_TOOLS else IN_CHARS)
     if out is not None:
         item["out"] = clip(out, OUT_CHARS)
         item["err"] = bool(err)

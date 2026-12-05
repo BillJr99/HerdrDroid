@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "question": "Pre-authorizing the Hermes backup: I can't run that ! command for you even with your OK. The safety hook flatly blocks agents from copying protected files like Hermes's .env and login tokens; it is a block, not a prompt, and I won't work around it. So the choice is how the cutover happens once the 47-change port is sealed (likely overnight). Which do you want?",
+   "header": "Pre-auth",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Overnight, no-secret backup (Recommended)",
+     "description": "When the port is sealed, I take the backup myself without the protected files (.env, auth and token files; the update never writes them, so they stay in place), then cut over right away, verify, and roll back on any mismatch. Hermes may be down a few minutes overnight; you get the report in the morning."
+    },
+    {
+     "label": "Run the ! command now",
+     "description": "You run the full backup now, before bed, including protected files. I cut over overnight once the port is sealed. Anything Hermes records between now and the cutover (sessions, cron state) is not in the backup."
+    },
+    {
+     "label": "Morning, with you",
+     "description": "Port and seal overnight; you run the ! command in the morning and I cut over straight after, while you're around."
+    }
+   ]
+  }
+ ]
+}

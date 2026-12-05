@@ -404,11 +404,18 @@ internal fun isClaudeLabelContinuation(
     wrapWidth: Int = 0,
 ): Boolean {
     if (inDescription) return false
-    if (hasAnsi && styledRow != null) return !isClaudeGreyStyledRow(styledRow)
     val t = plainRow.trim()
+    val firstWord = t.substringBefore(' ')
+    // 2.2.15 (Bill: a long question "didn't render in chat view"): a row with no style at all in a styled read is
+    // either a wrapped label (drawn in the default colour) or a row the plain history read added above the styled
+    // screen ([mergeHistoryReads]), whose grey is lost. A label wraps only when its next word did not fit on the
+    // row above, so such a row continues the label only then; a description row taken for one swallowed half of
+    // option 1's description into its label (captures/hd2215-long/claude/long-44x21).
+    if (hasAnsi && styledRow != null && '\u001B' in styledRow) return !isClaudeGreyStyledRow(styledRow)
+    if (hasAnsi && styledRow != null) return t.isNotEmpty() && wrapWidth >= 20 && prevRowLen > 0 &&
+        (currentLabel.count { it == '(' } > currentLabel.count { it == ')' } || prevRowLen + 1 + firstWord.length >= wrapWidth)
     if (t.isEmpty()) return false
     if (currentLabel.count { it == '(' } > currentLabel.count { it == ')' }) return true
-    val firstWord = t.substringBefore(' ')
     return wrapWidth >= 20 && prevRowLen > 0 && prevRowLen + 1 + firstWord.length >= wrapWidth - 2
 }
 

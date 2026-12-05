@@ -72,6 +72,8 @@ internal object QuestionCaptures {
         val name = rel.substringAfterLast('/')
         val case = when {
             rel.startsWith("hd2215-tall/claude/") -> "tall-" + name.substringBefore('-').replace(Regex("b$"), "")
+            rel.startsWith("hd2215-long/claude/preauth-") -> "long-preauth"
+            rel.startsWith("hd2215-long/claude/") -> "long-hermes47"
             '/' !in rel -> rel
             else -> return null
         }
