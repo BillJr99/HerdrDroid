@@ -375,3 +375,30 @@ qcorpus/vibe/11-after-long-assistant-message	CARD	Which of the practices above s
 qcorpus/vibe/12-resize-while-open-a	NONE			harness never drew question, option "Rebuild nightly", option "Remote cache" where the app can read it (screen or history)
 qcorpus/vibe/12-resize-while-open-b	REVIEW	Before I touch the release pipeline I need one decision abou		
 qcorpus/vibe/12-resize-while-open-c	REVIEW	Before I touch the release pipeline I need one decision abou		
+captures/hd2215-submit/hermes/fruit-1	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-2	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-3	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-after-down	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-after-enter	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-1	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-2	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-3	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-after-down	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-after-enter	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-on-other	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-other-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-other-before	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-other-editor-2	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-other-editor	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-other-typed	REVIEW	For the Hermes v0.23.6 cutover, the fresh rollback copy woul		
+captures/hd2215-submit/hermes/tree-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/tree-before	CARD	Which tree?	Oak (Recommended) | Elm | Other	
+captures/hd2215-submit/hermes/tree-on-other	CARD	Which tree?	Oak (Recommended) | Elm | Other	
+captures/hd2215-submit/hermes/tree-other-editor	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/tree-typed	REVIEW	Which tree?		
+captures/hd2215-submit/vibe/live-dialog-1	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session | Always allow | Deny	
+captures/hd2215-submit/vibe/live-dialog-2	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session | Always allow | Deny	
+captures/hd2215-submit/vibe/probe-allow-once-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/vibe/probe-allow-once-before	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session (this exact command) | Always allow (this exact command) | Deny	
+captures/hd2215-submit/vibe/probe-deny-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/vibe/probe-deny-before	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session (this exact command) | Always allow (this exact command) | Deny	

@@ -24,7 +24,9 @@ class HermesClarifyTest {
         val redrawn = hermesClarify.replace("▸ 1. SQLite", "  1. SQLite").replace("  2. Postgres", "▸ 2. Postgres")
         val fresh = checkNotNull(detectPrompt(redrawn, false, "hermes"))
         assertTrue(cardAnswerStillFits(shown, fresh))
-        assertEquals(listOf("2"), menuKeys(fresh, shown.choices[1]))
+        // 2.2.15 (Bill: "arrows to the option, then Enter"): from the fresh read's own highlight, already on 2.
+        assertEquals(listOf("enter"), menuKeys(fresh, shown.choices[1]))
+        assertEquals(listOf("up", "enter"), menuKeys(fresh, shown.choices[0]))
         assertNull(com.billmongan.herdrdroid.voice.voiceCardKeys(fresh, shown.choices[1]))
     }
 
