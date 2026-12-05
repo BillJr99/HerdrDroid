@@ -3307,7 +3307,8 @@ class AppViewModel internal constructor(
         val now = pane(pane.id) ?: pane
         return when {
             h.backend != Backend.TUI -> "this herdr can't confirm that its usage screen closes again"
-            now.status !in setOf(Status.IDLE, Status.DONE) -> "${now.agentName} isn't idle"
+            // 2.2.15: a background task alone doesn't stop Claude Code's composer.
+            !com.billmongan.herdrdroid.herdr.idleForInput(now) -> "${now.agentName} isn't idle"
             (now.scrollOffset ?: 0) != 0 -> "its pane is scrolled back"
             pendingSends.any { it.isFor(sid, pane.id) && it.id != pendingId && (it.waiting || it.awaitingLink) } -> "an earlier message to it is still waiting"
             answerInFlight(pane.id) || closingAppUsage(sid, pane.id) || dismissingUsage.contains("$sid/${pane.id}") -> "another HerdrDroid action on it is still running"
@@ -5765,12 +5766,17 @@ class AppViewModel internal constructor(
                     return@act
                 }
                 if (why != null && opensUsage) {
-                    // Refused, not held: a held usage command would open its dialog later, unwatched.
-                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: usage command not sent, $why")
+                    // Not held for the quiet retry: a held usage command would open its dialog later, unwatched.
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: usage command not sent yet, $why")
                     pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = false, undelivered = true, awaitingLink = false) else it }
-                    serverId?.let { noteSendProblem(it, pane.id, "Not sent to ${pane.agentName}: ${text.substringBefore(' ')} opens " +
-                        (if (btwAsked != null) "a side-question panel" else "its usage screen") +
-                        ", which HerdrDroid opens only when the agent is idle with an empty input box ($why).") }
+                    // 2.2.15 (Bill: "no refusals allowed, always fix and proceed"): it is sent again, through this
+                    // same send and every check, once the agent is idle with nothing ahead of it ([retryUsageWhenIdle]).
+                    val waits = serverId != null && retryUsageWhenIdle(serverId, pane, text, pendingId)
+                    val opens = (if (btwAsked != null) "a side-question panel" else "its usage screen") +
+                        ", which HerdrDroid opens only when the agent is idle with an empty input box ($why)"
+                    serverId?.let { noteSendProblem(it, pane.id, if (waits)
+                        "Waiting to send ${text.substringBefore(' ')} to ${pane.agentName}: it opens $opens. It goes by itself once that clears."
+                    else "Not sent to ${pane.agentName}: ${text.substringBefore(' ')} opens $opens.") }
                     return@act
                 }
                 if (why != null) {
@@ -5826,6 +5832,7 @@ class AppViewModel internal constructor(
                     }
                 } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = checked?.connection)
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})")
+                if (opensUsage && serverId != null) usageWaitSince.remove("$serverId|${pane.id}|$text")
                 delivered()
                 // 2.2.15: herdr took it; a lost Enter (the text left in the box) is found and pressed once.
                 if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, text, h)
@@ -5844,6 +5851,53 @@ class AppViewModel internal constructor(
             if (usageRecord != null) followOpened(usageRecord)
             readPane(pane.id)
         }
+    }
+
+    /** 2.2.15: usage commands waiting for their pane, by "server|pane|text", and since when. */
+    private val usageWaits = mutableMapOf<String, Job>()
+    private val usageWaitSince = mutableMapOf<String, Long>()
+
+    /**
+     * 2.2.15: a usage command (or /btw) that couldn't open its panel now is sent again once the pane on
+     * [serverId] is idle by [com.billmongan.herdrdroid.herdr.inputStatus], with the same occupant, nothing
+     * else of the app's waiting for it and no answer in flight. The resend is a new [sendMessage], so every
+     * check of the first one runs again (and its dialog is followed and closed as usual). Its old row
+     * [pendingId] goes when the resend starts; if you removed that row first, nothing is sent. Waits at most
+     * [menuWaitLimitMs] in all. False when it won't wait (then the note says it wasn't sent).
+     */
+    private fun retryUsageWhenIdle(serverId: String, pane: Pane, text: String, pendingId: Long): Boolean {
+        val key = "$serverId|${pane.id}|$text"
+        val now = System.currentTimeMillis()
+        val since = usageWaitSince.getOrPut(key) { now }
+        if (now - since >= menuWaitLimitMs) { usageWaitSince.remove(key); return false }
+        usageWaits.remove(key)?.cancel()
+        val job = viewModelScope.launch {
+            while (isActive) {
+                delay(menuWaitPollMs)
+                if (pendingSends.none { it.id == pendingId }) { usageWaitSince.remove(key); return@launch }
+                if (System.currentTimeMillis() - since >= menuWaitLimitMs) {
+                    usageWaitSince.remove(key)
+                    noteSendProblem(serverId, pane.id, "Not sent to ${pane.agentName}: ${text.substringBefore(' ')} waited " +
+                        "${menuWaitLimitMs / 60_000} minutes for the agent to be idle with an empty input box. Tap Resend to try again.")
+                    return@launch
+                }
+                if (current?.id != serverId || link != Link.CONNECTED || herdr == null) continue
+                val p = pane(pane.id) ?: continue
+                if (!p.sameCardOccupant(pane)) { usageWaitSince.remove(key); return@launch }
+                if (!com.billmongan.herdrdroid.herdr.idleForInput(p) || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
+                    pendingSends.any { it.isFor(serverId, p.id) && it.id != pendingId && (it.waiting || it.awaitingLink) }) continue
+                break
+            }
+            if (!isActive) return@launch
+            usageWaits.remove(key)
+            pendingSends = pendingSends.filterNot { it.id == pendingId }
+            dismissSendNotice(pane.id)
+            com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: the agent is idle; sending the usage command now")
+            sendMessage(pane(pane.id) ?: pane, text)
+        }
+        usageWaits[key] = job
+        job.invokeOnCompletion { if (usageWaits[key] === job) usageWaits.remove(key) }
+        return true
     }
 
     /** Why a send waits on a usage dialog or /btw panel the app opened (2.1.4). */
@@ -11526,7 +11580,8 @@ class AppViewModel internal constructor(
                     if (hermesUnconfirmed(p.id)) continue
                     if (q.hermesTarget?.sameCardOccupant(p) == false) continue
                     // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
-                    val ready = p.status == Status.IDLE || p.status == Status.DONE ||
+                    // 2.2.15: a Claude pane whose only activity is a background task takes it now.
+                    val ready = com.billmongan.herdrdroid.herdr.idleForInput(p) ||
                         p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
                             // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                             paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
@@ -11611,7 +11666,7 @@ class AppViewModel internal constructor(
             return
         }
         val screen = if (paneTextPane == target.id && paneReadProblem == null) paneText else ""
-        val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, target.status, screen,
+        val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, com.billmongan.herdrdroid.herdr.inputStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
         when (route) {
@@ -12589,16 +12644,95 @@ class AppViewModel internal constructor(
     private fun paneReady(paneId: String, what: String): Pair<Pane?, String?> {
         val p = pane(paneId) ?: return null to null
         if (link != Link.CONNECTED || herdr == null) return null to "$what: not connected."
-        if (p.status == Status.WORKING) return null to "${p.agentName} is working. $what once it's done."
-        if (p.status == Status.NEEDS_YOU) return null to "${p.agentName} is waiting for an answer. $what after that."
+        // 2.2.15: a Claude pane whose only activity is a background task or shell is idle for this.
+        val status = com.billmongan.herdrdroid.herdr.inputStatus(p)
+        if (status == Status.WORKING) return null to "${p.agentName} is working. $what once it's done."
+        if (status == Status.NEEDS_YOU) return null to "${p.agentName} is waiting for an answer. $what after that."
         if (paneControlBusy[ck(paneId)] != null) return null to "$what: the last change is still being checked."
         return p to null
     }
 
-    private fun paneIdle(paneId: String, what: String): Pane? {
+    /**
+     * The pane for a menu action, or null. 2.2.15 (Bill: "no refusals allowed, always fix and proceed"): with
+     * [retry], a pane that is working, waiting on a question, mid-change or briefly unconnected doesn't turn
+     * the action away; it waits ([waitThenRun]) and runs [retry] once the pane is ready, under every check again.
+     */
+    private fun paneIdle(paneId: String, what: String, retry: (() -> Unit)? = null): Pane? {
         val (p, why) = paneReady(paneId, what)
-        if (p == null && why != null) error = why
+        if (p == null && why != null) {
+            if (retry == null || !waitThenRun(paneId, what, paneWaitWhy(paneId) ?: why, retry)) error = why
+        }
+        if (p != null && retry != null) menuWaitSince.remove(ck(paneId))
         return p
+    }
+
+    /** 2.2.15: why [paneReady] holds [paneId] now, said briefly, for the waiting note. */
+    private fun paneWaitWhy(paneId: String): String? {
+        val p = pane(paneId) ?: return null
+        return when {
+            link != Link.CONNECTED || herdr == null -> "the server isn't connected"
+            com.billmongan.herdrdroid.herdr.inputStatus(p) == Status.WORKING -> "${p.agentName} is working"
+            com.billmongan.herdrdroid.herdr.inputStatus(p) == Status.NEEDS_YOU -> "${p.agentName} is waiting for an answer"
+            paneControlBusy[ck(paneId)] != null -> "the last change is still being checked"
+            else -> null
+        }
+    }
+
+    /** 2.2.15: menu actions waiting for their pane, by "server|pane", and since when the first of them waits. */
+    private val menuWaits = mutableMapOf<String, Job>()
+    private val menuWaitSince = mutableMapOf<String, Long>()
+    /** How often a waiting menu action checks its pane, and how long it waits at most; tests shorten them. */
+    internal var menuWaitPollMs = 2_000L
+    internal var menuWaitLimitMs = 10 * 60_000L
+
+    /** 2.2.15: the action waiting for [paneId] on the open server, if any (for tests and the chat's note). */
+    internal fun menuActionWaiting(paneId: String): Boolean = menuWaits[ck(paneId)]?.isActive == true
+
+    /**
+     * 2.2.15 (Bill: "no refusals allowed, always fix and proceed"): instead of turning a menu action away,
+     * says why it waits, then runs [action] again once the pane is ready ([paneReady]: connected, idle by
+     * [com.billmongan.herdrdroid.herdr.inputStatus], no question, no other change running), still on this
+     * server and with the same occupant. [action] runs every guard again (a fresh read, no draft, no
+     * question or panel); if one still holds, it waits again. A newer action for the pane replaces an older
+     * waiting one. After [menuWaitLimitMs] of waiting it gives up and says so. False when it won't wait.
+     */
+    private fun waitThenRun(paneId: String, what: String, why: String, action: () -> Unit): Boolean {
+        val server = current?.id ?: return false
+        val key = ck(paneId)
+        val now = System.currentTimeMillis()
+        val since = menuWaitSince.getOrPut(key) { now }
+        if (now - since >= menuWaitLimitMs) { menuWaitSince.remove(key); return false }
+        val occupant = pane(paneId)
+        menuWaits.remove(key)?.cancel()
+        if (error?.startsWith(what) == true) error = null
+        notice = "$what: waiting, because $why. HerdrDroid does it by itself once that clears."
+        com.billmongan.herdrdroid.diag.DiagLog.log("menu", "$paneId: $what waits: $why")
+        val job = viewModelScope.launch {
+            while (isActive) {
+                delay(menuWaitPollMs)
+                if (current?.id != server) { menuWaitSince.remove(key); return@launch }
+                val p = pane(paneId) ?: continue
+                if (occupant != null && !p.sameCardOccupant(occupant)) {
+                    menuWaitSince.remove(key)
+                    error = "$what: not done, because another agent or session is in the pane now."
+                    return@launch
+                }
+                if (paneReady(paneId, what).first != null) break
+                if (System.currentTimeMillis() - since >= menuWaitLimitMs) {
+                    menuWaitSince.remove(key)
+                    error = "$what: not done; the pane wasn't ready for ${menuWaitLimitMs / 60_000} minutes. Try again once it is idle."
+                    return@launch
+                }
+            }
+            if (!isActive) return@launch
+            menuWaits.remove(key)
+            if (notice?.startsWith("$what: waiting") == true) notice = null
+            com.billmongan.herdrdroid.diag.DiagLog.log("menu", "$paneId: $what: the pane is ready, running it now")
+            action()
+        }
+        menuWaits[key] = job
+        job.invokeOnCompletion { if (menuWaits[key] === job) menuWaits.remove(key) }
+        return true
     }
 
     private inline fun <T> controlling(paneId: String, what: String, block: () -> T): T {
@@ -12648,17 +12782,22 @@ class AppViewModel internal constructor(
         (r.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
         return when (r.outcome) {
             com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.SENT -> null
-            com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.UNCERTAIN -> "the app couldn't confirm it went in; check the pane"
-            com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.NO_IDENTITY -> "herdr doesn't say which session is in the pane, so it can't be checked"
+            com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.UNCERTAIN -> MENU_UNCERTAIN
+            com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.NO_IDENTITY -> MENU_NO_IDENTITY
             com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.CONNECTION_CHANGED -> "the SSH connection changed"
             com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.REFUSED ->
                 why ?: "the pane isn't idle at the bottom of its screen, or the app has something waiting to go in"
         }
     }
 
+    /** 2.2.15: menu-write outcomes that are never retried by themselves (it may have gone in; it can't be checked). */
+    private val MENU_UNCERTAIN = "the app couldn't confirm it went in; check the pane"
+    private val MENU_NO_IDENTITY = "herdr doesn't say which session is in the pane, so it can't be checked"
+
     /** Why a menu write must wait, from the fresh read: the checks of a normal send, said plainly. */
     private fun menuWriteBlock(fresh: Pane, viewport: String): String? {
-        if (fresh.backgroundBusy) return "it is running work in the background"
+        // 2.2.15: Claude Code's composer stays live while its background tasks and shells run.
+        if (fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) return "it is running work in the background"
         // 2.2.1: an informational panel over the composer is closed first when it is positively known.
         if (com.billmongan.herdrdroid.herdr.infoPanelOn(fresh.agent, viewport) != null) return panelHold(current?.id, fresh, viewport)
         com.billmongan.herdrdroid.herdr.PaneControls.writeBlock(fresh.agent, viewport)?.let { return it }
@@ -12670,7 +12809,10 @@ class AppViewModel internal constructor(
     }
 
     /** A menu write that didn't go: said in the pane's chat, nothing sent. */
-    private fun menuRefused(paneId: String, what: String, why: String) {
+    private fun menuRefused(paneId: String, what: String, why: String, retry: (() -> Unit)? = null) {
+        // 2.2.15: a guard that can clear (a draft, a question, a panel, a busy pane) holds the action, never ends it.
+        if (retry != null && why != MENU_UNCERTAIN && why != MENU_NO_IDENTITY && waitThenRun(paneId, what, why, retry)) return
+        menuWaitSince.remove(ck(paneId))
         error = "$what: not sent, because $why."
         com.billmongan.herdrdroid.diag.DiagLog.log("menu", "$paneId: $what refused: $why")
     }
@@ -12693,7 +12835,7 @@ class AppViewModel internal constructor(
      * start, and if it can't get back it says so loudly, in the chat and as an alert.
      */
     fun switchMode(paneId: String, target: String, title: String = "Mode") {
-        val p = paneIdle(paneId, "Change the ${title.lowercase()}") ?: return
+        val p = paneIdle(paneId, "Change the ${title.lowercase()}") { switchMode(paneId, target, title) } ?: return
         val spec = com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(p.agent).firstOrNull { it.title == title } ?: return
         val t = menuTarget(p) ?: return
         viewModelScope.launch {
@@ -12863,7 +13005,7 @@ class AppViewModel internal constructor(
 
     /** Sets the pane's thinking level with the agent's own command and confirms it from the screen (2.2.0). */
     fun setThinking(paneId: String, level: String) {
-        val p = paneIdle(paneId, "Change the thinking level") ?: return
+        val p = paneIdle(paneId, "Change the thinking level") { setThinking(paneId, level) } ?: return
         val spec = com.billmongan.herdrdroid.herdr.PaneControls.thinking(p.agent) ?: return
         if (level !in spec.levels) return
         val t = menuTarget(p) ?: return
@@ -12871,7 +13013,8 @@ class AppViewModel internal constructor(
             controlling(paneId, "Setting thinking to $level…") {
                 val before = runCatching { readPaneScreen(t.h, paneId, 80) }.getOrNull()
                 val refused = if (before == null) "the pane couldn't be read" else menuCommand(paneId, t, spec.command(level))
-                if (refused != null) { menuRefused(paneId, "Thinking", refused); return@controlling }
+                if (refused != null) { menuRefused(paneId, "Thinking", refused) { setThinking(paneId, level) }; return@controlling }
+                menuWaitSince.remove(ck(paneId))
                 var seen = false
                 for (i in 0 until 16) {
                     kotlinx.coroutines.delay(300)
@@ -12887,9 +13030,9 @@ class AppViewModel internal constructor(
 
     /** Starts a new session in the pane with the agent's own command (2.2.0); the chat follows the terminal. */
     fun newSession(paneId: String) {
-        val p = paneIdle(paneId, "Start a new session") ?: return
+        val p = paneIdle(paneId, "Start a new session") { newSession(paneId) } ?: return
         val spec = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent) ?: return
-        sessionCommand(paneId, p, "New session", spec.newCommand) {}
+        sessionCommand(paneId, p, "New session", spec.newCommand, retry = { newSession(paneId) }) {}
     }
 
     /**
@@ -12897,11 +13040,11 @@ class AppViewModel internal constructor(
      * opens the agent's own picker and calls [onPicker], so the app reads the picker as a menu.
      */
     fun resumeSession(paneId: String, s: PastSession, onPicker: () -> Unit) {
-        val p = paneIdle(paneId, "Switch sessions") ?: return
+        val p = paneIdle(paneId, "Switch sessions") { resumeSession(paneId, s, onPicker) } ?: return
         val spec = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent) ?: return
         val cmd = spec.resume(s)
-        if (cmd != null) sessionCommand(paneId, p, "Switch sessions", cmd) {}
-        else spec.picker?.let { sessionCommand(paneId, p, "Session picker", it, onPicker) }
+        if (cmd != null) sessionCommand(paneId, p, "Switch sessions", cmd, retry = { resumeSession(paneId, s, onPicker) }) {}
+        else spec.picker?.let { sessionCommand(paneId, p, "Session picker", it, retry = { resumeSession(paneId, s, onPicker) }, onSent = onPicker) }
     }
 
     /** Recheck the same native list before a title-bar choice may send /resume. The resumed id, once it was sent. */
@@ -13146,17 +13289,18 @@ class AppViewModel internal constructor(
 
     /** Opens the agent's own session picker (2.2.0); [onSent] starts reading it as a menu. */
     fun openSessionPicker(paneId: String, onSent: () -> Unit) {
-        val p = paneIdle(paneId, "Open the session picker") ?: return
+        val p = paneIdle(paneId, "Open the session picker") { openSessionPicker(paneId, onSent) } ?: return
         val cmd = com.billmongan.herdrdroid.herdr.SessionControls.forAgent(p.agent)?.picker ?: return
-        sessionCommand(paneId, p, "Session picker", cmd, onSent)
+        sessionCommand(paneId, p, "Session picker", cmd, retry = { openSessionPicker(paneId, onSent) }, onSent = onSent)
     }
 
-    private fun sessionCommand(paneId: String, p: Pane, what: String, cmd: String, onSent: () -> Unit) {
+    private fun sessionCommand(paneId: String, p: Pane, what: String, cmd: String, retry: (() -> Unit)? = null, onSent: () -> Unit) {
         val t = menuTarget(p) ?: return
         viewModelScope.launch {
             controlling(paneId, "$what…") {
                 val refused = menuCommand(paneId, t, cmd)
-                if (refused != null) { menuRefused(paneId, what, refused); return@controlling }
+                if (refused != null) { menuRefused(paneId, what, refused, retry); return@controlling }
+                menuWaitSince.remove(ck(paneId))
                 // A new session or picker switch sent before herdr reports an app resume supersedes that resume:
                 // drop its wait so the log read and the pending session follow this command, not the old guess.
                 hermesResumeWait = hermesResumeWait - ck(paneId)
@@ -13274,9 +13418,13 @@ class AppViewModel internal constructor(
     fun retryAfterError(pane: Pane, notice: com.billmongan.herdrdroid.herdr.AgentErrorNotice) {
         val text = retryTextFor(pane, notice) ?: return
         val fresh = pane(pane.id) ?: return
-        val shown = shownStatus(fresh)
+        val shown = if (fresh.backgroundBusy && takesInputDuringBackgroundWork(fresh.agent)) Status.IDLE else shownStatus(fresh)
         if (shown == Status.WORKING || shown == Status.NEEDS_YOU) {
-            error = "${pane.agentName} isn't idle. Retry once it is."
+            // 2.2.15 (Bill: "no refusals allowed"): queued, and sent once the agent is idle.
+            if (enqueue(pane.id, text)) {
+                retriedErrors[errorKey(current?.id, pane, notice)] = System.currentTimeMillis()
+                flashNote("Retry queued: it goes to ${pane.agentName} once it is idle.")
+            } else error = "${pane.agentName} isn't idle. Retry once it is."
             return
         }
         retriedErrors[errorKey(current?.id, pane, notice)] = System.currentTimeMillis()
@@ -13288,15 +13436,16 @@ class AppViewModel internal constructor(
 
     /** Types a model command into an idle pane and presses Enter (the agent's own picker answers it). */
     fun runCommand(paneId: String, command: String, sent: () -> Unit = {}) {
-        val p = paneIdle(paneId, "Change the model") ?: return
-        if (p.status != Status.IDLE && p.status != Status.DONE) return
+        val p = paneIdle(paneId, "Change the model") { runCommand(paneId, command, sent) } ?: return
+        if (!com.billmongan.herdrdroid.herdr.idleForInput(p)) return
         val t = menuTarget(p) ?: return
         viewModelScope.launch {
             val why = controlling(paneId, "model") {
                 menuWrite(paneId, t.occupant, t.h, t.connection, t.server, MenuInput.Command(command))
             }
-            if (why != null) menuRefused(paneId, "Change the model", why)
-            else if (herdr === t.h && t.connection === t.h.connectionIdentity && (screen as? Screen.Agent)?.paneId == paneId) sent()
+            if (why != null) { menuRefused(paneId, "Change the model", why) { runCommand(paneId, command, sent) }; return@launch }
+            menuWaitSince.remove(ck(paneId))
+            if (herdr === t.h && t.connection === t.h.connectionIdentity && (screen as? Screen.Agent)?.paneId == paneId) sent()
         }
     }
 
