@@ -811,6 +811,10 @@ To keep a new test class safe:
 - **Copilot alerts keep every option.** A model-written "Chat about this" option keeps its own button in a Copilot alert.
 - **Questions read themselves again.** The "Reading it..." and couldn't-read cards re-read the pane by themselves on a bounded backoff (about two minutes, no keys) and become the answerable card when a read succeeds; Refresh question is only a fallback.
 - **Live captures** for OpenCode's permission dialog, Hermes's Dangerous Command approval, Claude Code's changed question and narrow panes.
+- **Messages and commands reach Vibe.** herdr does not run its prompt command for Vibe, so the app now types the text into Vibe's box and presses Enter when herdr says so. Model commands and queued messages go in the same way, and only when Vibe's box is empty.
+- **Send draft works for long drafts in Vibe.** A draft line that is only a file path no longer makes the app treat the draft as a menu.
+- **Model pickers.** The picker opens and lists its choices for Claude Code, Codex, Pi, Vibe, Antigravity, Kiro, Hermes (provider first, then model) and Muse Code. OpenCode's picker opens in Terminal. For Grok, Oh My Pi and Copilot the dialog explains why to pick in Terminal instead of showing an error.
+- **Model names in the side menu.** Oh My Pi and Pi now show their model. Each row's model comes from that pane's own screen, and a label is cleared when a new session starts in the pane, so a row never keeps an old model.
 
 ### 2.2.14
 

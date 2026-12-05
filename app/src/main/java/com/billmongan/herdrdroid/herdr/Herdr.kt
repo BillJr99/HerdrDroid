@@ -815,8 +815,8 @@ class Herdr internal constructor(
      * One agent prompt over [connection] that the transport starts only if [permit] is still open
      * when it holds the connection: no forced answer, no typed fallback, no replay (2.0.1 finding 4).
      */
-    internal suspend fun sendPermitted(pane: Pane, text: String, connection: Any, permit: WritePermit) =
-        sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit)
+    internal suspend fun sendPermitted(pane: Pane, text: String, connection: Any, permit: WritePermit, typedFallback: Boolean = false) =
+        sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, typedFallback = typedFallback)
 
     /**
      * [occupant] (2.2.8): the pane's occupant digest the message is bound to. Each write then goes in one
@@ -830,7 +830,7 @@ class Herdr internal constructor(
 
     private suspend fun sendMessage(
         pane: Pane, text: String, allowTerminalFallback: Boolean, expectedConnection: Any?, permit: WritePermit?,
-        busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false,
+        busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false, typedFallback: Boolean = false,
     ) {
         require(occupant == null || (!core && expectedConnection != null))
         // 2.2.8: behind the occupant check, in the same command. Codex's re-review 3: the check's refusal
@@ -875,8 +875,15 @@ class Herdr internal constructor(
             return
         }
         if (pane.agent != null && status != Status.NEEDS_YOU) {
+            // 2.2.15 (Bill: Vibe sends and its model picker did not go out): herdr refuses `agent prompt` for an
+            // agent it does not run itself (Vibe: "agent_not_ready", before any input). Where the caller has
+            // proved the box empty (a menu write) or the send may be typed anyway (a message or a bound send),
+            // the same command then types it with `pane run`, so one write, one permit, nothing typed twice.
+            val typed = typedPromptFallback(pane.agent) && (allowTerminalFallback || typedFallback)
+            val prompt = if (typed) agentPromptOrTyped(pane.id, text) else cmd("agent", "prompt", pane.id, text)
+            if (typed) lastSendRoute = "herdr agent prompt, typed if herdr does not run the agent"
             try {
-                write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + cmd("agent", "prompt", pane.id, text), permit)
+                write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt, permit)
                 return
             } catch (e: HerdrError) {
                 if (!allowTerminalFallback) throw e
@@ -899,6 +906,16 @@ class Herdr internal constructor(
     }
 
     private fun terminalSubmitCommand(paneId: String, text: String) = cmd("pane", "run", paneId, text)
+
+    /**
+     * 2.2.15: `agent prompt`, and only when herdr answers "agent_not_ready" (it does not run that agent, so it
+     * typed nothing) the same text with `pane run`, in one shell command. Any other failure keeps its exit
+     * and message, so it is never typed after a refusal that may have reached the pane.
+     */
+    internal fun agentPromptOrTyped(paneId: String, text: String): String =
+        "{ o=\$(" + cmd("agent", "prompt", paneId, text) + " 2>&1); r=\$?; if [ \$r -eq 0 ]; then printf '%s\\n' \"\$o\"; " +
+            "else case \"\$o\" in *'\"agent_not_ready\"'*) " + terminalSubmitCommand(paneId, text) + " ;; " +
+            "*) printf '%s\\n' \"\$o\" >&2; exit \$r ;; esac; fi; }"
 
     /**
      * Submit text and Enter as one native input request. A lost acknowledgement cannot authorize
@@ -3044,6 +3061,10 @@ private val DRAFT_MENU_DESC = Regex("""[/@][\w.:/-]+\s{2,}\S""")
 private val DRAFT_MENU_SELECTOR = Regex("""^[\s │┃|]*[❯›>▸▶]\s*[/@]""")
 private val DRAFT_MENU_ROW = Regex("""^[\s │┃|❯›>▸▶]*[/@][\w.:/-]+(\s{2,}\S.*)?[\s │┃|]*$""")
 
+/** 2.2.15: a row inside the box that is a command or suggestion list's row: menu-shaped, with a description column or a selector glyph. */
+private fun draftMenuEvident(row: String): Boolean =
+    DRAFT_MENU_ROW.matches(row) && (DRAFT_MENU_DESC.containsMatchIn(row) || DRAFT_MENU_SELECTOR.containsMatchIn(row))
+
 /** [text], a piece of the stripped [raw] row, without a ghost suggestion at its end (styled reads only). */
 private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, multiRow: Boolean = false): String {
     if (!raw.contains('\u001B') || text.isEmpty()) return text
@@ -3153,7 +3174,9 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val close = (if (agyTasks) closes.first() else closes.lastOrNull { footer(it) != null }) ?: continue
         val under = if (agyTasks) rows.drop(close + 1) else footer(close) ?: continue
         val rest = (c + 1 until close).toList()
-        return build(c, rest, bounded = closes.first() == close, menu = menuIn(under) || rest.any { DRAFT_MENU_ROW.matches(rows[it]) })
+        // 2.2.15 (Bill: Vibe drafts did not go out): a row of the draft that is only a path ("/srv/notes.md.", a
+        // long relayed message's own line) is text; a list inside the box shows a description or a selector.
+        return build(c, rest, bounded = closes.first() == close, menu = menuIn(under) || rest.any { draftMenuEvident(rows[it]) })
     }
     // Inside a frame: framed rows down to its bottom edge.
     for (c in candidates.asReversed()) {
@@ -3167,7 +3190,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         // (a divider, or typed dashes), and the end can't be told.
         val more = rows.drop(end + 1).any { DRAFT_FRAMED.matches(it) || DRAFT_BOTTOM_EDGE.containsMatchIn(it) || DRAFT_BOX_RULE.matches(it) }
         val rest = (c + 1 until end).toList()
-        return build(c, rest, bounded = closed && opened && !more, menu = menuIn(under) || rest.any { DRAFT_MENU_ROW.matches(rows[it]) })
+        return build(c, rest, bounded = closed && opened && !more, menu = menuIn(under) || rest.any { draftMenuEvident(rows[it]) })
     }
     // No box: the lowest prompt row, its glyph at column 0, with only a short footer under it.
     // A "  > quoted" row of the draft is not a prompt row.
@@ -3642,6 +3665,19 @@ private val VIBE_CARD_FOOTER = Regex("""↑↓/jk navigate.*(Esc reject|Enter se
 
 /** Vibe's highlighted row: reverse video (background 7), then "  N. ". */
 private val VIBE_REVERSE_ROW = Regex("""\u001B\[(?:[0-9;]*;)?48;5;7m(?:\u001B\[[0-9;]*m)*\s*(\d+)\. """)
+/** 2.2.15: a reverse-video run (background 7) and the text drawn in it, to the end of the row. */
+private val VIBE_REVERSE_RUN = Regex("""\u001B\[(?:[0-9;]*;)?48;5;7m(.*)$""")
+
+/**
+ * 2.2.15: the label of each row Vibe draws in reverse video, as [detectUnnumberedMenu] names its rows: the
+ * marker of the current model ("› ") and the frame's edge left out, columns joined with " · ".
+ */
+internal fun vibeReverseLabels(styled: String): List<String> = styled.lines().mapNotNull { row ->
+    val run = VIBE_REVERSE_RUN.find(row)?.groupValues?.get(1) ?: return@mapNotNull null
+    stripAnsi(run).trim().trimEnd('│', '┃', '|').trim().removePrefix("›").removePrefix("❯").trim()
+        .split(Regex("""\s{2,}""")).filter { it.isNotBlank() }.joinToString(" · ").take(90).ifBlank { null }
+}
+
 /** Vibe's footer while its write-in row holds the keys. */
 private val VIBE_WRITE_IN_FOOTER = Regex("""↑↓ navigate\s+Enter select\s+Ctrl\+J newline\s+Esc cancel""")
 
@@ -3654,6 +3690,8 @@ private val VIBE_WRITE_IN_FOOTER = Regex("""↑↓ navigate\s+Enter select\s+Ctr
 internal fun vibeStyledSelection(styled: String, p: Prompt): Prompt {
     if ('\u001B' !in styled || p.choices.isEmpty()) return p
     val reverse = styled.lines().mapNotNull { VIBE_REVERSE_ROW.find(it)?.groupValues?.get(1) }.distinct()
+        // 2.2.15 (Vibe 3.2.1's /model list): rows without numbers; the reverse-video row is named by its label.
+        .ifEmpty { vibeReverseLabels(styled).mapNotNull { l -> p.choices.singleOrNull { it.label == l }?.keys }.distinct() }
     val focused = reverse.singleOrNull()
         ?: p.choices.lastOrNull()?.takeIf { reverse.isEmpty() && isTypedAnswerChoice(it.label) &&
             stripAnsi(styled).lines().any { l -> VIBE_WRITE_IN_FOOTER.containsMatchIn(l) } }?.keys
@@ -4142,8 +4180,18 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     val raw = text.lines().map { it.trimEnd() }.takeLast(60)
     val border = "│┃|"
     // "⟩" marks the current row in Muse Code's lists (its /help command list, 1.4.5).
-    val marker = Regex("""^([\s$border]*)([❯›▶➤⟩→])\s+(\S.*)$""")
-    val at = raw.indexOfLast { marker.matches(it) }
+    // 2.2.15: Agy 1.5.24's model list marks its row with ">" (only under its "↑/↓ Navigate" key hint), and
+    // pi 1.7's with "→ ✓" (the check is the current model, part of the marker, not of the label).
+    val agyNav = raw.filter { it.isNotBlank() }.takeLast(4).any { Regex("""↑/↓ Navigate""").containsMatchIn(it) }
+    val marker = Regex("""^([\s$border]*)([❯›▶➤⟩→${if (agyNav) ">" else ""}])\s+(?:✓\s+)?(\S.*)$""")
+    // 2.2.15 (Hermes's model picker sits above its input box, whose placeholder row starts with "❯"): a marked
+    // row between two box rules is the input box, not the menu's highlight; the menu's own row is above it.
+    // 2.2.15: a picker's search row ("/  Search models" in Vibe, "Search:" in Agy) is neither a choice nor its question.
+    val searchRow = Regex("""^(?:/\s+)?Search(?:\s+models?)?\s*(?::|…)?\s*$""", RegexOption.IGNORE_CASE)
+    val rule = Regex("""^[\s]*[╭╰├└┌]?[─━═]{10,}""")
+    fun inputBox(i: Int) = i > 0 && i + 1 < raw.size && rule.containsMatchIn(raw[i - 1]) && rule.containsMatchIn(raw[i + 1])
+    val last = raw.indexOfLast { marker.matches(it) }
+    val at = if (last >= 0 && inputBox(last)) raw.indices.lastOrNull { it < last && marker.matches(raw[it]) } ?: -1 else last
     if (at < 0) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
@@ -4174,14 +4222,17 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         if (k < raw.size && row(raw[k]) != null) bottom = k else break
     }
     var rows = (top..bottom).filter { !described(raw[it]) || it == at }.map { it to row(raw[it])!! }
+        .filter { (i, r) -> i == at || !searchRow.matches(r.trim()) }
     // A table's header ("Model   Credit usage   Description") is not a choice.
     if (rows.size > 1 && rows.first().first != at && Regex("""^(Model|Name)(\s{2,}|$)""").containsMatchIn(rows.first().second)) rows = rows.drop(1)
     if (rows.size !in 2..30) return null
     // omp draws a radio before each label ("◉ SQLite", "○ Postgres"): the label is the words (1.4.9).
     val labels = rows.map { (_, r) -> r.split(Regex("""\s{2,}""")).filter { it.isNotBlank() }.joinToString(" · ").take(90).replace(Regex("""^[◉○●◯]\s+"""), "") }
+    // 2.2.15 (Oh My Pi's /model browser): rows split by a column rule are a two-pane browser, not one menu.
+    if (labels.any { Regex("""\S\s*[│┃┆]\s*\S""").containsMatchIn(it) }) return null
     val nearby = (top - 1 downTo maxOf(0, top - 16))
         .map { idx -> idx to raw[idx].trim().trim { c -> c in border || c.isWhitespace() } }
-        .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" }
+        .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" && !searchRow.matches(row) }
     val safety = nearby.firstOrNull { (_, row) -> row.startsWith("Quick safety check") }
     var question = if (safety != null) {
         val safetyIndent = raw[safety.first].indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
@@ -6907,6 +6958,15 @@ fun agentExecutable(kind: String): String = when (kind) {
 }
 
 /** The agent kinds `herdr agent start --kind` accepts among those the app can start. */
+/**
+ * 2.2.15: agents herdr detects but does not run, so `herdr agent prompt` refuses them with
+ * "agent_not_ready" before any input (Vibe 3.2.1, checked live in a throwaway pane on 2026-12-04;
+ * Kiro and Muse Code took the same prompt there). Their prompts are typed instead ([Herdr.agentPromptOrTyped]).
+ */
+internal val TYPED_PROMPT_AGENTS = setOf("vibe")
+
+internal fun typedPromptFallback(agent: String?): Boolean = agent?.lowercase() in TYPED_PROMPT_AGENTS
+
 val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse")
 
 /**

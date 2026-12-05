@@ -1302,8 +1302,10 @@ class AppViewModel internal constructor(
             val sequence = ++modelReadSequence
             val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
             val footers = runCatching { watched.previews(eligible.map { it.id }) }.getOrDefault(emptyMap())
-            if (s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection)
+            if (s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection) {
+                forgetReplacedModels(s.id, eligible)
                 eligible.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
+            }
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
         else runCatching {
@@ -1468,6 +1470,7 @@ class AppViewModel internal constructor(
                 modelCache[s.id] = modelCache[s.id].orEmpty() + fallback
                 modelsVersion++
             }
+            forgetReplacedModels(s.id, withAgent)
             withAgent.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
         }
         serverQuotas = serverQuotas + (s.id to stored.toMap())
@@ -2263,6 +2266,22 @@ class AppViewModel internal constructor(
     private var modelReadSequence = 0L
     private val lastModelFooter = mutableMapOf<Pair<String, String>, Pair<Pane, Long>>()
 
+    /**
+     * 2.2.15 (Bill: a drawer row kept a model the pane no longer runs): a label read from a pane's footer
+     * belongs to that occupant only. When another agent or session is in the pane now, the old label goes
+     * at once, so the row shows nothing until this occupant's own footer names its model.
+     */
+    internal fun forgetReplacedModels(server: String, now: Collection<Pane>) {
+        val gone = now.filter { p -> lastModelFooter[server to p.id]?.first?.let { !it.sameCardOccupant(p) } == true }.map { it.id }
+        if (gone.isEmpty()) return
+        gone.forEach { lastModelFooter.remove(server to it) }
+        val old = if (server == current?.id) models else modelCache[server].orEmpty()
+        val fresh = old - gone.toSet()
+        if (fresh.size == old.size) return
+        modelCache[server] = fresh
+        if (server == current?.id) models = fresh else modelsVersion++
+    }
+
     /** Only a footer that names a model can replace the current label. */
     private fun recordModelFooter(server: String, pane: Pane, text: String, sequence: Long) {
         val model = footerModel(pane.agent, com.billmongan.herdrdroid.herdr.stripAnsi(text)) ?: return
@@ -2888,6 +2907,7 @@ class AppViewModel internal constructor(
                     .filter { footerModel(agent, it) == null }
                     .map { com.billmongan.herdrdroid.ui.cardLine(it) }.firstOrNull { it.isNotBlank() } ?: ""
             }
+            forgetReplacedModels(server, snapshot.values)
             peeks.forEach { (id, peek) ->
                 val expected = snapshot[id] ?: return@forEach
                 val p = pane(id)?.takeIf { it.sameCardOccupant(expected) && (it.scrollOffset ?: 0) == 0 } ?: return@forEach
@@ -12537,7 +12557,9 @@ class AppViewModel internal constructor(
             }
             override suspend fun send(fresh: Pane, text: String, permit: WritePermit) = when (input) {
                 is MenuInput.Keys -> { h.sendPermittedKeys(fresh.id, input.keys, connection, permit); Unit }
-                is MenuInput.Command -> h.sendPermitted(fresh, input.text, connection, permit)
+                // 2.2.15: Vibe's command is typed when herdr does not run it; [menuWriteBlock] proved its box empty.
+                is MenuInput.Command -> h.sendPermitted(fresh, input.text, connection, permit,
+                    typedFallback = com.billmongan.herdrdroid.herdr.typedPromptFallback(fresh.agent))
             }
         }
         val r = localPromptSend.send(server, expected, (input as? MenuInput.Command)?.text ?: "", ::allowed, port)
@@ -12559,6 +12581,9 @@ class AppViewModel internal constructor(
         if (com.billmongan.herdrdroid.herdr.infoPanelOn(fresh.agent, viewport) != null) return panelHold(current?.id, fresh, viewport)
         com.billmongan.herdrdroid.herdr.PaneControls.writeBlock(fresh.agent, viewport)?.let { return it }
         if (blocksNormalSend(fresh, viewport)) return "a question, dialog or usage panel is open in it"
+        // 2.2.15: a command that may be typed (Vibe) goes only into a box positively read as empty.
+        if (com.billmongan.herdrdroid.herdr.typedPromptFallback(fresh.agent) &&
+            !com.billmongan.herdrdroid.herdr.paneBoxEmpty(viewport, fresh.agent)) return "its input box couldn't be read as empty"
         return holdReasonFor(fresh.id, viewport, menuWrite = true)
     }
 
