@@ -12460,9 +12460,9 @@ class AppViewModel internal constructor(
         }
     }
 
-    suspend fun tailTask(file: String, offset: Long): Result<com.billmongan.herdrdroid.herdr.TailRead> {
+    suspend fun tailTask(file: String, offset: Long, before: Long = -1): Result<com.billmongan.herdrdroid.herdr.TailRead> {
         val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
-        return runCatching { h.tail(file, offset, transcriptScript) }
+        return runCatching { h.tail(file, offset, transcriptScript, before) }
     }
 
     /** Stops a process (and its children) in a pane, after the user confirmed it. */

@@ -1763,8 +1763,8 @@ print(json.dumps(out))
     }
 
     /** A background task's output since [offset]; -1 starts from its last 64 KB. */
-    suspend fun tail(file: String, offset: Long, script: ByteArray): TailRead {
-        val r = ssh.execInput("$PYZ __tail__ ${shq(file)} $offset", z(script))
+    suspend fun tail(file: String, offset: Long, script: ByteArray, before: Long = -1): TailRead {
+        val r = ssh.execInput("$PYZ __tail__ ${shq(file)} $offset" + if (before >= 0) " $before" else "", z(script))
         if (r.out.isBlank()) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The output couldn't be read.", r.exit)
         return parseTail(r.out)
     }
