@@ -72,6 +72,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: Hermes has not confirmed that session yet.` | B-open | Hermes session not yet confirmed; the draft is kept. To convert (re-read, then go) in hd2215-refusal-audit follow-up. |
 | `Not sent: another action on this pane is still running. Check the pane.` | B-open | Claude Background lane busy; owned by hd2215-background-occupant. |
 | `Not sent: another agent or session is in that pane now. Your message is back in the message box.` | B-open | Queued behind a question, another occupant; owned by hd2215-background-occupant. |
+| `Not sent: another agent or session is in that pane now. Send it to the new one, or keep your draft.` | B-soft | Guard 2 for a typed answer draft: the draft is kept, and the chat offers Send anyway (one tap, to the agent now in the pane) or Keep draft. |
 | `Not sent: not connected.` | A-guard | A-gone: not connected at the tap; the queued message stays queued. |
 | `Not sent: that pane isn't open on the computer just now.` | A-guard | A-gone: the pane is not in the computer's list; the message stays in its row. |
 | `Not sent: the app can't select this row with keys. It switches the agent to approve everything; use the terminal if you really mean to.` | A-guard | Guard 3: the row switches the agent to approve everything and the app cannot select it with keys. |
