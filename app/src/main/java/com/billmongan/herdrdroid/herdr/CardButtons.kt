@@ -30,7 +30,7 @@ fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason
  * "trust"), even when the agent highlights it, and never a row that cannot be sent: those are drawn as ordinary buttons
  * with their caution, and a tap on one still asks first ([approveAllAsk]).
  */
-fun cardPrimaryChoice(p: Prompt, rows: List<Choice> = shownChoices(p.answerRows(), p.copilotAsk)): Choice? {
+fun cardPrimaryChoice(p: Prompt, rows: List<Choice> = shownChoices(p.answerRows(), p.copilotAsk || p.codexQueued)): Choice? {
     val c = if (p.claudeExitControl) rows.firstOrNull { it.keys == "3" }
         else rows.firstOrNull { it.keys == (p.selected ?: p.choices.firstOrNull()?.keys?.takeUnless { p.openCodePermission }) }
     return c?.takeUnless { (grantsStandingPermission(it.label) && isPermissionDialog(p, rows)) || cardChoiceBlockedReason(p, it) != null }
