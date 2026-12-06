@@ -91,7 +91,7 @@ internal fun cannotAnswerWhy(e: QuestionEntry): String? = when {
     e.state != EntryState.READY -> null
     // 2.2.15 (Bill: answer every question on every server here): any connected server answers in place.
     e.target == null && e.source.connection == null -> "${e.source.serverLabel} isn't connected right now, so this can't be answered yet. Reconnect to answer it here."
-    e.prompt?.terminalReview == true -> READ_ONLY_WHY
+    e.target == null && e.prompt?.terminalReview == true -> READ_ONLY_WHY
     e.target == null -> "The app couldn't verify which agent is in this pane, so it won't type into it. Open the pane to answer it."
     else -> null
 }
