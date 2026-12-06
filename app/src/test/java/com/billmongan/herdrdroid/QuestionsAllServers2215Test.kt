@@ -594,7 +594,7 @@ class QuestionsAllServers2215Test {
 
     private fun typingFrame() = hermesForm("form-detection.txt")
         .replace("↑/↓ to select, Enter to lock, Tab next question  (86071s)", "type your answer and press Enter  (86071s)")
-        .replace("? ❯", "\u270e \u276f")
+        .replace("? ❯", "\u270e \u276f type your answer here and press Enter")
         .replace("  \u276f 1. Stage", "    1. Stage").replace("    3. Other (type your answer)", "  \u276f 3. Other (type your answer)")
 
     // H3 end to end on the real form: Other row, the typing field, the text, Enter, then the answered state.
