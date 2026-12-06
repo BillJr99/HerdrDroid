@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.cannotAnswerWhy
 import com.billmongan.herdrdroid.ui.needsReconnect
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -473,8 +474,8 @@ class QuestionsAllServers2215Test {
             val side = rig.a
             side.onKeys = { k -> if (k == "left") side.frame = vibeBrowser else if (k == "esc") side.frame = vibeWait }
             runBlocking {
-                val one = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
-                val two = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
+                val one = async(kotlinx.coroutines.Dispatchers.Default) { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
+                val two = async(kotlinx.coroutines.Dispatchers.Default) { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
                 one.await(); two.await()
             }
             assertEquals(listOf("left", "esc"), side.sent)
