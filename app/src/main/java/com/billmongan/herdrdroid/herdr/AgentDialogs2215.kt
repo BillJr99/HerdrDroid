@@ -107,3 +107,20 @@ internal fun vibeAnsweredAsks(plain: String): String {
     return if (changed) lines.joinToString("\n") else plain
 }
 
+
+/**
+ * 2.2.15 (Bill, 2026-12-05: Grok showed "blocked" with no way to clear it): Grok's usage-limit dialog ("You hit your
+ * weekly limit." with "Upgrade tier / Buy more credits / Try Again" and the footer "Shift+x:dismiss") is a notice, not
+ * a question. Its one card action is Dismiss, which sends Shift+x. Upgrade, Buy and Try Again are never offered, so
+ * their digits are never sent; Esc and Ctrl+C do not close it.
+ */
+internal fun grokLimitNotice(plain: String, agent: String?): Prompt? {
+    if (!agent.equals("grok", true)) return null
+    val rows = plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(24)
+    val limit = rows.firstOrNull { Regex("""^\W{0,3}You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE).containsMatchIn(it) } ?: return null
+    if (rows.none { Regex("""Shift\+x\s*:\s*dismiss""", RegexOption.IGNORE_CASE).containsMatchIn(it) }) return null
+    val which = Regex("""You hit your (\w+) limit""", RegexOption.IGNORE_CASE).find(limit)?.groupValues?.get(1)?.lowercase()
+    val title = "grok hit its " + (which?.let { "$it " } ?: "") + "limit"
+    return Prompt(title, listOf(Choice("Dismiss", "X", false)), letterKeys = true,
+        region = rows.filter { "limit" in it.lowercase() || it.startsWith("Shift+") || it.contains("Tab:next") }.take(6))
+}
