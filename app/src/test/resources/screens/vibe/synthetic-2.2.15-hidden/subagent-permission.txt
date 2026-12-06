@@ -1,8 +1,8 @@
 > [FROM:hermes] From: hermes cron tool-context-check (automatic, no model). Your context grew 12 points in 45 minutes (now 56%). Pe…
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ Permission for the file_system.bash tool (subagent)                                                                                │
-│ Command: ls -la /fixture/work/src                                                                                                  │
+│ Permission for the file_system.bash tool (subagent run)                                                                                │
+│ ls -la /fixture/work/src                                                                                                  │
 │                                                                                                                                    │
 │   1. Allow once                                                                                                                    │
 │   2. Deny                                                                                                                          │
