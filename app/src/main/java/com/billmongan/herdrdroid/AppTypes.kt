@@ -34,6 +34,8 @@ sealed interface Screen {
     /** 2.2.8: every open question on the servers the app can see, with its answers ([com.billmongan.herdrdroid.ui.QuestionsScreen]). */
     data object Questions : Screen
     data object Board : Screen
+    /** 2.2.15: coordinator inbox, queue, health, needs-you and the board summary. */
+    data object Cogload : Screen
 }
 
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */

@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
+import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaItem
@@ -123,6 +125,40 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
                 CrossServerNoticeSettings(vm)
+            }
+            Section("Coordinator") {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var coordinator by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.coordinator(context)) }
+                var quiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quiet(context)) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Quiet while I type", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = quiet, onCheckedChange = {
+                        quiet = it
+                        com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, it)
+                        com.billmongan.herdrdroid.cogload.TypingHold.pulse()
+                        vm.cogloadSession.syncTypingHold()
+                    })
+                }
+                Text(
+                    "Nudges and kickoffs wait while this is on, and for a few seconds after you type anywhere in the app.",
+                    color = Palette.Muted, fontSize = 13.sp,
+                )
+                OutlinedTextField(
+                    value = coordinator,
+                    onValueChange = {
+                        com.billmongan.herdrdroid.cogload.TypingHold.pulse()
+                        coordinator = it
+                        if (com.billmongan.herdrdroid.cogload.CogloadPrefs.valid(it)) {
+                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setCoordinator(context, it)
+                        }
+                    },
+                    label = { Text("Coordinator pane") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!com.billmongan.herdrdroid.cogload.CogloadPrefs.valid(coordinator)) {
+                    Text("Use a pane name such as claude. Copilot is not a coordinator.", color = Palette.Muted, fontSize = 13.sp)
+                }
             }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
