@@ -245,16 +245,16 @@ class ChatDraftStatus2215Test {
             // Restore p1 and run closeSession end-to-end: stored composer + answer drafts for p1 are removed.
             state(vm, "panes", listOf(p1, p2))
             vm.setComposerDraft("p1", "draft on p1")
-            val paneJson = """{"result":{"panes":[{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/fixture/claude","session_id":"s1","terminal_id":"term1"}]}}"""
-            val afterJson = """{"result":{"panes":[{"pane_id":"p2","tab_id":"t2","workspace_id":"w1","agent":"codex","agent_status":"done","cwd":"/fixture/codex","session_id":"s2","terminal_id":"term2"}]}}"""
+            val paneJson = """{"result":{"panes":[{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/fixture/claude","agent_session":{"kind":"id","agent":"claude","value":"s1"},"terminal_id":"term1"}]}}"""
+            val afterJson = """{"result":{"panes":[{"pane_id":"p2","tab_id":"t2","workspace_id":"w1","agent":"codex","agent_status":"done","cwd":"/fixture/codex","agent_session":{"kind":"id","agent":"codex","value":"s2"},"terminal_id":"term2"}]}}"""
             var closedOnHost = false
             val cmds = object : Herdr.Commands {
                 override val connection: Any = Any()
                 override suspend fun bulk(command: String) = ExecResult(0, "", "")
                 override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-                    if ("tab close" in command) closedOnHost = true
+                    if ("'tab' 'close'" in command) closedOnHost = true
                     val out = when {
-                        "pane list" in command -> if (closedOnHost) afterJson else paneJson
+                        "'pane' 'list'" in command -> if (closedOnHost) afterJson else paneJson
                         else -> """{"ok":true}"""
                     }
                     return ExecResult(0, out, "")
