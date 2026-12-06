@@ -1188,6 +1188,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     background = com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent),
                 )
             }
+            vm.chatDraftMismatch?.takeIf { it.server == draftServer && it.paneId == paneId }?.let { m ->
+                Row(Modifier.fillMaxWidth().testTag("draft-mismatch"), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Another agent or session is in this pane now.", color = Palette.OrangeInk, fontSize = 12.5.sp,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.sendChatDraftAnyway(questionCard) { } }, modifier = Modifier.testTag("draft-send-anyway")) { Text("Send to ${m.agent} anyway") }
+                    TextButton(onClick = { vm.keepChatDraft() }, modifier = Modifier.testTag("draft-keep")) { Text("Keep draft") }
+                }
+            }
             ChatComposer(
                 value = message,
                 onValueChange = { new ->

@@ -204,6 +204,31 @@ class HermesApproval2215Test {
         }
     }
 
+    // agy F4: never from the background, and a repeat within the answered-card hold is still pressed (it only expands).
+    @Test fun aCutCommandIsNotExpandedFromTheBackground() {
+        val cut = hidden(live(), row2)
+        fixture(cut) {
+            status(Status.DONE)
+            val f = AppViewModel::class.java.getDeclaredField("foreground\$delegate").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST") (f.get(vm) as androidx.compose.runtime.MutableState<Any?>).value = false
+            readSelectedPane()
+            assertTrue(sent.isEmpty())
+        }
+    }
+
+    @Test fun aRepeatedExpandIsNotHeldAsAnAnsweredCard() {
+        val cut = hidden(live(), row2)
+        fixture(cut) {
+            status(Status.DONE)
+            readSelectedPane()
+            drainUntil { !vm.answerInFlight("p1") }
+            readSelectedPane()
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue("the second try is sent, not held as already answered: " + sent, sent.size >= 2)
+            assertFalse(vm.notice.orEmpty().startsWith("Already answered"))
+        }
+    }
+
     @Test fun theCutNoteSaysTheFullCommandIsComing() {
         assertFalse(com.billmongan.herdrdroid.herdr.HERMES_CUT_COMMAND_NOTE.contains("can't be approved"))
     }
