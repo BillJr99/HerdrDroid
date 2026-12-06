@@ -73,24 +73,24 @@ class ChatDraftColor2215UiTest {
             state(vm, "panes", listOf(pane("p1", "claude", Status.IDLE)))
 
             rule.setContent { ServersScreen(vm) }
-            rule.onNodeWithTag("server-draft-badge-s1").assertDoesNotExist()
-            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: up")
+            rule.onNodeWithTag("server-draft-badge-s1", useUnmergedTree = true).assertDoesNotExist()
+            rule.onNodeWithTag("server-status-s1", useUnmergedTree = true).assertContentDescriptionEquals("Alpha: up")
 
             // Add a composer draft on s1/p1 -> draft badge + accessible description appear on Alpha only.
             rule.runOnIdle { vm.setComposerDraft("p1", "unsent reply") }
-            rule.onNodeWithTag("server-draft-badge-s1").assertIsDisplayed()
-            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: unsent chat draft")
-            rule.onNodeWithTag("server-draft-badge-s2").assertDoesNotExist()
+            rule.onNodeWithTag("server-draft-badge-s1", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithTag("server-status-s1", useUnmergedTree = true).assertContentDescriptionEquals("Alpha: unsent chat draft")
+            rule.onNodeWithTag("server-draft-badge-s2", useUnmergedTree = true).assertDoesNotExist()
 
             // When Alpha has a Needs-you agent, primary status reports needs you while keeping the draft cue.
             rule.runOnIdle { state(vm, "panes", listOf(pane("p1", "claude", Status.NEEDS_YOU))) }
-            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: needs you, unsent chat draft")
-            rule.onNodeWithTag("server-draft-badge-s1").assertIsDisplayed()
+            rule.onNodeWithTag("server-status-s1", useUnmergedTree = true).assertContentDescriptionEquals("Alpha: needs you, unsent chat draft")
+            rule.onNodeWithTag("server-draft-badge-s1", useUnmergedTree = true).assertIsDisplayed()
 
             // Clearing the draft removes the draft badge and restores "Alpha: needs you".
             rule.runOnIdle { vm.clearComposerDraft("p1") }
-            rule.onNodeWithTag("server-draft-badge-s1").assertDoesNotExist()
-            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: needs you")
+            rule.onNodeWithTag("server-draft-badge-s1", useUnmergedTree = true).assertDoesNotExist()
+            rule.onNodeWithTag("server-status-s1", useUnmergedTree = true).assertContentDescriptionEquals("Alpha: needs you")
         } finally {
             rule.runOnUiThread {
                 state(vm, "current", s1)
@@ -113,7 +113,7 @@ class ChatDraftColor2215UiTest {
         }
         rule.onAllNodesWithText("Draft").assertCountEquals(2)
         rule.onNodeWithText("Needs you").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-badge-p2").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-badge-p2", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun sessionDrawerShowsChatAnswerDraftOnBothPaneAndServerAndClears() {
@@ -133,17 +133,17 @@ class ChatDraftColor2215UiTest {
             vm.setChatAnswerDraft(s2.id, p1.id, draft)
 
             rule.setContent { SessionDrawer(vm) }
-            rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertIsDisplayed()
+            rule.onNodeWithTag("drawer-pane-draft-s2-p1", useUnmergedTree = true).assertIsDisplayed()
             val drawerList = rule.onNodeWithTag("session-drawer-list")
             drawerList.performScrollToKey("s:${s2.id}")
-            rule.onNodeWithTag("drawer-server-draft-s2").assertIsDisplayed()
-            rule.onNodeWithTag("drawer-server-status-s2").assertContentDescriptionEquals("Beta: unsent chat draft")
-            rule.onNodeWithTag("drawer-server-draft-s1").assertDoesNotExist()
+            rule.onNodeWithTag("drawer-server-draft-s2", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithTag("drawer-server-status-s2", useUnmergedTree = true).assertContentDescriptionEquals("Beta: unsent chat draft")
+            rule.onNodeWithTag("drawer-server-draft-s1", useUnmergedTree = true).assertDoesNotExist()
 
             rule.runOnIdle { vm.setChatAnswerDraft(s2.id, p1.id, null) }
-            rule.onNodeWithTag("drawer-server-draft-s2").assertDoesNotExist()
+            rule.onNodeWithTag("drawer-server-draft-s2", useUnmergedTree = true).assertDoesNotExist()
             drawerList.performScrollToIndex(0)
-            rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertDoesNotExist()
+            rule.onNodeWithTag("drawer-pane-draft-s2-p1", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             rule.runOnUiThread {
                 vm.setChatAnswerDraft(s2.id, p1.id, null)
