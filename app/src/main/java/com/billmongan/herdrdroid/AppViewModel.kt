@@ -9447,7 +9447,7 @@ class AppViewModel internal constructor(
             val (live, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return false
             if (occupant == null || h.backend != Backend.TUI || live.scrollOffset != 0 || !pane.sameCardOccupant(live) ||
                 live.status != Status.NEEDS_YOU || !foreground || locked) return false
-            fun read(): Pair<String, String> {
+            suspend fun read(): Pair<String, String> {
                 val raw = h.readStyledViewport(pane.id, connection)
                 return raw to com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
             }
