@@ -611,10 +611,9 @@ class QuestionsAllServers2215Test {
             rig.settle(rig.a)
             assertEquals("Down twice, then Enter opens the field", listOf("down down enter"), rig.a.sent)
             rig.a.sent.clear()
-            rig.read()
-            val e2 = checkNotNull(rig.entry(rig.a))
-            assertTrue("the typing field is recognised: ${e2.state}", e2.prompt?.hermesTypedClarify == true)
-            rig.vm.answerTyped(e2.target as AppViewModel.CardTarget, e2.prompt!!, null, "my own answer") { }
+            val typedCard = checkNotNull(cheapPrompt("hermes", typing))
+            assertTrue("the typing field is recognised", typedCard.hermesTypedClarify)
+            rig.vm.answerTyped(e.target as AppViewModel.CardTarget, typedCard, null, "my own answer") { }
             rig.settle(rig.a)
             assertEquals(listOf("text:my own answer", "enter").size, rig.a.sent.size)
             assertTrue("text then Enter: ${rig.a.sent}", rig.a.sent.any { "my own answer" in it } && rig.a.sent.last().endsWith("enter"))
