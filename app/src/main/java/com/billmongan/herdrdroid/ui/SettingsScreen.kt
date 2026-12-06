@@ -663,6 +663,7 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
             add("sent ${sum.sent}")
             if (sum.limited.isNotEmpty()) add("skipped, out of usage: ${sum.limited.joinToString(", ")}")
             if (sum.waiting.isNotEmpty()) add("skipped, waiting on a question: ${sum.waiting.joinToString(", ")}")
+            if (sum.unread.isNotEmpty()) add("skipped, screen not readable: ${sum.unread.joinToString(", ")}")
         }
         Text("$label: ${parts.joinToString("; ")}", color = Palette.Muted, fontSize = 13.sp,
             modifier = Modifier.testTag("notice-summary-$id"))
