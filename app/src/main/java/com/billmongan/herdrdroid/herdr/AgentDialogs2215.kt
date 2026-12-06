@@ -116,11 +116,20 @@ internal fun vibeAnsweredAsks(plain: String): String {
  */
 internal fun grokLimitNotice(plain: String, agent: String?): Prompt? {
     if (!agent.equals("grok", true)) return null
-    val rows = plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(24)
-    val limit = rows.firstOrNull { Regex("""^\W{0,3}You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE).containsMatchIn(it) } ?: return null
-    if (rows.none { Regex("""Shift\+x\s*:\s*dismiss""", RegexOption.IGNORE_CASE).containsMatchIn(it) }) return null
-    val which = Regex("""You hit your (\w+) limit""", RegexOption.IGNORE_CASE).find(limit)?.groupValues?.get(1)?.lowercase()
-    val title = "grok hit its " + (which?.let { "$it " } ?: "") + "limit"
-    return Prompt(title, listOf(Choice("Dismiss", "X", false)), letterKeys = true,
-        region = rows.filter { "limit" in it.lowercase() || it.startsWith("Shift+") || it.contains("Tab:next") }.take(6))
+    val rows = plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
+    val head = Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE)
+    val limit = rows.firstOrNull { head.containsMatchIn(it) } ?: return null
+    // Whatever the footer shows (or a clipped or wrapped one), this dialog never falls through to the menu parser:
+    // its rows 1 (Upgrade tier) and 2 (Buy more credits) must never become buttons.
+    val offers = rows.any { Regex("""Upgrade tier|Buy more credits""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+    val flat = rows.joinToString(" ")
+    val dismiss = Regex("""Shift\+x\s*:\s*dismiss""", RegexOption.IGNORE_CASE).containsMatchIn(flat)
+    if (!offers && !dismiss) return null
+    val which = head.find(limit)?.groupValues?.get(1)?.trim()?.lowercase().orEmpty()
+    val title = "grok hit its " + (if (which.isEmpty()) "" else "$which ") + "limit"
+    val region = rows.filter { r -> val l = r.lowercase()
+        "limit" in l || "shift+x" in l || "tab:" in l || "upgrade" in l || "buy more" in l || "try again" in l }.take(8)
+    return if (dismiss) Prompt(title, listOf(Choice("Dismiss", "X", false)), letterKeys = true, limitNotice = true, region = region)
+    // The footer that offers no dismiss (or one the pane cut): a read-only card, no key is offered or sent.
+    else Prompt("$title. Open the pane to close it.", emptyList(), region = region, terminalReview = true, limitNotice = true)
 }
