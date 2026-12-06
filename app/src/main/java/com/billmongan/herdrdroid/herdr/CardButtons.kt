@@ -8,6 +8,9 @@ package com.billmongan.herdrdroid.herdr
  * does nothing.
  */
 
+/** 2.2.15: a usage-limit dialog's Upgrade, Buy and Try Again rows are never pressed from the app. */
+const val LIMIT_NOTICE_REASON = "This is a usage-limit notice. The app only closes it (Dismiss); it never presses Upgrade or Buy."
+
 /** Copilot's Other box or Grok's write-in row holds the keys: a digit or Enter would go into the typed text. */
 const val TYPED_BOX_OPEN_REASON =
     "Your typed answer is open in the agent's answer box. Send it from the answer field, or clear it in Terminal to pick this option."
@@ -19,6 +22,9 @@ const val TYPED_BOX_OPEN_REASON =
  * said "Not sent".
  */
 fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason(c) ?: when {
+    // delta2 N1: a row naming Upgrade or Buy is never pressed, whichever parser made it.
+    Regex("""(?i)^(upgrade tier|buy more credits)\b""").containsMatchIn(c.label.trim()) -> LIMIT_NOTICE_REASON
+    p.limitNotice && c.keys != "X" -> LIMIT_NOTICE_REASON
     p.copilotAsk && p.copilotOtherInput != null && !isCopilotOtherRow(p, c) -> TYPED_BOX_OPEN_REASON
     p.grokAsk && p.grokWriteIn != null && !isCardTypedRow(p, c) -> TYPED_BOX_OPEN_REASON
     else -> null

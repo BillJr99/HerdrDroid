@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
@@ -648,6 +649,24 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
             color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
         )
         TextButton(enabled = feature && vm.crossServerNotice, onClick = vm::tellAgentsNow) { Text("Tell agents now") }
+    }
+    // 2.2.15: agents out of usage, or with a question open, are skipped; the result is said per server.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Include agents that are out of usage", color = if (feature) Palette.Ink else Palette.Muted,
+            fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = vm.noticeIncludeLimited, enabled = feature && vm.crossServerNotice,
+            onCheckedChange = { vm.noticeIncludeLimited = it }, modifier = Modifier.testTag("notice-include-limited"))
+    }
+    vm.noticeSummary.forEach { (id, sum) ->
+        val label = vm.servers.firstOrNull { it.id == id }?.name ?: id
+        val parts = buildList {
+            add("sent ${sum.sent}")
+            if (sum.limited.isNotEmpty()) add("skipped, out of usage: ${sum.limited.joinToString(", ")}")
+            if (sum.waiting.isNotEmpty()) add("skipped, waiting on a question: ${sum.waiting.joinToString(", ")}")
+            if (sum.unread.isNotEmpty()) add("skipped, screen not readable: ${sum.unread.joinToString(", ")}")
+        }
+        Text("$label: ${parts.joinToString("; ")}", color = Palette.Muted, fontSize = 13.sp,
+            modifier = Modifier.testTag("notice-summary-$id"))
     }
     val pct = vm.crossServerNoticeQuota
     Row(verticalAlignment = Alignment.CenterVertically) {

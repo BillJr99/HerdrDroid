@@ -122,7 +122,7 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.single().contains("session-a"))
     }
 
-    @Test fun anExpiredResumeHidesTheChatAndBlocksKeysUntilTheFallbackRead() = fixture {
+    @Test fun anExpiredResumeHidesTheChatAndKeysStillReachThePaneAndTextWaitsForTheFallbackRead_Bill20261206() = fixture {
         var now = 10_000L
         vm.hermesResumeClock = { now }
         setWait("session-b", "session-a")
@@ -150,7 +150,7 @@ class HermesLogRead2212VmTest {
                 assertTrue(commands.any { it.contains("session-b") })
                 vm.sendKeys("p1", "enter")
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-                assertTrue(commands.none { it.contains("send-keys") })
+                assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
                 release.complete(Unit)
                 assertTrue(read.await())
             }
@@ -166,14 +166,14 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
-    @Test fun aNonConfirmingSessionChangeHidesOptimisticChatAndBlocksSendsUntilRebound() = fixture {
+    @Test fun aNonConfirmingSessionChangeHidesOptimisticChatAndLetsKeysThroughButHoldsTextUntilRebound_Bill20261206() = fixture {
         setWait("session-b", "session-a")
         assertTrue(vm.readTranscript("p1"))
         assertEquals(listOf("Kept"), texts())
         setPanes("session-c")
         vm.sendKeys("p1", "enter")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue(commands.none { it.contains("send-keys") })
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
         assertEquals(emptyList<String>(), texts())
         assertNull(vm.hermesPendingSession("p1"))
         assertTrue(vm.hermesUnconfirmed("p1"))
@@ -192,7 +192,7 @@ class HermesLogRead2212VmTest {
                 assertTrue(commands.last().contains("session-c"))
                 vm.sendKeys("p1", "enter")
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-                assertTrue(commands.none { it.contains("send-keys") })
+                assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
                 release.complete(Unit)
                 assertTrue(read.await())
             }
@@ -208,7 +208,7 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
-    @Test fun anOccupantReplacementWhileOptimisticChatIsVisibleHidesItAndBlocksSendsUntilRebound() = fixture {
+    @Test fun anOccupantReplacementWhileOptimisticChatIsVisibleHidesItAndLetsKeysThroughButHoldsTextUntilRebound_Bill20261206() = fixture {
         setWait("session-b", "session-a")
         assertTrue(vm.readTranscript("p1"))
         assertEquals(listOf("Kept"), texts())
@@ -227,7 +227,7 @@ class HermesLogRead2212VmTest {
                 assertTrue(commands.last().contains("session-a"))
                 vm.sendKeys("p1", "enter")
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-                assertTrue(commands.none { it.contains("send-keys") })
+                assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
                 release.complete(Unit)
                 assertTrue(read.await())
             }
@@ -243,7 +243,7 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
-    @Test fun aReconnectWhileOptimisticChatIsVisibleHidesItAndBlocksSendsUntilRebound() = fixture {
+    @Test fun aReconnectWhileOptimisticChatIsVisibleHidesItAndLetsKeysThroughButHoldsTextUntilRebound_Bill20261206() = fixture {
         setWait("session-b", "session-a")
         assertTrue(vm.readTranscript("p1"))
         assertEquals(listOf("Kept"), texts())
@@ -262,7 +262,7 @@ class HermesLogRead2212VmTest {
                 assertTrue(commands.last().contains("session-a"))
                 vm.sendKeys("p1", "enter")
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-                assertTrue(commands.none { it.contains("send-keys") })
+                assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
                 release.complete(Unit)
                 assertTrue(read.await())
             }
@@ -278,7 +278,7 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
-    @Test fun anIdentityChangeDuringRebindHoldKeepsSendsBlockedUntilTheNewIdentityReads() = fixture {
+    @Test fun anIdentityChangeDuringRebindHoldLetsKeysThroughButHoldsTextUntilTheNewIdentityReads_Bill20261206() = fixture {
         var now = 10_000L
         vm.hermesResumeClock = { now }
         setWait("session-b", "session-a")
@@ -297,7 +297,7 @@ class HermesLogRead2212VmTest {
                 setPanes("session-c")
                 vm.sendKeys("p1", "enter")
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-                assertTrue(commands.none { it.contains("send-keys") })
+                assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
                 release.complete(Unit)
                 assertFalse(read.await())
             }
@@ -310,7 +310,7 @@ class HermesLogRead2212VmTest {
         assertTrue(vm.hermesUnconfirmed("p1"))
         vm.sendKeys("p1", "enter")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue(commands.none { it.contains("send-keys") })
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
 
         lines = listOf("Third")
         assertTrue(vm.readTranscript("p1"))
@@ -321,7 +321,7 @@ class HermesLogRead2212VmTest {
         assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
-    @Test fun aFolderChangeDuringUnconfirmedResumeHidesChatAndBlocksSendsUntilRebound() = fixture {
+    @Test fun aFolderChangeDuringUnconfirmedResumeHidesChatAndLetsKeysThroughButHoldsTextUntilRebound_Bill20261206() = fixture {
         setWait("session-b", "session-a")
         assertTrue(vm.readTranscript("p1"))
         assertEquals(listOf("Kept"), texts())
@@ -339,7 +339,7 @@ class HermesLogRead2212VmTest {
                 assertTrue(vm.hermesUnconfirmed("p1"))
                 vm.sendKeys("p1", "enter")
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-                assertTrue(commands.none { it.contains("send-keys") })
+                assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
                 release.complete(Unit)
                 assertTrue(read.await())
             }
@@ -394,7 +394,7 @@ class HermesLogRead2212VmTest {
         assertTrue(vm.hermesUnconfirmed("p1"))
         vm.sendKeys("p1", "enter")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue(commands.none { it.contains("send-keys") })
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
 
         lines = listOf("Fallback")
         assertTrue(vm.readTranscript("p1"))
@@ -417,7 +417,7 @@ class HermesLogRead2212VmTest {
         assertEquals(emptyList<String>(), texts())
         vm.sendKeys("p1", "enter")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue(commands.none { it.contains("send-keys") })
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
 
         readOk = false
         assertFalse(vm.readTranscript("p1"))
@@ -531,7 +531,7 @@ class HermesLogRead2212VmTest {
         assertTrue(vm.hermesUnconfirmed("p1"))
         vm.sendKeys("p1", "enter")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue(commands.none { it.contains("send-keys") })
+        assertTrue(commands.any { it.contains("send-keys") && it.contains("enter") })
     }
 
     @Test fun aRepeatedReaderFailureGiveUpReleasesTheHoldToScreenView() = fixture {

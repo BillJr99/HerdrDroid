@@ -162,6 +162,8 @@ internal object CardMatrix2215 {
                 shown.ompAsk != null && c.keys == "esc" && c.label == OmpAsk.CANCEL_LABEL -> { out += row("omp-cancel", listOf("esc"), "", "OK"); continue }
                 // 2.2.15: a queued Codex question is answered by CodexQueuedQuestion.answer (shift+Left, a verified picker, a verified cursor, Enter).
                 shown.codexQueued -> { out += row("codex-queued", null, "", "OK", "shift+Left, verified picker, verified cursor row, Enter"); continue }
+                // 2.2.15: Grok's usage-limit notice: its one action sends Shift+x (Dismiss); nothing else is offered.
+                s.agent == "grok" && c.keys == "X" && c.label == "Dismiss" -> { out += row("limit-dismiss", listOf("X"), "", "OK", "Shift+x closes the usage-limit notice"); continue }
                 c.keys.startsWith("grok-privacy:") -> { out += row("grok-privacy", null, "", "OK", "types /privacy"); continue }
                 cardChoiceBlockedReason(shown, c) != null -> { out += row("disabled", null, "", "OK", cardChoiceBlockedReason(shown, c)!!.take(70)); continue }
             }
