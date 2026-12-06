@@ -1935,7 +1935,7 @@ class AppViewModel internal constructor(
     /** Open prompt-write permits and panes being closed (2.0.1 findings 2 and 4). */
     private val writeGate = com.billmongan.herdrdroid.herdr.WriteGate()
     private val localPromptSend = LocalPromptSend(paneDispatch, writeGate)
-    private val paneClose = com.billmongan.herdrdroid.herdr.PaneClose(paneDispatch, writeGate)
+    private val paneClose = PaneClose(paneDispatch, writeGate)
 
     /**
      * Runs something the user tapped. While the link is down it waits in a queue and goes out once
@@ -11321,7 +11321,7 @@ class AppViewModel internal constructor(
             val result = paneClose.run(pending, port)
             when (result.outcome) {
                 PaneClose.Outcome.CLOSED -> {
-                    com.billmongan.herdrdroid.ui.clearDraftsForClosedPanes(pending.marked)
+                    com.billmongan.herdrdroid.ui.clearClosedDrafts(this@AppViewModel, pending.marked)
                     com.billmongan.herdrdroid.diag.DiagLog.log("session", "closed \"${pane.tabLabel}\"")
                 }
                 PaneClose.Outcome.CHANGED ->

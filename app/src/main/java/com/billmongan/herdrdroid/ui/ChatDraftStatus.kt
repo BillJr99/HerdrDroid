@@ -119,15 +119,15 @@ private fun AppViewModel.knownLivePaneIds(serverId: String): Set<String>? {
 }
 
 /** 2.2.15: clears stored composer, in-flight, and chat-answer drafts for closed panes (no send-path edits). */
-internal fun AppViewModel.clearDraftsForClosedPanes(closed: Collection<Pair<String, String>>) {
+internal fun clearClosedDrafts(vm: AppViewModel, closed: Collection<Pair<String, String>>) {
     var clearedComposer = false
     for ((sid, pid) in closed) {
         val key = "$sid|$pid"
-        if (composerDrafts.remove(key) != null) clearedComposer = true
-        if (draftsInFlight.remove(key) != null) clearedComposer = true
-        chatAnswerDrafts.remove(sid to pid)
+        if (vm.composerDrafts.remove(key) != null) clearedComposer = true
+        if (vm.draftsInFlight.remove(key) != null) clearedComposer = true
+        vm.chatAnswerDrafts.remove(sid to pid)
     }
-    if (clearedComposer) saveDrafts()
+    if (clearedComposer) vm.saveDrafts()
 }
 
 /** 2.2.15: live panes on [serverId] with an unsent chat draft (composer or chat answer draft); read-only. */
