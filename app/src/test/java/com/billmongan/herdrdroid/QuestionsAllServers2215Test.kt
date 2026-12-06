@@ -401,6 +401,119 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
+    // ---- PR #42 first review (agy): F1 and F3 ----
+
+    private fun hermesCardScreen(): String = screens("hermes").firstNotNullOf { (_, t) -> t.takeIf { cheapPrompt("hermes", t)?.choices?.isNotEmpty() == true } }
+
+    /** The open server's Hermes pane p1 is in an unconfirmed resume: nothing may be typed into the OPEN server's p1. */
+    @Test fun aTypedAnswerOnTheSecondServerIsNotRefusedByTheOpenServersHermesHold() {
+        val rig = Rig("hermes", hermesCardScreen())
+        try {
+            rig.read()
+            val e = checkNotNull(rig.entry(rig.b))
+            val p = e.prompt!!
+            val t = e.target as AppViewModel.CardTarget
+            val holdClass = Class.forName("com.billmongan.herdrdroid.AppViewModel\$HermesRebindHold")
+            val ctor = holdClass.declaredConstructors.single().apply { isAccessible = true }
+            val pa = rig.a.pane()
+            val seat = com.billmongan.herdrdroid.herdr.Occupant.of(pa).copy(cwd = "", sessionId = null)
+            val hold = ctor.newInstance(pa.sessionId, seat, rig.a.client.connectionIdentity)
+            rig.state("hermesRebindHold", mapOf("fixture-a|p1" to hold))
+            assertTrue("the open server's pane is unconfirmed", rig.vm.hermesUnconfirmed("p1"))
+            var told: String? = null
+            rig.vm.answerTyped(t, p, p.choices.first(), "answer for B", feedback = { told = it }) { }
+            rig.settle(rig.b)
+            assertEquals("the open server's composer must not receive the other server's answer", "", rig.vm.composerDraft("p1"))
+            assertTrue("not refused as the open server's unconfirmed pane: $told", told?.startsWith("Not sent: Hermes has not confirmed") != true)
+        } finally { rig.close() }
+    }
+
+    @Test fun aRevealThatCouldNotStartDoesNotUseUpTheEpisode() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            val side = rig.a
+            side.status = Status.WORKING
+            val ok1 = runBlocking { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane().copy(status = Status.NEEDS_YOU), side.client.connectionIdentity!!) }
+            assertTrue(!ok1)
+            assertTrue("nothing sent while it could not start", side.sent.isEmpty())
+            side.status = Status.NEEDS_YOU
+            side.onKeys = { k -> if (k == "left") side.frame = vibeBrowser else if (k == "esc") side.frame = vibeWait }
+            runBlocking { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
+            assertEquals("the first real chance still presses Left once, then closes the browser", listOf("left", "esc"), side.sent)
+        } finally { rig.close() }
+    }
+
+    @Test fun aBrowserThatOpensAfterTheFirstLookIsStillClosed() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            both(rig) { side -> side.onKeys = { k ->
+                if (k == "left") Thread { Thread.sleep(900); side.frame = vibeBrowser }.start()
+                else if (k == "esc") side.frame = vibeWait } }
+            rig.read()
+            for (side in listOf(rig.a, rig.b)) assertEquals("Left once, Esc once, even when the redraw is slow", listOf("left", "esc"), side.sent)
+            assertEquals(Status.WORKING, rig.vm.shownStatus(rig.a.pane(), "fixture-a"))
+        } finally { rig.close() }
+    }
+
+    @Test fun anUnclosedBrowserIsNeverShownAsWorking() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            val side = rig.a
+            // Left opens the browser and the pane is then not the same occupant: Esc must not be sent, and nothing is called working.
+            side.onKeys = { k -> if (k == "left") { side.frame = vibeBrowser; side.terminal = "t9" } }
+            runBlocking { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane().copy(terminalId = "t1"), side.client.connectionIdentity!!) }
+            assertEquals(listOf("left"), side.sent)
+            assertEquals("the pane may still be in the browser", Status.NEEDS_YOU, rig.vm.shownStatus(side.pane().copy(terminalId = "t1"), "fixture-a"))
+        } finally { rig.close() }
+    }
+
+    @Test fun twoRevealsAtOnceSendLeftOnce() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            val side = rig.a
+            side.onKeys = { k -> if (k == "left") side.frame = vibeBrowser else if (k == "esc") side.frame = vibeWait }
+            runBlocking {
+                val one = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
+                val two = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
+                one.await(); two.await()
+            }
+            assertEquals(listOf("left", "esc"), side.sent)
+        } finally { rig.close() }
+    }
+
+    // F4: an answer on a watched server asks the watcher to look at it now, so its badge does not wait for the next gap.
+    @Test fun anAnswerOnTheSecondServerPokesItsWatcherAndNotTheOpenServers() {
+        val rig = Rig("vibe", vibePermission)
+        try {
+            rig.read()
+            val e = checkNotNull(rig.entry(rig.b))
+            rig.answer(e, e.prompt!!.choices.first { it.label == "Allow once" })
+            rig.settle(rig.b)
+            assertTrue("fixture-b was poked: ${rig.fleet.pokedForTest}", "fixture-b" in rig.fleet.pokedForTest)
+            assertTrue("fixture-a was not", "fixture-a" !in rig.fleet.pokedForTest)
+        } finally { rig.close() }
+    }
+
+    @Test fun theLimitNoticeIsOneDismissOnTheQuestionsScreenAndNeverRows1To3() {
+        val dismiss = checkNotNull(javaClass.getResource("/screens/grok/live-2026-12-05-limit/dialog-dismiss.txt")).readText()
+        val rig = Rig("grok", dismiss)
+        try {
+            rig.read()
+            for (side in listOf(rig.a, rig.b)) {
+                val e = checkNotNull(rig.entry(side))
+                assertEquals(listOf("Dismiss"), e.prompt!!.choices.map { it.label })
+                for (k in listOf("1", "2", "3")) {
+                    rig.vm.answerChoice("p1", e.prompt!!, Choice("Upgrade tier", k, false), target = e.target as AppViewModel.CardTarget)
+                    rig.settle(side)
+                }
+                assertTrue("rows 1 to 3 are never sent: ${side.sent}", side.sent.isEmpty())
+                rig.answer(e, e.prompt!!.choices.single())
+                rig.settle(side)
+                assertEquals(listOf("X"), side.sent)
+            }
+        } finally { rig.close() }
+    }
+
     // Bill, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
     @Test fun aPromptThatIsGoneClearsTheCardTheBadgeAndTheEntryOnTheNextRefresh() {
         val rig = Rig("vibe", vibePermission)

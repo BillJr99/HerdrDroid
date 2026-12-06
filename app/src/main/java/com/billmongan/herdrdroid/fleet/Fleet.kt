@@ -63,6 +63,12 @@ class Fleet(
     private val retryStep = mutableMapOf<String, Long>()
 
     /** Reads every watched server now instead of after the rest of the gap (2.1.4: the drawer opened). */
+    /** 2.2.15: look at one watched server now (after an answer there, so its badge clears without waiting for the next gap). */
+    fun pokeServer(serverId: String) { pokedForTest += serverId; pollers[serverId]?.second?.trySend(Unit) }
+
+    /** For tests: the servers pokeServer was asked to look at. */
+    internal val pokedForTest = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     fun poke() { pollers.values.forEach { (_, wake) -> wake.trySend(Unit) } }
 
     /** 2.2.15, for tests: a watched server with a ready client and a state, as the poller would leave it. */

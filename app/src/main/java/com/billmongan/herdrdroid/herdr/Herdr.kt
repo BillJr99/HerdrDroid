@@ -2062,6 +2062,8 @@ data class Prompt(
     internal val claudeExitControl: Boolean = false,
     internal val copilotPermissionControl: Boolean = false,
     internal val letterKeys: Boolean = false,
+    /** Grok's usage-limit dialog (2.2.15): only its Dismiss is ever sent, never its Upgrade or Buy rows. */
+    internal val limitNotice: Boolean = false,
     /** Claude AskUserQuestion answers require a key sequence verified from the current highlight. */
     internal val claudeAsk: Boolean = false,
     internal val recoveredClaudeAsk: Boolean = false,

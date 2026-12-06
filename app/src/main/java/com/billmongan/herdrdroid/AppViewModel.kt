@@ -8109,7 +8109,9 @@ class AppViewModel internal constructor(
                 parsed = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
                 if (agent.equals("vibe", true)) {
                     if (vibeEpisode(src.serverId, fresh).running) return com.billmongan.herdrdroid.questions.QuestionRead(null, null)
-                    if (blocked && com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(parsed) && target != null &&
+                    val ep = vibeEpisode(src.serverId, fresh)
+                    if (blocked && target != null && (com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(parsed) ||
+                            ep.leftSent && com.billmongan.herdrdroid.herdr.vibeSessionBrowser(plain)) &&
                         vibeRevealHidden(client, src.serverId, fresh, connection)) { if (!stillCurrent()) return null; continue }
                 }
                 if (claude) parsed = com.billmongan.herdrdroid.herdr.withLoggedAskReview(parsed, parseText,
@@ -8196,7 +8198,7 @@ class AppViewModel internal constructor(
     /** A pane read after an answer: the open server's through the chat read, another's through the Questions list. */
     private suspend fun readAfter(server: String?, paneId: String) {
         if (server == null || server == current?.id) readPane(paneId)
-        else { questionsFeed.reread("$server|$paneId") }
+        else { fleet?.pokeServer(server); questionsFeed.reread("$server|$paneId") }
     }
 
     /** The pane [paneId] on [serverId]: the open server's live list, or the watcher's. */
@@ -8304,8 +8306,8 @@ class AppViewModel internal constructor(
             prompt != null && !prompt.unreadQuestion && !prompt.topOffScreen && !prompt.clipped &&
                 (!prompt.terminalReview || prompt.rebuiltTallDialog)
 
-        if (!foreground || locked || probePane(serverId, paneId) || answerInFlight(paneId)) return fail()
-        val t = target ?: cardTarget(paneId) ?: questionsCardTarget(paneId)
+        if (!foreground || locked || probePane(serverId, paneId) || answerInFlight(serverId, paneId)) return fail()
+        val t = target ?: cardTarget(paneId) ?: questionsCardTarget(paneId, serverId)
         val h: Herdr
         val connection: Any
         val pane: Pane
@@ -8355,7 +8357,7 @@ class AppViewModel internal constructor(
                             liveViewport = liveViewport,
                             shownText = plain,
                             blocked = afterRead.status == Status.NEEDS_YOU,
-                            version = versionOf(paneNow.id),
+                            version = versionFor(serverId, paneNow.agent),
                             allowArrowScan = true,
                             forceRetry = true,
                             stillCurrent = stillCurrent,
@@ -8527,7 +8529,7 @@ class AppViewModel internal constructor(
         if (!allowArrowScan || !foreground || locked || h.backend != Backend.TUI || pane.isProbe ||
             !com.billmongan.herdrdroid.herdr.hasStableOccupant(pane) || pane.scrollOffset != 0 ||
             pane.status == Status.WORKING || pane.backgroundBusy ||
-            answerInFlight(pane.id) ||
+            answerInFlight(serverId, pane.id) ||
             !tallAskScanClear(serverId, pane.id, liveViewport, requireClipped = true)
         ) {
             return RecoveredTallAsk(fallbackPlain, completed?.styled, liveViewport)
@@ -8861,8 +8863,9 @@ class AppViewModel internal constructor(
         }
         if (target == null || !pills.tappable(target.pane.agent, shown)) { refuse("the question can't be moved from here"); return }
         val id = target.pane.id
-        if (paneDraft?.target?.pane?.id == id) { refuse("the pane has a draft"); return }
-        if (usageOverlayFor(id) != null) { refuse("a usage screen is open"); return }
+        val onOpen = target.server == current?.id
+        if (onOpen && paneDraft?.target?.pane?.id == id) { refuse("the pane has a draft"); return }
+        if (onOpen && usageOverlayFor(id) != null) { refuse("a usage screen is open"); return }
         val tabs = shown.shownParts().tabs
         val dialog = listOf(target.server, id, Occupant.of(target.pane), tabs.map { it.title })
         val headings = pillHeadings.getOrPut(dialog) { mutableMapOf() }
@@ -8873,7 +8876,7 @@ class AppViewModel internal constructor(
             tallAskScans.remove("${target.server}|$id")
             var blocked = false
             var pillGuard: CardGuard? = null
-            fun current() = target.isCurrent(h) && paneDraft?.target?.pane?.id != id && usageOverlayFor(id) == null
+            fun current() = target.isCurrent(h) && (!onOpen || paneDraft?.target?.pane?.id != id && usageOverlayFor(id) == null)
             val outcome = pills.move(
                 target.pane.agent, shown, index, title, headings,
                 read = read@{
@@ -9372,7 +9375,13 @@ class AppViewModel internal constructor(
     }
 
     /** One blocked episode of a Vibe pane (until herdr stops calling it blocked): whether Left was pressed, and what it showed. */
-    private class VibeEpisode(var tried: Boolean = false, var running: Boolean = false)
+    private class VibeEpisode {
+        @Volatile var tried = false
+        @Volatile var leftSent = false
+        @Volatile var running = false
+        @Volatile var busy = false
+        @Volatile var escTries = 0
+    }
     private val vibeEpisodes = java.util.concurrent.ConcurrentHashMap<String, VibeEpisode>()
     private fun vibeEpisode(serverId: String?, p: Pane, end: Boolean = false): VibeEpisode {
         val key = "$serverId|${p.id}|${p.terminalId}|${p.sessionId}"
@@ -9380,45 +9389,77 @@ class AppViewModel internal constructor(
         return vibeEpisodes.getOrPut(key) { VibeEpisode() }
     }
 
+    /** Whether a reveal could still act on this episode: not tried yet, or Left was sent and its browser may still be open. */
+    private fun vibeRevealOpen(ep: VibeEpisode) = !ep.running && !ep.busy && (!ep.tried || ep.leftSent && ep.escTries < 3)
+
     /**
      * 2.2.15 (Bill: a Vibe question card he could not see): a blocked Vibe pane whose main view shows only "Waiting for N
      * subagent" has its prompt behind the subagent view. Left (navigation only, never an answer, never Enter) is pressed
-     * once per blocked episode, under a fresh read that must still show exactly that wait and the same occupant. Then:
-     * a "Permission for ..." box is a normal approval card; the session browser Left may open is closed with Esc and,
-     * with no session waiting, the pane is working on a subagent (no card, never needs-you); a session marked waiting
-     * stays as a card to open. True when it acted.
+     * once per blocked episode, only after every guard passed and under a fresh read that shows exactly that wait. The
+     * result is read for up to 2 s. A "Permission for ..." box is a normal approval card. The session browser Left may
+     * open is closed with Esc, under a digest of that very screen, and only when the browser is seen closed again is the
+     * pane working on a subagent; a session marked waiting stays a card to open. One reveal runs per episode at a time.
+     * True when it acted.
      */
-    private suspend fun vibeRevealHidden(h: Herdr, serverId: String, pane: Pane, connection: Any): Boolean {
+    internal suspend fun vibeRevealHidden(h: Herdr, serverId: String, pane: Pane, connection: Any): Boolean {
         val ep = vibeEpisode(serverId, pane)
-        if (ep.tried || ep.running) return false
-        ep.tried = true
-        val (live, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return false
-        if (occupant == null || h.backend != Backend.TUI || live.scrollOffset != 0 || !pane.sameCardOccupant(live) ||
-            live.status != Status.NEEDS_YOU || !foreground || locked) return false
-        val raw = h.readStyledViewport(pane.id, connection)
-        val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
-        val wait = com.billmongan.herdrdroid.herdr.vibeSubagentWait(plain, true) ?: return false
-        // The wait line's timer ticks, so the guard checks the occupant; the fresh read above is what proved the screen.
-        sendCheckedCardInput(h, serverId, pane.id, wait, CardInput.Keys(listOf("left")),
-            CardGuard(occupant, "-"), connection, remembered = false)
-        delay(400)
-        val after = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(h.readStyledViewport(pane.id, connection)))
-        if (com.billmongan.herdrdroid.herdr.vibeSessionBrowser(after) && !com.billmongan.herdrdroid.herdr.vibeBrowserWaitingSession(after)) {
-            val (live2, occupant2) = h.cardPaneGuarded(pane.id, connection) ?: return true
-            if (occupant2 != null && pane.sameCardOccupant(live2)) {
-                sendCheckedCardInput(h, serverId, pane.id, wait, CardInput.Keys(listOf("esc")),
-                    CardGuard(occupant2, "-"), connection, remembered = false)
-            }
-            ep.running = true
+        synchronized(ep) {
+            if (!vibeRevealOpen(ep)) return false
+            ep.busy = true
         }
-        return true
+        try {
+            val (live, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return false
+            if (occupant == null || h.backend != Backend.TUI || live.scrollOffset != 0 || !pane.sameCardOccupant(live) ||
+                live.status != Status.NEEDS_YOU || !foreground || locked) return false
+            fun read(): Pair<String, String> {
+                val raw = h.readStyledViewport(pane.id, connection)
+                return raw to com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
+            }
+            suspend fun closeBrowser(raw: String, plain: String): Boolean {
+                if (com.billmongan.herdrdroid.herdr.vibeBrowserWaitingSession(plain)) return true
+                val (live2, occupant2) = h.cardPaneGuarded(pane.id, connection) ?: return true
+                if (occupant2 == null || !pane.sameCardOccupant(live2)) return true
+                ep.escTries++
+                try {
+                    sendCheckedCardInput(h, serverId, pane.id, Prompt("", emptyList()), CardInput.Keys(listOf("esc")),
+                        CardGuard(occupant2, com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, "vibe")), connection, remembered = false)
+                } catch (_: com.billmongan.herdrdroid.herdr.CardChanged) { return true
+                } catch (_: CardCheckFailed) { return true }
+                delay(300)
+                if (!com.billmongan.herdrdroid.herdr.vibeSessionBrowser(read().second)) ep.running = true
+                return true
+            }
+            val (raw, plain) = read()
+            if (ep.leftSent) {
+                // A browser that opened after the first look is closed the same way, never left behind.
+                return com.billmongan.herdrdroid.herdr.vibeSessionBrowser(plain) && closeBrowser(raw, plain)
+            }
+            val wait = com.billmongan.herdrdroid.herdr.vibeSubagentWait(plain, true) ?: return false
+            ep.tried = true
+            // The wait line's timer ticks, so the guard checks the occupant; the fresh read above is what proved the screen.
+            try {
+                sendCheckedCardInput(h, serverId, pane.id, wait, CardInput.Keys(listOf("left")),
+                    CardGuard(occupant, "-"), connection, remembered = false)
+            } catch (_: com.billmongan.herdrdroid.herdr.CardChanged) { ep.tried = false; return false
+            } catch (_: CardCheckFailed) { ep.tried = false; return false }
+            ep.leftSent = true
+            repeat(6) {
+                delay(300)
+                val (r2, p2) = read()
+                if (com.billmongan.herdrdroid.herdr.vibeSessionBrowser(p2)) return closeBrowser(r2, p2)
+                if (com.billmongan.herdrdroid.herdr.vibeSubagentWait(p2, true) == null) return true
+            }
+            return true
+        } finally {
+            ep.busy = false
+        }
     }
 
     /** The open pane's reveal, once per episode, from [readPane]. */
     private fun autoRevealVibe(serverId: String, paneId: String, p: Prompt?, owner: CardTarget?) {
         if (owner == null || !com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(p) || owner.pane.agent?.equals("vibe", true) != true) return
-        if (!foreground || locked || probePane(serverId, paneId) || owner.server != serverId || answerInFlight(paneId)) return
-        if (vibeEpisode(serverId, owner.pane).let { it.tried || it.running }) return
+        if (!foreground || locked || probePane(serverId, paneId) || owner.server != serverId || answerInFlight(serverId, paneId)) return
+        if (!vibeRevealOpen(vibeEpisode(serverId, owner.pane))) return
         answerOnce(paneId, serverId = owner.server) { h ->
             vibeRevealHidden(h, owner.server, owner.pane, owner.connection)
             readAfter(owner.server, paneId)
@@ -9438,7 +9479,7 @@ class AppViewModel internal constructor(
         val show = p.choices.singleOrNull { it.label == "Show full command" } ?: return
         val key = "$serverId|$paneId|${p.approvalIdentity.hashCode()}"
         val tries = autoShownFull[key] ?: 0
-        if (tries >= 3 || answerInFlight(paneId)) return
+        if (tries >= 3 || answerInFlight(serverId, paneId)) return
         autoShownFull[key] = tries + 1
         answerChoice(paneId, p, show, target = owner, expandOnly = true)
     }
@@ -9829,7 +9870,7 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null,
         delivered: () -> Unit,
     ) {
-        if (target != null && refuseUnconfirmedSend(target.pane.id, text)) {
+        if (target != null && target.server == current?.id && refuseUnconfirmedSend(target.pane.id, text)) {
             feedback?.invoke(hermesUnconfirmedNote)
             return
         }
@@ -10082,7 +10123,7 @@ class AppViewModel internal constructor(
                 // PR #31 re-review 1: a wrap boundary is accepted only when this send typed the text into the
                 // box it read empty; a prefilled box (ready) must match on one row, exactly.
                 !com.billmongan.herdrdroid.herdr.copilotBoxHolds(typed.first, text, typedHere = !ready)) {
-                note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
+                note = FREE_TEXT_NOT_READ_BACK; readAfter(t.server, id); return@answerCardInput false
             }
             sendSpendingEnter(h, t.server, id, typed.first, typedProof, t.connection, spent)
             afterFreeTextEnter(h, t, feedback, { note = it },
@@ -10144,7 +10185,7 @@ class AppViewModel internal constructor(
             if (receipt(after)) return true
             if (changed(after)) moved = true
         }
-        readPane(t.pane.id)
+        readAfter(t.server, t.pane.id)
         // Codex's review 4: Enter went, so the answer is spent either way (never offered for a second send);
         // only the note differs.
         val why = if (moved) FREE_TEXT_NO_RECEIPT else FREE_TEXT_STILL_SHOWN
@@ -10206,7 +10247,7 @@ class AppViewModel internal constructor(
             }
             val typedProof = typed?.second
             if (typed == null || typedProof == null || typed.first.grokWriteIn != text || typed.first.selected != choice.keys) {
-                note = FREE_TEXT_NOT_READ_BACK; readPane(id); return@answerCardInput false
+                note = FREE_TEXT_NOT_READ_BACK; readAfter(t.server, id); return@answerCardInput false
             }
             sendSpendingEnter(h, t.server, id, typed.first, typedProof, t.connection, spent)
             val asked = typed.first.question
@@ -10275,7 +10316,7 @@ class AppViewModel internal constructor(
                     return@answerCardInput true
                 delay(300)
             }
-            readPane(id)
+            readAfter(t.server, id)
             false
         }
     }
