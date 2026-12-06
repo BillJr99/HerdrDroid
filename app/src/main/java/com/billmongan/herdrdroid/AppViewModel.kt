@@ -3652,7 +3652,6 @@ class AppViewModel internal constructor(
             paneTextAt = System.currentTimeMillis()
             paneTextPane = paneId
             paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
-            // Keep the native placeholder proof separate from the plain screen used by every renderer.
             codexSteeringTarget = paneTextTarget?.takeIf { codexSteeringProven }
             codexActivityTarget = paneTextTarget?.takeIf {
                 codexQuestionCleared && useLive &&
@@ -3662,7 +3661,6 @@ class AppViewModel internal constructor(
             openCodeComposerTarget = paneTextTarget?.takeIf { useLive && verifyOpenCode && openCodeEmptyComposer(text) }
             hermesUsageRead = verifiedUsage
 
-            // What the question card sees, logged when it changes (sizes only, no question text).
             if (terminalRead != null) applyTerminalQuestionStatus(checkNotNull(terminalWatch), terminalRead)
             val status = terminalRead?.status ?: panes.firstOrNull { it.id == paneId }?.status
             val p = when {
@@ -3673,9 +3671,8 @@ class AppViewModel internal constructor(
                 (status == Status.NEEDS_YOU) == blocked && pane(paneId)?.agent == agent && versionOf(paneId) == version -> preview
                 else -> detectPrompt(text, status == Status.NEEDS_YOU, pane(paneId)?.agent, versionOf(paneId))
             }
-            // 2.2.2: a question card shows once the reads confirm the card the screen shows (the same
-            // parse, from the same status). The history records that card once it shows; while it is
-            // still being read, nothing is recorded and no miss is counted against an open question.
+            autoShowFullCommand(serverId.orEmpty(), paneId, p, cardOwner)
+            // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
             val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
             if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
                 invalidateCarry(serverId, paneId, cardParsed, fromQuestions = false)
@@ -8881,7 +8878,6 @@ class AppViewModel internal constructor(
                     "$id: moved to question pill ${index + 1} with ${outcome.keys.joinToString(" ") { keyName(it) }}")
                 com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Already -> Unit
                 is com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Refused -> refuse(outcome.why)
-                // 2.2.13: no dead end: the card shows the question on screen now; a tap on it goes.
                 com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Changed -> {
                     com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: question pill ${index + 1}: another question on screen; card updated")
                     cardUpdated(target.server, id)
@@ -8906,47 +8902,139 @@ class AppViewModel internal constructor(
 
     internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
         if (draft == null) chatAnswerDrafts.remove(server to paneId) else chatAnswerDrafts[server to paneId] = draft
+        chatDraftMismatch?.takeIf { it.server == server && it.paneId == paneId && it.draft != draft }?.let { chatDraftMismatch = null }
     }
 
+    /** 2.2.15: same server and pane occupant; a reconnect's new client and connection must not strand a draft. */
     internal fun sameChatAnswerDestination(old: CardTarget?, fresh: CardTarget?): Boolean =
-        old != null && fresh != null && old.server == fresh.server && old.client === fresh.client &&
-            old.connection === fresh.connection && old.pane.sameCardOccupant(fresh.pane) && fresh.isCurrent(fresh.client)
+        old != null && fresh != null && old.server == fresh.server && old.pane.sameCardOccupant(fresh.pane)
 
+    /** One waiting retry per (server, pane): a new Send tap replaces it, never adds a second loop (agy F3). */
+    internal val chatDraftRetries = mutableMapOf<Pair<String, String>, kotlinx.coroutines.Job>()
+
+    /** The question the open pane shows now, re-read on each retry (never the one from the tap). */
+    private fun liveComposerQuestion(paneId: String): Prompt? =
+        if (paneTextPane != paneId || paneReadProblem != null || paneText.isEmpty()) null
+        else confirmedComposerQuestion(cardParse(paneId, paneText), preview = false)
+
+    private fun retryChatAnswerDraft(server: String, paneId: String, draft: ChatAnswerDraft, delivered: () -> Unit) {
+        val key = server to paneId
+        chatDraftRetries.remove(key)?.cancel()
+        chatDraftRetries[key] = viewModelScope.launch {
+            var attempt = 0
+            try {
+                while (true) {
+                    delay(CHAT_DRAFT_RETRY_MS)
+                    if (chatAnswerDraft(server, paneId) != draft) return@launch
+                    val t = cardTarget(paneId)?.takeIf { it.server == server && foreground && !locked }
+                    if (t == null || answerInFlight(paneId)) {
+                        if (++attempt >= CHAT_DRAFT_RETRY_MAX) { flash(CHAT_DRAFT_STILL_WAITING); return@launch }
+                        continue
+                    }
+                    chatDraftRetries.remove(key)
+                    sendChatAnswerDraft(t, liveComposerQuestion(paneId), draft, delivered)
+                    return@launch
+                }
+            } finally {
+                if (chatDraftRetries[key] === coroutineContext[kotlinx.coroutines.Job]) chatDraftRetries.remove(key)
+            }
+        }
+    }
+
+    /** Set when a draft's pane now holds another agent or session: the Chat offers Send anyway or Keep draft. */
+    internal data class DraftMismatch(val server: String, val paneId: String, val agent: String, val draft: ChatAnswerDraft,
+        /** The occupant "Send anyway" would send to: only a real agent pane (not a probe, not a plain shell); else null. */
+        val offered: Pane? = null)
+    internal var chatDraftMismatch by mutableStateOf<DraftMismatch?>(null)
+        private set
+
+    fun keepChatDraft() { chatDraftMismatch = null }
+
+    /** One tap: the draft goes to the agent now in the pane, as a fresh Send to it. */
+    internal fun sendChatDraftAnyway(question: Prompt?, delivered: () -> Unit) {
+        val m = chatDraftMismatch ?: return
+        chatDraftMismatch = null
+        val t = cardTarget(m.paneId)?.takeIf { it.server == m.server } ?: return flash(CHAT_DRAFT_STILL_WAITING)
+        if (chatAnswerDraft(m.server, m.paneId) != m.draft) return flash(CHAT_DRAFT_CHANGED)
+        // Only the agent named on the button, still there: a third occupant, a probe or a shell gets a fresh choice, never the draft.
+        val offered = m.offered
+        if (offered == null || t.pane.isProbe || t.pane.agent.isNullOrBlank() || !t.pane.sameCardOccupant(offered)) {
+            draftMismatch(m.server, m.paneId, m.draft, t.pane)
+            return
+        }
+        val rebound = m.draft.copy(target = t)
+        setChatAnswerDraft(m.server, m.paneId, rebound)
+        sendChatAnswerDraft(t, question, rebound, delivered)
+    }
+
+    private fun draftMismatch(server: String, paneId: String, draft: ChatAnswerDraft, now: Pane?) {
+        val real = now?.takeIf { !it.isProbe && !it.agent.isNullOrBlank() }
+        chatDraftMismatch = DraftMismatch(server, paneId, real?.agentName ?: "the agent", draft, real)
+        flash(CHAT_DRAFT_OCCUPANT_CHANGED)
+    }
+
+    /** True when [enqueue] said nothing itself (its own refusals, such as an unconfirmed Hermes chat, are kept). */
+    private inline fun enqueueOrSay(say: String, enqueue: () -> Boolean): Boolean {
+        val before = flashCount
+        val ok = enqueue()
+        if (!ok && flashCount == before) flash(say)
+        return ok
+    }
+
+    /** 2.2.15: Send never fails silently: waits (retries) while in flight; else delivers, as plain queued text when no write-in fits. */
     internal fun sendChatAnswerDraft(target: CardTarget?, prompt: Prompt?, draft: ChatAnswerDraft, delivered: () -> Unit) {
         val text = draft.text.trim()
-        if (target == null || text.isEmpty() || answerInFlight(target.pane.id)) return
-        val id = target.pane.id
-        if (chatAnswerDraft(target.server, id) != draft) return
+        if (text.isEmpty()) return
+        val dest = target ?: draft.target
+        val server = dest?.server ?: current?.id ?: return
+        val paneId = dest?.pane?.id ?: return
+        if (chatAnswerDraft(server, paneId) != draft) return
+        if (target == null || answerInFlight(paneId)) {
+            flash("Sending as soon as the pane is ready.")
+            retryChatAnswerDraft(server, paneId, draft, delivered)
+            return
+        }
+        // Never into another agent or session than the one the draft was typed for (agy F1).
+        if (draft.target != null && !sameChatAnswerDestination(draft.target, target)) {
+            draftMismatch(server, paneId, draft, target.pane)
+            return
+        }
         fun consumeDraft() {
-            if (chatAnswerDraft(target.server, id) == draft) setChatAnswerDraft(target.server, id, null)
+            if (chatAnswerDraft(target.server, paneId) == draft) setChatAnswerDraft(target.server, paneId, null)
             delivered()
         }
-        if (!sameChatAnswerDestination(draft.target, target)) {
-            flash("Draft kept. Reopen the original terminal to send it.")
-            return
+        fun plainText() {
+            if (enqueueOrSay(CHAT_DRAFT_STILL_WAITING) { enqueue(paneId, text, behindQuestion = prompt != null, displayedPane = target.pane, displayedServer = target.server) }) {
+                flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
+                consumeDraft()
+            }
         }
         if (prompt == null) {
-            sendClearedAnswerDraft(target, text, ::consumeDraft)
+            sendClearedAnswerDraft(target, text, ::consumeDraft, draft)
             return
         }
-        if (prompt.terminalReview || prompt.clipped) return
+        if (prompt.terminalReview || prompt.clipped) { plainText(); return }
         if (cardAnswerStillFits(draft.prompt, prompt)) {
             answerTyped(target, prompt, draft.choice, text, delivered = ::consumeDraft)
             return
         }
-        // Only remap the ordinary Claude write-in. Other text actions can have side effects,
-        // such as denying an approval, and must be explicitly picked again on the new card.
         val other = prompt.choices.singleOrNull { prompt.isClaudeWriteInChoice(it) }
         if (draft.prompt.isClaudeWriteInChoice(draft.choice) && other != null) {
             answerTyped(target, prompt, other, text, delivered = ::consumeDraft)
-        } else {
-            flash("Draft kept. Choose where to send it on the current card.")
-        }
+        } else plainText()
     }
 
-    private fun sendClearedAnswerDraft(target: CardTarget, text: String, delivered: () -> Unit) {
+    private fun sendClearedAnswerDraft(target: CardTarget, text: String, delivered: () -> Unit, draft: ChatAnswerDraft? = null) {
         answerOnce(target.pane.id) { h ->
             if (sendClearedAnswerDraft(h, target, text)) delivered()
+            else if (!target.isCurrent(h) || !liveOccupantIs(h, target)) {
+                // Another agent or session (or server) is there now: nothing is queued or sent (agy F1).
+                if (draft != null) draftMismatch(target.server, target.pane.id, draft, pane(target.pane.id))
+                else flash(QUEUED_OCCUPANT_CHANGED)
+            } else if (enqueueOrSay(CHAT_DRAFT_STILL_WAITING) { enqueue(target.pane.id, text, behindQuestion = true, displayedPane = target.pane, displayedServer = target.server) }) {
+                flashNote(CHAT_DRAFT_QUEUED)
+                delivered()
+            }
             readPane(target.pane.id)
         }
     }
@@ -8955,6 +9043,10 @@ class AppViewModel internal constructor(
     internal fun sendToFreshClaudeComposer(target: CardTarget?, text: String, delivered: () -> Unit) {
         if (target?.pane?.agent == "claude" && text.isNotBlank()) sendClearedAnswerDraft(target, text, delivered)
     }
+
+    /** The occupant read from the computer right now is the one the target names (never the app's cached pane list). */
+    private suspend fun liveOccupantIs(h: Herdr, target: CardTarget): Boolean =
+        h.cardPaneGuarded(target.pane.id, target.connection)?.first?.let { target.pane.sameCardOccupant(it) } == true
 
     private suspend fun sendClearedAnswerDraft(h: Herdr, target: CardTarget, text: String): Boolean {
         val id = target.pane.id
@@ -9002,8 +9094,6 @@ class AppViewModel internal constructor(
                     retainedDraft != null && claudeChatAnswerFits(old, candidate) })
             val fresh = checked?.first
             onGuard(checked?.second)
-            // 2.2.13 (Bill: Approve did nothing after the question was answered at the computer): Oh My Pi's
-            // approval is gone from a fresh read, so say so, and the card goes with it.
             if (fresh == null && gone && shown.ompApproval && retainedDraft?.text?.trim() != label) {
                 flash(OMP_ANSWERED_NOTE); feedback?.invoke(OMP_ANSWERED_NOTE); readPane(id); return@answerOnce
             }
@@ -9070,6 +9160,9 @@ class AppViewModel internal constructor(
                     cardUpdated(server, paneId, replacement)
                     if (herdr === client) readPane(paneId)
                 }
+            } catch (e: HermesSessionUnconfirmed) {
+                // The chat and the pane disagree: sendCheckedCardInput already said so; not "could not confirm delivery".
+                feedback?.invoke(hermesUnconfirmedNote)
             } catch (e: DeliveryUncertain) {
                 // 2.2.8 (Codex's re-review 6): the check passed and the keys began, then failed: never resent.
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the keys failed after the check passed; they may have gone in")
@@ -9241,11 +9334,31 @@ class AppViewModel internal constructor(
         } else null
     }
 
+    private val autoShownFull = object : LinkedHashMap<String, Int>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > 32
+    }
+
+    /** 2.2.15: a cut Hermes command gets Show full command pressed (3 tries); it only expands, never approves. */
+    private fun autoShowFullCommand(serverId: String, paneId: String, p: Prompt?, owner: CardTarget?) {
+        if (p == null || owner == null || p.terminalReview || p.approvalIdentity == null) return
+        if (!foreground || locked || probePane(serverId, paneId) || owner.pane.agent != "hermes" ||
+            owner.server != serverId || hermesUnconfirmed(paneId)) return
+        if (p.choices.any { it.label == "Allow once" }) return
+        val show = p.choices.singleOrNull { it.label == "Show full command" } ?: return
+        val key = "$serverId|$paneId|${p.approvalIdentity.hashCode()}"
+        val tries = autoShownFull[key] ?: 0
+        if (tries >= 3 || answerInFlight(paneId)) return
+        autoShownFull[key] = tries + 1
+        answerChoice(paneId, p, show, target = owner, expandOnly = true)
+    }
+
     internal fun answerChoice(paneId: String, prompt: Prompt, choice: Choice,
         voiceAllowed: (() -> Boolean)? = null,
         target: CardTarget? = cardTarget(paneId), confirmed: Boolean = false,
         feedback: ((String) -> Unit)? = null,
         onDelivered: (() -> Unit)? = null,
+        /** 2.2.15 (agy F4): Show full command only expands: no answered-card hold, no history entry. */
+        expandOnly: Boolean = false,
     ) {
         // The answer goes into the history only once it was sent (1.3.2, from a code review).
         if (prompt.terminalReview) return
@@ -9402,7 +9515,7 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
 
-            val age = recentAnswerAge(target.server, paneId) {
+            val age = if (expandOnly) null else recentAnswerAge(target.server, paneId) {
                 if (nativeChat) claudeChatAnswerFits(it, fresh) else cardAnswerStillFits(it, fresh)
             }
             if (age != null) {
@@ -9432,7 +9545,7 @@ class AppViewModel internal constructor(
                     writeGate.finish(key, permit)
                 }
             } else {
-                rememberCardAnswer(target.server, paneId, fresh)
+                if (!expandOnly) rememberCardAnswer(target.server, paneId, fresh)
                 try {
                     sendCheckedCardInput(h, target.server, paneId, fresh,
                         if (keys != null) CardInput.Keys(keys)
@@ -9465,7 +9578,7 @@ class AppViewModel internal constructor(
                 observeQuestion(target.server, paneId, fresh, target.pane.status, agentName)
             }
             // Next and Submit here only advance the dialog, not answer or confirm it.
-            if (choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
+            if (!expandOnly && choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
             // Say what went (1.4.3): a tap that answers shows it at once.
             // A sent answer is a note on the screen, not a reason on the Questions view's entry.
             clearCarry(target.server, paneId)
@@ -9577,7 +9690,10 @@ class AppViewModel internal constructor(
     }
 
     /** A short note on the screen that goes by itself after 5 seconds (1.4.3). */
+    @Volatile private var flashCount = 0
+
     private fun flash(text: String) {
+        flashCount++
         notice = text
         viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
     }
