@@ -151,7 +151,7 @@ class HermesSessionMenu2212VmTest {
         assertTrue(vm.composerDraft("p1").contains("queued while unconfirmed"))
         assertTrue(vm.queued.isEmpty())
         assertTrue(vm.notice.orEmpty().contains("has not confirmed"))
-        assertTrue(commands.none { it.contains("send-keys") || it.contains("hello from the phone") || it.contains("session-c") })
+        assertTrue(commands.none { it.contains("hello from the phone") || it.contains("session-c") })
         vm.hermesResumeClock = { 10_000L + vm.hermesResumeWaitMs }
         // The clock alone does not point the chat at herdr's session while this one is still showing.
         assertEquals("session-b", vm.hermesPendingSession("p1"))
@@ -163,7 +163,8 @@ class HermesSessionMenu2212VmTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
         assertTrue(commands.none { it.contains("hello from the phone") || it.contains("queued while unconfirmed") })
         assertTrue(vm.composerDraft("p1").contains("hello from the phone"))
-        assertTrue(commands.none { it.contains("send-keys") })
+        // Bill 2026-12-06: keys still reach the pane while unconfirmed; only typed text is held.
+        assertTrue(commands.any { it.contains("send-keys") })
     }
 
     @Test fun aRecycledPaneDoesNotInheritTheResume() = fixture {

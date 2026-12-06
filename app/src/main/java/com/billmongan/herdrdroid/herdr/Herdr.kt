@@ -2062,6 +2062,8 @@ data class Prompt(
     internal val claudeExitControl: Boolean = false,
     internal val copilotPermissionControl: Boolean = false,
     internal val letterKeys: Boolean = false,
+    /** Grok's usage-limit dialog (2.2.15): only its Dismiss is ever sent, never its Upgrade or Buy rows. */
+    internal val limitNotice: Boolean = false,
     /** Claude AskUserQuestion answers require a key sequence verified from the current highlight. */
     internal val claudeAsk: Boolean = false,
     internal val recoveredClaudeAsk: Boolean = false,
@@ -5725,6 +5727,8 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.
     if (agent.isNullOrBlank()) HermesTelegramPrompt.detect(text)?.let { return it }
+    // 2.2.15: Upgrade/Buy rows: Dismiss card or none.
+    if (agent.equals("grok", true) && grokLimitOffersShown(stripAnsi(text))) return grokLimitNotice(stripAnsi(text), agent)
     if (agent.equals("vibe", true)) {
         // 2.2.15 (Bill, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
         // an "Asked" block Vibe already answered (its subagent's ask refused with "Only the main agent can ask the user
@@ -5732,6 +5736,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         val plain = stripAnsi(text)
         val history = vibeAnsweredAsks(plain)
         if (history != plain) return detectPrompt(history, blocked, agent, version)
+        vibeWaitingSessionCard(plain, blocked)?.let { return it }
         val p = detectPromptDrawn(text, blocked, agent, version)
         // Herdr says Vibe waits on you, the main view shows only "Waiting for N subagent": never a status without a card.
         if (p == null || p.terminalReview && p.choices.isEmpty() && !p.vibeRelease) vibeSubagentWait(plain, blocked)?.let { return it }
