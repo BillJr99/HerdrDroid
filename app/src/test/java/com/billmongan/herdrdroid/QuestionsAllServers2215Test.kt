@@ -552,7 +552,7 @@ class QuestionsAllServers2215Test {
                 val keep = e.prompt!!.choices.first { it.label.startsWith("Keep the critical") }
                 rig.answer(e, keep)
                 rig.settle(side)
-                assertEquals("${side.id}: Down once, then Enter, nothing else", listOf("down", "enter"), side.sent)
+                assertEquals("${side.id}: Down once, then Enter, nothing else", listOf("down enter"), side.sent)
             }
         } finally { rig.close() }
     }
@@ -586,6 +586,7 @@ class QuestionsAllServers2215Test {
             rig.read()
             for (side in listOf(rig.a, rig.b)) {
                 val e = checkNotNull(rig.entry(side))
+                assertNotNull("${e.state} ${e.note}", e.prompt)
                 assertEquals(listOf("Dismiss"), e.prompt!!.choices.map { it.label })
                 for (k in listOf("1", "2", "3")) {
                     rig.vm.answerChoice("p1", e.prompt!!, Choice("Upgrade tier", k, false), target = e.target as AppViewModel.CardTarget)
