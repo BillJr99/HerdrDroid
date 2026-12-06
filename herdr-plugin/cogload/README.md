@@ -1,9 +1,10 @@
 # Coordinator plugin
 
-HerdrDroid uses the server's existing SSH connection to run `cogload.py`. The plugin does not
-type into a pane and does not call a model.
+HerdrDroid runs `cogload.py` over the server's existing SSH connection and can install or update
+the plugin directly from its **Coordinator** screen (**Install coordinator plugin** / **Update plugin**).
+The plugin does not type into a pane and does not call a model.
 
-Link it from the repository root on each server:
+To link manually from the repository root on each server:
 
 `herdr plugin link --enabled ./herdr-plugin/cogload`
 

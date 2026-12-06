@@ -36,7 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -129,10 +129,9 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
             }
             Section("Coordinator") {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                var coordinator by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.coordinator(context)) }
                 var quiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quiet(context)) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Quiet while I type", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text("Hold automatic messages for 15 minutes", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Switch(checked = quiet, onCheckedChange = {
                         quiet = it
                         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, it)
@@ -141,24 +140,15 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     })
                 }
                 Text(
-                    "Nudges and kickoffs wait while this is on, and for a few seconds after you type anywhere in the app.",
+                    "Server nudges and automatic kickoffs wait 15 minutes from switch-on; typing anywhere also holds them about 20 s after the last key.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
-                OutlinedTextField(
-                    value = coordinator,
-                    onValueChange = {
-                        com.billmongan.herdrdroid.cogload.TypingHold.pulse()
-                        coordinator = it
-                        if (com.billmongan.herdrdroid.cogload.CogloadPrefs.valid(it)) {
-                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setCoordinator(context, it)
-                        }
-                    },
-                    label = { Text("Coordinator pane") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    "Each server chooses its own coordinator pane and installs or updates the coordinator plugin from the Coordinator screen.",
+                    color = Palette.Muted, fontSize = 13.sp,
                 )
-                if (!com.billmongan.herdrdroid.cogload.CogloadPrefs.valid(coordinator)) {
-                    Text("Use a pane name such as claude. Copilot is not a coordinator.", color = Palette.Muted, fontSize = 13.sp)
+                OutlinedButton(onClick = { vm.screen = Screen.Cogload }) {
+                    Text("Open Coordinator")
                 }
             }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
@@ -278,15 +268,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 }
                 Text(
                     "Used for the agent's replies. Tables, code and the full terminal always use the monospace font.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
-            Section("Usage limits") {
-                Text(
-                    "Every card shows its agent's limits, always. The app keeps them up to date by itself only where it can " +
-                        "read them without typing into a pane: Oh My Pi's and Muse Code's own usage reports and Mistral Vibe's " +
-                        "footer. None of these uses a model call. For the other agents, a reading comes from their usage " +
-                        "command (such as /usage) when you run it; the app never types one for you.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
