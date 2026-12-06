@@ -18,11 +18,14 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import org.junit.Rule
 import org.junit.Test
@@ -60,7 +63,10 @@ class ChatDraftColor2215UiTest {
         val s1 = server("s1", "Alpha")
         val s2 = server("s2", "Beta")
         try {
-            vm.javaClass.getDeclaredField("herdr").apply { isAccessible = true }.set(vm, Herdr(Quiet(), "herdr"))
+            val ssh = HerdrSsh(s1.host, s1.port, s1.user, Credentials(null, null), null, { null })
+            vm.javaClass.getDeclaredField("herdr").apply { isAccessible = true }.set(
+                vm, Herdr(ssh, s1.herdrPath, Backend.TUI, null, Quiet()),
+            )
             state(vm, "servers", listOf(s1, s2))
             state(vm, "current", s1)
             state(vm, "link", Link.CONNECTED)
