@@ -396,7 +396,7 @@ class QuestionsAllServers2215Test {
                 val e = checkNotNull(rig.entry(side))
                 assertEquals(EntryState.READY, e.state)
                 assertTrue(e.prompt!!.question.contains("hidden subagent prompt: Open the pane"))
-                assertTrue(cannotAnswerWhy(e).orEmpty().isNotBlank())
+                assertTrue(e.prompt!!.terminalReview && e.prompt!!.choices.isEmpty())
             }
         } finally { rig.close() }
     }
