@@ -63,7 +63,27 @@ class Fleet(
     private val retryStep = mutableMapOf<String, Long>()
 
     /** Reads every watched server now instead of after the rest of the gap (2.1.4: the drawer opened). */
+    /** 2.2.15: look at one watched server now (after an answer there, so its badge clears without waiting for the next gap). */
+    fun pokeServer(serverId: String) { pokedForTest += serverId; pollers[serverId]?.second?.trySend(Unit) }
+
+    /** For tests: the servers pokeServer was asked to look at. */
+    internal val pokedForTest = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     fun poke() { pollers.values.forEach { (_, wake) -> wake.trySend(Unit) } }
+
+    /** 2.2.15, for tests: a watched server with a ready client and a state, as the poller would leave it. */
+    internal fun seedForTest(server: Server, ssh: HerdrSsh, client: Herdr, state: FleetState) {
+        clients[server.id] = ssh to client
+        watched = watched + (server.id to server)
+        states = states + (server.id to state)
+    }
+
+    /** 2.2.15: a watched server's Reconnect: forget its back-off and look at it now. */
+    fun retryNow(serverId: String) {
+        retryAt.remove(serverId)
+        retryStep.remove(serverId)
+        pollers[serverId]?.second?.trySend(Unit)
+    }
 
     /** 2.2.7, for tests: the MSS the watcher's connection to [serverId] would open with now. */
     internal fun clientMss(serverId: String): Int? = clients[serverId]?.first?.activeMss
