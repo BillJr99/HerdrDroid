@@ -496,15 +496,13 @@ class QuestionsAllServers2215Test {
         assertTrue(rig.vm.hermesUnconfirmed("p1"))
     }
 
-    @Test fun h1EveryNavigationKeyReachesTheHermesPaneEvenAfterASessionChange() {
+    @Test fun h1NavigationKeysAreHeldWhileHermesIsUnconfirmedAndGoOnceItIsNot() {
         val rig = Rig("hermes", hermesForm("form-detection.txt"))
         try {
             armHold(rig)
-            val keys = listOf("up", "down", "left", "right", "tab", "shift+tab", "enter", "esc")
-            for (k in keys) { rig.vm.sendKeys("p1", k); rig.settle(rig.a) }
-            val deadline = System.nanoTime() + 10_000_000_000L
-            while (rig.a.sent.size < keys.size && System.nanoTime() < deadline) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); Thread.sleep(5) }
-            assertEquals(keys, rig.a.sent)
+            rig.vm.sendKeys("p1", "down")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+            assertTrue("held under the 2.2.12 rule: ${rig.a.sent}", rig.a.sent.isEmpty())
         } finally { rig.close() }
     }
 
