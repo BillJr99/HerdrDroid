@@ -40,6 +40,7 @@ import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.DirEntry
 import com.billmongan.herdrdroid.herdr.PastSession
+import com.billmongan.herdrdroid.herdr.PaneClose
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.transcript.lastReply
 import com.billmongan.herdrdroid.transcript.toMarkdown
@@ -790,7 +791,7 @@ class AppViewModel internal constructor(
         private set
 
     private var ssh: HerdrSsh? = null
-    @Volatile private var herdr: Herdr? = null
+    @Volatile internal var herdr: Herdr? = null
     private var foreground by mutableStateOf(true)
     /**
      * Whether the drawer is pulled out, behind [drawerOpen] (2.1.4). Declared here, before `init`,
@@ -11313,17 +11314,19 @@ class AppViewModel internal constructor(
         val known = if (serverId == current?.id) panes else fleetStates[serverId]?.panes.orEmpty()
         val pending = paneClose.confirm(serverId, pane, connection, known)
         viewModelScope.launch {
-            val port = object : com.billmongan.herdrdroid.herdr.PaneClose.Port {
+            val port = object : PaneClose.Port {
                 override suspend fun panes(connection: Any) = h.panesOn(connection)
                 override suspend fun closeTab(tabId: String, connection: Any) = h.closeTabOn(tabId, connection)
             }
             val result = paneClose.run(pending, port)
             when (result.outcome) {
-                com.billmongan.herdrdroid.herdr.PaneClose.Outcome.CLOSED ->
+                PaneClose.Outcome.CLOSED -> {
+                    com.billmongan.herdrdroid.ui.clearDraftsForClosedPanes(pending.marked)
                     com.billmongan.herdrdroid.diag.DiagLog.log("session", "closed \"${pane.tabLabel}\"")
-                com.billmongan.herdrdroid.herdr.PaneClose.Outcome.CHANGED ->
+                }
+                PaneClose.Outcome.CHANGED ->
                     error = "Not closed: the session changed or the connection was replaced. Check it and try again."
-                com.billmongan.herdrdroid.herdr.PaneClose.Outcome.FAILED ->
+                PaneClose.Outcome.FAILED ->
                     error = "Couldn't close it: ${result.failure?.message}"
             }
             if (serverId == current?.id) {
@@ -13509,7 +13512,7 @@ class AppViewModel internal constructor(
      */
     internal val composerDrafts = mutableStateMapOf<String, String>()
     /** Text handed to a send and not yet delivered, by the same key (see [composerDraft]). */
-    private val draftsInFlight = mutableStateMapOf<String, String>()
+    internal val draftsInFlight = mutableStateMapOf<String, String>()
     private fun draftKey(serverId: String, paneId: String) = "$serverId|$paneId"
     private val draftStore = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
     private var draftSave: Job? = null
@@ -13716,7 +13719,7 @@ class AppViewModel internal constructor(
         saveDrafts()
     }
 
-    private fun saveDrafts() {
+    internal fun saveDrafts() {
         draftSave?.cancel()
         val snapshot = composerDrafts.toMap()
         draftSave = viewModelScope.launch(Dispatchers.IO) {

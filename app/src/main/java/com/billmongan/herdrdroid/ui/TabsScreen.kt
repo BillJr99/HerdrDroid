@@ -350,14 +350,14 @@ internal fun PaneCard(
                         modifier = Modifier.weight(1f),
                     )
                     warningCount?.let { PaneWarningBadge(it) }
-                    if (chatDraft && needs) {
+                    if (chatDraft) {
                         ChatDraftBadge(
                             "Draft",
                             paneChatDraftDescription(p.agentName),
                             modifier = Modifier.testTag("pane-draft-badge-${p.id}"),
                         )
                     }
-                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, chatDraft = chatDraft)
+                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft)
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }
