@@ -2,11 +2,15 @@ package com.billmongan.herdrdroid.cogload
 
 import android.app.Application
 import android.content.Context
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.shq
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -36,6 +40,38 @@ internal class CogloadEndpoint(private val transport: CogloadTransport) {
             error?.optString("message").orEmpty().ifBlank { "The coordinator plugin did not answer." },
         )
     }
+}
+
+private val cogloadSessions = java.util.WeakHashMap<AppViewModel, CogloadSession>()
+
+internal val AppViewModel.cogloadSession: CogloadSession
+    get() = synchronized(cogloadSessions) {
+        cogloadSessions[this] ?: CogloadSession(viewModelScope, { cogloadHerdr() }, getApplication()).also {
+            cogloadSessions[this] = it
+        }
+    }
+
+/** Enabled plugin root from `herdr plugin list --json`, or null. */
+internal suspend fun Herdr.cogloadRoot(connection: Any): String? {
+    if (backend == Backend.CORE) return null
+    val command = cmd("plugin", "list", "--json")
+    val result = commands?.immediate(command, 10, connection) ?: transport.execNow(command, 10, connection)
+    if (result.exit != 0) return null
+    val reply = runCatching { JSONObject(result.out) }.getOrNull() ?: return null
+    return parseCogloadRoot(reply)
+}
+
+/** One coordinator command over the SSH session. Exit 2 with `ok` false is the plugin's own error. */
+internal fun Herdr.cogloadEndpoint(root: String, connection: Any) = CogloadEndpoint { command, body ->
+    val script = shq(root.trimEnd('/') + "/cogload.py")
+    val shell = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${command.wire}"
+    val payload = body.toString().toByteArray(Charsets.UTF_8)
+    val result = commands?.input(shell, payload, connection)
+        ?: transport.execInputNow(shell, payload, 20, connection)
+    val reply = runCatching { JSONObject(result.out) }.getOrNull()
+    if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
+        throw HerdrError("The coordinator plugin did not return a valid reply.", result.exit)
+    reply
 }
 
 /** Enabled plugin root from `herdr plugin list --json`, or null. */

@@ -4,9 +4,6 @@ import com.billmongan.herdrdroid.board.BoardCommand
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardInventory
 import com.billmongan.herdrdroid.board.parseBoardInventory
-import com.billmongan.herdrdroid.cogload.CogloadCommand
-import com.billmongan.herdrdroid.cogload.CogloadEndpoint
-import com.billmongan.herdrdroid.cogload.parseCogloadRoot
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.TranscriptRead
@@ -166,7 +163,7 @@ data class Detected(val tuiInstalled: Boolean, val tuiRunning: Boolean, val core
 
 class Herdr internal constructor(
     private val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
-    private val commands: Commands?,
+    internal val commands: Commands?,
 ) {
     constructor(ssh: HerdrSsh, herdrPath: String, backend: Backend = Backend.TUI, hcPath: String? = null) :
         this(ssh, herdrPath, backend, hcPath, null)
@@ -189,13 +186,13 @@ class Herdr internal constructor(
     // The path is the user's setting; "~" stays unquoted so the remote shell expands it.
     // Left at the default, herdr is looked up the way hc is: on the PATH, else in ~/.local/bin, where
     // its installer puts it (a non-interactive SSH shell often lacks ~/.local/bin on the PATH).
-    private val herdr = herdrPath.trim().let { p ->
+    internal val herdr = herdrPath.trim().let { p ->
         if (p.isBlank() || p == "herdr") "\"\$(command -v herdr || echo \"\$HOME/.local/bin/herdr\")\"" else programPath(p)
     }
     private val hc = hcPath?.takeIf { it.isNotBlank() }?.let(::shq) ?: "\"\$(command -v hc || echo \"\$HOME/.local/bin/hc\")\""
     private val core get() = backend == Backend.CORE
 
-    private fun cmd(vararg args: String) = herdr + " " + args.joinToString(" ") { shq(it) }
+    internal fun cmd(vararg args: String) = herdr + " " + args.joinToString(" ") { shq(it) }
     private fun hcCmd(vararg args: String) = hc + " " + args.joinToString(" ") { shq(it) }
 
     /** herdr-core has no way to rename a terminal, so the app hides Rename there. */
@@ -205,7 +202,7 @@ class Herdr internal constructor(
      * The system python3 by its absolute path when it is there: a non-interactive SSH command
      * doesn't read ~/.bashrc, and `python3` on an interactive PATH may be a virtualenv's.
      */
-    private val PY = "\"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\""
+    internal val PY = "\"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\""
 
     /**
      * The transcript reader sent compressed (about a quarter of its size): python3 inflates it
@@ -1687,29 +1684,6 @@ class Herdr internal constructor(
         val reply = runCatching { JSONObject(result.out) }.getOrNull()
         if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
             throw HerdrError("The Board plugin did not return a valid reply.", result.exit)
-        reply
-    }
-
-    /** Enabled `herdrdroid.cogload` root from `herdr plugin list --json`, or null when it is not linked. */
-    internal suspend fun cogloadRoot(connection: Any): String? {
-        if (core) return null
-        val command = cmd("plugin", "list", "--json")
-        val result = commands?.immediate(command, 10, connection) ?: ssh.execNow(command, 10, connection)
-        if (result.exit != 0) return null
-        val reply = runCatching { JSONObject(result.out) }.getOrNull() ?: return null
-        return parseCogloadRoot(reply)
-    }
-
-    /** One coordinator command over the SSH session. Exit 2 with `ok` false is the plugin's own error. */
-    internal fun cogloadEndpoint(root: String, connection: Any) = CogloadEndpoint { command, body ->
-        val script = shq(root.trimEnd('/') + "/cogload.py")
-        val shell = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${command.wire}"
-        val payload = body.toString().toByteArray(Charsets.UTF_8)
-        val result = commands?.input(shell, payload, connection)
-            ?: ssh.execInputNow(shell, payload, 20, connection)
-        val reply = runCatching { JSONObject(result.out) }.getOrNull()
-        if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
-            throw HerdrError("The coordinator plugin did not return a valid reply.", result.exit)
         reply
     }
 
