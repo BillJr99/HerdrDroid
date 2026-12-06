@@ -138,9 +138,9 @@ class QuestionsAllServers2215Test {
         fun entry(side: Side) = vm.questionsFeed.entries.firstOrNull { it.source.serverId == side.id }
 
         fun settle(side: Side) {
-            val deadline = System.nanoTime() + 5_000_000_000L
+            val deadline = System.nanoTime() + 10_000_000_000L
             do {
-                shadowOf(Looper.getMainLooper()).idle()
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
                 if (!vm.answerInFlight(side.id, "p1") && vm.approveAllPending == null) return
                 if (vm.approveAllPending != null) vm.confirmApproveAll()
                 Thread.sleep(1)

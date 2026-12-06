@@ -9142,6 +9142,7 @@ class AppViewModel internal constructor(
     private fun answerOnce(paneId: String, feedback: ((String) -> Unit)? = null,
         replacement: CarryRequest? = null, serverId: String? = null, run: suspend (Herdr) -> Unit) {
         fun say(m: String) { flash(m); feedback?.invoke(m) }
+        if (current == null) return say("Not sent. No server is open.")
         val server = serverId ?: current?.id ?: run { return say("Not sent. No server is open.") }
         val client = clientFor(server)
         if (client == null || !serverLive(server)) { return say("Not sent. Reconnect and check the question before trying again.") }
