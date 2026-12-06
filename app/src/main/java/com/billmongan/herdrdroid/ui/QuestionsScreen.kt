@@ -89,10 +89,18 @@ internal fun waitedText(since: Long, now: Long): String = "first seen " + com.bi
 /** Why an entry with a question can't be answered from here, or null when it can. */
 internal fun cannotAnswerWhy(e: QuestionEntry): String? = when {
     e.state != EntryState.READY -> null
-    !e.source.current -> "On ${e.source.serverLabel}, which isn't the server open now. Open the pane to answer it there."
-    e.target == null -> "The app couldn't bind this question to its pane. Open the pane to answer it."
+    // 2.2.15 (Bill: answer every question on every server here): any connected server answers in place.
+    e.target == null && e.source.connection == null -> "${e.source.serverLabel} isn't connected right now, so this can't be answered yet. Reconnect to answer it here."
+    e.target == null && e.prompt?.terminalReview == true -> READ_ONLY_WHY
+    e.target == null -> "The app couldn't verify which agent is in this pane, so it won't type into it. Open the pane to answer it."
     else -> null
 }
+
+/** 2.2.15: why a card shown for reading has no answer buttons (its dialog can't be checked from here). */
+internal const val READ_ONLY_WHY = "The app can read this dialog but can't check its options before pressing them, so it won't answer for you. Open the pane and answer it there."
+
+/** Whether the entry's reason is a disconnected server, whose fix is Reconnect. */
+internal fun needsReconnect(e: QuestionEntry): Boolean = e.state == EntryState.READY && e.target == null && e.source.connection == null
 
 @Composable
 fun QuestionsScreen(vm: AppViewModel) {
@@ -125,7 +133,8 @@ fun QuestionsScreen(vm: AppViewModel) {
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
-            sending = { it.source.current && vm.answerInFlight(it.source.pane.id) },
+            sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
+            serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
@@ -142,8 +151,8 @@ fun QuestionsScreen(vm: AppViewModel) {
                 // Final review of 2.2.15 (agy finding 4): a card shown for reading takes its keys as the pane's own
                 // chat does (to the very dialog it shows, as Terminal's keys go); on another server, open its pane.
                 when (questionsKeyRoute(p, k)) {
-                    // Its keys go from the pane's own chat, where the terminal read they are checked against is.
-                    QuestionsKeyRoute.OPEN_PANE -> { feed.note(e.key, REVIEW_KEYS_OPEN_PANE); vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) }
+                    // A card shown for reading has no verified answer: the reason shows on the entry, never a silent switch.
+                    QuestionsKeyRoute.OPEN_PANE -> feed.note(e.key, READ_ONLY_WHY)
                     QuestionsKeyRoute.ANSWER -> vm.answerCardKey(t, p, k, label, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
                 }
                 feed.poke()
@@ -175,7 +184,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         )
     }
     vm.approveAllPending?.takeIf {
-        front && it.serverId == vm.current?.id && it.target?.questionsVisit?.let { visit -> visit >= 0 } == true
+        front && it.serverId == it.target?.server && it.target?.questionsVisit?.let { visit -> visit >= 0 } == true
     }?.let { ApproveAllDialog(vm, it, it.target?.pane?.agentName) }
     val typingProbe = typing?.entry?.source?.let { vm.probePane(it.serverId, it.pane.id) } == true
     LaunchedEffect(typingProbe) { if (typingProbe) typing = null }
@@ -187,7 +196,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         }
         var problem by remember(t) { mutableStateOf<String?>(null) }
         TypedAnswerDialog(
-            t, sending = vm.answerInFlight(t.entry.source.pane.id), problem = problem,
+            t, sending = vm.answerInFlight(t.entry.source.serverId, t.entry.source.pane.id), problem = problem,
             onDismiss = { typing = null },
             onSend = { text ->
                 problem = null
@@ -251,11 +260,14 @@ internal fun QuestionsList(
     hermesActivity: List<HermesPromptActivity> = emptyList(),
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
+    /** 2.2.15: servers the app can't answer on now, each with its reason and a Reconnect action. */
+    serverProblems: List<AppViewModel.ServerProblem> = emptyList(),
+    onReconnect: (String) -> Unit = {},
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
 ) {
-    if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty()) {
+    if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No open questions", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
             if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
@@ -263,6 +275,16 @@ internal fun QuestionsList(
         return
     }
     LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(serverProblems, key = { "problem:" + it.serverId }) { p ->
+            Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("server-problem")) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${p.label} isn't connected", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(p.reason, color = Palette.Muted, fontSize = 13.sp)
+                    OutlinedButton(onClick = { onReconnect(p.serverId) }, modifier = Modifier.testTag("server-reconnect")) { Text("Reconnect") }
+                }
+            }
+        }
         if (gateway.isNotEmpty()) {
             if (hermes.isEmpty()) item(key = "h:hermes-gateway") {
                 Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
@@ -299,6 +321,7 @@ internal fun QuestionsList(
                 QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
+                    onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) })
             }
@@ -312,6 +335,7 @@ private fun QuestionEntryCard(
     carried: String?,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
 ) {
@@ -362,6 +386,7 @@ private fun QuestionEntryCard(
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     if (why != null) {
                         Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                        if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
                         p, agent = pane.agentName, sending = sending,
