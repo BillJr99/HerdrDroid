@@ -5727,7 +5727,12 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.
     if (agent.isNullOrBlank()) HermesTelegramPrompt.detect(text)?.let { return it }
-    if (agent.equals("grok", true)) grokLimitNotice(stripAnsi(text), agent, blocked)?.let { return it }
+    if (agent.equals("grok", true)) {
+        val plainGrok = stripAnsi(text)
+        grokLimitNotice(plainGrok, agent)?.let { return it }
+        // delta2 N1: the Upgrade or Buy rows on screen never become buttons, dialog headline or not, flag or not.
+        if (grokLimitOffersShown(plainGrok)) return null
+    }
     if (agent.equals("vibe", true)) {
         // 2.2.15 (Bill, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
         // an "Asked" block Vibe already answered (its subagent's ask refused with "Only the main agent can ask the user

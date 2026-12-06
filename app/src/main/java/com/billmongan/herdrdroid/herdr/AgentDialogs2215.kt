@@ -114,20 +114,28 @@ internal fun vibeAnsweredAsks(plain: String): String {
  * a question. Its one card action is Dismiss, which sends Shift+x. Upgrade, Buy and Try Again are never offered, so
  * their digits are never sent; Esc and Ctrl+C do not close it.
  */
-internal fun grokLimitNotice(plain: String, agent: String?, blocked: Boolean): Prompt? {
-    // Only a pane herdr calls blocked has the dialog open; an idle pane whose status line says 0% left is limited, not asking.
-    if (!blocked || !agent.equals("grok", true)) return null
-    val rows = plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
+internal fun grokLimitNotice(plain: String, agent: String?): Prompt? {
+    if (!agent.equals("grok", true)) return null
+    val rows = grokLimitRows(plain)
     val head = Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE)
-    val offers = rows.any { Regex("""Upgrade tier|Buy more credits""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
-    // The dialog is its headline together with its Upgrade and Buy rows; a stray mention of either alone is not it.
-    if (rows.none { head.containsMatchIn(it) } || !offers) return null
+    // herdr's blocked flag is not reliable for this dialog (Grok shows it while herdr says done), so the screen decides:
+    // the headline together with the Upgrade and Buy rows is the dialog.
+    if (rows.none { head.containsMatchIn(it) } || !grokOffersOnScreen(rows)) return null
     // Whatever the footer shows (Shift+x is listed in one footer and works in both), this dialog never falls through to
     // the menu parser: its rows 1 (Upgrade tier) and 2 (Buy more credits) must never become buttons.
     val region = rows.filter { r -> val l = r.lowercase()
         "limit" in l || "shift+x" in l || "tab:" in l || "upgrade" in l || "buy more" in l || "try again" in l }.take(8)
     return Prompt("grok hit its usage limit", listOf(Choice("Dismiss", "X", false)), letterKeys = true, limitNotice = true, region = region)
 }
+
+private fun grokLimitRows(plain: String) =
+    plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
+
+private fun grokOffersOnScreen(rows: List<String>) =
+    rows.any { Regex("""Upgrade tier|Buy more credits""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+
+/** True when the screen shows Grok's Upgrade or Buy rows: no generic option parser may make buttons from it. */
+internal fun grokLimitOffersShown(plain: String): Boolean = grokOffersOnScreen(grokLimitRows(plain))
 
 /**
  * 2.2.15 (Bill: the app sent Grok a notice while it was out of credits and the dialog reopened): the screen of an

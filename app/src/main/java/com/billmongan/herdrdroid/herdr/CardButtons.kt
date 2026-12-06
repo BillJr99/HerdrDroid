@@ -22,6 +22,8 @@ const val TYPED_BOX_OPEN_REASON =
  * said "Not sent".
  */
 fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason(c) ?: when {
+    // delta2 N1: a row naming Upgrade or Buy is never pressed, whichever parser made it.
+    Regex("""(?i)^(upgrade tier|buy more credits)\b""").containsMatchIn(c.label.trim()) -> LIMIT_NOTICE_REASON
     p.limitNotice && c.keys != "X" -> LIMIT_NOTICE_REASON
     p.copilotAsk && p.copilotOtherInput != null && !isCopilotOtherRow(p, c) -> TYPED_BOX_OPEN_REASON
     p.grokAsk && p.grokWriteIn != null && !isCardTypedRow(p, c) -> TYPED_BOX_OPEN_REASON

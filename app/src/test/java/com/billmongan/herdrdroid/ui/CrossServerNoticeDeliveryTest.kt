@@ -142,6 +142,22 @@ class CrossServerNoticeDeliveryTest {
         assertFalse("the toggle clears after the pass it was set for", vm.noticeIncludeLimited)
     }
 
+    // delta2 N2: an unreadable remote screen fails closed and is said so; once it reads, the pane is told and the name clears.
+    @Test fun aRemoteScreenThatCannotBeReadIsSkippedAndSaidSoThenToldOnceReadable() {
+        server1.unreadable += "w2:p1"
+        server1.rows.forEach { server1.unreadable += it.id }
+        watch()
+        vm.changeAgentMessaging(true)
+        tick()
+        assertTrue("nothing written to an unreadable screen: ${server1.writes}", server1.writes.isEmpty())
+        assertTrue("said so: ${vm.noticeSummary["server1"]}", checkNotNull(vm.noticeSummary["server1"]).unread.isNotEmpty())
+        server1.unreadable.clear()
+        vm.tellAgentsNow()
+        tick()
+        assertTrue(server1.writes.isNotEmpty())
+        assertTrue("cleared once sent", checkNotNull(vm.noticeSummary["server1"]).unread.isEmpty())
+    }
+
     @Test fun disposableProbePanesAreNeitherNotifiedNorAdvertised() {
         laptop.rows += Row("p2", "w1:t2", "probe-local", "claude", "s-probe-local")
         server1.rows += Row("w2:p7", "w2:t7", "probe-remote", "claude", "s-probe-remote")
@@ -454,6 +470,7 @@ class CrossServerNoticeDeliveryTest {
         val rows = initial.toMutableList()
         val status = mutableMapOf<String, String>()
         val screen = mutableMapOf<String, String>()
+        val unreadable = mutableSetOf<String>()
         val writes = mutableListOf<String>()
         val promptResult = mutableMapOf<String, ExecResult>()
         val noticeHistory = mutableMapOf<String, String>()
@@ -488,6 +505,7 @@ class CrossServerNoticeDeliveryTest {
                 "'pane' 'get'" in command && id != null ->
                     ExecResult(0, """{"result":{"pane":${json(rows.single { it.id == id })}}}""", "")
                 "'agent' 'prompt'" in command -> { writes += command; id?.let(promptResult::get) ?: ExecResult(0, "", "") }
+                "'pane' 'read'" in command && id != null && id in unreadable -> ExecResult(1, "", "no screen")
                 "'pane' 'read'" in command && id != null -> ExecResult(0, screen[id] ?: "❯ ", "")
                 else -> ExecResult(1, "", "not in this fixture: $command")
             }
