@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.herdr.Status
 
 /**
@@ -65,9 +66,10 @@ internal fun drawerServerStatusKind(
 }
 
 /**
- * Whether a pane row shows neon pink chat-draft status instead of its base status:
- * [Status.NEEDS_YOU] keeps orange urgency above chat draft; otherwise chat draft takes precedence
- * over remote terminal-box draft (purple), working, done, idle, and shell.
+ * Whether a pane row highlights neon pink for an unsent chat draft instead of its base color:
+ * [Status.NEEDS_YOU] keeps orange urgency above chat draft; otherwise neon pink applies to the
+ * tile and drawer dot while pane cards still show the agent's live [StatusPill] alongside the
+ * pencil Draft badge so Working/Done state stays visible.
  */
 internal fun showsChatDraft(status: Status, chatDraft: Boolean): Boolean =
     chatDraft && status != Status.NEEDS_YOU
@@ -102,30 +104,61 @@ internal fun serverStatusDescription(
 internal fun paneChatDraftDescription(paneName: String): String =
     "$paneName: unsent chat draft"
 
-/** 2.2.15: panes on [serverId] with an unsent chat draft (composer or chat answer draft); read-only. */
+/**
+ * Live pane ids known for [serverId], or null when this server's pane list has not been loaded yet.
+ * Used to drop drafts belonging to closed panes without losing persisted drafts before connecting.
+ */
+private fun AppViewModel.knownLivePaneIds(serverId: String): Set<String>? {
+    if (serverId.isBlank()) return null
+    if (serverId == current?.id && (herdr != null && link == Link.CONNECTED || panes.isNotEmpty())) {
+        return panes.mapTo(HashSet()) { it.id }
+    }
+    fleetStates[serverId]?.takeIf { it.error == null }?.let { return it.panes.mapTo(HashSet()) { p -> p.id } }
+    serverPanes[serverId]?.let { return it.mapTo(HashSet()) { p -> p.id } }
+    return null
+}
+
+/** 2.2.15: clears stored composer, in-flight, and chat-answer drafts for closed panes (no send-path edits). */
+internal fun clearClosedDrafts(vm: AppViewModel, closed: Collection<Pair<String, String>>) {
+    var clearedComposer = false
+    for ((sid, pid) in closed) {
+        val key = "$sid|$pid"
+        if (vm.composerDrafts.remove(key) != null) clearedComposer = true
+        if (vm.draftsInFlight.remove(key) != null) clearedComposer = true
+        vm.chatAnswerDrafts.remove(sid to pid)
+    }
+    if (clearedComposer) vm.saveDrafts()
+}
+
+/** 2.2.15: live panes on [serverId] with an unsent chat draft (composer or chat answer draft); read-only. */
 internal fun AppViewModel.chatDraftPaneIds(serverId: String): Set<String> {
     if (serverId.isBlank()) return emptySet()
+    val live = knownLivePaneIds(serverId)
     val prefix = "$serverId|"
     val out = LinkedHashSet<String>()
     composerDrafts.forEach { (k, v) ->
         if (k.startsWith(prefix) && v.isNotBlank()) {
             val pane = k.substring(prefix.length)
-            if (pane.isNotBlank()) out.add(pane)
+            if (pane.isNotBlank() && (live == null || pane in live)) out.add(pane)
         }
     }
     chatAnswerDrafts.forEach { (k, v) ->
-        if (k.first == serverId && k.second.isNotBlank() && v.text.isNotBlank()) out.add(k.second)
+        if (k.first == serverId && k.second.isNotBlank() && v.text.isNotBlank() && (live == null || k.second in live)) {
+            out.add(k.second)
+        }
     }
     return out
 }
 
-/** 2.2.15: whether any pane on [serverId] has an unsent chat draft; read-only. */
+/** 2.2.15: whether any live pane on [serverId] has an unsent chat draft; read-only. */
 internal fun AppViewModel.hasChatDraft(serverId: String): Boolean =
     chatDraftPaneIds(serverId).isNotEmpty()
 
-/** 2.2.15: whether [paneId] on [serverId] has an unsent chat draft; read-only. */
+/** 2.2.15: whether [paneId] on [serverId] has an unsent chat draft (ignoring closed panes); read-only. */
 internal fun AppViewModel.hasChatDraft(serverId: String, paneId: String): Boolean {
     if (serverId.isBlank() || paneId.isBlank()) return false
+    val live = knownLivePaneIds(serverId)
+    if (live != null && paneId !in live) return false
     if (composerDrafts["$serverId|$paneId"]?.isNotBlank() == true) return true
     return chatAnswerDrafts[serverId to paneId]?.text?.isNotBlank() == true
 }

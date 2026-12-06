@@ -8,10 +8,17 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import kotlin.math.abs
 
 /**
@@ -202,6 +210,74 @@ class ChatDraftStatus2215Test {
         } finally {
             state(vm, "current", s1)
             vm.clearComposerDraft("p1")
+            vm.setChatAnswerDraft(s2.id, "p3", null)
+            vm.clearForTest()
+        }
+    }
+
+    @Test fun closedOrMissingPanesDropFromDraftStatusAndClearOnCloseSession() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val s1 = server("srv-1", "One")
+        val s2 = server("srv-2", "Two")
+        val p1 = Pane("p1", "t1", "w1", "claude", Status.IDLE, "claude", "/fixture/claude", sessionId = "s1", terminalId = "term1")
+        val p2 = Pane("p2", "t2", "w1", "codex", Status.DONE, "codex", "/fixture/codex", sessionId = "s2", terminalId = "term2")
+        try {
+            state(vm, "servers", listOf(s1, s2))
+            state(vm, "current", s1)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(p1, p2))
+            state(vm, "serverPanes", mapOf(s2.id to listOf(Pane("p3", "t3", "w1", "hermes", Status.IDLE, "", "/fixture/h"))))
+
+            vm.setComposerDraft("p1", "draft on p1")
+            vm.setComposerDraft("p2", "draft on p2")
+            vm.setChatAnswerDraft(s1.id, "p1", AppViewModel.ChatAnswerDraft(null, Prompt("Proceed?", emptyList()), null, "Yes"))
+            vm.setChatAnswerDraft(s2.id, "p3", AppViewModel.ChatAnswerDraft(null, Prompt("Continue?", emptyList()), null, "Go"))
+            assertEquals(setOf("p1", "p2"), vm.chatDraftPaneIds(s1.id))
+            assertEquals(setOf("p3"), vm.chatDraftPaneIds(s2.id))
+
+            // If p1 closes on the computer and disappears from panes / serverPanes, its draft no longer lights the server.
+            state(vm, "panes", listOf(p2))
+            state(vm, "serverPanes", mapOf(s2.id to emptyList<Pane>()))
+            assertEquals(setOf("p2"), vm.chatDraftPaneIds(s1.id))
+            assertFalse(vm.hasChatDraft(s1.id, "p1"))
+            assertFalse(vm.hasChatDraft(s2.id))
+
+            // Restore p1 and run closeSession end-to-end: stored composer + answer drafts for p1 are removed.
+            state(vm, "panes", listOf(p1, p2))
+            vm.setComposerDraft("p1", "draft on p1")
+            val paneJson = """{"result":{"panes":[{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/fixture/claude","agent_session":{"kind":"id","agent":"claude","value":"s1"},"terminal_id":"term1"}]}}"""
+            val afterJson = """{"result":{"panes":[{"pane_id":"p2","tab_id":"t2","workspace_id":"w1","agent":"codex","agent_status":"done","cwd":"/fixture/codex","agent_session":{"kind":"id","agent":"codex","value":"s2"},"terminal_id":"term2"}]}}"""
+            var closedOnHost = false
+            val cmds = object : Herdr.Commands {
+                override val connection: Any = Any()
+                override suspend fun bulk(command: String) = ExecResult(0, "", "")
+                override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+                    if ("'tab' 'close'" in command) closedOnHost = true
+                    val out = when {
+                        "'pane' 'list'" in command -> if (closedOnHost) afterJson else paneJson
+                        else -> """{"ok":true}"""
+                    }
+                    return ExecResult(0, out, "")
+                }
+            }
+            val ssh = HerdrSsh(s1.host, s1.port, s1.user, Credentials(null, null), null, { null })
+            vm.herdr = Herdr(ssh, s1.herdrPath, Backend.TUI, null, cmds)
+
+            vm.closeSession(s1.id, p1)
+            for (i in 0 until 40) {
+                if (closedOnHost && !vm.hasChatDraft(s1.id, "p1")) break
+                shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            }
+            assertTrue("tab closed on host", closedOnHost)
+            assertEquals("", vm.composerDraft("p1"))
+            assertEquals(null, vm.chatAnswerDraft(s1.id, "p1"))
+            assertFalse(vm.hasChatDraft(s1.id, "p1"))
+            assertEquals(setOf("p2"), vm.chatDraftPaneIds(s1.id))
+        } finally {
+            state(vm, "current", s1)
+            vm.clearComposerDraft("p1")
+            vm.clearComposerDraft("p2")
+            vm.setChatAnswerDraft(s1.id, "p1", null)
             vm.setChatAnswerDraft(s2.id, "p3", null)
             vm.clearForTest()
         }
