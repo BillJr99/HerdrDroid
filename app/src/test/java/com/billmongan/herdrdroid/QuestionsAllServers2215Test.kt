@@ -59,10 +59,12 @@ class QuestionsAllServers2215Test {
         val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
         val sent = mutableListOf<String>()
         var cardChecks = 0
+        var status = Status.NEEDS_YOU
+        var onKeys: ((String) -> Unit)? = null
 
-        fun pane() = Pane("p1", "tab", "w1", agent, Status.NEEDS_YOU, "", "/fixture", tabLabel = agent, scrollOffset = 0, terminalId = terminal)
+        fun pane() = Pane("p1", "tab", "w1", agent, status, "", "/fixture", tabLabel = agent, scrollOffset = 0, terminalId = terminal)
 
-        private val paneJson get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"blocked","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":0}}"""
+        private val paneJson get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${if (status == Status.NEEDS_YOU) "blocked" else "idle"}","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":0}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
 
         override suspend fun bulk(command: String): ExecResult =
@@ -93,7 +95,7 @@ class QuestionsAllServers2215Test {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$paneJson}}""")
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> ok(frame)
                 command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> ok(frame)
-                command.contains("'pane' 'send-keys' 'p1' ") -> { sent += command.substringAfter("'p1' ").replace("'", ""); ok("") }
+                command.contains("'pane' 'send-keys' 'p1' ") -> { val k = command.substringAfter("'p1' ").replace("'", ""); sent += k; onKeys?.invoke(k); ok("") }
                 command.contains("'pane' 'send-text' 'p1' ") -> { sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'"); ok("") }
                 else -> ok("")
             }
@@ -324,6 +326,109 @@ class QuestionsAllServers2215Test {
                 assertTrue(cannotAnswerWhy(e).orEmpty(), cannotAnswerWhy(e).orEmpty().contains("isn't connected"))
                 assertTrue(needsReconnect(e))
             }
+        } finally { rig.close() }
+    }
+
+    // ---- Vibe's hidden subagent prompt (Bill, 2026-12-05) ----
+
+    private fun vibe(name: String) = checkNotNull(javaClass.getResource("/screens/vibe/$name")) { name }.readText()
+    private val vibeWait get() = vibe("live-2026-12-05-subagent/main-wait.ansi")
+    private val vibePermission get() = vibe("synthetic-2.2.15-hidden/subagent-permission.txt")
+    private val vibeBrowser get() = vibe("synthetic-2.2.15-hidden/session-browser.txt")
+    private val vibeBrowserWaiting get() = vibe("synthetic-2.2.15-hidden/session-browser-waiting.txt")
+
+    private fun both(rig: Rig, f: (Side) -> Unit) { f(rig.a); f(rig.b) }
+
+    @Test fun aHiddenVibeSubagentApprovalIsRevealedByLeftThenAnsweredOnEveryServer() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            both(rig) { side -> side.onKeys = { k -> if (k == "left") side.frame = vibePermission } }
+            rig.read()
+            for (side in listOf(rig.a, rig.b)) {
+                assertEquals("only Left, once, nothing else before the answer", listOf("left"), side.sent)
+                val e = checkNotNull(rig.entry(side))
+                assertEquals(EntryState.READY, e.state)
+                val p = e.prompt!!
+                assertEquals(listOf("Allow once", "Deny"), p.choices.map { it.label })
+                assertTrue(p.shownParts().command.orEmpty().contains("ls -la /fixture/work/src"))
+                assertNotNull(e.target)
+                rig.answer(e, p.choices.first { it.label == "Allow once" })
+                rig.settle(side)
+                assertEquals("left", side.sent.first())
+                assertTrue("the answer is a checked key send, never a blind Enter first: ${side.sent}", side.sent.size > 1 && side.sent[1] != "enter" || side.sent[1].endsWith("enter"))
+            }
+        } finally { rig.close() }
+    }
+
+    @Test fun aVibeSessionBrowserWithNoWaitingSessionIsClosedAndTheSubagentIsWorking() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            both(rig) { side -> side.onKeys = { k -> side.frame = if (k == "left") vibeBrowser else vibeWait } }
+            rig.read(); rig.read()
+            for (side in listOf(rig.a, rig.b)) assertEquals("Left once, then Esc once, never again this episode", listOf("left", "esc"), side.sent)
+            assertTrue("no card, no entry", rig.vm.questionsFeed.entries.none { it.state == EntryState.READY })
+            assertEquals(0, rig.vm.openQuestionCount())
+            assertEquals(Status.WORKING, rig.vm.shownStatus(rig.a.pane(), "fixture-a"))
+        } finally { rig.close() }
+    }
+
+    @Test fun aVibeSessionMarkedWaitingStaysACardToOpen() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            both(rig) { side -> side.onKeys = { k -> if (k == "left") side.frame = vibeBrowserWaiting } }
+            rig.read(); rig.read()
+            for (side in listOf(rig.a, rig.b)) {
+                assertEquals(listOf("left"), side.sent)
+                val e = checkNotNull(rig.entry(side))
+                assertEquals(EntryState.READY, e.state)
+                assertTrue(e.prompt!!.terminalReview)
+                assertTrue(e.prompt!!.question.contains("waiting for you"))
+            }
+        } finally { rig.close() }
+    }
+
+    @Test fun aHiddenPromptThatNeverShowsIsAVisibleCardNotNothing() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            rig.read(); rig.read()
+            for (side in listOf(rig.a, rig.b)) {
+                assertEquals(listOf("left"), side.sent)
+                val e = checkNotNull(rig.entry(side))
+                assertEquals(EntryState.READY, e.state)
+                assertTrue(e.prompt!!.question.contains("hidden subagent prompt: Open the pane"))
+                assertTrue(cannotAnswerWhy(e).orEmpty().isNotBlank())
+            }
+        } finally { rig.close() }
+    }
+
+    // Bill, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
+    @Test fun aPromptThatIsGoneClearsTheCardTheBadgeAndTheEntryOnTheNextRefresh() {
+        val rig = Rig("vibe", vibePermission)
+        try {
+            rig.read()
+            assertEquals(2, rig.vm.questionsFeed.entries.count { it.state == EntryState.READY })
+            assertEquals(2, rig.vm.openQuestionCount())
+            // Answered at the computer: the dialog is gone and herdr stops calling the pane blocked.
+            both(rig) { it.frame = vibeWait; it.status = Status.WORKING }
+            rig.state("panes", listOf(rig.a.pane()))
+            rig.seed(error = null)
+            rig.read()
+            assertTrue(rig.vm.questionsFeed.entries.none { it.state == EntryState.READY })
+            assertEquals(0, rig.vm.openQuestionCount())
+        } finally { rig.close() }
+    }
+
+    // Herdr still says blocked, the dialog is gone, only the subagent wait shows: working, not a question.
+    @Test fun aBlockedVibePaneWithOnlyTheSubagentWaitSettlesToWorking() {
+        val rig = Rig("vibe", vibePermission)
+        try {
+            rig.read()
+            assertEquals(2, rig.vm.openQuestionCount())
+            both(rig) { it.frame = vibeWait; it.onKeys = { k -> if (k == "left") it.frame = vibeBrowser else it.frame = vibeWait } }
+            rig.vm.questionsFeed.reread("fixture-a|p1"); rig.vm.questionsFeed.reread("fixture-b|p1")
+            rig.read(); rig.read()
+            assertTrue(rig.vm.questionsFeed.entries.none { it.state == EntryState.READY })
+            assertEquals(0, rig.vm.openQuestionCount())
         } finally { rig.close() }
     }
 

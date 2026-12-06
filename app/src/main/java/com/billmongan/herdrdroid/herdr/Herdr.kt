@@ -5733,6 +5733,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         val p = detectPromptDrawn(text, blocked, agent, version)
         // Herdr says Vibe waits on you, the main view shows only "Waiting for N subagent": never a status without a card.
         if (p == null || p.terminalReview && p.choices.isEmpty() && !p.vibeRelease) vibeSubagentWait(plain, blocked)?.let { return it }
+        if (p == null) vibeWaitingSessionCard(plain, blocked)?.let { return it }
         return p
     }
     val p = detectPromptDrawn(text, blocked, agent, version) ?: return null
