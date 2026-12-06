@@ -118,18 +118,30 @@ internal fun grokLimitNotice(plain: String, agent: String?): Prompt? {
     if (!agent.equals("grok", true)) return null
     val rows = plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
     val head = Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE)
-    val limit = rows.firstOrNull { head.containsMatchIn(it) } ?: return null
-    // Whatever the footer shows (or a clipped or wrapped one), this dialog never falls through to the menu parser:
-    // its rows 1 (Upgrade tier) and 2 (Buy more credits) must never become buttons.
     val offers = rows.any { Regex("""Upgrade tier|Buy more credits""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
-    val flat = rows.joinToString(" ")
-    val dismiss = Regex("""Shift\+x\s*:\s*dismiss""", RegexOption.IGNORE_CASE).containsMatchIn(flat)
-    if (!offers && !dismiss) return null
-    val which = head.find(limit)?.groupValues?.get(1)?.trim()?.lowercase().orEmpty()
-    val title = "grok hit its " + (if (which.isEmpty()) "" else "$which ") + "limit"
+    if (rows.none { head.containsMatchIn(it) } && !offers) return null
+    // Whatever the footer shows (Shift+x is listed in one footer and works in both), this dialog never falls through to
+    // the menu parser: its rows 1 (Upgrade tier) and 2 (Buy more credits) must never become buttons.
     val region = rows.filter { r -> val l = r.lowercase()
         "limit" in l || "shift+x" in l || "tab:" in l || "upgrade" in l || "buy more" in l || "try again" in l }.take(8)
-    return if (dismiss) Prompt(title, listOf(Choice("Dismiss", "X", false)), letterKeys = true, limitNotice = true, region = region)
-    // The footer that offers no dismiss (or one the pane cut): a read-only card, no key is offered or sent.
-    else Prompt("$title. Open the pane to close it.", emptyList(), region = region, terminalReview = true, limitNotice = true)
+    return Prompt("grok hit its usage limit", listOf(Choice("Dismiss", "X", false)), letterKeys = true, limitNotice = true, region = region)
+}
+
+/**
+ * 2.2.15 (Bill: the app sent Grok a notice while it was out of credits and the dialog reopened): the screen of an
+ * agent that has run out of usage, from the markers in the fixtures (Grok's "Weekly limit left: 0%" status or limit
+ * dialog, Kiro's monthly limit, Muse's "usage limit was reached" or "0% left", Claude's and Codex's banners). The
+ * label names it. Only the last rows are read, so history above the box does not count.
+ */
+internal fun usageLimitScreen(screen: String): String? {
+    val rows = stripAnsi(screen).lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(24)
+    val flat = rows.joinToString("\n")
+    return when {
+        Regex("""Weekly limit left:\s*0%""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "weekly limit reached"
+        Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE).containsMatchIn(flat) && flat.contains("Upgrade tier") -> "usage limit reached"
+        Regex("""reached your monthly (premium request )?usage limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "monthly limit reached"
+        Regex("""Usage exhausted|usage limit was reached|\b0% left\b""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage exhausted"
+        Regex("""Claude usage limit reached|You've hit your usage limit|reached your usage limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage limit reached"
+        else -> null
+    }
 }
