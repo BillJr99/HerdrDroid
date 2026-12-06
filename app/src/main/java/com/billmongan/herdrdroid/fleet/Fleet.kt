@@ -65,6 +65,13 @@ class Fleet(
     /** Reads every watched server now instead of after the rest of the gap (2.1.4: the drawer opened). */
     fun poke() { pollers.values.forEach { (_, wake) -> wake.trySend(Unit) } }
 
+    /** 2.2.15: a watched server's Reconnect: forget its back-off and look at it now. */
+    fun retryNow(serverId: String) {
+        retryAt.remove(serverId)
+        retryStep.remove(serverId)
+        pollers[serverId]?.second?.trySend(Unit)
+    }
+
     /** 2.2.7, for tests: the MSS the watcher's connection to [serverId] would open with now. */
     internal fun clientMss(serverId: String): Int? = clients[serverId]?.first?.activeMss
 
