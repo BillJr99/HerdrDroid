@@ -91,6 +91,10 @@ class CogloadTest(unittest.TestCase):
         marked = MODULE.execute("since", {"mark": True}, 1000, self.runner(replies), Path("m"), Path("h"))
         self.assertEqual(marked["marker"], "2026-12-05T00:00:00Z")
         self.assertEqual(marked["cards"][0]["id"], "c2")
+        self.assertEqual(
+            [call[1:] for call in self.calls],
+            [["needs-bill", "--json"], ["since", "--json"], ["since", "--mark"]],
+        )
 
     def test_decisions_skip_secrets_and_a_missing_file(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -115,6 +119,12 @@ class CogloadTest(unittest.TestCase):
             self.assertTrue(later["hold"])
             aged = MODULE.read_hold(hold, 1000 + MODULE.FORCED_MAX_S + 1)
             self.assertFalse(aged["hold"])
+            again = MODULE.execute(
+                "quiet", {"typing": False, "forced": True}, 1000 + 800, self.runner({}), Path("m"), hold)
+            self.assertTrue(again["hold"])
+            self.assertEqual(json.loads(hold.read_text(encoding="utf-8"))["forced_at"], 1000)
+            slid = MODULE.read_hold(hold, 1000 + MODULE.FORCED_MAX_S + 1)
+            self.assertFalse(slid["hold"])
             pulse = MODULE.execute("quiet", {"typing": True, "forced": False}, 2000, self.runner({}), Path("m"), hold)
             self.assertTrue(pulse["hold"])
             stale = MODULE.read_hold(hold, 2000 + MODULE.HOLD_S + 1)
@@ -134,6 +144,67 @@ class CogloadTest(unittest.TestCase):
                                   capture_output=True, text=True, env={"COGLOAD_STATE": env_state, "PATH": "/usr/bin"})
             self.assertEqual(held.returncode, 0)
             self.assertEqual(held.stdout.strip(), "hold")
+
+    def test_live_health_array_keeps_pane_and_context(self):
+        # Live health --json on 2026-12-05: a JSON array, pane and ctx_pct.
+        raw = """[
+          {"pane":"claude","pane_id":"w2:p5","status":"working","model":"?","effort":"?",
+           "ctx_pct":116.8,"quota_pct":61.0,"quota_age":930.4,"quota_hold":false,
+           "skills":[],"queued":0,"stale":false,"cooldown":false},
+          {"pane":"muse","model":"muse-wonder-full-1.0","effort":"medium","ctx_pct":null,
+           "quota_pct":10.0,"skills":["caveman"],"queued":0,"stale":false}
+        ]"""
+        out = MODULE.execute("health", {}, 1000, self.runner({("--json",): (0, raw, "")}), Path("m"), Path("h"))
+        claude = out["panes"][0]
+        self.assertEqual(claude["tab"], "claude")
+        self.assertEqual(claude["context_pct"], 116.8)
+        self.assertEqual(claude["reasoning"], "?")
+        self.assertNotIn("pane_id", claude)
+        self.assertEqual(out["panes"][1]["skills"], ["caveman"])
+        self.assertIsNone(out["panes"][1]["context_pct"])
+
+    def test_live_needs_and_since_json_lines(self):
+        # needs-bill --json and since --json print one card object per line. A single object,
+        # a bare array, and empty success are the other shapes the same commands can emit.
+        needs = "\n".join([
+            json.dumps({
+                "id": "hd2215-menu-tidy", "title": "tidy the chat menu", "status": "waiting",
+                "owner": "claude", "next": "merge", "requested": "", "asana": "",
+                "reasons": ["menu-pending"], "depends_on": [],
+            }),
+            json.dumps({
+                "id": "disk-and-push-crons", "title": "Replace push-CI cron", "status": "review",
+                "owner": "hermes", "reasons": ["menu-pending", "next-names-bill"],
+            }),
+        ])
+        got = MODULE.execute(
+            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, needs, "")}), Path("m"), Path("h"))
+        self.assertEqual(got["cards"][0]["reasons"], ["menu-pending"])
+        self.assertNotIn("asana", got["cards"][0])
+        self.assertEqual(got["cards"][1]["id"], "disk-and-push-crons")
+        one = json.dumps({"id": "hd2215-menu-tidy", "title": "tidy", "status": "waiting", "reasons": ["menu-pending"]})
+        single = MODULE.execute(
+            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, one, "")}), Path("m"), Path("h"))
+        self.assertEqual(single["cards"][0]["id"], "hd2215-menu-tidy")
+        bare = json.dumps([{"id": "c9", "title": "Nine", "status": "review"}])
+        array = MODULE.execute(
+            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, bare, "")}), Path("m"), Path("h"))
+        self.assertEqual(array["cards"][0]["id"], "c9")
+        empty = MODULE.execute(
+            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, "", "")}), Path("m"), Path("h"))
+        self.assertEqual(empty["cards"], [])
+        since = json.dumps({
+            "id": "hermes-ki28-restore", "title": "restore", "status": "done", "owner": "hermes",
+            "marker": "2026-12-05T18:00:00+00:00", "requested": "", "asana": "",
+        })
+        looked = MODULE.execute(
+            "since", {}, 1000, self.runner({("since", "--json"): (0, since, "")}), Path("m"), Path("h"))
+        self.assertEqual(looked["marker"], "2026-12-05T18:00:00+00:00")
+        self.assertEqual(looked["cards"][0]["marker"], "2026-12-05T18:00:00+00:00")
+        bad = self.runner({("since", "--json"): (2, "not json", ""), ("since", "--mark"): (0, "{}", "")})
+        with self.assertRaises(MODULE.Failure):
+            MODULE.execute("since", {"mark": True}, 1000, bad, Path("m"), Path("h"))
+        self.assertNotIn(["since", "--mark"], [call[1:] for call in self.calls])
 
     def test_info_over_stdio(self):
         done = subprocess.run(

@@ -57,6 +57,44 @@ class Cogload2215Test {
         assertEquals("hello", ready?.second)
     }
 
+    @Test fun coordinatorPicksTheAgentNotAShellSibling() {
+        val agent = pane("claude")
+        val shell = Pane(
+            id = "shell", tabId = "t", workspaceId = "w", agent = null, status = Status.IDLE,
+            title = "bash", cwd = "/work", tabLabel = "claude",
+        )
+        val picked = coordinatorTarget(listOf(shell, agent), "claude")
+        assertEquals("p-claude", picked?.id)
+        assertEquals("claude", picked?.agent)
+        assertNull(coordinatorTarget(listOf(shell), "claude"))
+        assertNull(coordinatorTarget(listOf(agent, agent.copy(id = "p-claude-2")), "claude"))
+        val queued = coordinatorOutcome("hello", "Claude", null, false)
+        assertEquals("hello", queued.draft)
+        assertEquals(CoordinatorDelivery.QUEUED, queued.delivery)
+        val refused = coordinatorOutcome("hello", "Claude", "a question is open in it", false)
+        assertEquals("hello", refused.draft)
+        assertEquals("a question is open in it", refused.notice)
+        val sent = coordinatorOutcome("hello", "Claude", null, true)
+        assertEquals("", sent.draft)
+        assertEquals("Sent to Claude.", sent.notice)
+        assertEquals(QuietPost(false, true), quietPost(switchOn = true, typedRecently = false))
+        assertEquals(QuietPost(true, false), quietPost(switchOn = false, typedRecently = true))
+        assertTrue(cogloadAccepts(1, 1, "server", "server", "Queue", "Queue"))
+        assertFalse(cogloadAccepts(1, 2, "server", "server", "Queue", "Queue"))
+        assertFalse(cogloadAccepts(1, 1, "server", "other", "Queue", "Queue"))
+        assertFalse(cogloadAccepts(1, 1, "server", "server", "Queue", "Decisions"))
+        val client = Any()
+        val conn = Any()
+        assertTrue(cogloadStill(client, conn, client, conn, false))
+        assertFalse(cogloadStill(client, conn, Any(), conn, false))
+        assertFalse(cogloadStill(client, conn, client, Any(), false))
+        assertFalse(cogloadStill(client, conn, client, conn, true))
+        val failed = JSONObject("""{"ok":false,"error":{"message":"Cancel is not available on this server yet."}}""")
+        assertEquals("Cancel is not available on this server yet.", cogloadFailure(failed, null))
+        assertEquals("offline", cogloadFailure(failed, "offline"))
+        assertNull(cogloadFailure(JSONObject("""{"ok":true,"id":"q1"}"""), null))
+    }
+
     @Test fun typingHoldLastsTwentySeconds() {
         TypingHold.reset()
         assertFalse(TypingHold.held(1_000))
@@ -96,6 +134,13 @@ class Cogload2215Test {
 
         val decisions = parseDecisions(JSONObject("""{"decisions":[{"ts":"t","quote":"do it","rule":"","section":"","card":""}]}"""))
         assertEquals("t · do it", decisions[0].line())
+        val ruleOnly = parseDecisions(JSONObject("""{"decisions":[{"rule":"lean"}]}"""))
+        assertEquals(listOf("lean"), ruleOnly.map { it.line() })
+        val over = parseHealth(JSONObject("""{"panes":[{"tab":"claude","context_pct":116.8}]}"""))
+        assertEquals(116.8, over[0].contextPct!!, 0.001)
+        val cards = parseCards(JSONObject("""{"cards":[{"id":"c1","title":"Ask","reasons":["menu-pending"],"marker":"seen"}]}"""))
+        assertTrue(cards[0].line().contains("menu-pending"))
+        assertTrue(cards[0].line().contains("seen"))
     }
 
     @Test fun statusSummaryCountsTheBoardWithoutAModel() {

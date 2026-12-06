@@ -27,7 +27,7 @@ Commands:
 - `decisions` returns the last records of the decisions log (time, quote, rule, section, card).
   A missing log is an empty list.
 - `quiet` with `{"typing": true|false, "forced": true|false}` writes the typing hold.
-  Forced stays on for 15 minutes after the last write, so a phone that stops posting releases it.
-  A typing pulse lasts 20 seconds.
+  Forced stays on for 15 minutes after it is first turned on. Later writes do not move that start.
+  A typing pulse lasts 20 seconds and is not kept alive by the forced switch.
 
 Names are a short token. `copilot` is refused. Fields that look like a secret are blanked.
