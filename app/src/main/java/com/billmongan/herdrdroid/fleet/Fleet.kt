@@ -65,6 +65,13 @@ class Fleet(
     /** Reads every watched server now instead of after the rest of the gap (2.1.4: the drawer opened). */
     fun poke() { pollers.values.forEach { (_, wake) -> wake.trySend(Unit) } }
 
+    /** 2.2.15, for tests: a watched server with a ready client and a state, as the poller would leave it. */
+    internal fun seedForTest(server: Server, ssh: HerdrSsh, client: Herdr, state: FleetState) {
+        clients[server.id] = ssh to client
+        watched = watched + (server.id to server)
+        states = states + (server.id to state)
+    }
+
     /** 2.2.15: a watched server's Reconnect: forget its back-off and look at it now. */
     fun retryNow(serverId: String) {
         retryAt.remove(serverId)
