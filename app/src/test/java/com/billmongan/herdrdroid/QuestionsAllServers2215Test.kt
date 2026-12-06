@@ -516,13 +516,21 @@ class QuestionsAllServers2215Test {
         assertTrue(rig.vm.hermesUnconfirmed("p1"))
     }
 
-    @Test fun h1NavigationKeysAreHeldWhileHermesIsUnconfirmedAndGoOnceItIsNot() {
+    // Bill 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
+    @Test fun h1_Bill20261206_everyNavigationAndAnswerKeyReachesAnUnconfirmedHermesPaneButTypedTextIsHeld() {
         val rig = Rig("hermes", hermesForm("form-detection.txt"))
         try {
             armHold(rig)
-            rig.vm.sendKeys("p1", "down")
+            for (k in listOf("up", "down", "left", "right", "tab", "btab", "escape", "enter", "1", "9", "y", "n")) {
+                rig.a.sent.clear()
+                rig.vm.sendKeys("p1", k)
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+                assertEquals("key $k reaches the pane while unconfirmed", 1, rig.a.sent.size)
+            }
+            rig.a.sent.clear()
+            rig.vm.sendFromComposer(rig.a.pane(), "typed words")
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
-            assertTrue("held under the 2.2.12 rule: ${rig.a.sent}", rig.a.sent.isEmpty())
+            assertTrue("typed text is held: ${rig.a.sent}", rig.a.sent.none { "typed words" in it })
         } finally { rig.close() }
     }
 
@@ -582,6 +590,55 @@ class QuestionsAllServers2215Test {
             .replace("  ❯ 1. Stage", "    1. Stage").replace("    3. Other (type your answer)", "  ❯ 3. Other (type your answer)")
         val p = checkNotNull(cheapPrompt("hermes", typing))
         assertTrue("typing field open: ${p.question}", p.hermesTypedClarify && p.choices.isEmpty())
+    }
+
+    private fun typingFrame() = hermesForm("form-detection.txt")
+        .replace("↑/↓ to select, Enter to lock, Tab next question  (86071s)", "type your answer and press Enter  (86071s)")
+        .replace("? ❯", "\u270e \u276f")
+        .replace("  \u276f 1. Stage", "    1. Stage").replace("    3. Other (type your answer)", "  \u276f 3. Other (type your answer)")
+
+    // H3 end to end on the real form: Other row, the typing field, the text, Enter, then the answered state.
+    @Test fun h3_endToEnd_otherRowThenTypingFieldThenTextThenEnterThenAnswered() {
+        val form = hermesForm("form-detection.txt")
+        val typing = typingFrame()
+        val answered = form.replace("\u25b8 Critical scratch proposals", "\u2713 Critical scratch proposals").replace("? \u276f", "  ")
+        val rig = Rig("hermes", form)
+        try {
+            rig.a.onKeys = { k -> if (k.endsWith("enter") && rig.a.frame == form) rig.a.frame = typing else if (k.endsWith("enter")) rig.a.frame = answered }
+            rig.read()
+            val e = checkNotNull(rig.entry(rig.a))
+            rig.answer(e, e.prompt!!.choices.first { it.label.startsWith("Other") })
+            rig.settle(rig.a)
+            assertEquals("Down twice, then Enter opens the field", listOf("down down enter"), rig.a.sent)
+            rig.a.sent.clear()
+            rig.read()
+            val e2 = checkNotNull(rig.entry(rig.a))
+            assertTrue("the typing field is recognised: ${e2.state}", e2.prompt?.hermesTypedClarify == true)
+            rig.vm.answerTyped(e2.target as AppViewModel.CardTarget, e2.prompt!!, null, "my own answer") { }
+            rig.settle(rig.a)
+            assertEquals(listOf("text:my own answer", "enter").size, rig.a.sent.size)
+            assertTrue("text then Enter: ${rig.a.sent}", rig.a.sent.any { "my own answer" in it } && rig.a.sent.last().endsWith("enter"))
+            assertEquals(answered, rig.a.frame)
+            assertNull("the answered form is no longer a question", com.billmongan.herdrdroid.herdr.detectPrompt(answered, false, "hermes", null)?.takeIf { it.choices.isNotEmpty() || it.hermesTypedClarify })
+        } finally { rig.close() }
+    }
+
+    // Others in the form stay read-only: a button for a question that is not focused says so and sends nothing.
+    @Test fun h3_aChoiceOnAQuestionThatIsNotFocusedIsRefusedWithAClearNote() {
+        val rig = Rig("hermes", hermesForm("form-detection.txt"))
+        try {
+            rig.read()
+            val e = checkNotNull(rig.entry(rig.a))
+            val stale = e.prompt!!.choices.first { it.label.startsWith("Keep the critical") }
+            // The form moved focus to the first question before the tap: its rows are not this card's.
+            rig.a.frame = hermesForm("form-detection.txt").replace("\u25b8 Critical scratch", "\u2713 Critical scratch")
+                .replace("\u2713 KI-24", "\u25b8 KI-24")
+            var note: String? = null
+            rig.answer(e, stale, note = { note = it })
+            rig.settle(rig.a)
+            assertTrue("nothing is pressed: ${rig.a.sent}", rig.a.sent.isEmpty())
+            assertNotNull("a clear note is shown", note)
+        } finally { rig.close() }
     }
 
     // F4: an answer on a watched server asks the watcher to look at it now, so its badge does not wait for the next gap.

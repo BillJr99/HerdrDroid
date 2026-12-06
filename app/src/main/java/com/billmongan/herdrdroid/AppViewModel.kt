@@ -6289,7 +6289,8 @@ class AppViewModel internal constructor(
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
-        if (refuseUnconfirmedSend(paneId)) return
+        // Bill 2026-12-06: navigation and answer keys always reach the pane; only typed text is held while unconfirmed.
+        if (refuseUnconfirmedSend(paneId, pureKey = true)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
             h.sendKeys(paneId, *keys)
             readPane(paneId)
@@ -6578,7 +6579,7 @@ class AppViewModel internal constructor(
         finished: () -> Unit = {}, typing: Boolean = false, expected: Prompt? = null, occupant: Pane? = null,
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
-        if (refuseUnconfirmedSend(paneId)) { finished(); return }
+        if (refuseUnconfirmedSend(paneId, pureKey = !typing)) { finished(); return }
         val refusal = "Couldn't send terminal input: wait for a verified read and try again."
         if (shown != null && terminalFrameMatches(paneId, shown, shown.source.client)) {
             dispatchTerminalInput(paneId, shown, delivered, finished, send)
@@ -13624,8 +13625,9 @@ class AppViewModel internal constructor(
      * resume just expired and herdr's session has not been read back yet. Writes the expiry
      * transition, so the open chat must not call it while drawing.
      */
-    internal fun hermesUnconfirmed(paneId: String, keysOnly: Boolean = false): Boolean {
+    internal fun hermesUnconfirmed(paneId: String, keysOnly: Boolean = false, pureKey: Boolean = false): Boolean {
         settleHermesResume(paneId)
+        if (pureKey) return false
         val p = pane(paneId) ?: return false
         if (p.agent != "hermes") return false
         val shown = hermesPendingSession(paneId)
@@ -13648,8 +13650,8 @@ class AppViewModel internal constructor(
     }
 
     /** True when the send was refused because the open chat and the pane disagree. */
-    private fun refuseUnconfirmedSend(paneId: String, text: String? = null, keysOnly: Boolean = false): Boolean {
-        if (!hermesUnconfirmed(paneId, keysOnly)) return false
+    private fun refuseUnconfirmedSend(paneId: String, text: String? = null, keysOnly: Boolean = false, pureKey: Boolean = false): Boolean {
+        if (!hermesUnconfirmed(paneId, keysOnly, pureKey)) return false
         if (text != null) keepUnconfirmedDraft(paneId, text)
         flash(hermesUnconfirmedNote)
         return true
