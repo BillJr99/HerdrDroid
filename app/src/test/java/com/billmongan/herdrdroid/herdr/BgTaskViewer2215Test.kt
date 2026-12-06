@@ -245,6 +245,33 @@ class BgTaskViewer2215Test {
         assertTrue("took $ms ms", ms < 3_000)
     }
 
+    @Test fun finalR3SshpassPasswordWithSpaceAndSingleQuoteIsMaskedWhole() {
+        // agy final review round 3: a password holding a space and a single quote leaked its tail.
+        for (cmd in listOf("sshpass -p \"my 'secret'\" ssh host", "sshpass -p \"foo 'bar baz\" ssh host",
+                "sshpass -p \"my 'super secret' pw\" ssh host")) {
+            assertEquals(cmd, "sshpass -p ••• ssh host", redactCommandText(cmd))
+        }
+        // A part-masked value from an older host (•••secret'') is masked whole, an already masked one is left alone.
+        assertEquals("sshpass -p ••• ssh host", redactCommandText("sshpass -p •••secret'' ssh host"))
+        assertEquals("sshpass -p ••• ssh host", redactCommandText("sshpass -p •••bar ssh host"))
+        assertEquals("sshpass -p ••• ssh host", redactCommandText("sshpass -p ••• ssh host"))
+        assertEquals("mysql -u root -p••• db", redactCommandText("mysql -u root -p•••fakeTail db"))
+        // Existing shapes keep masking.
+        assertFalse("hun" in redactCommandText("mysql -u root -p'fakeHun'Tail2 -e x").replace("fakeHun", ""))
+        assertFalse("Tail" in redactCommandText("TOKEN='fake b'Tail3 ./run"))
+    }
+
+    @Test fun finalR4PartMaskedKeyValueIsMaskedWholeAndMaskedValuesStayAlone() {
+        // agy final review round 4: KEY_VALUE skipped TOKEN=•••secret, so the tail showed on the phone.
+        assertEquals("TOKEN=••• echo hi", redactCommandText("TOKEN=•••secret echo hi"))
+        assertEquals("TOKEN=••• echo hi", redactCommandText("TOKEN=••• echo hi"))
+        assertEquals("password: ••• x", redactCommandText("password: •••tail x"))
+        assertFalse("secret" in redactCommandText("TOKEN=•••secret echo a\\\"b c\\\"d"))
+        // The earlier cases still mask.
+        assertEquals("sshpass -p ••• ssh host", redactCommandText("sshpass -p •••secret'' ssh host"))
+        assertFalse("Tail" in redactCommandText("TOKEN='fake b'Tail3 ./run"))
+    }
+
     @Test fun review3PasswordToolShapes() {
         val cases = mapOf(
             "mysql -e 'select 1;' -pfakeMY5" to "mysql -e 'select 1;' -p•••",

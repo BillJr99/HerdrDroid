@@ -340,6 +340,34 @@ class CardSendCheck227Test {
         }
     }
 
+    @Test fun codexQueuedGuardsAcceptClockTicksButRequireTheSameQuestionAndPicker() {
+        val root = "/screens/codex/derived-2.2.15-queued-question/"
+        fun fixture(name: String) = checkNotNull(javaClass.getResource(root + name)).readText()
+        val queued = fixture("probe-queued.txt")
+        val picker = fixture("probe-picker.txt")
+        val agent = "codex"
+        val host = getJson.replace("hermes", agent)
+        val occupant = guard(host).occupant
+        val pending = checkNotNull(detectPrompt(queued, true, agent))
+        val first = cardGuardScreen(queued, pending, agent)
+        val next = checkNotNull(cardGuardScreen(picker, checkNotNull(CodexQueuedQuestion.pickerRegion(picker)), agent))
+        assertTrue(first.startsWith("r:"))
+        val tickedQueue = queued.replace("(27s", "(28s").replace("question · 5s", "question · 6s")
+        val tickedPicker = picker.replace("(28s", "(29s")
+        assertNotEquals(queued, tickedQueue)
+        assertNotEquals(picker, tickedPicker)
+        assertTrue(cardGuardScreenMatches(tickedQueue, first, agent))
+        assertTrue(cardGuardScreenMatches(tickedPicker, next, agent))
+        bothChecks { mode ->
+            assertEquals(0, runReal(CardGuard(occupant, first), host, tickedQueue, mode = mode).exit)
+            assertEquals(0, runReal(CardGuard(occupant, next), host, tickedPicker, mode = mode).exit)
+            assertEquals(CARD_CHANGED_EXIT, runReal(CardGuard(occupant, first), host,
+                tickedQueue.replace("? 1 question", "? 2 questions"), mode = mode).exit)
+            assertEquals(CARD_CHANGED_EXIT, runReal(CardGuard(occupant, next), host,
+                tickedPicker.replace("› 1.", "  1.").replace("    2.", "  › 2."), mode = mode).exit)
+        }
+    }
+
     @Test fun ompRadioAskWithMillionTokenGaugeAcceptsOnlyTheVerifiedDialog() {
         val shown = checkNotNull(javaClass.getResource("/screens/omp/captured-19.3-ask/radio.txt")).readText()
         val live = shown.replace("❓ 9s", "❓ 10s")
