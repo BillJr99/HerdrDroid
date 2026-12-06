@@ -118,7 +118,11 @@ internal fun isCopilotOtherRow(p: Prompt, c: Choice?): Boolean =
  * other. Elsewhere the typed-row label ([isTypedAnswerChoice]).
  */
 internal fun isCardTypedRow(p: Prompt, c: Choice): Boolean =
-    if (p.copilotAsk) isCopilotOtherRow(p, c) else isTypedAnswerChoice(c.label)
+    when {
+        p.copilotAsk -> isCopilotOtherRow(p, c)
+        p.codexQueued -> c.keys == CodexQueuedQuestion.OTHER_KEYS
+        else -> isTypedAnswerChoice(c.label)
+    }
 
 /**
  * 2.2.15 (PR #31 review 6): Copilot's Other box shows exactly [text]. One row: the same characters, spacing

@@ -191,6 +191,18 @@ class AttachTests(Harness):
         self.assertIn("== approval #1 ==", self.text())
         self.assertIn("once, session, always, deny", self.text())
 
+    def test_each_shown_command_ends_with_the_end_marker_before_the_reason(self):
+        # Final review round 4 (agy P2): the card reads where the command stops from this plain ASCII row.
+        app = self.attached()
+        rows = self.text().splitlines()
+        i = rows.index("== approval #1 ==")
+        j = rows.index("-- end of command #1 --", i)
+        self.assertTrue(rows[i + 2].startswith("  | "), rows[i:j + 2])
+        self.assertTrue(all(r.startswith("  | ") for r in rows[i + 2:j]), rows[i:j + 2])
+        self.assertTrue(rows[j].isascii() and not rows[j].startswith("reason:"))
+        self.assertLess(j, next(k for k in range(i, len(rows)) if rows[k].startswith("choices:")))
+        app.shutdown()
+
     def test_plain_detach_never_sends_end_reason(self):
         app = self.attached()
         app.back()
@@ -1894,7 +1906,8 @@ class StartupAttachTests(StateDirHarness):
         app.attach_last()
         self.assertIsNone(app.session_id)
         self.assertIn("could not attach to Phone chat (unavailable); trying the next", self.text())
-        self.assertEqual([m for m in self.conn.methods() if m == "session.resume"], ["session.resume"])
+        # The remembered chat, then the older Telegram chat the default list also holds (round 3), each tried once.
+        self.assertEqual([p["session_id"] for m, p in self.conn.calls if m == "session.resume"], [SID, "tg-old"])
         self.assertIn(" 1. [telegram]", self.text())  # every candidate failed: the picker, not a /list hint
         self.assertEqual(self.sends(), set())
 
@@ -2020,6 +2033,25 @@ class StartupDefaultSessionTests(StateDirHarness):
         self.assertEqual(app.session_id, "slack-1")
         self.assertIn("attached to Slack thread (newest messaging session); /list to switch", self.text())
 
+    def test_newest_telegram_failing_tries_an_older_telegram_chat(self):
+        # codex final review round 3, P2: the newest Telegram chat was also the newest overall, so nothing older was tried.
+        app = self.start(conn=_rows_conn([self.TG_NEW, self.TG_OLD, self.SLACK], fail={"tg-new"}))
+        app.attach_last()
+        self.assertEqual(self.resumed(), ["tg-new", "tg-old"])
+        self.assertEqual(app.session_id, "tg-old")
+        self.assertIn("attached to Old phone chat (an older Telegram chat); /list to switch", self.text())
+        self.assertNotIn(" 1. [", self.text())
+        self.assertEqual(self.sends(), set())
+
+    def test_a_long_run_of_failures_stops_at_the_cap_and_shows_the_list(self):
+        rows = [dict(self.TG_NEW, session_id="t%d" % n, last_active_at=100 - n) for n in range(8)]
+        app = self.start(conn=_rows_conn(rows, fail={r["session_id"] for r in rows}))
+        app.attach_last()
+        self.assertIsNone(app.session_id)
+        self.assertEqual(len(self.resumed()), 5)
+        self.assertIn(" 1. [telegram]", self.text())
+        self.assertEqual(self.sends(), set())
+
     def test_every_candidate_failing_shows_the_list(self):
         self.assertTrue(ht.LastChat(self.tmp).save("tg-old"))
         app = self.start(conn=_rows_conn([self.SLACK, self.TG_NEW, self.TG_OLD],
@@ -2051,10 +2083,12 @@ class StartupDefaultSessionTests(StateDirHarness):
         self.assertEqual(App.startup_candidates(rows, "tg-old"), [
             (3, "the chat the pane was on last"), (2, "newest Telegram chat"), (1, "newest messaging session")])
         self.assertEqual(App.startup_candidates(rows, "tg-new"), [
-            (2, "the chat the pane was on last"), (1, "newest messaging session")])
+            (2, "the chat the pane was on last"), (3, "an older Telegram chat"), (1, "newest messaging session")])
         self.assertEqual(App.startup_candidates([self.TG_NEW], None), [(1, "newest Telegram chat")])
         self.assertEqual(App.startup_candidates(rows, "gone"), [
-            (2, "newest Telegram chat"), (1, "newest messaging session")])
+            (2, "newest Telegram chat"), (3, "an older Telegram chat"), (1, "newest messaging session")])
+        many = [dict(self.TG_NEW, session_id="t%d" % n) for n in range(9)]
+        self.assertEqual(len(App.startup_candidates(many, None)), 5)
         self.assertEqual(App.startup_candidates([], "tg-old"), [])
 
 
