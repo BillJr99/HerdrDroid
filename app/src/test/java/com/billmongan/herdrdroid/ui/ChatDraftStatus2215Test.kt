@@ -138,7 +138,6 @@ class ChatDraftStatus2215Test {
                 "Orange" to Palette.Orange,
                 "Green" to Palette.Green,
                 "Blue" to Palette.Blue,
-                "Purple" to Palette.Purple,
             )) {
                 val gap = hueGap(Palette.DraftPink, other)
                 assertTrue("$where dot vs $name hue gap $gap < 35", gap >= 35f)
@@ -152,6 +151,12 @@ class ChatDraftStatus2215Test {
             val inkCardContrast = contrast(Palette.DraftPinkInk, Palette.Card)
             assertTrue("$where ink on card contrast $inkCardContrast < 4.5", inkCardContrast >= 4.5)
         }
+        // Standard light and dark also keep neon pink distinct from purple remote-terminal draft
+        // (some third-party themes intentionally remap Purple to pink/mauve).
+        Palette.dark = false; Palette.lightVariant = LightPalette.STANDARD
+        assertTrue("light standard purple gap", hueGap(Palette.DraftPink, Palette.Purple) >= 35f)
+        Palette.dark = true; Palette.variant = DarkPalette.STANDARD
+        assertTrue("dark standard purple gap", hueGap(Palette.DraftPink, Palette.Purple) >= 35f)
     }
 
     @Test fun viewModelTracksComposerAndAnswerDraftsAcrossPanesAndServersAndClearsCleanly() {

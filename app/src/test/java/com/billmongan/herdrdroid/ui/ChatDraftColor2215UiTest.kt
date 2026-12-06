@@ -2,11 +2,15 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -14,9 +18,11 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.store.Server
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +43,12 @@ class ChatDraftColor2215UiTest {
     private fun pane(id: String, agent: String, status: Status, session: String = "s-$id") =
         Pane(id, "w1:t$id", "w1", agent, status, agent, "/fixture/$agent", tabLabel = agent, sessionId = session, terminalId = "t$id")
 
+    private class Quiet : Herdr.Commands {
+        override val connection: Any? = Any()
+        override suspend fun bulk(command: String) = ExecResult(0, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun state(vm: AppViewModel, name: String, value: Any?) {
         val f = vm.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
@@ -48,6 +60,7 @@ class ChatDraftColor2215UiTest {
         val s1 = server("s1", "Alpha")
         val s2 = server("s2", "Beta")
         try {
+            vm.javaClass.getDeclaredField("herdr").apply { isAccessible = true }.set(vm, Herdr(Quiet(), "herdr"))
             state(vm, "servers", listOf(s1, s2))
             state(vm, "current", s1)
             state(vm, "link", Link.CONNECTED)
@@ -92,7 +105,7 @@ class ChatDraftColor2215UiTest {
                 }
             }
         }
-        rule.onNodeWithText("Draft").assertIsDisplayed()
+        rule.onAllNodesWithText("Draft").assertCountEquals(2)
         rule.onNodeWithText("Needs you").assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-badge-p2").assertIsDisplayed()
     }
@@ -115,13 +128,16 @@ class ChatDraftColor2215UiTest {
 
             rule.setContent { SessionDrawer(vm) }
             rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertIsDisplayed()
+            val drawerList = rule.onNodeWithTag("session-drawer-list")
+            drawerList.performScrollToKey("s:${s2.id}")
             rule.onNodeWithTag("drawer-server-draft-s2").assertIsDisplayed()
             rule.onNodeWithTag("drawer-server-status-s2").assertContentDescriptionEquals("Beta: unsent chat draft")
             rule.onNodeWithTag("drawer-server-draft-s1").assertDoesNotExist()
 
             rule.runOnIdle { vm.setChatAnswerDraft(s2.id, p1.id, null) }
-            rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertDoesNotExist()
             rule.onNodeWithTag("drawer-server-draft-s2").assertDoesNotExist()
+            drawerList.performScrollToIndex(0)
+            rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertDoesNotExist()
         } finally {
             rule.runOnUiThread {
                 vm.setChatAnswerDraft(s2.id, p1.id, null)
