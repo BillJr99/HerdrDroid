@@ -7710,6 +7710,17 @@ class AppViewModel internal constructor(
                 if (!noticeActive()) return
                 val forced = synchronized(noticeForced) { c.key in noticeForced }
                 val decision = notifier.decide(c, forced)
+                if (decision == com.billmongan.herdrdroid.herdr.CrossServerNotifier.Decision.HOLD && s.pane.status == Status.NEEDS_YOU) {
+                    // A pane herdr calls blocked is either out of usage (its dialog or status says so) or waiting on a question.
+                    val screen = noticeScreen(s)
+                    val who = com.billmongan.herdrdroid.ui.sessionName(s.pane)
+                    val limit = screen?.let { com.billmongan.herdrdroid.herdr.usageLimitScreen(it) }
+                    noticeSummary = noticeSummary + (s.server.id to (noticeSummary[s.server.id] ?: NoticeSummary()).let {
+                        if (limit != null && !noticeIncludeLimited) it.copy(limited = (it.limited + who).distinct())
+                        else it.copy(waiting = (it.waiting + who).distinct())
+                    })
+                    continue
+                }
                 if (decision != com.billmongan.herdrdroid.herdr.CrossServerNotifier.Decision.SEND) {
                     // Already sent: the forced tap has nothing left to do for this agent.
                     if (decision == com.billmongan.herdrdroid.herdr.CrossServerNotifier.Decision.ALREADY_SENT)
@@ -7744,6 +7755,12 @@ class AppViewModel internal constructor(
             noticeLock.unlock()
         }
     }
+
+    /** The pane's screen for the summary of a held notice, or null when it can't be read now. */
+    private suspend fun noticeScreen(s: Session): String? = try {
+        if (!s.current) promptRelay.bind(s.server.id, s.pane)?.let { it.port.viewport(it.pane.id, it.connection) }
+        else herdr?.let { h -> quietly(allowBackground = true) { if (it === h) it.readStyled(s.pane.id, sendReadLines(s.pane.agent)) else null } }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
     private enum class NoticeOutcome { POSSIBLY_SENT, HELD, REFUSED }
     private data class NoticeDelivery(
@@ -9452,15 +9469,15 @@ class AppViewModel internal constructor(
                 return raw to com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
             }
             suspend fun closeBrowser(raw: String, plain: String): Boolean {
-                if (com.billmongan.herdrdroid.herdr.vibeBrowserWaitingSession(plain)) return true
-                val (live2, occupant2) = h.cardPaneGuarded(pane.id, connection) ?: return true
-                if (occupant2 == null || !pane.sameCardOccupant(live2)) return true
+                if (com.billmongan.herdrdroid.herdr.vibeBrowserWaitingSession(plain)) return false
+                val (live2, occupant2) = h.cardPaneGuarded(pane.id, connection) ?: return false
+                if (occupant2 == null || !pane.sameCardOccupant(live2)) return false
                 ep.escTries++
                 try {
                     sendCheckedCardInput(h, serverId, pane.id, Prompt("", emptyList()), CardInput.Keys(listOf("esc")),
                         CardGuard(occupant2, com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, "vibe")), connection, remembered = false)
-                } catch (_: com.billmongan.herdrdroid.herdr.CardChanged) { return true
-                } catch (_: CardCheckFailed) { return true }
+                } catch (_: com.billmongan.herdrdroid.herdr.CardChanged) { return false
+                } catch (_: CardCheckFailed) { return false }
                 delay(300)
                 if (!com.billmongan.herdrdroid.herdr.vibeSessionBrowser(read().second)) ep.running = true
                 return true
