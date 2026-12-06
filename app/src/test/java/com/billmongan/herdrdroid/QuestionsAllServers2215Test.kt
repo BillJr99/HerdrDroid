@@ -482,6 +482,90 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
+    // ---- Hermes forms and keys (Bill, 2026-12-06: arrow keys and card buttons did nothing on Hermes) ----
+
+    private fun hermesForm(name: String) = checkNotNull(javaClass.getResource("/hermes-form-2215/$name")).readText()
+
+    /** The open server's Hermes pane p1 is held after a session change, as a terminal view or the Questions screen leaves it. */
+    private fun armHold(rig: Rig) {
+        val holdClass = Class.forName("com.billmongan.herdrdroid.AppViewModel\$HermesRebindHold")
+        val ctor = holdClass.declaredConstructors.single().apply { isAccessible = true }
+        val pa = rig.a.pane()
+        val seat = com.billmongan.herdrdroid.herdr.Occupant.of(pa).copy(cwd = "", sessionId = null)
+        rig.state("hermesRebindHold", mapOf("fixture-a|p1" to ctor.newInstance(pa.sessionId, seat, rig.a.client.connectionIdentity)))
+        assertTrue(rig.vm.hermesUnconfirmed("p1"))
+    }
+
+    @Test fun h1EveryNavigationKeyReachesTheHermesPaneEvenAfterASessionChange() {
+        val rig = Rig("hermes", hermesForm("form-detection.txt"))
+        try {
+            armHold(rig)
+            val keys = listOf("up", "down", "left", "right", "tab", "shift+tab", "enter", "esc")
+            for (k in keys) { rig.vm.sendKeys("p1", k); rig.settle(rig.a) }
+            val deadline = System.nanoTime() + 10_000_000_000L
+            while (rig.a.sent.size < keys.size && System.nanoTime() < deadline) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); Thread.sleep(5) }
+            assertEquals(keys, rig.a.sent)
+        } finally { rig.close() }
+    }
+
+    @Test fun h1EveryHarnessGetsEveryNavigationKeyExactly() {
+        val keys = listOf("up", "down", "left", "right", "tab", "shift+tab", "enter", "esc")
+        for (agent in agents) {
+            val rig = Rig(agent, "  some output\n  \u276f \n")
+            try {
+                rig.a.status = Status.WORKING
+                rig.state("panes", listOf(rig.a.pane()))
+                for (k in keys) rig.vm.sendKeys("p1", k)
+                val deadline = System.nanoTime() + 10_000_000_000L
+                while (rig.a.sent.size < keys.size && System.nanoTime() < deadline) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); Thread.sleep(5) }
+                assertEquals("$agent", keys, rig.a.sent)
+            } finally { rig.close() }
+        }
+    }
+
+    @Test fun h2TheMultiQuestionFormShowsTheFocusedQuestionAndReadsTheSelectorFromTheScreen() {
+        for (name in listOf("form-detection.txt", "form-recent.txt")) {
+            val p = checkNotNull(cheapPrompt("hermes", hermesForm(name)))
+            assertTrue(name, p.hermesClarify && !p.terminalReview)
+            assertTrue(p.question, p.question.startsWith("Critical scratch proposals"))
+            assertEquals(listOf("Stage an observation-only plan; no rollout yet (Recommended)", "Keep the critical tier off and defer", "Other"), p.choices.map { it.label })
+            assertEquals("1", p.selected)
+            // Tapping option N moves the selector from where it is: Down once for option 2, none for option 1, then Enter.
+            assertEquals(listOf("down", "enter"), com.billmongan.herdrdroid.herdr.menuKeys(p, p.choices[1]))
+            assertEquals(listOf("enter"), com.billmongan.herdrdroid.herdr.menuKeys(p, p.choices[0]))
+        }
+        // The selector on option 2: option 1 is one Up, option 3 (Other) one Down.
+        val on2 = hermesForm("form-detection.txt").replace("❯ 1. Stage", "  1. Stage").replace("    2. Keep the critical", "  ❯ 2. Keep the critical")
+        val p2 = checkNotNull(cheapPrompt("hermes", on2))
+        assertEquals("2", p2.selected)
+        assertEquals(listOf("up", "enter"), com.billmongan.herdrdroid.herdr.menuKeys(p2, p2.choices[0]))
+    }
+
+    @Test fun h2ACardButtonOnTheHermesFormAnswersOnBothServersEvenAfterASessionChange() {
+        val rig = Rig("hermes", hermesForm("form-detection.txt"))
+        try {
+            rig.read()
+            armHold(rig)
+            for (side in listOf(rig.b, rig.a)) {
+                val e = checkNotNull(rig.entry(side))
+                assertEquals(EntryState.READY, e.state)
+                val keep = e.prompt!!.choices.first { it.label.startsWith("Keep the critical") }
+                rig.answer(e, keep)
+                rig.settle(side)
+                assertEquals("${side.id}: Down once, then Enter, nothing else", listOf("down", "enter"), side.sent)
+            }
+        } finally { rig.close() }
+    }
+
+    @Test fun h3TheOtherRowOpensTheTypingFieldAndTheAnswerIsOneTextThenEnter() {
+        val typing = hermesForm("form-detection.txt")
+            .replace("↑/↓ to select, Enter to lock, Tab next question  (86071s)", "type your answer and press Enter  (86071s)")
+            .replace("? ❯", "✎ ❯ type your answer here and press Enter")
+            .replace("  ❯ 1. Stage", "    1. Stage").replace("    3. Other (type your answer)", "  ❯ 3. Other (type your answer)")
+        val p = checkNotNull(cheapPrompt("hermes", typing))
+        assertTrue("typing field open: ${p.question}", p.hermesTypedClarify && p.choices.isEmpty())
+    }
+
     // F4: an answer on a watched server asks the watcher to look at it now, so its badge does not wait for the next gap.
     @Test fun anAnswerOnTheSecondServerPokesItsWatcherAndNotTheOpenServers() {
         val rig = Rig("vibe", vibePermission)
