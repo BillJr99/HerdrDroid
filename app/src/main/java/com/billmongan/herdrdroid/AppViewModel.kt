@@ -8949,17 +8949,13 @@ class AppViewModel internal constructor(
             return
         }
         if (prompt.terminalReview || prompt.clipped) { plainText(); return }
-        var settled = false
-        // A refused write-in (the card moved on) never strands the text: it goes on as plain queued text.
-        val refused = { _: String -> if (!settled && chatAnswerDraft(target.server, paneId) == draft) { settled = true; plainText() } }
-        val done = { settled = true; consumeDraft() }
         if (cardAnswerStillFits(draft.prompt, prompt)) {
-            answerTyped(target, prompt, draft.choice, text, feedback = refused, delivered = done)
+            answerTyped(target, prompt, draft.choice, text, delivered = ::consumeDraft)
             return
         }
         val other = prompt.choices.singleOrNull { prompt.isClaudeWriteInChoice(it) }
         if (draft.prompt.isClaudeWriteInChoice(draft.choice) && other != null) {
-            answerTyped(target, prompt, other, text, feedback = refused, delivered = done)
+            answerTyped(target, prompt, other, text, delivered = ::consumeDraft)
         } else plainText()
     }
 
