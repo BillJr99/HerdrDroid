@@ -58,12 +58,12 @@ internal fun vibeSessionBrowser(plain: String): Boolean =
 
 /** A session row marked "◎" (waiting for you) in the browser; the legend "◎ waiting for you" alone is not one. */
 internal fun vibeBrowserWaitingSession(plain: String): Boolean =
-    vibeSessionBrowser(plain) && plain.lines().any { "◎" in it && !Regex("""^\s*(.*\s)?◎\s*waiting for you\s*$""").matches(it.trimEnd()) }
+    vibeSessionBrowser(plain) && plain.lines().any { "◎" in it && !Regex("""◎\s*waiting for you""").containsMatchIn(it) }
 
 /** The card for a browser that shows a session waiting for you: only the pane can answer it. */
 internal fun vibeWaitingSessionCard(plain: String, blocked: Boolean): Prompt? {
     if (!blocked || !vibeBrowserWaitingSession(plain)) return null
-    val row = plain.lines().first { "◎" in it && !Regex("""^\s*(.*\s)?◎\s*waiting for you\s*$""").matches(it.trimEnd()) }
+    val row = plain.lines().first { "◎" in it && !Regex("""◎\s*waiting for you""").containsMatchIn(it) }
     return Prompt("A Vibe session is waiting for you: Open the pane to answer it there.", emptyList(), region = listOf(row.trim()), terminalReview = true)
 }
 

@@ -1,5 +1,4 @@
-> [FROM:hermes] From: hermes cron tool-context-check (automatic, no model). Your context grew 12 points in 45 minutes (now 56%). Pe…
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  
+ ⢰ Running command… (3s Esc/Ctrl+C to interrupt)                                                                                      
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ Permission for the file_system.bash tool (subagent run)                                                                            │
 │ ls -la /fixture/work/src                                                                                                           │
@@ -9,9 +8,4 @@
 │                                                                                                                                    │
 │ ↑↓/jk navigate  Enter select  Esc reject                                                                                           │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-─────────────────────────────────────────────────────────────────────────────── GLM 5.3 Flash (Mistral Hosted)[high] · smart approve ─
-> Send a message to steer                                                                                                             
-                                                                                                                                      
-                                                                                                                                      
-──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-← sessions · ~/agents/vibe                                                                     usage ▏      2% · ctx █▍     46.6k/202k
+~/fixture/vibe/work                                        usage ▏      1% · ctx ▍      12.3k/202k
