@@ -133,8 +133,8 @@ class QuestionsScreen228UiTest {
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>, carried: (QuestionEntry) -> String? = { null },
-        problems: List<AppViewModel.ServerProblem> = emptyList()) = Column {
+    private fun list(entries: List<QuestionEntry>, problems: List<AppViewModel.ServerProblem> = emptyList(),
+        carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
             entries, now, sending = { false },
             onOpen = { events += "open:${it.source.pane.id}" },
