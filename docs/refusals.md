@@ -26,6 +26,9 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
 | `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Long-press for Send now to try again.` | B-soft | Paste failed; the message is queued with Send now on a long-press. |
 | `Not sent.` | B-open | Bare refusal text of PromptRelay/Hermes gateway enums; the Hermes gateway part is owned by hd2215-hermes-approval, relay by hd2215-refusal-audit. |
+| `Not sent. Choose one of the listed answers, or type one line for Other.` | A-guard | Guard 3: a Codex queued question takes only a listed row, Other with one line of text, or Skip; anything else would type into a dialog the card did not show. |
+| `Not sent. Codex's picker did not show this same question and row. Check the terminal.` | A-guard | Guard 3: shift+Left opened a picker whose question, options or cursor row is not the card's; no further key is sent (the picker may still be open in the terminal). |
+| `Not sent. The typed answer did not show on Codex's Other row. Check the terminal.` | A-guard | Guard 3: Enter on Codex's picker submits whichever row holds the cursor, so it goes only once a fresh read shows the typed text on the Other row. |
 | `Not sent. Another agent or session is in this pane now.` | B-open | Card answer: another occupant per the computer's own check. Occupant rules owned by hd2215-background-occupant. |
 | `Not sent. Check that the destination is still connected and idle, with no question, draft, or queued message.` | B-open | Cross-pane relay refused on an idle/draft heuristic; to convert to queue or Send anyway in hd2215-refusal-audit follow-up. |
 | `Not sent. Choose Other to type an answer.` | A-guard | A-input: Other must be chosen before typing an answer; the card shows the row. |
