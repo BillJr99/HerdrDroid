@@ -13834,6 +13834,8 @@ class AppViewModel internal constructor(
         }
     }
 
+    internal fun cogloadHerdr() = herdr
+
     /**
      * 2.2.8: everything this view model started that its scope doesn't own: the reconnect, the
      * other servers' watcher and their connections, Hermes's chat, and the two process-wide
