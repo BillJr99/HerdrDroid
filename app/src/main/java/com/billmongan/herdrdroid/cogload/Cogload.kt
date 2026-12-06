@@ -12,7 +12,9 @@ import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.shq
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal const val COGLOAD_PLUGIN_ID = "herdrdroid.cogload"
@@ -51,15 +53,58 @@ internal val AppViewModel.cogloadSession: CogloadSession
         }
     }
 
-/** Enabled plugin root from `herdr plugin list --json`, or null. */
-internal suspend fun Herdr.cogloadRoot(connection: Any): String? {
+internal data class CogloadPluginInfo(
+    val installed: Boolean,
+    val enabled: Boolean,
+    val root: String?,
+    val version: String?,
+    val hasInitializeAction: Boolean = false,
+)
+
+internal enum class CogloadPluginStatus {
+    CHECKING,
+    NOT_CONNECTED,
+    UNSUPPORTED_CORE,
+    NOT_INSTALLED,
+    DISABLED,
+    UPDATE_AVAILABLE,
+    READY,
+}
+
+private val TOML_VERSION = Regex("""^\s*version\s*=\s*"([^"]+)"\s*$""", RegexOption.MULTILINE)
+
+internal fun parseBundledCogloadVersion(toml: String): String? =
+    TOML_VERSION.find(toml)?.groupValues?.getOrNull(1)?.trim()?.ifBlank { null }
+
+internal fun classifyCogloadPlugin(
+    info: CogloadPluginInfo?,
+    bundledVersion: String?,
+    connected: Boolean,
+    core: Boolean,
+): CogloadPluginStatus = when {
+    !connected -> CogloadPluginStatus.NOT_CONNECTED
+    core -> CogloadPluginStatus.UNSUPPORTED_CORE
+    info == null -> CogloadPluginStatus.CHECKING
+    !info.installed -> CogloadPluginStatus.NOT_INSTALLED
+    !info.enabled || info.root == null -> CogloadPluginStatus.DISABLED
+    bundledVersion != null && info.version != null && info.version != bundledVersion ->
+        CogloadPluginStatus.UPDATE_AVAILABLE
+    else -> CogloadPluginStatus.READY
+}
+
+/** Enabled or installed plugin state from `herdr plugin list --json`, or null when the query failed. */
+internal suspend fun Herdr.cogloadPluginInfo(connection: Any): CogloadPluginInfo? {
     if (backend == Backend.CORE) return null
     val command = cmd("plugin", "list", "--json")
     val result = commands?.immediate(command, 10, connection) ?: transport.execNow(command, 10, connection)
     if (result.exit != 0) return null
     val reply = runCatching { JSONObject(result.out) }.getOrNull() ?: return null
-    return parseCogloadRoot(reply)
+    return parseCogloadPluginInfo(reply)
 }
+
+/** Enabled plugin root from `herdr plugin list --json`, or null. */
+internal suspend fun Herdr.cogloadRoot(connection: Any): String? =
+    cogloadPluginInfo(connection)?.takeIf { it.installed && it.enabled }?.root
 
 /** One coordinator command over the SSH session. Exit 2 with `ok` false is the plugin's own error. */
 internal fun Herdr.cogloadEndpoint(root: String, connection: Any) = CogloadEndpoint { command, body ->
@@ -74,20 +119,41 @@ internal fun Herdr.cogloadEndpoint(root: String, connection: Any) = CogloadEndpo
     reply
 }
 
-/** Enabled plugin root from `herdr plugin list --json`, or null. */
-internal fun parseCogloadRoot(response: JSONObject): String? =
-    response.optJSONObject("result")?.optJSONArray("plugins")?.let { plugins ->
-        (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }
-            .singleOrNull { it.opt("plugin_id") == COGLOAD_PLUGIN_ID && it.opt("enabled") == true }
-            ?.opt("plugin_root") as? String
-    }?.takeIf { path ->
+/** Plugin inventory row from `herdr plugin list --json`. */
+internal fun parseCogloadPluginInfo(response: JSONObject): CogloadPluginInfo {
+    val plugins = response.optJSONObject("result")?.optJSONArray("plugins")
+        ?: return CogloadPluginInfo(installed = false, enabled = false, root = null, version = null)
+    val matches = (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }
+        .filter { it.opt("plugin_id") == COGLOAD_PLUGIN_ID }
+    val entry = matches.singleOrNull()
+        ?: return CogloadPluginInfo(installed = matches.isNotEmpty(), enabled = false, root = null, version = null)
+    val root = (entry.opt("plugin_root") as? String)?.takeIf { path ->
         path.startsWith("/") && path.length > 1 && path.length < 4096 && path.none(Char::isISOControl)
     }
+    val version = (entry.opt("version") as? String)?.trim()?.ifBlank { null }
+    val actions = entry.optJSONArray("actions")
+    val hasInit = actions != null && (0 until actions.length()).any {
+        actions.optJSONObject(it)?.opt("id") == "initialize"
+    }
+    return CogloadPluginInfo(
+        installed = true,
+        enabled = entry.opt("enabled") == true,
+        root = root,
+        version = version,
+        hasInitializeAction = hasInit,
+    )
+}
+
+/** Enabled plugin root from `herdr plugin list --json`, or null. */
+internal fun parseCogloadRoot(response: JSONObject): String? =
+    parseCogloadPluginInfo(response).takeIf { it.installed && it.enabled }?.root
 
 internal object CogloadPrefs {
     private const val FILE = "cogload"
     private const val NAME = "coordinator"
     private const val QUIET = "quiet"
+    private const val SERVER_PREFIX = "coordinator_server_"
+    private const val MIGRATED = "coordinator_migrated_v1"
 
     fun valid(name: String) = PANE_NAME.matches(name) && !name.equals("copilot", ignoreCase = true)
 
@@ -96,9 +162,44 @@ internal object CogloadPrefs {
         return saved?.takeIf(::valid) ?: COORDINATOR_DEFAULT
     }
 
+    fun coordinator(context: Context, serverId: String?): String {
+        if (serverId.isNullOrBlank()) return coordinator(context)
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val perServer = prefs.getString(SERVER_PREFIX + serverId, null)?.takeIf(::valid)
+        return perServer ?: coordinator(context)
+    }
+
     fun setCoordinator(context: Context, name: String) {
         if (!valid(name)) return
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(NAME, name).apply()
+    }
+
+    fun setCoordinator(context: Context, serverId: String?, name: String) {
+        if (!valid(name)) return
+        if (serverId.isNullOrBlank()) {
+            setCoordinator(context, name)
+            return
+        }
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(SERVER_PREFIX + serverId, name).apply()
+    }
+
+    /** Copies the legacy global coordinator once onto every existing server. */
+    fun migratePerServer(context: Context, serverIds: List<String>) {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(MIGRATED, false)) return
+        val legacy = prefs.getString(NAME, null)?.takeIf(::valid)
+        if (legacy == null) {
+            prefs.edit().putBoolean(MIGRATED, true).apply()
+            return
+        }
+        if (serverIds.isEmpty()) return
+        prefs.edit().apply {
+            serverIds.filter { it.isNotBlank() }.forEach { id ->
+                val key = SERVER_PREFIX + id
+                if (!prefs.contains(key)) putString(key, legacy)
+            }
+            putBoolean(MIGRATED, true)
+        }.apply()
     }
 
     fun quiet(context: Context) =
@@ -120,9 +221,26 @@ internal object TypingHold {
     fun reset() { lastPulseMs = 0L }
 }
 
+/** Open agent panes on the current server eligible to act as coordinator (shells, probe tabs and copilot excluded). */
+internal fun coordinatorCandidates(panes: List<Pane>): List<Pane> =
+    panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && !it.agent.equals("copilot", ignoreCase = true) }
+
+internal fun coordinatorOptionLabel(pane: Pane): String =
+    if (pane.tabLabel.isNotBlank()) "${pane.agentName} · ${pane.tabLabel}" else pane.agentName
+
+internal fun coordinatorChoiceValue(pane: Pane, candidates: List<Pane>): String {
+    val agent = pane.agent.orEmpty()
+    val tab = pane.tabLabel
+    val sameAgent = candidates.count { it.agent.equals(agent, ignoreCase = true) } > 1
+    if (sameAgent && tab.isNotBlank() && CogloadPrefs.valid(tab)) return tab
+    if (CogloadPrefs.valid(agent)) return agent
+    if (tab.isNotBlank() && CogloadPrefs.valid(tab)) return tab
+    return agent
+}
+
 internal fun coordinatorTarget(panes: List<Pane>, name: String): Pane? {
     if (!CogloadPrefs.valid(name)) return null
-    val agents = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() }
+    val agents = coordinatorCandidates(panes)
     val byAgent = agents.filter { it.agent.equals(name, ignoreCase = true) }
     if (byAgent.size == 1) return byAgent[0]
     if (byAgent.isNotEmpty()) return null
@@ -282,19 +400,83 @@ internal fun cardsForSummary(state: Map<String, BoardServer>, serverId: String?)
 }
 
 /**
- * Plugin calls for the open server. Kept out of AppViewModel so that file stays under its size budget.
- * The phone does not install the plugin.
+ * Plugin calls and setup for the open server. Kept out of AppViewModel so that file stays under its size budget.
  */
 internal class CogloadSession(
     private val scope: CoroutineScope,
     private val client: () -> Herdr?,
     private val app: Application,
 ) {
-    private var rootCache: Pair<Any?, String?>? = null
+    private var infoCache: Pair<Any?, CogloadPluginInfo?>? = null
     private var holdSent: Boolean? = null
     private var holdAt = 0L
 
-    fun forgetRoot() { rootCache = null }
+    fun forgetRoot() { infoCache = null }
+
+    fun inspectPlugin(done: (CogloadPluginInfo?, String?) -> Unit) {
+        val asked = client()
+        val askedConn = asked?.connectionIdentity
+        scope.launch {
+            fun still(now: Herdr?) = cogloadStill(
+                asked, askedConn, now, now?.connectionIdentity, asked == null || asked.backend == Backend.CORE,
+            )
+            val first = client()
+            if (!still(first)) {
+                done(null, if (first?.backend == Backend.CORE) "herdr-core cannot run Herdr plugins." else "Connect to a herdr server first.")
+                return@launch
+            }
+            try {
+                val cached = infoCache
+                val info = if (cached != null && cached.first === askedConn && cached.second != null) cached.second
+                    else asked!!.cogloadPluginInfo(askedConn!!).also { infoCache = askedConn to it }
+                if (!still(client())) {
+                    done(null, "Connect to a herdr server first.")
+                    return@launch
+                }
+                if (info == null) done(null, "Could not read herdr plugin list --json.")
+                else done(info, null)
+            } catch (e: Exception) {
+                done(null, e.message ?: "Could not check the coordinator plugin.")
+            }
+        }
+    }
+
+    fun installPlugin(onProgress: (String) -> Unit, done: (CogloadInstallResult) -> Unit) {
+        val asked = client()
+        val askedConn = asked?.connectionIdentity
+        scope.launch {
+            fun still(now: Herdr?) = cogloadStill(
+                asked, askedConn, now, now?.connectionIdentity, asked == null || asked.backend == Backend.CORE,
+            )
+            if (!still(client())) {
+                done(CogloadInstallResult.Failure("Connection", "Connect to a herdr server first."))
+                return@launch
+            }
+            val files = try {
+                withContext(Dispatchers.IO) {
+                    loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
+                }
+            } catch (e: Exception) {
+                done(CogloadInstallResult.Failure("Reading bundled plugin", e.message ?: "Missing bundled plugin files."))
+                return@launch
+            }
+            val bundledVersion = files["herdr-plugin.toml"]?.toString(Charsets.UTF_8)?.let(::parseBundledCogloadVersion)
+            val result = installCogloadPlugin(
+                herdr = asked!!,
+                connection = askedConn!!,
+                files = files,
+                bundledVersion = bundledVersion,
+                stillCurrent = { still(client()) },
+                onProgress = onProgress,
+            )
+            if (result is CogloadInstallResult.Success && still(client())) {
+                infoCache = askedConn to result.info
+            } else if (still(client())) {
+                infoCache = null
+            }
+            done(result)
+        }
+    }
 
     fun cogload(command: CogloadCommand, body: JSONObject = JSONObject(), done: (JSONObject?, String?) -> Unit) {
         val asked = client()
@@ -310,15 +492,21 @@ internal class CogloadSession(
                 return@launch
             }
             try {
-                val cached = rootCache
-                val root = if (cached != null && cached.first === askedConn) cached.second
-                    else asked!!.cogloadRoot(askedConn!!).also { rootCache = askedConn to it }
+                val cached = infoCache
+                val info = if (cached != null && cached.first === askedConn) cached.second
+                    else asked!!.cogloadPluginInfo(askedConn!!).also { infoCache = askedConn to it }
                 if (!still(current())) {
                     done(null, "Connect to a herdr server first.")
                     return@launch
                 }
+                val root = info?.takeIf { it.installed && it.enabled }?.root
                 if (root == null) {
-                    done(null, "The coordinator plugin is not enabled on this server.")
+                    val msg = when {
+                        info != null && !info.installed -> "The coordinator plugin is not installed on this server."
+                        info != null && !info.enabled -> "The coordinator plugin is disabled on this server."
+                        else -> "The coordinator plugin is not enabled on this server."
+                    }
+                    done(null, msg)
                     return@launch
                 }
                 done(asked!!.cogloadEndpoint(root, askedConn!!).request(command, body), null)
@@ -333,8 +521,9 @@ internal class CogloadSession(
         val h = client() ?: return
         val conn = h.connectionIdentity ?: return
         if (h.backend == Backend.CORE) return
-        val cached = rootCache
-        if (cached != null && cached.first === conn && cached.second == null) return
+        val cached = infoCache
+        val knownInfo = if (cached != null && cached.first === conn) cached.second else null
+        if (cached != null && cached.first === conn && (knownInfo == null || !knownInfo.enabled || knownInfo.root == null)) return
         val post = quietPost(CogloadPrefs.quiet(app), TypingHold.held(now))
         val hold = post.forced || post.typing
         val refresh = hold && now - holdAt >= 12_000
