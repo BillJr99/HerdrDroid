@@ -8942,7 +8942,7 @@ class AppViewModel internal constructor(
 
     /** Set when a draft's pane now holds another agent or session: the Chat offers Send anyway or Keep draft. */
     internal data class DraftMismatch(val server: String, val paneId: String, val agent: String, val draft: ChatAnswerDraft)
-    var chatDraftMismatch by mutableStateOf<DraftMismatch?>(null)
+    internal var chatDraftMismatch by mutableStateOf<DraftMismatch?>(null)
         private set
 
     fun keepChatDraft() { chatDraftMismatch = null }
