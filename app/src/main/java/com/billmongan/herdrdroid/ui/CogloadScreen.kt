@@ -122,12 +122,6 @@ internal fun CogloadScreen(vm: AppViewModel) {
         show(reply, error, which)
     }
 
-    fun keepQueueError(ticket: Int, asked: String?, reply: JSONObject?, error: String?) {
-        if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
-                ticket, generation[0], asked, vm.current?.id, "Queue", section)) return
-        load("Queue", keepNotice = com.billmongan.herdrdroid.cogload.cogloadFailure(reply, error))
-    }
-
     fun load(which: String, keepNotice: String? = null) {
         notice = keepNotice
         val ticket = ++generation[0]
@@ -147,6 +141,12 @@ internal fun CogloadScreen(vm: AppViewModel) {
                 vm.cogloadSession.cogload(CogloadCommand.Since) { since, sinceError -> accept(ticket, asked, "Since", since, sinceError) }
             }
         }
+    }
+
+    fun keepQueueError(ticket: Int, asked: String?, reply: JSONObject?, error: String?) {
+        if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
+                ticket, generation[0], asked, vm.current?.id, "Queue", section)) return
+        load("Queue", keepNotice = com.billmongan.herdrdroid.cogload.cogloadFailure(reply, error))
     }
 
     LaunchedEffect(section, serverId) {

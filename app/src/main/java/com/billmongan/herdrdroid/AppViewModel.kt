@@ -13804,7 +13804,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal val cogloadSession = com.billmongan.herdrdroid.cogload.CogloadSession(viewModelScope, { herdr }, getApplication())
+    internal fun cogloadHerdr() = herdr
 
     /**
      * 2.2.8: everything this view model started that its scope doesn't own: the reconnect, the
