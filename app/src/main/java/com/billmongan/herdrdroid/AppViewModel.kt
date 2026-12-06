@@ -9499,7 +9499,7 @@ class AppViewModel internal constructor(
             repeat(6) {
                 delay(300)
                 val (r2, p2) = read()
-                if (com.billmongan.herdrdroid.herdr.vibeSessionBrowser(p2)) return closeBrowser(r2, p2)
+                if (com.billmongan.herdrdroid.herdr.vibeSessionBrowser(p2)) { closeBrowser(r2, p2); return true }
                 if (com.billmongan.herdrdroid.herdr.vibeSubagentWait(p2, true) == null) return true
             }
             return true
