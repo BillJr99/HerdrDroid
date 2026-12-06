@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.SideEffect
@@ -45,6 +48,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.EditServerScreen
 import com.billmongan.herdrdroid.ui.HerdrTheme
@@ -189,6 +193,13 @@ class MainActivity : FragmentActivity() {
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
                 com.billmongan.herdrdroid.ui.SendAnywayPrompt()
+                // 2.2.15: keep the coordinator typing hold fresh while the app is open.
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        kotlinx.coroutines.delay(8_000)
+                        vm.cogloadSession.syncTypingHold()
+                    }
+                }
                 // A tablet, an unfolded phone or a wide window shows the list and the open agent
                 // side by side; a phone shows one at a time.
                 LaunchedEffect(HandsFreeService.problem) {
@@ -197,7 +208,12 @@ class MainActivity : FragmentActivity() {
                 CompositionLocalProvider(LocalVoiceUi provides VoiceUi(
                     voiceEnabled, ::changeVoiceEnabled, ::requestHandsFree, ::stopHandsFree, command, selectedVoiceRoute, ::chooseVoiceRoute,
                 )) {
-                BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Ground)) {
+                BoxWithConstraints(
+                    Modifier.fillMaxSize().background(Palette.Ground).onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) com.billmongan.herdrdroid.cogload.TypingHold.pulse()
+                        false
+                    },
+                ) {
                 val wide = maxWidth >= 840.dp
                 val s0 = vm.screen
                 if (wide && (s0 is Screen.Agent || s0 == Screen.Home || s0 == Screen.Questions || s0 == Screen.Board)) {
@@ -280,6 +296,10 @@ class MainActivity : FragmentActivity() {
                             else com.billmongan.herdrdroid.ui.HomeScreen(vm)
                         }
                     }
+                    Screen.Cogload -> {
+                        BackHandler { vm.goHome() }
+                        com.billmongan.herdrdroid.ui.CogloadScreen(vm)
+                    }
                     Screen.Usage -> {
                         BackHandler { vm.goHome() }
                         com.billmongan.herdrdroid.ui.UsageScreen(vm)
@@ -334,6 +354,11 @@ class MainActivity : FragmentActivity() {
         val pane = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE) ?: return
         intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER)
         vm.openFromNotification(server, pane)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) com.billmongan.herdrdroid.cogload.TypingHold.pulse()
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStart() {

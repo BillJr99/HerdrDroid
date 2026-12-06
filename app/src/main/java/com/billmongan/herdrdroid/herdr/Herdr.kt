@@ -163,7 +163,7 @@ data class Detected(val tuiInstalled: Boolean, val tuiRunning: Boolean, val core
 
 class Herdr internal constructor(
     private val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
-    private val commands: Commands?,
+    internal val commands: Commands?,
 ) {
     constructor(ssh: HerdrSsh, herdrPath: String, backend: Backend = Backend.TUI, hcPath: String? = null) :
         this(ssh, herdrPath, backend, hcPath, null)
@@ -186,13 +186,13 @@ class Herdr internal constructor(
     // The path is the user's setting; "~" stays unquoted so the remote shell expands it.
     // Left at the default, herdr is looked up the way hc is: on the PATH, else in ~/.local/bin, where
     // its installer puts it (a non-interactive SSH shell often lacks ~/.local/bin on the PATH).
-    private val herdr = herdrPath.trim().let { p ->
+    internal val herdr = herdrPath.trim().let { p ->
         if (p.isBlank() || p == "herdr") "\"\$(command -v herdr || echo \"\$HOME/.local/bin/herdr\")\"" else programPath(p)
     }
     private val hc = hcPath?.takeIf { it.isNotBlank() }?.let(::shq) ?: "\"\$(command -v hc || echo \"\$HOME/.local/bin/hc\")\""
     private val core get() = backend == Backend.CORE
 
-    private fun cmd(vararg args: String) = herdr + " " + args.joinToString(" ") { shq(it) }
+    internal fun cmd(vararg args: String) = herdr + " " + args.joinToString(" ") { shq(it) }
     private fun hcCmd(vararg args: String) = hc + " " + args.joinToString(" ") { shq(it) }
 
     /** herdr-core has no way to rename a terminal, so the app hides Rename there. */
@@ -202,7 +202,7 @@ class Herdr internal constructor(
      * The system python3 by its absolute path when it is there: a non-interactive SSH command
      * doesn't read ~/.bashrc, and `python3` on an interactive PATH may be a virtualenv's.
      */
-    private val PY = "\"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\""
+    internal val PY = "\"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\""
 
     /**
      * The transcript reader sent compressed (about a quarter of its size): python3 inflates it

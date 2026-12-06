@@ -140,6 +140,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
             item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
             item(key = "server-settings") { DrawerLink("Servers…") { vm.drawerOpen = false; vm.openServers() } }
+            // 2.2.15: Coordinator sits with Board and Questions, above Settings.
+            item(key = "coordinator") {
+                DrawerLink("Coordinator") {
+                    vm.drawerOpen = false
+                    vm.screen = Screen.Cogload
+                }
+            }
             // 2.2.12 (Bill): Board and Questions above Settings, which is last.
             if (vm.boardPageAvailable) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
