@@ -5629,7 +5629,7 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
 
 /** The card's note on a Hermes approval whose command is cut ([detectHermesCommandPreview]). */
 internal const val HERMES_CUT_COMMAND_NOTE =
-    "The command is cut, so it can't be approved from here: tap Show full command, then approve the whole command."
+    "The command is cut. The app is showing the whole command; Allow once, Always and Deny come with it."
 
 /** One option row of Hermes's Dangerous Command panel: "❯ 1. Allow once", "  4. Deny". */
 private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")

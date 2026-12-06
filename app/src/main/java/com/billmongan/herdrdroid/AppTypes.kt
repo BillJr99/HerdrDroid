@@ -106,3 +106,10 @@ internal const val QUESTION_RESCAN_OK = "question re-read"
 internal const val QUESTION_RESCAN_FAILED = "could not read the whole question; open the terminal"
 /** 2.2.12: the pane's note when a screen read failed in a way the read itself did not handle. */
 internal const val SCREEN_READ_FAILED = "the screen could not be read"
+
+internal const val CHAT_DRAFT_STILL_WAITING = "Still waiting to send. Tap Send to try again."
+internal const val CHAT_DRAFT_QUEUED = "Queued. It goes when the agent is ready."
+internal const val CHAT_DRAFT_OCCUPANT_CHANGED = "Not sent: another agent or session is in that pane now. Send it to the new one, or keep your draft."
+internal const val CHAT_DRAFT_RETRY_MS = 1_000L
+internal const val CHAT_DRAFT_RETRY_MAX = 20
+internal const val CHAT_DRAFT_CHANGED = "Your draft changed. Tap Send again."
