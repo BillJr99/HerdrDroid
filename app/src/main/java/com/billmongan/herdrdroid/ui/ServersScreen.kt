@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -162,25 +163,48 @@ fun ServersScreen(vm: AppViewModel) {
                         modifier = Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { start(s) },
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // The server's light: yellow needs you, green up, red unreachable, grey unchecked.
+                            // The server's light: yellow needs you, red unreachable, neon pink chat draft, green up, grey unchecked.
                             val h = vm.healthFor(s.id)
-                            val tileStatus = when (h?.health) {
-                                AppViewModel.Health.NEEDS_YOU -> com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU
-                                AppViewModel.Health.UP -> com.billmongan.herdrdroid.herdr.Status.DONE
-                                else -> com.billmongan.herdrdroid.herdr.Status.UNKNOWN
+                            val draftCount = vm.chatDraftPaneIds(s.id).size
+                            val statusKind = serverStatusKind(h?.health, draftCount > 0)
+                            val tileStatus = when (statusKind) {
+                                ServerStatusKind.NEEDS_YOU -> com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU
+                                ServerStatusKind.UP, ServerStatusKind.CHAT_DRAFT -> com.billmongan.herdrdroid.herdr.Status.DONE
+                                ServerStatusKind.DOWN, ServerStatusKind.UNCHECKED -> com.billmongan.herdrdroid.herdr.Status.UNKNOWN
                             }
                             Box {
-                                AgentTile(s.label.take(1).uppercase(), tileStatus)
-                                val dot = when (h?.health) {
-                                    AppViewModel.Health.NEEDS_YOU -> Palette.Orange
-                                    AppViewModel.Health.UP -> Palette.Green
-                                    AppViewModel.Health.DOWN -> Palette.Red
-                                    else -> Palette.Muted
+                                AgentTile(s.label.take(1).uppercase(), tileStatus, chatDraft = statusKind == ServerStatusKind.CHAT_DRAFT)
+                                val dot = when (statusKind) {
+                                    ServerStatusKind.NEEDS_YOU -> Palette.Orange
+                                    ServerStatusKind.DOWN -> Palette.Red
+                                    ServerStatusKind.CHAT_DRAFT -> Palette.DraftPink
+                                    ServerStatusKind.UP -> Palette.Green
+                                    ServerStatusKind.UNCHECKED -> Palette.Muted
                                 }
-                                Box(Modifier.align(Alignment.BottomEnd).size(13.dp).background(Palette.Card, CircleShape).padding(2.dp).background(dot, CircleShape))
+                                Box(
+                                    Modifier.align(Alignment.BottomEnd).size(13.dp)
+                                        .background(Palette.Card, CircleShape).padding(2.dp)
+                                        .background(dot, CircleShape)
+                                        .semantics { contentDescription = serverStatusDescription(s.label, statusKind, draftCount) }
+                                        .testTag("server-status-${s.id}"),
+                                )
                             }
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(s.label, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        s.label,
+                                        fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (draftCount > 0) {
+                                        ChatDraftBadge(
+                                            serverDraftBadgeLabel(draftCount),
+                                            serverDraftDescription(s.label, draftCount),
+                                            modifier = Modifier.testTag("server-draft-badge-${s.id}"),
+                                        )
+                                    }
+                                }
                                 // The WebSocket address is not shown in the list (it's a public endpoint).
                                 Text(if (s.overWebSocket) "${s.user} · SSH over WebSocket" else "${s.user}@${s.host}:${s.port}", color = Palette.Muted, fontSize = 13.sp)
                                 vm.healthFor(s.id)?.let { h ->

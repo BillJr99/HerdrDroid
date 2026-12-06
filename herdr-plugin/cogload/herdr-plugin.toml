@@ -1,0 +1,15 @@
+id = "herdrdroid.cogload"
+name = "Coordinator"
+version = "1.0.0"
+min_herdr_version = "0.9.5"
+description = "Coordinator reads: pane health, send queue, needs-you, decisions, and a typing hold"
+platforms = ["linux", "macos"]
+
+[[startup]]
+command = ["python3", "-I", "-B", "cogload.py", "startup"]
+
+[[actions]]
+id = "info"
+title = "Coordinator plugin info"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "cogload.py", "info"]

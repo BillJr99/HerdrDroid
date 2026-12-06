@@ -24,6 +24,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {}. Nothing was typed. ` | B-soft | Cross-server proposal: Retry, and Force Send where the agent queues typed text; the proposal stays pending. |
 | `Not sent to {}: {}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.` | A-guard | Cross-server proposal whose target cannot take it (expired or bound to another pane); the agent is asked for a new one. |
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
+| `Not sent to {}.` | B-soft | Coordinator send was refused before anything was typed. The draft stays on screen so it can be sent again. |
 | `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Long-press for Send now to try again.` | B-soft | Paste failed; the message is queued with Send now on a long-press. |
 | `Not sent.` | B-open | Bare refusal text of PromptRelay/Hermes gateway enums; the Hermes gateway part is owned by hd2215-hermes-approval, relay by hd2215-refusal-audit. |
 | `Not sent. Choose one of the listed answers, or type one line for Other.` | A-guard | Guard 3: a Codex queued question takes only a listed row, Other with one line of text, or Skip; anything else would type into a dialog the card did not show. |
