@@ -91,6 +91,14 @@ class ChatDraftColor2215UiTest {
             rule.runOnIdle { vm.clearComposerDraft("p1") }
             rule.onNodeWithTag("server-draft-badge-s1", useUnmergedTree = true).assertDoesNotExist()
             rule.onNodeWithTag("server-status-s1", useUnmergedTree = true).assertContentDescriptionEquals("Alpha: needs you")
+
+            // A draft left on a pane that disappeared (closed pane) never keeps the server neon pink.
+            rule.runOnIdle {
+                vm.setComposerDraft("p1", "unsent before close")
+                state(vm, "panes", emptyList<Pane>())
+            }
+            rule.onNodeWithTag("server-draft-badge-s1", useUnmergedTree = true).assertDoesNotExist()
+            rule.onNodeWithTag("server-status-s1", useUnmergedTree = true).assertContentDescriptionEquals("Alpha: up")
         } finally {
             rule.runOnUiThread {
                 state(vm, "current", s1)
@@ -100,19 +108,25 @@ class ChatDraftColor2215UiTest {
         }
     }
 
-    @Test fun paneCardShowsChatDraftOverIdleAndKeepsNeedsYouAboveDraft() {
+    @Test fun paneCardShowsChatDraftAlongsideWorkingIdleAndNeedsYou() {
+        val pWorking = pane("p0", "hermes", Status.WORKING)
         val pIdle = pane("p1", "claude", Status.IDLE)
         val pNeeds = pane("p2", "codex", Status.NEEDS_YOU)
         rule.setContent {
             HerdrTheme(dark = false) {
                 androidx.compose.foundation.layout.Column {
+                    PaneCard(pWorking, "", null, null, checking = false, chatDraft = true) {}
                     PaneCard(pIdle, "", null, null, checking = false, chatDraft = true) {}
                     PaneCard(pNeeds, "", null, null, checking = false, chatDraft = true) {}
                 }
             }
         }
-        rule.onAllNodesWithText("Draft").assertCountEquals(2)
+        rule.onAllNodesWithText("Draft").assertCountEquals(3)
+        rule.onNodeWithText("Working").assertIsDisplayed()
+        rule.onNodeWithText("Idle").assertIsDisplayed()
         rule.onNodeWithText("Needs you").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-badge-p0", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-badge-p1", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-badge-p2", useUnmergedTree = true).assertIsDisplayed()
     }
 
