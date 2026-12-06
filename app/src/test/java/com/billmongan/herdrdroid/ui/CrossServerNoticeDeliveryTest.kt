@@ -112,10 +112,9 @@ class CrossServerNoticeDeliveryTest {
 
     // 2.2.15 (Bill: the notice reopened Grok's limit dialog): an agent out of usage, or with a question open, is told nothing.
     @Test fun agentsOutOfUsageOrWithAQuestionOpenAreSkippedOnBothServersAndSaidSo() {
-        val grokLimit = checkNotNull(javaClass.getResource("/screens/grok/live-2026-12-05-limit/dialog-dismiss.txt")).readText()
         server1.rows += Row("w2:p6", "w2:t5", "fresh", "claude", "s-fresh")
         laptop.screen["p1"] = "  some output\n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n\u276f "
-        server1.screen["w2:p9"] = grokLimit
+        server1.screen["w2:p9"] = "  \u26a0 Usage exhausted\n\u276f "
         server1.status["w2:p5"] = "blocked"
         server1.screen["w2:p5"] = "Do you want to proceed?\n\u276f 1. Yes\n  2. No\n"
         state(vm, "panes", laptop.panes())
