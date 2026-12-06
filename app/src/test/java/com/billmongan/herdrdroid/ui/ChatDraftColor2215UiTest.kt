@@ -1,0 +1,132 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.store.Server
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 2.2.15: Compose UI tests verifying neon pink chat-draft badges and accessible status descriptions
+ * across [ServersScreen], [PaneCard] (Tabs), and [SessionDrawer], including clearing and precedence.
+ */
+@RunWith(AndroidJUnit4::class)
+class ChatDraftColor2215UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private fun server(id: String, name: String) =
+        Server(id = id, name = name, host = "127.0.0.1", port = 22, user = "fixture", herdrPath = "herdr")
+
+    private fun pane(id: String, agent: String, status: Status, session: String = "s-$id") =
+        Pane(id, "w1:t$id", "w1", agent, status, agent, "/fixture/$agent", tabLabel = agent, sessionId = session, terminalId = "t$id")
+
+    @Suppress("UNCHECKED_CAST")
+    private fun state(vm: AppViewModel, name: String, value: Any?) {
+        val f = vm.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (f.get(vm) as MutableState<Any?>).value = value
+    }
+
+    @Test fun serversScreenShowsDraftBadgeAndAccessibleStatusAndClearsWhenSentOrCleared() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val s1 = server("s1", "Alpha")
+        val s2 = server("s2", "Beta")
+        try {
+            state(vm, "servers", listOf(s1, s2))
+            state(vm, "current", s1)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pane("p1", "claude", Status.IDLE)))
+
+            rule.setContent { ServersScreen(vm) }
+            rule.onNodeWithTag("server-draft-badge-s1").assertDoesNotExist()
+            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: up")
+
+            // Add a composer draft on s1/p1 -> draft badge + accessible description appear on Alpha only.
+            rule.runOnIdle { vm.setComposerDraft("p1", "unsent reply") }
+            rule.onNodeWithTag("server-draft-badge-s1").assertIsDisplayed()
+            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: unsent chat draft")
+            rule.onNodeWithTag("server-draft-badge-s2").assertDoesNotExist()
+
+            // When Alpha has a Needs-you agent, primary status reports needs you while keeping the draft cue.
+            rule.runOnIdle { state(vm, "panes", listOf(pane("p1", "claude", Status.NEEDS_YOU))) }
+            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: needs you, unsent chat draft")
+            rule.onNodeWithTag("server-draft-badge-s1").assertIsDisplayed()
+
+            // Clearing the draft removes the draft badge and restores "Alpha: needs you".
+            rule.runOnIdle { vm.clearComposerDraft("p1") }
+            rule.onNodeWithTag("server-draft-badge-s1").assertDoesNotExist()
+            rule.onNodeWithTag("server-status-s1").assertContentDescriptionEquals("Alpha: needs you")
+        } finally {
+            rule.runOnUiThread {
+                state(vm, "current", s1)
+                vm.clearComposerDraft("p1")
+                vm.clearForTest()
+            }
+        }
+    }
+
+    @Test fun paneCardShowsChatDraftOverIdleAndKeepsNeedsYouAboveDraft() {
+        val pIdle = pane("p1", "claude", Status.IDLE)
+        val pNeeds = pane("p2", "codex", Status.NEEDS_YOU)
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                androidx.compose.foundation.layout.Column {
+                    PaneCard(pIdle, "", null, null, checking = false, chatDraft = true) {}
+                    PaneCard(pNeeds, "", null, null, checking = false, chatDraft = true) {}
+                }
+            }
+        }
+        rule.onNodeWithText("Draft").assertIsDisplayed()
+        rule.onNodeWithText("Needs you").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-badge-p2").assertIsDisplayed()
+    }
+
+    @Test fun sessionDrawerShowsChatAnswerDraftOnBothPaneAndServerAndClears() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val s1 = server("s1", "Alpha")
+        val s2 = server("s2", "Beta")
+        val p1 = pane("p1", "codex", Status.DONE)
+        val p2 = pane("p2", "claude", Status.IDLE)
+        try {
+            state(vm, "servers", listOf(s1, s2))
+            state(vm, "current", s1)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(p2))
+            state(vm, "serverPanes", mapOf(s2.id to listOf(p1)))
+
+            val draft = AppViewModel.ChatAnswerDraft(null, Prompt("Continue?", emptyList()), null, "Yes please")
+            vm.setChatAnswerDraft(s2.id, p1.id, draft)
+
+            rule.setContent { SessionDrawer(vm) }
+            rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertIsDisplayed()
+            rule.onNodeWithTag("drawer-server-draft-s2").assertIsDisplayed()
+            rule.onNodeWithTag("drawer-server-status-s2").assertContentDescriptionEquals("Beta: unsent chat draft")
+            rule.onNodeWithTag("drawer-server-draft-s1").assertDoesNotExist()
+
+            rule.runOnIdle { vm.setChatAnswerDraft(s2.id, p1.id, null) }
+            rule.onNodeWithTag("drawer-pane-draft-s2-p1").assertDoesNotExist()
+            rule.onNodeWithTag("drawer-server-draft-s2").assertDoesNotExist()
+        } finally {
+            rule.runOnUiThread {
+                vm.setChatAnswerDraft(s2.id, p1.id, null)
+                vm.clearForTest()
+            }
+        }
+    }
+}
