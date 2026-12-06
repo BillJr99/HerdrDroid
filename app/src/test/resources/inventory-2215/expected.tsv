@@ -1,0 +1,421 @@
+# 2.2.15 question inventory: capture id, verdict, question start, option labels, why (needed for NONE, TOPOFF, CLIPPED).
+# Regenerate from QuestionInventoryDump2215Test output with tools pin.py after reviewing every changed row.
+captures/agy-1.5.18/deny-approve-focused	REVIEW	Review the AGY approval		
+captures/agy-1.5.18/deny-completed	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/agy-1.5.18/notice-control	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/agy-1.5.18/notice-step-types	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/agy-1.5.18/notice-target	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/agy-1.5.18/question-alpha	REVIEW	Which fixture label?		
+captures/agy-1.5.18/question-answered	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/approval-receipts-2214/claude-approval	CARD	Bash command Check for passwordless sudo access sudo -n true	Yes | No	
+captures/approval-receipts-2214/claude-denied	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/approval-receipts-2214/claude-menu-no-question	CARD	Should the fictional album show captions?	Yes | No | Type something. | Chat about this	
+captures/approval-receipts-2214/claude-menu-no-receipt	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/approval-receipts-2214/claude-menu-yes-question	CARD	Should the fictional album show thumbnails?	Yes | No | Type something. | Chat about this	
+captures/approval-receipts-2214/claude-menu-yes-receipt	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/approval-receipts-2214/grok-denied	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/claude-2214-composer/approval	CARD	Bash command Check for passwordless sudo access sudo -n true	Yes | No	
+captures/claude-2214-composer/ordinary-after-cancel	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/claude-2214-composer/question	CARD	Which color do you prefer?	Red | Green | Blue | Type something. | Chat about this	
+captures/claude-2214-multi/four-narrow-q1	CARD	Which setup should the fictional widget report fixture use f	Minimal (Recommended) ✔ | Standard | Extended | Type something. | Chat about this	
+captures/claude-2214-multi/four-narrow-q2	CARD	Which level of detail should each fictional widget report in	Totals only ✔ | Per-batch (Recommended) | Per-batch with notes | Type something. | Chat about this	
+captures/claude-2214-multi/four-narrow-q3	CARD	Which preview mode should the widget report render in: plain	Plain text ✔ | Markdown (Recommended) | HTML | Type something. | Chat about this	
+captures/claude-2214-multi/four-narrow-q4	CARD	How much note text should accompany each fictional widget re	Short note ✔ | Full note | Skip note | Type something. | Chat about this	
+captures/claude-2214-multi/four-wide-q1	CARD	Which setup should the fictional widget report fixture use f	Minimal (Recommended) | Standard | Extended | Type something. | Chat about this	
+captures/claude-2214-multi/four-wide-q2	CARD	Which level of detail should each fictional widget report in	Totals only | Per-batch (Recommended) | Per-batch with notes | Type something. | Chat about this	
+captures/claude-2214-multi/four-wide-q3	CARD	Which preview mode should the widget report render in: plain	Plain text | Markdown (Recommended) | HTML | Type something. | Chat about this	
+captures/claude-2214-multi/four-wide-q4	CARD	How much note text should accompany each fictional widget re	Short note | Full note | Skip note | Type something. | Chat about this	
+captures/claude-2214-multi/four-wide-review	CARD	Which setup should the fictional widget report fixture use f	Submit answers | Cancel	
+captures/claude-2214-multi/three-narrow-q1	CARD	How should each catalogue entry be laid out on the page?	Single column list | Two column grid | Printed booklet | Type something. | Chat about this	
+captures/claude-2214-multi/three-narrow-q2-checked	CARD	Which fields should appear for each catalogue entry?	[✔] Name | [ ] Summary | [ ] Example | [ ] Type something | Chat about this	
+captures/claude-2214-multi/three-narrow-q3	CARD	How should the catalogue entries be ordered?	Alphabetical | By category | Order added | Type something. | Chat about this	
+captures/claude-2214-multi/three-wide-q1	CARD	How should each catalogue entry be laid out on the page?	Single column list ✔ | Two column grid | Printed booklet | Type something. | Chat about this	
+captures/claude-2214-multi/three-wide-q2	CARD	Which fields should appear for each catalogue entry?	[✔] Name | [ ] Summary | [ ] Example | [ ] Type something | Chat about this	
+captures/claude-2214-multi/three-wide-q3	CARD	How should the catalogue entries be ordered?	Alphabetical | By category | Order added | Type something. | Chat about this	
+captures/claude-2214-multi/two-narrow-q1	CARD	Which format should the fictional shipping report use for it	Table ✔ | Paragraph | Type something. | Chat about this	
+captures/claude-2214-multi/two-narrow-q2	CARD	How long should the fictional shipping report be? For exampl	Brief | Extended | Type something. | Chat about this	
+captures/claude-2214-multi/two-wide-q1	CARD	Which format should the fictional shipping report use for it	Table | Paragraph | Type something. | Chat about this	
+captures/claude-2214-multi/two-wide-q2	CARD	How long should the fictional shipping report be? For exampl	Brief | Extended | Type something. | Chat about this	
+captures/claude-2214/long-three-narrow	CARD	The sample export has two sections (a summary and a detail b	Summary only | Summary and details | Include examples | Type something. | Chat about this	
+captures/claude-2214/long-three-wide	CARD	The sample export has two sections (a summary and a detail b	Summary only | Summary and details | Include examples | Type something. | Chat about this	
+captures/claude-2214/multi-four-narrow	CARD	Which fictional fields should appear in the sample export (c	[ ] Title | [ ] Summary | [ ] Example rows | [ ] Totals | [ ] Type something | Chat about this	
+captures/claude-2214/preview-two-narrow	CARD	Which view should the fictional widget report use (the displ	Plain list | Small table | Chat about this	
+captures/claude-2214/preview-two-wide	CARD	Which fictional sample card should the demo show?	Compact card | Detailed card | Chat about this	
+captures/grok-4.7-2213/grok-prompt-auto-review	CARD	Copy report screenshots and rerun host checks: cd /work/agen	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
+captures/grok-4.7-2213/grok-prompt-permission-rule	CARD	Watch bug-report run until it exits: EXIT=/tmp/sample-bugrep	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
+captures/hd2214-keys/codex/02-question	CARD	Which color do you prefer?	Red | Green | Blue | None of the above	
+captures/hd2214-keys/codex/08-on-none	CARD	Which animal do you prefer?	Cat | Dog | Fox | None of the above	
+captures/hd2214-keys/codex/09-tab-notes	REVIEW	Which animal do you prefer?		
+captures/hd2214-keys/codex/10-typed-note	REVIEW	Which animal do you prefer?		
+captures/hd2214-keys/copilot/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
+captures/hd2214-keys/copilot/03-on-other	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
+captures/hd2214-keys/copilot/09-typed-direct	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other (type your answer)	
+captures/hd2214-keys/grok/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
+captures/hd2214-keys/grok/03-pressed-z	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
+captures/hd2214-keys/grok/04-typed	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
+captures/hd2214-keys/hermes/02-question	CARD	Which color do you prefer?	red (Recommended) | green | blue | Other	
+captures/hd2214-keys/hermes/03-on-other	CARD	Which color do you prefer?	red (Recommended) | green | blue | Other	
+captures/hd2214-keys/hermes/04-after-enter	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2214-keys/hermes/08-q2	CARD	Continue?	Yes (Recommended) | No | Other	
+captures/hd2214-keys/omp/03-on-other	CARD	Which color do you prefer?	Red | Green | Blue | Other: type your own | Cancel the questions (Esc)	
+captures/hd2214-keys/omp/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: type your own | Cancel the questions (Esc)	
+captures/hd2214-keys/omp/08-space-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: | Cancel the questions (Esc)	
+captures/hd2214-keys/omp/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: tiger | Cancel the questions (Esc)	
+captures/hd2214-keys/vibe/02-question	CARD	Which color do you prefer?	Red - A warm, bold primary color | Green - A fresh, natural color | Blue - A calm, cool primary color	
+captures/hd2214-keys/vibe/06-q2	CARD	Which animal do you prefer? (You can also type your own answ	Cat - A small, independent companion animal | Dog - A loyal, social companion animal | Fox - A clever, wild canine | Type your answer...	
+captures/hd2214-keys/vibe/07-on-other	CARD	Which animal do you prefer? (You can also type your own answ	Cat - A small, independent companion animal | Dog - A loyal, social companion animal | Fox - A clever, wild canine | Type your answer...	
+captures/hd2214-keys/vibe/08-typed	CARD	Which animal do you prefer? (You can also type your own answ	Cat - A small, independent companion animal | Dog - A loyal, social companion animal | Fox - A clever, wild canine | tiger	
+captures/hd2215-hermes-approval/hermes/live	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
+captures/hd2215-keys/copilot/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
+captures/hd2215-keys/copilot/03-on-other	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
+captures/hd2215-keys/copilot/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other (type your answer)	
+captures/hd2215-keys/copilot/08-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other (type your answer)	
+captures/hd2215-keys/copilot/09-typed-direct	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other (type your answer)	
+captures/hd2215-keys/copilot/10-after-tiger	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215-keys/copilot/30-narrow-question	CARD	Which animal do you choose?	cat | dog | fox | Other (type your answer)	
+captures/hd2215-keys/copilot/31-narrow-typed	CARD	Which animal do you choose?	cat | dog | fox | Other (type your answer)	
+captures/hd2215-keys/copilot/32-narrow-receipt	CARD	ctrl+x → m switch for this session	Use ask_user to ask which animal: cat, · 12:12 | dog or fox, allow freeform. Wait.	
+captures/hd2215-keys/copilot/33-narrow-long-typed	CARD	Which animal do you choose?	cat | dog | Other (type your answer)	
+captures/hd2215-keys/copilot/34-narrow-long-receipt	CARD	You chose tiger.	Ask via ask_user which animal: cat or · 12:13 | dog, allow freeform. Wait.	
+captures/hd2215-keys/grok/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
+captures/hd2215-keys/grok/03-pressed-z	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
+captures/hd2215-keys/grok/04-typed	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
+captures/hd2215-keys/grok/05-after	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215-keys/grok/08-q3	CARD	Which fruit do you prefer?	Apple | Pear | Plum | Type your answer…	
+captures/hd2215-keys/grok/09-pressed-2	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215-keys/grok/10-after-esc	CARD	Which tool do you prefer?	Hammer  Prefer a hammer | Saw     Prefer a saw z (○) Type your answer here	
+captures/hd2215-keys/grok/21-narrow-multi-q1	CARD	Question 1/2: Which color do you want?	red | green | blue | Type your answer…	
+captures/hd2215-keys/grok/22-after-2	CARD	Question 2/2: Which animal do you want?	cat | dog | fox | Type your answer…	
+captures/hd2215-keys/grok/24-q2-typed	CARD	Question 2/2: Which animal do you want?	cat | dog | fox | Type your answer…	
+captures/hd2215-keys/grok/25-after-enter	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215-tall/agy/after-esc	NONE			captured after Esc dismissed the question: nothing to answer, so no card is right
+captures/hd2215-tall/agy/tall-134x47	CARD	Question 1/1: Before I change the release pipeline I need on	Named volume: Fast, but the volume can grow past 12 GB. | Rebuild nightly: Slow but always clean. | Remote cache: Needs a small cache server kept running. | Volume wiped Sundays: Fast on weekdays, clean once a week. | Write-in...	
+captures/hd2215-tall/agy/tall-44x21-down	CLIPPED	The start of this question is above the screen and not in th		live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/agy/tall-44x21	CLIPPED	The start of this question is above the screen and not in th		live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/claude/long4-44x21-again	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/long4-44x21-focus5	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/long4-44x21	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/long4-50x24-back1	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/long4-50x24-focus4	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/long4-50x24-initial	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/long4-resized	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume, wiped Sundays | Type something. | Chat about this	
+captures/hd2215-tall/claude/multi3-submit	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2215-tall/claude/multi3-t1-back	CARD	First, the release channel. The app currently ships every bu	Beta then stable | Stable only | Weekly stable | Type something. | Chat about this	
+captures/hd2215-tall/claude/multi3-t1	CARD	First, the release channel. The app currently ships every bu	Beta then stable | Stable only | Weekly stable | Type something. | Chat about this	
+captures/hd2215-tall/claude/multi3-t2-again	CARD	Second, the crash reporter. Crash reports are currently kept	Keep on device | Ask once | Drop reports | Type something. | Chat about this	
+captures/hd2215-tall/claude/multi3-t2-up	CARD	Second, the crash reporter. Crash reports are currently kept	Keep on device | Ask once | Drop reports | Type something. | Chat about this	
+captures/hd2215-tall/claude/multi3-t2	CARD	Second, the crash reporter. Crash reports are currently kept	Keep on device | Ask once | Drop reports | Type something. | Chat about this	
+captures/hd2215-tall/claude/multi3-t3	REVIEW	Third, which of these extra checks should run before each re		
+captures/hd2215-tall/claude/multi3b-t1	CARD	First, the release channel. The app currently ships every bu	Beta then stable | Stable only | Weekly stable | Type something. | Chat about this	
+captures/hd2215-tall/claude/preview-focus2	REVIEW	Which layout should the question card use on a narrow phone		
+captures/hd2215-tall/claude/preview-t1	REVIEW	Which layout should the question card use on a narrow phone		
+captures/hd2215-tall/codex/after-esc	NONE			captured after Esc dismissed the question: nothing to answer, so no card is right
+captures/hd2215-tall/codex/tall-134x47	CARD	Before I change the release pipeline I need one decision abo	Named volume | Rebuild nightly | Remote cache | Volume wiped Sundays | None of the above	
+captures/hd2215-tall/codex/tall-44x21-down	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/codex/tall-44x21	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/copilot/after-esc	NONE			captured after Esc dismissed the question: nothing to answer, so no card is right
+captures/hd2215-tall/copilot/tall-134x47	CARD	Before I change the release pipeline I need one decision abo	Named volume: Fast, but the volume can grow past 12 GB. | Rebuild nightly: Slow but always clean. | Remote cache: Needs a small cache server kept running. | Volume wiped Sundays: Fast on weekdays, clean once a week. | Other (type your answer)	
+captures/hd2215-tall/copilot/tall-44x21-down	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/copilot/tall-44x21	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/grok/after-esc	CARD	Before I change the release pipeline I need one decision abo	Named volume          Fast, but the volume can grow past 12 GB. | Rebuild nightly       Slow but always clean. | Remote cache          Needs a small cache server kept running. | Volume wiped Sundays  Fast on weekdays, clean once a week. z (○) Type your answer here	
+captures/hd2215-tall/grok/tall-134x47	CARD	Before I change the release pipeline I need one decision abo	Named volume | Rebuild nightly | Remote cache | Volume wiped Sundays | Type your answer…	
+captures/hd2215-tall/grok/tall-44x21-down	REVIEW	Before I change the release…		
+captures/hd2215-tall/grok/tall-44x21	REVIEW	Before I change the release…		
+captures/hd2215-tall/hermes/after-esc	CARD	Before I change the release pipeline I need one decision abo	Named volume: Fast, but the volume can grow past 12 GB. (Recommended) | Rebuild nightly: Slow but always clean. | Remote cache: Needs a small cache server kept running. | Volume wiped Sundays: Fast on weekdays, clean once a week. | Other	
+captures/hd2215-tall/hermes/tall-134x47	CARD	Before I change the release pipeline I need one decision abo	Named volume: Fast, but the volume can grow past 12 GB. (Recommended) | Rebuild nightly: Slow but always clean. | Remote cache: Needs a small cache server kept running. | Volume wiped Sundays: Fast on weekdays, clean once a week. | Other	
+captures/hd2215-tall/hermes/tall-44x21-down	CLIPPED	The start of this question is above the screen and not in th		live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/hermes/tall-44x21	CLIPPED	The start of this question is above the screen and not in th		live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215-tall/omp/after-esc	NONE			captured after Esc dismissed the question: nothing to answer, so no card is right
+captures/hd2215-tall/opencode/after-esc	NONE			captured after Esc dismissed the question: nothing to answer, so no card is right
+captures/hd2215-tall/vibe/after-esc	NONE			captured after Esc dismissed the question: nothing to answer, so no card is right
+captures/hd2215-tall/vibe/tall-44x21	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
+captures/hd2215/agy/30-narrow-question	CARD	Question 1/1: Which color?	Red | Green | Blue | Write-in...	
+captures/hd2215/agy/31-narrow-writein	REVIEW	Which color?		
+captures/hd2215/agy/32-narrow-after	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215/claude/20-reask-1	CARD	Which color do you choose: red, green, or blue?	Red | Green | Blue | Type something. | Chat about this	
+captures/hd2215/claude/21-reask-2	CARD	Which animal do you choose: cat or dog?	Cat | Dog | Type something. | Chat about this	
+captures/hd2215/claude/22-reask-done	CARD	▝▝	Use AskUserQuestion to ask which color: red, green, blue. After I answer, IMMEDIATELY call | question (which animal: cat, dog) and after that answer in one line what I chose.	
+captures/hd2215/codex/32-narrow-question	CARD	Which color would you like?	Red (Recommended) | Green | Blue | None of the above	
+captures/hd2215/hermes/20-approval-try	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny | Show full command	
+captures/hd2215/hermes/21-on-show-full	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny | Show full command	
+captures/hd2215/hermes/22-full-command	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny	
+captures/hd2215/hermes/23-after-deny	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215/omp/30-narrow-question	CARD	Which color?	Red | Green | Blue | Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2215/omp/31-direct-text-no-space	CARD	Which color?	Red | Green | Blue | Other: tiger | Cancel the questions (Esc)	
+captures/hd2215/omp/32-after-bracketed-paste	CARD	Which color?	Red | Green | Blue | Other: tigerpasted tiger | Cancel the questions (Esc)	
+captures/hd2215/opencode/30-narrow-question	CARD	Which color would you like?	Red | Green | Blue	
+captures/hd2215/opencode/31-narrow-typed	REVIEW	Which color would you like?		
+captures/hd2215/opencode/32-narrow-after	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2215/opencode/34-approval-sudo	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2215/opencode/35-right	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2215/opencode/36-right2	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2215/opencode/37-reject-confirm	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/omp-19.3-other/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: type your own | Cancel the questions (Esc)	
+captures/omp-19.3-other/08-space-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: | Cancel the questions (Esc)	
+captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: tiger | Cancel the questions (Esc)	
+captures/omp-19.3-other/10-after-enter	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/omp-19.3-other/SOURCE	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+claudecorpus/live/live-20261128-175503-ec0d402d55	CARD	Bash command · from the general-purpose agent Rework forced	Yes | No	
+claudecorpus/neg-invalid-tool/t1-134	CARD	⎿  · Which color should the status badge use? (Blue (Recomme	Read q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exac | every field including preview). No other text or tools.	
+claudecorpus/neg-invalid-tool/t1-60	CARD	(Recommended) / Green / Orange)	Read q1-nodesc-2opt.json in this folder, then call the | AskUserQuestion tool once with exactly that JSON as its | input (verbatim, every field including preview). No | other text or tools.	
+claudecorpus/neg-invalid-tool/t1-60x21	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+claudecorpus/perm-bash/t1-134	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
+claudecorpus/perm-bash/t1-60	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
+claudecorpus/perm-bash/t1-60x21	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
+claudecorpus/plan-approval/focus3-134	CARD	Claude has written up a plan and is ready to execute. Would	Yes, and use auto mode | Yes, manually approve edits | Tell Claude what to change	
+claudecorpus/plan-approval/t1-134	CARD	Claude has written up a plan and is ready to execute. Would	Yes, and use auto mode | Yes, manually approve edits | Tell Claude what to change	
+claudecorpus/plan-approval/t1-60	CARD	Claude has written up a plan and is ready to execute. Would	Yes, and use auto mode | Yes, manually approve edits | Tell Claude what to change	
+claudecorpus/plan-approval/t1-60x21	CARD	Claude has written up a plan and is ready to execute. Would	Yes, and use auto mode | Yes, manually approve edits | Tell Claude what to change	
+claudecorpus/q1-4opt-longlabels/t1-134	CARD	Which migration path should we take for the settings store?	Migrate every stored profile to the new schema in one pass at startup | Migrate lazily, one profile at a time, when each profile is first opened | Keep the old schema and add a compatibility shim around every read | Export everything to JSON, wipe the store and re-import it (Recommended) | Type something. | Chat about this	
+claudecorpus/q1-4opt-longlabels/t1-60	CARD	Which migration path should we take for the settings store?	Migrate every stored profile to the new schema in one pass at startup | Migrate lazily, one profile at a time, when each profile is first opened | Keep the old schema and add a compatibility shim around every read | Export everything to JSON, wipe the store and re-import it (Recommended) | Type something. | Chat about this	
+claudecorpus/q1-4opt-longlabels/t1-60x21	CARD	Which migration path should we take for the settings store?	Migrate every stored profile to the new schema in one pass at startup | Migrate lazily, one profile at a time, when each profile is first opened | Keep the old schema and add a compatibility shim around every read | Export everything to JSON, wipe the store and re-import it (Recommended) | Type something. | Chat about this	
+claudecorpus/q1-basic/focus-chat-134	CARD	Which color should the status badge use?	Blue (Recommended) | Green | Orange | Type something. | Chat about this	
+claudecorpus/q1-basic/focus-other-134	CARD	Which color should the status badge use?	Blue (Recommended) | Green | Orange | Type something. | Chat about this	
+claudecorpus/q1-basic/focus2-134	CARD	Which color should the status badge use?	Blue (Recommended) | Green | Orange | Type something. | Chat about this	
+claudecorpus/q1-basic/t1-134	CARD	Which color should the status badge use?	Blue (Recommended) | Green | Orange | Type something. | Chat about this	
+claudecorpus/q1-basic/t1-60	CARD	Which color should the status badge use?	Blue (Recommended) | Green | Orange | Type something. | Chat about this	
+claudecorpus/q1-basic/t1-60x21	CARD	Which color should the status badge use?	Blue (Recommended) | Green | Orange | Type something. | Chat about this	
+claudecorpus/q1-longq/t1-134	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Type something. | Chat about this	
+claudecorpus/q1-longq/t1-60	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Type something. | Chat about this	
+claudecorpus/q1-longq/t1-60x21	CARD	Before I change the release pipeline, I need one decision fr	Named volume (Recommended) | Rebuild nightly | Remote cache | Type something. | Chat about this	
+claudecorpus/q1-multi-longq-longlabels/t1-134	CARD	Before I change the release pipeline, I need one decision fr	[ ] Also prune cache entries older than thirty days on every Sunday run | [ ] Also upload the build scan to the internal dashboard after each run | [ ] Also mail a short summary to the release channel when the job fails | [ ] Type something | Chat about this	
+claudecorpus/q1-multi-longq-longlabels/t1-60	CARD	Before I change the release pipeline, I need one decision fr	[ ] Also prune cache entries older than thirty days on every Sunday run | [✔] Also upload the build scan to the internal dashboard after each run | [ ] Also mail a short summary to the release channel when the job fails | [ ] Type something | Chat about this	
+claudecorpus/q1-multi-longq-longlabels/t1-60x21	REVIEW	Before I change the release pipeline, I need one decision fr		
+claudecorpus/q1-multi-longq-longlabels/toggled2-134	CARD	Before I change the release pipeline, I need one decision fr	[ ] Also prune cache entries older than thirty days on every Sunday run | [✔] Also upload the build scan to the internal dashboard after each run | [ ] Also mail a short summary to the release channel when the job fails | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/focus-after-next-134	CARD	Which checks should run before every push?	[✔] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/focus-next-134	CARD	Which checks should run before every push?	[✔] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/focus-other-134	CARD	Which checks should run before every push?	[✔] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/t1-134	CARD	Which checks should run before every push?	[ ] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/t1-60	CARD	Which checks should run before every push?	[✔] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/t1-60x21	CARD	Which checks should run before every push?	[✔] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-multi/toggled-134	CARD	Which checks should run before every push?	[✔] Unit tests | [ ] Lint | [ ] Link check | [ ] Screenshot diff | [ ] Type something | Chat about this	
+claudecorpus/q1-nodesc-2opt/focus-other-134	CARD	Proceed with the dry run?	Yes | No | Type something. | Chat about this	
+claudecorpus/q1-nodesc-2opt/t1-134	CARD	Proceed with the dry run?	Yes | No | Type something. | Chat about this	
+claudecorpus/q1-nodesc-2opt/t1-60	CARD	Proceed with the dry run?	Yes | No | Type something. | Chat about this	
+claudecorpus/q1-nodesc-2opt/t1-60x21	CARD	Proceed with the dry run?	Yes | No | Type something. | Chat about this	
+claudecorpus/q1-preview-multiline/focus3-134	CARD	Which retry helper should I add?	Loop (Recommended) | Flow | Library | Chat about this	
+claudecorpus/q1-preview-multiline/t1-134	CARD	Which retry helper should I add?	Loop (Recommended) | Flow | Library | Chat about this	
+claudecorpus/q1-preview-multiline/t1-60	CARD	Which retry helper should I add?	Loop (Recommended) | Flow | Library | Chat about this	
+claudecorpus/q1-preview-multiline/t1-60x21	CARD	Which retry helper should I add?	Loop (Recommended) | Flow | Library | Chat about this	
+claudecorpus/q1-preview-short/focus-chat-134	CARD	Which log line format should we use?	Compact | Verbose | JSON | Chat about this	
+claudecorpus/q1-preview-short/focus2-134	CARD	Which log line format should we use?	Compact | Verbose | JSON | Chat about this	
+claudecorpus/q1-preview-short/t1-134	CARD	Which log line format should we use?	Compact | Verbose | JSON | Chat about this	
+claudecorpus/q1-preview-short/t1-60	CARD	Which log line format should we use?	Compact | Verbose | JSON | Chat about this	
+claudecorpus/q1-preview-short/t1-60x21	CARD	Which log line format should we use?	Compact | Verbose | JSON | Chat about this	
+claudecorpus/q2-mixed/submit-after-toggle-134	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t1-134	CARD	Which branch should the fix land on?	release/2.2.12 (Recommended) | main | Type something. | Chat about this	
+claudecorpus/q2-mixed/t1-60	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t1-60x21	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t2-134	CARD	Which platforms should the smoke test cover?	[ ] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t2-60	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t2-60x21	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t2-focus-next-134	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t2-toggled-134	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t3-134	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q2-mixed/t3-60	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-mixed/t3-60x21	CARD	Which platforms should the smoke test cover?	[✔] Android 14 | [ ] Android 15 | [ ] Android 16 | [ ] Type something | Chat about this	
+claudecorpus/q2-preview/t1-134	CARD	Which header layout?	Title only | Title and badge | Chat about this	
+claudecorpus/q2-preview/t1-60	CARD	Which header layout?	Title only | Title and badge | Chat about this	
+claudecorpus/q2-preview/t1-60x21	CARD	Which header layout?	Title only | Title and badge | Chat about this	
+claudecorpus/q2-preview/t2-134	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
+claudecorpus/q2-preview/t2-60	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
+claudecorpus/q2-preview/t2-60x21	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
+claudecorpus/q2-preview/t3-134	CARD	Review your answers ⚠ Some questions are unanswered	Submit answers | Cancel	
+claudecorpus/q2-preview/t3-60	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q2-preview/t3-60x21	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q3-longdesc/t1-134	CARD	How should cards show long questions?	Scroll inside the card | Expand on tap | Open the terminal | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t1-60	CARD	How should cards show long questions?	Scroll inside the card | Expand on tap | Open the terminal | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t1-60x21	CARD	How should cards show long questions?	Scroll inside the card | Expand on tap | Open the terminal | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t1-focus3-134	CARD	How should cards show long questions?	Scroll inside the card | Expand on tap | Open the terminal | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t2-134	CARD	Which notification style do you prefer?	Heads-up | Silent | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t2-60	CARD	Which notification style do you prefer?	Heads-up | Silent | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t2-60x21	CARD	Which notification style do you prefer?	Heads-up | Silent | Type something. | Chat about this	
+claudecorpus/q3-longdesc/t3-134	CARD	Which extra details should a card carry?	[ ] Agent name | [ ] Elapsed time | [ ] Working folder | [ ] Type something | Chat about this	
+claudecorpus/q3-longdesc/t3-60	CARD	Which extra details should a card carry?	[ ] Agent name | [ ] Elapsed time | [ ] Working folder | [ ] Type something | Chat about this	
+claudecorpus/q3-longdesc/t3-60x21	REVIEW	Which extra details should a card carry?		
+claudecorpus/q3-longdesc/t4-134	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q3-longdesc/t4-60	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q3-longdesc/t4-60x21	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q4-mixed/t1-134	CARD	Pick a theme.	Light | Dark | System (Recommended) | Type something. | Chat about this	
+claudecorpus/q4-mixed/t1-60	CARD	Pick a theme.	Light | Dark | System (Recommended) | Type something. | Chat about this	
+claudecorpus/q4-mixed/t1-60x21	CARD	Pick a theme.	Light | Dark | System (Recommended) | Type something. | Chat about this	
+claudecorpus/q4-mixed/t2-134	CARD	Pick a font size.	Small | Medium | Large | Huge | Type something. | Chat about this	
+claudecorpus/q4-mixed/t2-60	CARD	Pick a font size.	Small | Medium | Large | Huge | Type something. | Chat about this	
+claudecorpus/q4-mixed/t2-60x21	CARD	Pick a font size.	Small | Medium | Large | Huge | Type something. | Chat about this	
+claudecorpus/q4-mixed/t3-134	CARD	Which panes should be pinned?	[ ] claude | [ ] codex | [ ] hermes | [ ] Type something | Chat about this	
+claudecorpus/q4-mixed/t3-60	CARD	Which panes should be pinned?	[ ] claude | [ ] codex | [ ] hermes | [ ] Type something | Chat about this	
+claudecorpus/q4-mixed/t3-60x21	CARD	Which panes should be pinned?	[ ] claude | [ ] codex | [ ] hermes | [ ] Type something | Chat about this	
+claudecorpus/q4-mixed/t4-134	CARD	Enable haptics?	Yes | No | Type something. | Chat about this	
+claudecorpus/q4-mixed/t4-60	CARD	Enable haptics?	Yes | No | Type something. | Chat about this	
+claudecorpus/q4-mixed/t4-60x21	CARD	Enable haptics?	Yes | No | Type something. | Chat about this	
+claudecorpus/q4-mixed/t5-134	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q4-mixed/t5-60	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q4-mixed/t5-60x21	CARD	Review your answers	Submit answers | Cancel	
+claudecorpus/q5-heading-numbered/t1-wide	CARD	Yes, there's a plain-text notes file on X: Work/Example/OPS/	Operations Notes.md (Recommended) | Program Essentials.docx | Partnership Expectations.docx | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q00-wide	CARD	REMOTE docs/rounds/ move: REMOTE Claude replied that it acce	Wait until Thursday (Recommended) | Re-send: do it now | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q01-wide	CARD	omp now has its own 'llmproxy' provider, and a test omp sess	Uninstall it from omp (Recommended) | Keep it, just unused | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q02-wide	CARD	omp now has its own 'llmproxy' provider, and a test omp sess	Uninstall it from omp (Recommended) | Keep it, just unused | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q03-wide	CARD	Sensor1 backup copy (Hermes card ha-sensor1-notification-mir	Yes, copy it (Recommended) | Different name/place | Not now | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q04-wide	CARD	Leak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/x	Yes, replace it (Recommended) | Not now | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q05-wide	CARD	Lodestone RAD950 receive (card lodestone-rad950): codex foun	A: simulator-only for now (Recommended) | B: allow uncalibrated on hardware | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q06-wide	CARD	Lodestone CAT (FT-817 CAT over cable and Bluetooth, card lod	Commit and push (Recommended) | Wait for RAD950 | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q07-wide	CARD	sbc5 plan (card sbc5-dueline-retire); codex does the work ex	Stream straight to X (Recommended) | Via server's disk | Change the plan | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q08-wide	CARD	sbc5 due-date job (card sbc5-dueline-retire): to port the al	Local repo copy only (Recommended) | Also the sbc5 copies | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q09-wide	CARD	sbc5 SD backup (card sbc5-dueline-retire). Exact command, ru	Yes, run it (Recommended) | Change it | Not now | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q10-wide	CARD	Ferrite 0.9.9 review (agy, card lodestone-ferrite-099): of 3	Port the 28 after CAT/RAD950 (Recommended) | Safety fixes only now | Hold | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q11-wide	CARD	codex (just relaunched) is stopped on its own update screen:	Skip (2) (Recommended) | Update now (1) | Skip until next version (3) | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q12-wide	CARD	codex is on its update screen again. 'Update now' can't succ	Skip now (Recommended) | I'll run the update myself | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q13-wide	CARD	codex 0.173.0 is installed, but the codex pane is the old 0.	Yes, Esc then restart (Recommended) | I'll do it myself | Type something. | Chat about this	
+claudecorpus/q6-recent-1202/q14-wide	CARD	Class OneNote is still stale in two places the earlier fix m	Fix in place (Recommended) | Leave them | Type something. | Chat about this	
+claudecorpus/trust-folder/focus-yes-134	CARD	Quick safety check: Is this a project you created or one you	No, exit | Yes, I trust this folder	
+claudecorpus/trust-folder/t1-134	CARD	Quick safety check: Is this a project you created or one you	No, exit | Yes, I trust this folder	
+claudecorpus/trust-folder/t1-60	CARD	Quick safety check: Is this a project you created or one you	No, exit | Yes, I trust this folder	
+claudecorpus/trust-folder/t1-60x21	CARD	Quick safety check: Is this a project you created or one you	No, exit | Yes, I trust this folder	
+qcorpus/agy/01-long-question-2opt	CARD	Question 1/1: Before I touch the release pipeline I need one	Named volume | Rebuild nightly | Write-in...	
+qcorpus/agy/02-three-opts-long-desc	CARD	Question 1/1: Which release strategy should we use for the n	Rolling release - Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. Rolling ships every merge. | Weekly train - Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. The train leaves every Thursday. | Manual gate - Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. A human signs off each release. | Write-in...	
+qcorpus/agy/03-four-opts-long-desc	CARD	Question 1/1: Which cache layout should the nightly job use?	Named volume - Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. | Rebuild nightly - Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. | Remote cache - Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. It needs a small server kept running. | Volume wiped Sundays - Detailed note 4: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. | Write-in...	
+qcorpus/agy/04-markdown-code-emoji-cjk	CARD	Question 1/1: Which output style do you want for the report?	`--json` flag - Prints **machine** output: | Emoji summary 🚀✅ - Short lines such as 🚀 deploy ✅ tests ❌ lint. | 日本語レポート - | Write-in...	
+qcorpus/agy/06-two-questions	CARD	Question 1/2: What size should the new dashboard card be?	Small - One row tall. | Large - Four rows tall with a chart. | Write-in...	
+qcorpus/agy/09-write-in-open	CARD	Question 1/1: Which pet should the mascot be?	Cat - Quiet and independent. | Dog - Loyal and loud. | Fish - Calm, needs a tank. | Write-in...	
+qcorpus/agy/09-write-in-open-typed	CARD	Question 1/1: Which pet should the mascot be?	Cat - Quiet and independent. | Dog - Loyal and loud. | Fish - Calm, needs a tank. | Write-in...	
+qcorpus/agy/10-reask-in-place	CARD	Question 1/1: First question: should the build use caching?	Yes - Use the cache. | No - Always rebuild. | Write-in...	
+qcorpus/agy/10-reask-in-place-second	CARD	Question 1/1: Second question: which cache backend should it	Local disk - Simple. | Remote server - Shared by all runners. | Both - Local first, then remote. | Write-in...	
+qcorpus/agy/11-after-long-assistant-message	CARD	Question 1/1: Which of the practices above should we adopt f	Small commits - Easier review. | Fast CI - Short feedback loops. | Feature flags - Ship dark. | Write-in...	
+qcorpus/agy/12-resize-while-open-a	CLIPPED	The start of this question is above the screen and not in th		harness never drew question where the app can read it (screen or history)
+qcorpus/agy/12-resize-while-open-b	CARD	Question 1/1: Before I touch the release pipeline I need one	Named volume - Fast, but the volume can grow past 12 GB. | Rebuild nightly - Slow but always clean. | Remote cache - Needs a small server. | Write-in...	
+qcorpus/agy/12-resize-while-open-c	CARD	Question 1/1: Before I touch the release pipeline I need one	Named volume - Fast, but the volume can grow past 12 GB. | Rebuild nightly - Slow but always clean. | Remote cache - Needs a small server. | Write-in...	
+qcorpus/claude/01-long-question-2opt	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Type something. | Chat about this	
+qcorpus/claude/02-three-opts-long-desc	CARD	Which release strategy should we use for the next version?	Rolling release | Weekly train | Manual gate | Type something. | Chat about this	
+qcorpus/claude/03-four-opts-long-desc	CARD	Which cache layout should the nightly job use?	Named volume | Rebuild nightly | Remote cache | Volume wiped Sundays | Type something. | Chat about this	
+qcorpus/claude/04-markdown-code-emoji-cjk	CARD	Which output style do you want for the report? Note `inline	`--json` flag | Emoji summary 🚀✅ | 日本語レポート | Type something. | Chat about this	
+qcorpus/claude/05-multiselect-4opts	CARD	Which checks should run on every pull request? You may pick	[ ] Unit tests | [ ] Lint | [ ] Leak scan | [ ] Release build | [ ] Type something | Chat about this	
+qcorpus/claude/06-two-questions	CARD	What size should the new dashboard card be?	Small | Large | Type something. | Chat about this	
+qcorpus/claude/07-four-questions	CARD	What size should the card be?	Small | Large | Type something. | Chat about this	
+qcorpus/claude/08-preview-panes	CARD	Which layout do you prefer for the settings page?	Single column | Two columns | Chat about this	
+qcorpus/claude/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Type something. | Chat about this	
+qcorpus/claude/09-write-in-open-typed	REVIEW	Which pet should the mascot be?		
+qcorpus/claude/10-reask-in-place	CARD	First question: should the build use caching?	Yes | No | Type something. | Chat about this	
+qcorpus/claude/10-reask-in-place-second	CARD	Second question: which cache backend should it use, a local	Local disk | Remote server | Both | Type something. | Chat about this	
+qcorpus/claude/11-after-long-assistant-message	CARD	Which of the practices above should we adopt first?	Small commits | Fast CI | Feature flags | Type something. | Chat about this	
+qcorpus/claude/12-resize-while-open-a	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache | Type something. | Chat about this	
+qcorpus/claude/12-resize-while-open-b	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache | Type something. | Chat about this	
+qcorpus/claude/12-resize-while-open-c	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache | Type something. | Chat about this	
+qcorpus/codex/01-long-question-2opt	REVIEW	Before I touch the release pipeline I need one decision abou		
+qcorpus/codex/02-three-opts-long-desc	REVIEW	Which release strategy should we use for the next version?		
+qcorpus/codex/03-four-opts-long-desc	CARD	Which cache layout should the nightly job use?	Named volume | Rebuild nightly | Remote cache | Volume wiped Sundays | None of the above	
+qcorpus/codex/04-markdown-code-emoji-cjk	CARD	Which output style do you want for the report? Note `inline	`--json` flag | Emoji summary 🚀✅ | 日本語レポート | None of the above	
+qcorpus/codex/06-two-questions	CARD	What size should the new dashboard card be?	Small | Large | None of the above	
+qcorpus/codex/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish | None of the above	
+qcorpus/codex/09-write-in-open-typed	CARD	Which pet should the mascot be?	Cat | Dog | Fish | None of the above	
+qcorpus/codex/10-reask-in-place	CARD	First question: should the build use caching?	Yes | No | None of the above	
+qcorpus/codex/10-reask-in-place-second	CARD	Second question: which cache backend should it use, a local	Local disk | Remote server | Both | None of the above	
+qcorpus/codex/11-after-long-assistant-message	CARD	Which of the practices above should we adopt first?	Small commits | Fast CI | Feature flags | None of the above	
+qcorpus/codex/12-resize-while-open-a	REVIEW	Before I touch the release pipeline I need one decision abou		
+qcorpus/codex/12-resize-while-open-b	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache | None of the above	
+qcorpus/codex/12-resize-while-open-c	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache | None of the above	
+qcorpus/copilot/01-long-question-2opt	NONE			harness never drew question, option "Rebuild nightly" where the app can read it (screen or history)
+qcorpus/copilot/02-three-opts-long-desc	CARD	Which release strategy should we use for the next version?	Rolling release | Weekly train | Manual gate | Other (type your answer)	
+qcorpus/copilot/04-markdown-code-emoji-cjk	CARD	Which output style do you want for the report?	`--json` flag | Emoji summary 🚀✅ | 日本語レポート | Other (type your answer)	
+qcorpus/copilot/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Other (type your answer)	
+qcorpus/copilot/09-write-in-open-typed	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Other (type your answer)	
+qcorpus/copilot/12-resize-while-open-a	NONE			harness never drew question, option "Rebuild nightly", option "Remote cache" where the app can read it (screen or history)
+qcorpus/copilot/12-resize-while-open-b	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly	
+qcorpus/copilot/12-resize-while-open-c	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache	
+qcorpus/grok/01-long-question-2opt	REVIEW	Before I touch the release…		
+qcorpus/grok/02-three-opts-long-desc	REVIEW	Which release strategy should we use for the next version?		
+qcorpus/grok/03-four-opts-long-desc	REVIEW	Which cache layout should the nightly job use?		
+qcorpus/grok/04-markdown-code-emoji-cjk	REVIEW	Which output style do you want for the … +2 lines Ctrl+F to		
+qcorpus/grok/05-multiselect-4opts	REVIEW	Which checks should run on every pull request? You may pick		
+qcorpus/grok/06-two-questions	CARD	What size should the new dashboard card be?	Small  One row tall. | Large  Four rows tall with a chart. z (○) Type your answer here	
+qcorpus/grok/07-four-questions	CARD	What size should the card be?	Small  One row. | Large  Four rows. z (○) Type your answer here	
+qcorpus/grok/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Type your answer…	
+qcorpus/grok/09-write-in-open-typed	REVIEW	Which pet should the mascot be?		
+qcorpus/grok/10-reask-in-place	CARD	First question: should the build use caching?	Yes | No | Type your answer…	
+qcorpus/grok/10-reask-in-place-second	CARD	Second question: which cache backend … +2 lines Ctrl+F to ex	Local disk | Remote server | Both | Type your answer…	
+qcorpus/grok/11-after-long-assistant-message	REVIEW	Which of the practices above…		
+qcorpus/grok/12-resize-while-open-a	REVIEW	Before I touch the release…		
+qcorpus/grok/12-resize-while-open-b	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache | Type your answer…	
+qcorpus/grok/12-resize-while-open-c	REVIEW	Before I touch the release pipeline I need … +12 lines Ctrl+		
+qcorpus/hermes/01-long-question-2opt	CLIPPED	The start of this question is above the screen and not in th		harness never drew question where the app can read it (screen or history)
+qcorpus/hermes/02-three-opts-long-desc	CARD	Which release strategy should we use for the next version?	Rolling release (Recommended) | Weekly train | Manual gate | Other	
+qcorpus/hermes/03-four-opts-long-desc	CARD	Which cache layout should the nightly job use?	Named volume (Recommended) | Rebuild nightly | Remote cache | Volume wiped Sundays | Other	
+qcorpus/hermes/04-markdown-code-emoji-cjk	REVIEW	Which output style do you want for the report? Note `inline		
+qcorpus/hermes/09-write-in-open	CARD	Which pet should the mascot be?	Cat (Recommended) | Dog | Fish | Other	
+qcorpus/hermes/09-write-in-open-typed	CARD	▸ Which pet should the mascot be?	1. Cat (Recommended) | 2. Dog | 3. Fish | 4. Other (type below)	
+qcorpus/hermes/11-after-long-assistant-message	CARD	Which of the practices above should we adopt first?	Small commits (Recommended) | Fast CI | Feature flags | Other	
+qcorpus/hermes/12-resize-while-open-a	CLIPPED	The start of this question is above the screen and not in th		the dialog's start is above the screen and not in the history read
+qcorpus/hermes/12-resize-while-open-b	CARD	Before I touch the release pipeline I need one decision abou	Named volume (Recommended) | Rebuild nightly | Remote cache | Other	
+qcorpus/hermes/12-resize-while-open-c	CARD	Before I touch the release pipeline I need one decision abou	Named volume (Recommended) | Rebuild nightly | Remote cache | Other	
+qcorpus/opencode/01-long-question-2opt	CARD	Before I touch the release pipeline I need one decision abou	Named volume	
+qcorpus/opencode/02-three-opts-long-desc	CARD	Which release strategy should we use for the next version?	Rolling release | Weekly train | Manual gate	
+qcorpus/opencode/03-four-opts-long-desc	CARD	Which cache layout should the nightly job use?	Named volume | Rebuild nightly | Remote cache | Volume wiped Sundays	
+qcorpus/opencode/04-markdown-code-emoji-cjk	CARD	Which output style do you want for the report?	`--json` flag | Emoji summary 🚀✅ | 日本語レポート	
+qcorpus/opencode/05-multiselect-4opts	REVIEW	Which checks should run on every pull request? You may pick		
+qcorpus/opencode/06-two-questions	CARD	What size should the new dashboard card be?	Small | Large | Type your own answer	
+qcorpus/opencode/07-four-questions	CARD	What size should the card be?	Small | Large | Type your own answer	
+qcorpus/opencode/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish	
+qcorpus/opencode/09-write-in-open-typed	REVIEW	Which pet should the mascot be?		
+qcorpus/opencode/10-reask-in-place	CARD	First question: should the build use caching?	Yes | No	
+qcorpus/opencode/10-reask-in-place-second	CARD	Second question: which cache backend should it use, a local	Local disk | Remote server | Both	
+qcorpus/opencode/11-after-long-assistant-message	CARD	Which of the practices above should we adopt first?	Small commits | Fast CI | Feature flags	
+qcorpus/opencode/12-resize-while-open-a	CARD	Before I touch the release pipeline I need one decision abou	Named volume	
+qcorpus/opencode/12-resize-while-open-b	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache	
+qcorpus/opencode/12-resize-while-open-c	CARD	Before I touch the release pipeline I need one decision abou	Named volume | Rebuild nightly | Remote cache	
+qcorpus/vibe/01-long-question-2opt	NONE			harness never drew question, option "Rebuild nightly" where the app can read it (screen or history)
+qcorpus/vibe/02-three-opts-long-desc	REVIEW	Which release strategy should we use for the next version?		
+qcorpus/vibe/03-four-opts-long-desc	CARD	Which cache layout should the nightly job use?	Named volume - Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. | Rebuild nightly - Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. | Remote cache - Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. It needs a small server kept running. | Volume wiped Sundays - Detailed note 4: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. | Type your answer...	
+qcorpus/vibe/04-markdown-code-emoji-cjk	CARD	Which output style do you want for the report? Note `inline	`--json` flag - Prints **machine** output: | Emoji summary 🚀✅ - Short lines such as | 日本語レポート - | Type your answer...	
+qcorpus/vibe/05-multiselect-4opts	CARD	Which checks should run on every pull request? You may pick	[ ] Unit tests - Fast tests for each module. | [ ] Lint - Style and static checks. | [ ] Leak scan - Scans for secrets and host names. | [ ] Release build - Builds the signed package, slow. | [ ] Type your answer...	
+qcorpus/vibe/06-two-questions	CARD	Size Theme What size should the new dashboard card be?	Small - One row tall. | Large - Four rows tall with a chart. | Type your answer...	
+qcorpus/vibe/07-four-questions	CARD	Size Theme Chart Refresh What size should the card be?	Small - One row. | Large - Four rows. | Type your answer...	
+qcorpus/vibe/09-write-in-open	CARD	Which pet should the mascot be?	Cat - Quiet and independent. | Dog - Loyal and loud. | Fish - Calm, needs a tank. | Type your answer...	
+qcorpus/vibe/09-write-in-open-typed	CARD	Which pet should the mascot be?	Cat - Quiet and independent. | Dog - Loyal and loud. | Fish - Calm, needs a tank. | a fluffy red panda with a very long name	
+qcorpus/vibe/10-reask-in-place	CARD	First question: should the build use caching?	Yes - Use the cache. | No - Always rebuild. | Type your answer...	
+qcorpus/vibe/10-reask-in-place-second	CARD	Second question: which cache backend should it use, a local	Local disk - Simple. | Remote server - Shared by all runners. | Both - Local first, then remote. | Type your answer...	
+qcorpus/vibe/11-after-long-assistant-message	CARD	Which of the practices above should we adopt first?	Small commits - Easier review. | Fast CI - Short feedback loops. | Feature flags - Ship dark. | Type your answer...	
+qcorpus/vibe/12-resize-while-open-a	NONE			harness never drew question, option "Rebuild nightly", option "Remote cache" where the app can read it (screen or history)
+qcorpus/vibe/12-resize-while-open-b	REVIEW	Before I touch the release pipeline I need one decision abou		
+qcorpus/vibe/12-resize-while-open-c	REVIEW	Before I touch the release pipeline I need one decision abou		
+captures/hd2215-submit/hermes/fruit-1	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-2	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-3	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-after-down	CARD	Which fruit?	Apple (Recommended) | Pear | Plum | Other	
+captures/hd2215-submit/hermes/fruit-after-enter	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-1	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-2	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-3	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-after-down	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-after-enter	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-on-other	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-other-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-other-before	CARD	For the Hermes v0.23.6 cutover, the fresh rollback copy woul	Anna captures the protected rollback copy himself at cutover and posts a credential-free manifest as the receipt (Recommended) | Claude captures it under a reviewed one-time policy exception | Skip the rollback copy entirely | Other	
+captures/hd2215-submit/hermes/long-other-editor-2	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-other-editor	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/long-other-typed	REVIEW	For the Hermes v0.23.6 cutover, the fresh rollback copy woul		
+captures/hd2215-submit/hermes/tree-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/tree-before	CARD	Which tree?	Oak (Recommended) | Elm | Other	
+captures/hd2215-submit/hermes/tree-on-other	CARD	Which tree?	Oak (Recommended) | Elm | Other	
+captures/hd2215-submit/hermes/tree-other-editor	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/hermes/tree-typed	REVIEW	Which tree?		
+captures/hd2215-submit/vibe/live-dialog-1	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session | Always allow | Deny	
+captures/hd2215-submit/vibe/live-dialog-2	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session | Always allow | Deny	
+captures/hd2215-submit/vibe/probe-allow-once-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/vibe/probe-allow-once-before	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session (this exact command) | Always allow (this exact command) | Deny	
+captures/hd2215-submit/vibe/probe-deny-after	NONE			no option card on this screen (answered, or the answer line that takes typed text); new 2.2.15 probe capture
+captures/hd2215-submit/vibe/probe-deny-before	CARD	Permission for the file_system.bash tool (shell syntax requi	Allow once | Allow for remainder of this session (this exact command) | Always allow (this exact command) | Deny	
+captures/hd2215-long/claude/busy-long-134x47	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-134x47	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-134x47-again	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-44x21	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/long-50x24	CARD	Hermes v0.23.6 cutover is stopped before any live change (He	Port the 47 first (Recommended) | Cut over now, lose 47 | Hold everything | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-134x47	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-134x47-again	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-44x21	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-long/claude/preauth-long-50x24	CARD	Pre-authorizing the Hermes backup: I can't run that ! comman	Overnight, no-secret backup (Recommended) | Run the ! command now | Morning, with you | Type something. | Chat about this	
+captures/hd2215-cards/hermes/dangerous-cmd-2256-134x47	CARD		Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
+captures/hd2215-cards/kiro/approval-echo-134x47	CARD	Run Command requires approval	Allow once | Deny once | Create allow rule to approve future similar actions | Create deny rule to block future similar actions	
+captures/hd2215-cards/kiro/approval-echo-134x47-again	CARD	Run Command requires approval	Allow once | Deny once | Create allow rule to approve future similar actions | Create deny rule to block future similar actions	
+captures/hd2215-cards/kiro/approval-echo-44x22	CARD	Run Command requires approval	Allow once | Deny once | Create allow rule to approve future similar actions | Create deny rule to block future similar actions	
+captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | Don't trust	
+captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
+captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	

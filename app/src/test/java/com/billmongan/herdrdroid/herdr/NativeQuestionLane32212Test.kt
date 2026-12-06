@@ -131,7 +131,8 @@ class NativeQuestionLane32212Test {
             val p = checkNotNull(detectPrompt(screen("hermes", "0.23.3-clarify", name), false, "hermes"))
             assertEquals(name, 4, p.choices.size)
             assertEquals(name, "Other", p.choices.last().label)
-            assertEquals(name, listOf("4"), menuKeys(p, p.choices.last()))
+            // 2.2.15: clarify rows are answered with arrows then Enter, as Hermes itself does.
+            assertEquals(name, listOf("down", "down", "down", "enter"), menuKeys(p, p.choices.last()))
             assertTrue(name, p.choices.first().label.startsWith("Red:"))
         }
     }

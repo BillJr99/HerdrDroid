@@ -156,12 +156,18 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     // Review 4 (Codex): Hermes's own hint sentence must sit right above the input row, whatever the input
     // row shows; any other row there (a stale panel above other output) is no card at all.
     val typingHint = CLASSIC_TYPING_HINT.matches(hintRow)
+    // 2.2.15 (Bill: "It still doesn't render all questions"): a pane narrower than the hint cuts it at its
+    // right edge ("↑/↓ to select, Enter to lock, Tab next q"); a long enough start of Hermes's own hint is it.
+    val cutHint = narrowChoosing && hintRow.length >= 30 && CLASSIC_HINT_TEXT.startsWith(hintRow)
     if (!typingHint && !CLASSIC_CHOICE_HINT.matches(hintRow) &&
-        !(narrowChoosing && CLASSIC_NARROW_CHOICE_HINT.matches(hintRow))) return null
+        !(narrowChoosing && CLASSIC_NARROW_CHOICE_HINT.matches(hintRow)) && !cutHint) return null
     val typing = typingHint || !narrowChoosing && !CLASSIC_CHOOSING.matches(inputRow)
     val bottom = (hint - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
     if (!lines[bottom].trim().let { it.startsWith("╰") && it.endsWith("╯") && it.drop(1).dropLast(1).all { c -> c == '─' } }) return null
-    val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
+    val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") }
+    // 2.2.15: a panel taller than the pane, its top (title, question start) above the screen: the rows it shows,
+    // to read, with no keys (the rows above could hold a second question).
+    if (top == null) return classicClippedReview(lines.subList(0, bottom))
     if (!CLASSIC_TOP.matches(lines[top].trim())) return null
     val framed = lines.subList(top + 1, bottom).map { it.trim() }
     if (framed.any { !it.startsWith("│") || !it.endsWith("│") }) return null
@@ -179,7 +185,8 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
         val m = CLASSIC_MARKER.matchEntire(row)
         when {
             m != null -> questions += Q(m.groupValues[1], mutableListOf(m.groupValues[2]))
-            questions.isEmpty() -> return terminalClarify(null)
+            // 2.2.15: the panel scrolled inside itself (its question start above the rows it shows): read only.
+            questions.isEmpty() -> return classicClippedReview(lines.subList(top + 1, bottom)) ?: terminalClarify(null)
             // A wrapped question row ("  rest of it"), before any choice row.
             questions.last().rows.isEmpty() && row.startsWith("  ") && !row.startsWith("   ") && !CLASSIC_CHOICE.matches(row) &&
                 row.trim() != CLASSIC_GUIDANCE ->
@@ -189,8 +196,10 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     }
     val active = questions.singleOrNull { it.marker == "▸" }
     val question = active?.text?.joinToString(" ")
+    fun terminalClarify(question: String?) = terminalClarify(question, active?.rows.orEmpty())
     // A clipped panel (the body scrolled to keep the choices in view) can't prove which question is live.
-    if (active == null || questions.size != count || question.isNullOrBlank()) return terminalClarify(question)
+    if (active == null || questions.size != count || question.isNullOrBlank())
+        return (if (active == null) classicClippedReview(lines.subList(top + 1, bottom)) else null) ?: terminalClarify(question)
     if (typing) {
         if (!typingHint || !emptyEditor) return terminalClarify(question)
         return Prompt(question, emptyList(), region = listOf(question), hermesClarify = true, hermesTypedClarify = true,
@@ -221,8 +230,28 @@ internal fun hermesClassicClarify(plain: String): Prompt? {
     return Prompt(question, choices, selected = focus.groupValues[3], numberKeys = true, hermesClarify = true)
 }
 
-private fun terminalClarify(question: String?) = Prompt(question ?: "Hermes needs your input", emptyList(),
-    region = listOf("Open Terminal to answer this Hermes question."), terminalReview = true, hermesClarify = true)
+/**
+ * The Terminal-only card for a classic panel the app can't answer from. 2.2.15: with the choice rows the panel
+ * shows ([rows]), so the whole question can be read in the chat even when it is answered in Terminal.
+ */
+private fun terminalClarify(question: String?, rows: List<String> = emptyList()) = Prompt(question ?: "Hermes needs your input", emptyList(),
+    region = listOf("Open Terminal to answer this Hermes question."), terminalReview = true, hermesClarify = true,
+    parts = rows.map { it.trim() }.filter(String::isNotEmpty).takeIf { it.isNotEmpty() }?.let { shown ->
+        QuestionParts(emptyList(), listOfNotNull(question?.let { QBlock(QKind.TEXT, it) }) + shown.map { QBlock(QKind.TEXT, it.removePrefix("❯ ")) })
+    })
+
+private const val CLASSIC_HINT_TEXT = "↑/↓ to select, Enter to lock, Tab next question"
+private const val CLASSIC_CLIPPED_TITLE = "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it."
+
+/** [rows] down to a classic panel's bottom border whose top is off screen: its framed rows, read only. */
+private fun classicClippedReview(rows: List<String>): Prompt? {
+    val framed = rows.map { it.trim() }.takeLastWhile { it.startsWith("│") && it.endsWith("│") && it.length >= 2 }
+    if (framed.size < 3) return null
+    val body = framed.map { it.removePrefix("│").removeSuffix("│").trim() }.filter(String::isNotEmpty)
+    if (body.count { Regex("""^(?:❯ )?[0-9]\. \S""").containsMatchIn(it) } < 2) return null
+    return Prompt(CLASSIC_CLIPPED_TITLE, emptyList(), region = framed, terminalReview = true, topOffScreen = true, hermesClarify = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, CLASSIC_CLIPPED_TITLE)) + body.map { QBlock(QKind.TEXT, it.removePrefix("❯ ")) }))
+}
 
 /**
  * Review 4 (Codex): the classic clarify panel is the newest box on [plain] and Hermes's input row ends

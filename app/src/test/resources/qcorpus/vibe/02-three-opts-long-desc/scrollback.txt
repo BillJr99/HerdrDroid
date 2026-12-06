@@ -1,0 +1,28 @@
+
+⏵ Read 23 lines from case-02-three-opts-long-des…
+
+□ Asking Which release strategy should we use for
+         the next version?                        █
+
+⠠⠆ User input required…
+(3s Esc/Ctrl+C to interrupt)
+┌─────────────────────────────────────────────────┐
+│ Which release strategy should we use for the   █│
+│ next version?                                  █│
+│                                                █│
+│   1. Rolling release - Detailed note 1: this   █│
+│ choice affects the nightly job, the weekly     █│
+│ rebuild and the disk budget on the build host, █│
+│ so please read the whole description before you█│
+│ pick. Rolling ships every merge.               █│
+│   2. Weekly train - Detailed note 2: this      █│
+│ choice affects the nightly job, the weekly     █│
+│ rebuild and the disk budget on the build host, █│
+│ so please read the whole description before you█│
+│ pick. The train leaves every Thursday.         █│
+│   3. Manual gate - Detailed note 3: this choice█│
+│ affects the nightly job, the weekly rebuild and │
+│ the disk budget on the build host, so please    │
+│ read the whole description before you pick. A   │
+└─────────────────────────────────────────────────┘
+…question-corpus/_work/vibe ⧉ usage ▁ 1% · ctx ▁ 7%

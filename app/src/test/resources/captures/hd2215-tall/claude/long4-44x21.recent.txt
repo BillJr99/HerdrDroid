@@ -1,0 +1,19 @@
+     Fast; the volume can grow past 12 GB,
+     so it needs watching every few
+     weeks.
+  2. Rebuild nightly
+     Slow but always clean; adds about 30
+     minutes to every nightly run.
+  3. Remote cache
+     Fast and shared, but needs a small
+     cache server kept running and
+     patched.
+  4. Volume, wiped Sundays
+     A middle path: fast on weekdays,
+     clean once a week, a bit more setup.
+  5. Type something.
+──────────────────────────────────────────
+  6. Chat about this
+ ↑ 22 more lines
+Enter to select · ↑/↓ to navigate · Esc to
+cancel

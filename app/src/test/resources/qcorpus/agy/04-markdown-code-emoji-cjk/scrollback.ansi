@@ -1,0 +1,111 @@
+
+      [0m[38;2;219;177;49m▄[0m[38;2;242;146;46m[48;2;246;145;46m▀[0m[38;2;240;114;54m[48;2;243;115;55m▀[0m[38;2;240;88;59m▄[0m
+     [0m[38;2;158;195;69m[48;2;134;198;78m▀[0m[38;2;181;180;62m[48;2;117;180;94m▀[0m[38;2;226;153;61m[48;2;204;149;77m▀[0m[38;2;246;122;52m[48;2;239;121;71m▀[0m[38;2;248;106;53m[48;2;225;102;82m▀[0m[38;2;239;84;66m[48;2;225;79;89m▀[0m
+    [0m[38;2;124;194;81m[48;2;128;198;84m▀[0m[38;2;113;194;92m[48;2;84;184;129m▀[0m[38;2;92;169;143m[48;2;64;151;222m▀[0m[38;2;92;145;179m▀[0m[38;2;131;115;176m▀[0m[38;2;116;111;195m[48;2;74;126;228m▀[0m[38;2;153;93;168m[48;2;112;110;206m▀[0m[38;2;156;91;151m[48;2;143;100;180m▀[0m
+   [0m[38;2;109;198;148m▄[0m[38;2;97;195;125m[48;2;98;186;213m▀[0m[38;2;67;174;171m[48;2;71;168;220m▀[0m    [0m[38;2;74;128;234m[48;2;61;137;251m▀[0m[38;2;108;115;216m[48;2;74;129;240m▀[0m[38;2;101;121;225m▄[0m
+  [0m[38;2;103;185;244m▄[0m[38;2;107;199;163m[48;2;100;182;246m▀[0m[38;2;100;182;246m▀[0m      [0m[38;2;56;134;251m▀[0m[38;2;72;129;244m[48;2;56;131;249m▀[0m[38;2;61;133;252m▄[0m
+
+  [0m[1m[38;5;12mAntigravity CLI 1.5.24[0m
+  [0m[38;5;user@example.com (Google AI Ultra)[0m
+  [0m[38;5;8mOrchestrator (Neon)[0m
+  [0m[38;5;8m~/Projects/sample/probe-dirs0/hd2215-question-co[0m
+[0m[38;5;8mrpus/_work/agy[0m
+
+[0m[38;5;8m───────────────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this harness,[0m
+[0m[1m[38;5;4m  not an MCP or connector tool) to ask the user[0m
+[0m[1m[38;5;4m  the question(s) given as JSON in the file[0m
+[0m[1m[38;5;4m  case-01-long-question-2opt.json in this folder.[0m
+[0m[1m[38;5;4m  Read the file first, then pass its header,[0m
+[0m[1m[38;5;4m  question, label and description strings EXACTLY[0m
+[0m[1m[38;5;4m  unchanged as the tool arguments (no extra[0m
+[0m[1m[38;5;4m  prefixes or words). Do not answer it yourself[0m
+[0m[1m[38;5;4m  and do nothing else until I answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 30.3s[0m [0m[38;5;7m(Corpus output schema mat...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-01-long-question-2opt...)[0m
+[0m[38;5;1m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-...)[0m [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Before I touch the release pipeline I need one
+decision about how the nightly build should
+handle its dependency cache. Today the job takes
+about 47 minutes and 31 of those are spent
+downloading the same packages again. A named
+volume is fast but can grow past 12 GB on the
+build host, a clean rebuild is slow but always
+reproducible, and the weekly full rebuild on
+Sundays stays exactly as it is whichever way you
+decide. Which caching strategy should the nightly
+job use from now on?
+[0m[38;5;7m(skipped)[0m
+
+  Understood - the question was skipped. Let me
+  know when you'd like to answer or continue.
+
+[0m[38;5;8m───────────────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this harness,[0m
+[0m[1m[38;5;4m  not an MCP or connector tool) to ask the user[0m
+[0m[1m[38;5;4m  the question(s) given as JSON in the file[0m
+[0m[1m[38;5;4m  case-02-three-opts-long-desc.json in this[0m
+[0m[1m[38;5;4m  folder. Read the file first, then pass its[0m
+[0m[1m[38;5;4m  header, question, label and description strings[0m
+[0m[1m[38;5;4m  EXACTLY unchanged as the tool arguments (no[0m
+[0m[1m[38;5;4m  extra prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 16.3s[0m [0m[38;5;7m(Filenames suggest `case-...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-...)[0m [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which release strategy should we use for the
+next version?
+[0m[38;5;7m(skipped)[0m
+
+  Understood - the question was skipped. Let me
+  know when you'd like to answer or continue.
+
+[0m[38;5;8m───────────────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this harness,[0m
+[0m[1m[38;5;4m  not an MCP or connector tool) to ask the user[0m
+[0m[1m[38;5;4m  the question(s) given as JSON in the file[0m
+[0m[1m[38;5;4m  case-03-four-opts-long-desc.json in this[0m
+[0m[1m[38;5;4m  folder. Read the file first, then pass its[0m
+[0m[1m[38;5;4m  header, question, label and description strings[0m
+[0m[1m[38;5;4m  EXACTLY unchanged as the tool arguments (no[0m
+[0m[1m[38;5;4m  extra prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I answer.[0m
+
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-...)[0m [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which cache layout should the nightly job use?
+[0m[38;5;7m(skipped)[0m
+[0m[1m[38;5;4m  folder. Read the file first, then pass its[0m
+[0m[1m[38;5;4m  header, question, label and description strings[0m
+[0m[1m[38;5;4m  EXACTLY unchanged as the tool arguments (no[0m
+[0m[1m[38;5;4m  extra prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 3.7s[0m [0m[38;5;7m(Extracting exact text str...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-...)[0m [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which output style do you want for the report?
+Note `inline code` and **bold** here.
+
+[0m[1m[38;5;3mQuestion[0m
+[0m[38;5;8m──────────────────────────────────────────────────[0m
+
+[0m[1mQuestion 1/1: Which output style do you want for[0m
+[0m[1mthe report? Note `inline code` and **bold** here.[0m
+
+[0m[38;5;12m> 1. `--json` flag - Prints **machine** output:[0m
+[0m[38;5;12m`{"ok": true, "count": 3}` on one line.         [0m
+  2. Emoji summary 🚀✅ - Short lines such as 🚀
+deploy ✅ tests ❌ lint.
+  3. 日本語レポート -
+テストは全て成功しました。中文说明：构建成功。
+  4. Write-in...
+
+  [0m[1m[38;5;12m↑/↓[0m[38;5;8m Navigate · [0m[1m[38;5;12menter[0m[38;5;8m Select · [0m[1m[38;5;12mesc[0m[38;5;8m Skip[0m
+[0m[38;5;8mesc to cancel[0m  [0m[2mOrchestrator · Gemini 4 Neon · high[0m

@@ -1,0 +1,44 @@
+
+  ┃
+  ┃  Use your question tool to ask which color:
+  ┃  red, green or blue. Wait.
+  ┃
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which color would you like?
+  ┃  a very large striped jungle cat from far
+  ┃  away India
+  ┃
+
+     Got it-you went with "a very large striped
+     jungle cat from far away India" (a tiger!).
+     Let me know what you'd like to do next.
+
+     Build · llmproxy flagship free (default) ·
+     34.9s · 286.1 tok/s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · llmproxy flagship free (default)
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  …/o…/sample-captures/opencode/work  20.0K (16%)

@@ -1,0 +1,21 @@
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  the same packages again. A named  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  volume is fast but can grow past  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  12 GB on the build host, a clean  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  rebuild is slow but always        [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  reproducible, and the weekly full [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  rebuild on Sundays stays exactly  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  as it is whichever way you decide.[0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  Which caching strategy should the [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  nightly job use from now on?      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Named volume (Recommended)   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Rebuild nightly              [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Remote cache                 [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    4. Other (type your answer)     [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next q[0m
+[0m[38;5;102m── ⠦ ❓ Before I touch the release pipe...[0m
+[0m[3m[38;5;136m? [0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 8m · …uments/workspace[0m

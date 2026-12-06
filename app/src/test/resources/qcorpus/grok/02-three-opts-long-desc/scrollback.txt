@@ -1,0 +1,27 @@
+
+  ~/D/w/o/h/_work/grok   32k / 256k │ [Dashboard]
+
+
+     ❯ Call the ask-user (ask user a    3:21 PM
+       question) tool (the built-in
+       multiple-choice question …
+
+
+
+
+   ◆ Waiting for answers: Wh…   17s ⇣32.5k [stop]
+
+  ┃
+  ┃  Which release strategy should we use for
+  ┃  the next version?
+  ┃
+  ┃
+  ┃  1 (○) Rolling release  Detailed note 1:
+  ┃                         this choice affects
+  ┃                         the nightly job,
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  ↑/↓ navigate · y copy       Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback

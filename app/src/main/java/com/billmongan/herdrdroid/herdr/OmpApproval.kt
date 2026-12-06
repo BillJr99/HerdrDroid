@@ -78,6 +78,7 @@ internal fun ompToolApproval(plain: String): Prompt? {
 
 /**
  * Whether the card may type [c]'s own keys as text when no arrows can be worked out for it. Never in
- * Oh My Pi's approval box: typed text there denies the tool.
+ * Oh My Pi's approval box: typed text there denies the tool. 2.2.15: never in Copilot's or Grok's ask
+ * dialog either (their write-in rows are typed into, never tapped).
  */
-internal fun cardMayTypeChoice(p: Prompt, c: Choice): Boolean = !p.ompApproval
+internal fun cardMayTypeChoice(p: Prompt, c: Choice): Boolean = !p.ompApproval && !p.copilotAsk && !p.grokAsk

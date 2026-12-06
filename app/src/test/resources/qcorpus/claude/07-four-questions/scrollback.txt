@@ -1,0 +1,22 @@
+  question(s) given as JSON in the file case-07-four-questions.json in this
+  folder. Read the file first, then pass its header, question, label and
+  description strings EXACTLY unchanged as the tool arguments (no extra
+  prefixes or words). Put all 4 questions in ONE call of the tool, as
+  separate entries of the questions list. Do not answer it yourself and do
+  nothing else until I answer.
+
+  Read 1 file
+──────────────────────────────────────────────────────────────────────────────
+←  ☐ Size  ☐ Theme  ☐ Chart  ☐ Refresh  ✔ Submit  →
+
+What size should the card be?
+
+❯ 1. Small
+     One row.
+  2. Large
+     Four rows.
+  3. Type something.
+──────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

@@ -357,7 +357,7 @@ END {
   f = 0; hr = 0; hf = 0
   for (i = NR; i >= 1; i--) if (row[i] != "") { f = i; break }
   if (agent == "6:hermes" && f >= 5 && row[f] ~ /^☤ [^ ]+ · ~?[0-9][0-9.,]*[km]?\/[0-9][0-9.,]*[km]?( · .*)?$/ && row[f - 1] ~ /^(─)+$/ && row[f - 2] ~ /^(⚠|\?|✎|🔐|🔑|⚙)(️)?[ \t]*(❯|›)([ \t].*)?$/ &&
-      row[f - 3] ~ /^──.*─$/ &&
+      row[f - 3] ~ /^──.*(─|\.\.\.|…)$/ &&
       row[f - 4] ~ /^((type [0-9\/]+, or )?↑\/↓ to select, enter to confirm|↑\/↓ to select, enter to lock, tab next question|type your answer and press enter)([ \t\r\v\f]*\([0-9]+s\))?$/) {
     hr = f - 3; hf = f
   }
@@ -450,7 +450,14 @@ END {
     gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "", t)
     sub(/^[ \t\r\v\f]+/, "", t)
     sub(/[ \t\r\v\f]+$/, "", t)
-    if (t ~ /^(\342[\240-\243][\200-\277]|◆|◇|◈) .*\[stop\]$/ ||
+    if (agent == "5:codex" && t ~ /^\? [1-9][0-9]* questions?( · ([0-9]+[dhms] ?)+)?$/) {
+      sub(/ · .*/, "", t)
+      x = t
+    } else if (agent == "5:codex" && t ~ /^(•|◦) .+ \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\) · [0-9]+ background terminals? running · \/ps to view · \/stop to close$/) {
+      match(t, /\(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\) ·/)
+      old = substr(t, RSTART, RLENGTH)
+      x = substr(t, 1, RSTART - 1) "(T" substr(old, index(old, " •")) substr(t, RSTART + RLENGTH)
+    } else if (t ~ /^(\342[\240-\243][\200-\277]|◆|◇|◈) .*\[stop\]$/ ||
         t ~ /^(\342[\240-\243][\200-\277]|✻|✶|✳|✢|·|✽|◇|◆|•) .*\(.*esc to interrupt\)$/ ||
         t ~ /^(─)+ \342[\240-\243][\200-\277] Working/) {
       out = ""
@@ -469,7 +476,7 @@ END {
 }
 '
   awk -v agent="$agent" "$T" "$v" > "$j" 2>/dev/null || exit 4
-  awk -v below="$below" -v count="$count" "$R" "$j" > "$v" 2>/dev/null
+  awk -v agent="$agent" -v below="$below" -v count="$count" "$R" "$j" > "$v" 2>/dev/null
   st=$?
   [ "$st" -eq 3 ] && { echo @@herdrdroid-card-refused@@; exit 3; }
   [ "$st" -eq 0 ] || exit 4

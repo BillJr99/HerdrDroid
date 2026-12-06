@@ -13,13 +13,19 @@ data class ProcInfo(
     val pgid: Int = 0,
     /** Parent's group from the same process sample, 0 when unknown. */
     val parentPgid: Int = 0,
+    /** 2.2.15: a background shell's terminal output (its Claude task .output file), else null. */
+    val output: String? = null,
 )
 
 /** A Claude subagent: its own log [file], a title, and whether it wrote in the last two minutes. */
 data class SubagentInfo(val id: String, val file: String, val title: String, val updated: Long, val active: Boolean, val kb: Int)
 
-/** A Claude background task: its output [file], what it is, and whether something still writes it. */
-data class TaskInfo(val id: String, val file: String, val title: String, val updated: Long, val running: Boolean, val kb: Int)
+/**
+ * A Claude background task: its output [file], what it is, and whether something still writes it. 2.2.15: the
+ * whole [command] it runs (masked on the computer), and once it ended Claude's [status] and [exit] code.
+ */
+data class TaskInfo(val id: String, val file: String, val title: String, val updated: Long, val running: Boolean, val kb: Int,
+    val command: String? = null, val status: String? = null, val exit: Int? = null)
 
 /** Everything running under one pane. */
 data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>, val tasks: List<TaskInfo>,
@@ -88,8 +94,10 @@ val HELPER = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-/** New output of a background task since a byte offset. */
-data class TailRead(val text: String, val next: Long, val size: Long, val cut: Boolean)
+/** New output of a background task since a byte offset; [start] is where [text] begins in the file. */
+data class TailRead(val text: String, val next: Long, val size: Long, val cut: Boolean, val start: Long = -1)
+
+private fun JSONObject.optStr(k: String): String? = if (has(k) && !isNull(k)) optString(k).takeIf { it.isNotEmpty() } else null
 
 private fun JSONObject.list(k: String): List<JSONObject> = (optJSONArray(k) ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
 
@@ -99,16 +107,21 @@ fun parseWork(json: String): WorkInfo {
     val agentOwnedOnly = o.has("active_procs")
     return WorkInfo(
         procs = o.list(if (agentOwnedOnly) "active_procs" else "procs").map {
-            ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), it.optString("cmd"),
+            ProcInfo(it.optInt("pid"), it.optInt("ppid"), it.optInt("depth"), it.optString("name"), redactCommandText(it.optString("cmd")),
                 it.optLong("age"), it.optDouble("cpu"), it.optLong("rss"),
-                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") },
-                it.optInt("pgid"), it.optInt("parent_pgid"))
+                it.optString("shell").takeIf { s -> s.isNotEmpty() && !it.isNull("shell") }?.let(::redactCommandText),
+                it.optInt("pgid"), it.optInt("parent_pgid"), it.optStr("output"))
         },
         subagents = o.list("subagents").map {
-            SubagentInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
+            // Titles and commands are masked here too (codex final review P1 2): the list, the reader's header and
+            // the Markdown export all take the title from these rows.
+            SubagentInfo(it.optString("id"), it.optString("file"), redactSecrets(it.optString("title")), it.optLong("updated"), it.optBoolean("active"), it.optInt("kb"))
         },
         tasks = o.list("tasks").map {
-            TaskInfo(it.optString("id"), it.optString("file"), it.optString("title"), it.optLong("updated"), it.optBoolean("running"), it.optInt("kb"))
+            // A task title with no description is its command: masked like the command field, never more weakly
+            // (--token VALUE, --password VALUE; final review round 2).
+            TaskInfo(it.optString("id"), it.optString("file"), redactCommandText(it.optString("title")), it.optLong("updated"), it.optBoolean("running"), it.optInt("kb"),
+                it.optStr("command")?.let(::redactCommandText), it.optStr("status"), if (it.has("exit") && !it.isNull("exit")) it.optInt("exit") else null)
         },
         agentOwnedOnly = agentOwnedOnly,
         subagentsVerified = o.optBoolean("subagents_verified"),
@@ -130,7 +143,7 @@ private fun parseCounts(json: String, key: String): Map<String, Int> {
 fun parseTail(json: String): TailRead {
     val o = JSONObject(json.trim())
     if (!o.optBoolean("ok")) throw IllegalStateException(o.optString("why").ifBlank { "That output couldn't be read." })
-    return TailRead(o.optString("text"), o.optLong("next"), o.optLong("size"), o.optBoolean("cut"))
+    return TailRead(o.optString("text"), o.optLong("next"), o.optLong("size"), o.optBoolean("cut"), o.optLong("start", -1))
 }
 
 /**

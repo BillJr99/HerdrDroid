@@ -1,0 +1,429 @@
+"""Unit tests for repo_checks.py. Run: python3 -I tools/repo-checks/test_repo_checks.py
+
+Every leak-shaped string below is assembled at run time, so this file passes its own checks."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KIT = os.path.join(HERE, "repo_checks.py")
+HOOK_INSTALL = os.path.join(HERE, "install-hook.sh")
+ROOT = os.path.dirname(os.path.dirname(HERE))
+EM = chr(0x2014)
+AT = "@"
+ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t" + AT + "example.com",
+           GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t" + AT + "example.com",
+           GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+ENV.pop("REPO_CHECKS_PATTERNS", None)
+
+
+def ip(*parts):
+    return ".".join(str(p) for p in parts)
+
+
+def home(user):
+    return "/ho" + "me/" + user
+
+
+def sh(cwd, *cmd, env=None):
+    return subprocess.run(cmd, cwd=cwd, env=env or ENV, capture_output=True, text=True)
+
+
+def write(d, files):
+    for p, c in files.items():
+        fp = os.path.join(d, p)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(c)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="repo-checks-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def repo(self, files, cfg=None):
+        d = tempfile.mkdtemp(dir=self.tmp, prefix="fx-")
+        sh(d, "git", "init", "-q")
+        write(d, files)
+        if cfg is not None:
+            write(d, {".repo-checks.json": json.dumps(cfg)})
+        sh(d, "git", "add", "-A")
+        return d
+
+    def kit(self, d, *args, patterns=None):
+        pf = patterns or os.path.join(self.tmp, "no-such-patterns.txt")
+        return sh(d, sys.executable, "-I", KIT, "--patterns-file", pf, *args)
+
+    def patterns(self, text):
+        pf = os.path.join(self.tmp, "patterns.txt")
+        write(self.tmp, {"patterns.txt": text})
+        return pf
+
+
+class Rules(Base):
+    def test_clean(self):
+        d = self.repo({"a.txt": "hello\n"})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_generic_rules_are_found_and_masked(self):
+        tok = "gh" + "p_" + "A" * 30
+        akia = "AK" + "IA" + "B" * 16
+        body = "\n".join(["ip " + ip(192, 168, 1, 5), "mail bob" + AT + "corp.org", "path " + home("alice") + "/x",
+                          "-----BEGIN RSA PRIVATE" + " KEY-----", "t " + tok, "k " + akia])
+        d = self.repo({"a.md": body})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1)
+        for rule in ("ip", "email", "home-path", "private-key", "token"):
+            self.assertIn("[%s/" % rule, r.stdout)
+        self.assertNotIn(tok, r.stdout)
+        self.assertNotIn(akia, r.stdout)
+        self.assertNotIn("alice", r.stdout)
+
+    def test_safe_shapes_pass(self):
+        body = "\n".join([
+            "noreply" + AT + "x.com 1234+5" + AT + "users.noreply.github.com logo" + AT + "2x.png",
+            "a" + AT + "example.test b" + AT + "host.example.invalid c" + AT + "example.org",
+            "this" + AT + "AppViewModel.linkLost return" + AT + "Outer.value",
+            home("user") + "/y " + home("runner") + "/z",
+        ])
+        d = self.repo({"a.kt": body})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_config_allows_home_users_and_ips(self):
+        body = home("lab") + "/x\nhost " + ip(10, 0, 2, 2) + "\n"
+        d = self.repo({"a.txt": body})
+        self.assertEqual(self.kit(d, "--staged").returncode, 1)
+        write(d, {".repo-checks.json": json.dumps({"home_users_allow": ["lab"], "ip_allow": [ip(10, 0, 2, 2)]})})
+        sh(d, "git", "add", "-A")
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_em_dash(self):
+        d = self.repo({"a.txt": "x " + EM + " y\n"})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a.txt:1: [em-dash/", r.stdout)
+
+    def test_readme_paths(self):
+        d = self.repo({"README.md": "[ok](docs/a.md) [bad](docs/zz.md) [web](https://x.io/a.md) "
+                       "`src/real.py` `src/gone.py` `foo bar/x.py`\n```\n`src/in_fence.py`\n```\n",
+                       "docs/a.md": "x\n", "src/real.py": "1\n"})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.count("[readme-path/"), 2, r.stdout)
+        self.assertIn("README.md:1: [readme-path/link]", r.stdout)
+
+    def test_env_files_never_read(self):
+        p = chr(46) + "en" + "v"
+        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", p + ".local": ip(10, 2, 2, 2) + "\n", p + ".example": "a=1\n"})
+        sh(d, "git", "add", "-A", "-f")
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("2 env-style file(s) skipped", r.stdout)
+
+    def test_checks_can_be_disabled(self):
+        d = self.repo({"a.txt": "x " + EM + " y\n"}, {"checks": {"em-dash": False}})
+        self.assertEqual(self.kit(d, "--staged").returncode, 0)
+
+
+class Private(Base):
+    def test_patterns_file_outside_repo(self):
+        d = self.repo({"a.txt": "see MyHost99 here\n", "b.txt": "fine\n"})
+        pf = self.patterns("# c\nhost :: (?i)myhost\\d+\n")
+        r = self.kit(d, "--staged", patterns=pf)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a.txt:1: [private-pattern/host]", r.stdout)
+        self.assertNotIn("MyHost99", r.stdout)
+        r2 = self.kit(d, "--staged")
+        self.assertEqual(r2.returncode, 0)
+        self.assertIn("generic rules only", r2.stderr)
+        self.assertEqual(sh(d, sys.executable, "-I", KIT, "--staged", "--generic-only",
+                            "--patterns-file", pf).returncode, 0)
+
+    def test_patterns_from_env_and_git_info(self):
+        d = self.repo({"a.txt": "zzsecretname\n"})
+        pf = self.patterns("n :: zzsecret\\w+\n")
+        env = dict(ENV, REPO_CHECKS_PATTERNS=pf)
+        self.assertEqual(sh(d, sys.executable, "-I", KIT, "--staged", env=env).returncode, 1)
+        self.assertEqual(sh(d, sys.executable, "-I", KIT, "--staged").returncode, 0)
+        write(os.path.join(d, ".git", "info"), {"repo-checks-patterns.txt": "n :: zzsecret\\w+\n"})
+        self.assertEqual(sh(d, sys.executable, "-I", KIT, "--staged").returncode, 1)
+
+    def test_exempt_span_blanks_only_that_span(self):
+        pf = self.patterns("s :: (?i)zzowner\n")
+        cfg = {"exempt_spans": [{"regex": "com[./][a-z]+[./]app\\b", "reason": "package id"}]}
+        d = self.repo({"a.kt": "package com.zzowner.app\nimport Lcom/zzowner/app/X\n"}, cfg)
+        self.assertEqual(self.kit(d, "--staged", patterns=pf).returncode, 0)
+        write(d, {"a.kt": "package com.zzowner.app // by zzowner\n"})
+        sh(d, "git", "add", "-A")
+        r = self.kit(d, "--staged", patterns=pf)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a.kt:1: [private-pattern/s]", r.stdout)
+
+
+class Allowlist(Base):
+    def test_needs_reason_and_named_rules(self):
+        for bad in ({"paths": ["a.txt"], "rules": ["em-dash"]},
+                    {"paths": ["a.txt"], "rules": ["*"], "reason": "x"},
+                    {"paths": ["a.txt"], "reason": "x"},
+                    {"rules": ["em-dash"], "reason": "x"}):
+            d = self.repo({"a.txt": "x " + EM + " y\n"}, {"allowlist": [bad]})
+            self.assertEqual(self.kit(d, "--staged").returncode, 2, bad)
+
+    def test_path_entry_suppresses(self):
+        d = self.repo({"fx/a.txt": "x " + EM + " y\n"},
+                      {"allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("1 allowlisted", r.stdout)
+
+    def test_tokens_need_fingerprints(self):
+        tok = "gh" + "p_" + "C" * 30
+        d = self.repo({"t.kt": "val s = \"" + tok + "\"\n"},
+                      {"allowlist": [{"paths": ["t.kt"], "rules": ["token"], "reason": "fixture"}]})
+        self.assertEqual(self.kit(d, "--staged").returncode, 2)
+
+    def test_fingerprint_is_exact_occurrence(self):
+        tok = "gh" + "p_" + "D" * 30
+        d = self.repo({"t.kt": "\n\nval s = \"" + tok + "\"\n"})
+        s = self.kit(d, "--staged", "--suggest")
+        self.assertEqual(s.returncode, 1)
+        entries = json.loads(s.stdout)
+        self.assertEqual(len(entries), 1)
+        self.assertNotIn(tok, s.stdout)
+        entries[0]["reason"] = "fake fixture"
+        write(d, {".repo-checks.json": json.dumps({"allowlist": entries})})
+        sh(d, "git", "add", "-A")
+        self.assertEqual(self.kit(d, "--staged").returncode, 0)
+        # Moving the line keeps it allowed; a second token on another line is caught.
+        write(d, {"t.kt": "val s = \"" + tok + "\"\nval t = \"" + tok + "x\"\n"})
+        sh(d, "git", "add", "-A")
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("t.kt:2: [token/", r.stdout)
+        self.assertNotIn("t.kt:1:", r.stdout)
+
+    def test_stale_fingerprint_reported(self):
+        d = self.repo({"a.txt": "fine\n"}, {"allowlist": [
+            {"paths": ["a.txt"], "rules": ["em-dash"], "lines": ["0123456789abcdef"], "reason": "old"}]})
+        pf = self.patterns("# none\n")
+        r = self.kit(d, "--all", patterns=pf)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("stale", r.stderr)
+
+
+class SizeAndModes(Base):
+    def test_size_budget_and_override(self):
+        d = self.repo({"big.txt": "a" * 3000, "pkg/x.bin": "b" * 3000}, {"size_budget_kb": 1})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.stdout.count("[size-budget/"), 2, r.stdout)
+        write(d, {".repo-checks.json": json.dumps({"size_budget_kb": 1, "size_budgets": [
+            {"paths": ["pkg/*"], "kb": 0, "reason": "artifacts"},
+            {"paths": ["big.txt"], "kb": 4, "reason": "known"}]})})
+        sh(d, "git", "add", "-A")
+        self.assertEqual(self.kit(d, "--staged").returncode, 0)
+
+    def test_large_blob_counts_but_is_not_read(self):
+        big = ("x " + EM + "\n") * (1200 * 1024 // 4)
+        d = self.repo({"huge.txt": big}, {"size_budget_kb": 0})
+        self.assertEqual(self.kit(d, "--all").returncode, 1)  # under 2 MB: read
+        sh(d, "git", "commit", "-qm", "one")
+        self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)  # under 2 MB: read
+        write(d, {"huge.txt": big * 2})
+        sh(d, "git", "add", "-A")
+        self.assertEqual(self.kit(d, "--staged").returncode, 0)  # over 2 MB: not text-scanned
+
+    def test_staged_reads_index_not_worktree(self):
+        d = self.repo({"a.txt": "clean\n"})
+        write(d, {"a.txt": "ip " + ip(10, 9, 9, 9) + "\n"})
+        self.assertEqual(self.kit(d, "--staged").returncode, 0)
+        sh(d, "git", "add", "-A")
+        self.assertEqual(self.kit(d, "--staged").returncode, 1)
+
+    def test_range_and_all_rev(self):
+        d = self.repo({"a.txt": "clean\n"})
+        sh(d, "git", "commit", "-qm", "one")
+        write(d, {"b.txt": "ip " + ip(10, 3, 3, 3) + "\n"})
+        sh(d, "git", "add", "-A")
+        sh(d, "git", "commit", "-qm", "two")
+        self.assertEqual(self.kit(d, "--range", "HEAD~1..HEAD").returncode, 1)
+        self.assertEqual(self.kit(d, "--all", "--rev", "HEAD~1").returncode, 0)
+        r = self.kit(d, "--all", "--rev", "HEAD", "--brief")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("b.txt:1: [ip/rfc1918-ip]", r.stdout)
+
+    def test_all_rev_reads_that_revisions_config(self):
+        """--all --rev R takes the allowlist from R's tree, not the working tree (another branch, or none)."""
+        d = self.repo({"fx/a.txt": "x " + EM + " y\n"},
+                      {"allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
+        sh(d, "git", "commit", "-qm", "one")
+        rev = sh(d, "git", "rev-parse", "HEAD").stdout.strip()
+        # The working tree moves to a commit with no configuration at all.
+        sh(d, "git", "rm", "-q", ".repo-checks.json")
+        sh(d, "git", "commit", "-qm", "two")
+        self.assertFalse(os.path.exists(os.path.join(d, ".repo-checks.json")))
+        self.assertEqual(self.kit(d, "--all").returncode, 1)
+        r = self.kit(d, "--all", "--rev", rev)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1 allowlisted", r.stdout)
+        # And a working-tree configuration never covers a revision that has none.
+        write(d, {".repo-checks.json": json.dumps({"allowlist": [
+            {"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})})
+        sh(d, "git", "add", "-A")
+        sh(d, "git", "commit", "-qm", "three")
+        sh(d, "git", "rm", "-q", ".repo-checks.json")
+        sh(d, "git", "commit", "-qm", "four")
+        write(d, {".repo-checks.json": json.dumps({"allowlist": [
+            {"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})})
+        self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)
+
+
+class Hook(Base):
+    def test_install_blocks_and_chains(self):
+        d = self.repo({"a.txt": "clean\n"})
+        shutil.copytree(HERE, os.path.join(d, "tools", "repo-checks"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        sh(d, "git", "add", "-A")
+        sh(d, "git", "commit", "-qm", "base")
+        hooks = os.path.join(d, ".git", "hooks")
+        os.makedirs(hooks, exist_ok=True)
+        old = os.path.join(hooks, "pre-commit")
+        with open(old, "w") as f:
+            f.write("#!/bin/sh\necho OLDHOOK >&2\n")
+        os.chmod(old, 0o755)
+        r = sh(d, "sh", "tools/repo-checks/install-hook.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("chained", r.stdout)
+        self.assertIn("already installed", sh(d, "sh", "tools/repo-checks/install-hook.sh").stdout)
+        write(d, {"a.txt": "ip " + ip(10, 4, 4, 4) + "\n"})
+        sh(d, "git", "add", "-A")
+        c = sh(d, "git", "commit", "-qm", "x")
+        self.assertNotEqual(c.returncode, 0)
+        self.assertIn("OLDHOOK", c.stderr)
+        self.assertIn("rfc1918-ip", c.stdout + c.stderr)
+        write(d, {"a.txt": "fine\n"})
+        sh(d, "git", "add", "-A")
+        self.assertEqual(sh(d, "git", "commit", "-qm", "ok").returncode, 0)
+
+    def test_install_links_patterns_and_hook_skips_without_script(self):
+        d = self.repo({"a.txt": "clean\n"})
+        shutil.copytree(HERE, os.path.join(d, "tools", "repo-checks"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        sh(d, "git", "add", "-A")
+        sh(d, "git", "commit", "-qm", "base")
+        pf = self.patterns("n :: zzhost\\d+\n")
+        r = sh(d, "sh", "tools/repo-checks/install-hook.sh", "--patterns", pf)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.islink(os.path.join(d, ".git", "info", "repo-checks-patterns.txt")))
+        write(d, {"a.txt": "zzhost7\n"})
+        sh(d, "git", "add", "-A")
+        self.assertNotEqual(sh(d, "git", "commit", "-qm", "x").returncode, 0)
+        # A branch without the script (an older checkout) commits with a note, unblocked.
+        sh(d, "git", "rm", "-rq", "--cached", "tools")
+        shutil.rmtree(os.path.join(d, "tools"))
+        write(d, {"a.txt": "fine\n"})
+        sh(d, "git", "add", "-A")
+        c = sh(d, "git", "commit", "-qm", "old branch")
+        self.assertEqual(c.returncode, 0, c.stderr)
+        self.assertIn("skipped", c.stderr)
+
+
+class EnvNeverRead(Base):
+    """PR #31 review 7: env-style paths are classified from the path alone, before any blob read or file open."""
+
+    def load_kit(self):
+        import argparse
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("repo_checks_under_test", KIT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.reads, self.opens = [], []
+        real_batch, real_open = mod.read_batch, open
+
+        def batch(repo, specs):
+            self.reads.extend(specs)
+            return real_batch(repo, specs)
+
+        def opener(path, *a, **k):
+            self.opens.append(str(path))
+            return real_open(path, *a, **k)
+        mod.read_batch = batch
+        mod.open = opener
+        return mod, argparse.Namespace
+
+    def test_env_paths_never_reach_the_blob_reader_or_open(self):
+        p = chr(46) + "en" + "v"
+        env_names = [p, p + ".local", "app/" + p + ".prod"]
+        files = {n: "secret-ish " + ip(10, 9, 9, 9) + "\n" for n in env_names}
+        files.update({p + ".example": "a=1\n", "ok.txt": "fine\n"})
+        d = self.repo(files)
+        sh(d, "git", "add", "-A", "-f")
+        c = sh(d, "git", "commit", "-qm", "base")
+        self.assertEqual(c.returncode, 0, c.stderr)
+        write(d, {n: "changed\n" for n in env_names})
+        write(d, {"ok.txt": "fine again\n"})
+        sh(d, "git", "add", "-A", "-f")
+        mod, NS = self.load_kit()
+        modes = {"staged": NS(staged=True, range=None, rev=None), "rev": NS(staged=False, range=None, rev="HEAD"),
+                 "range": NS(staged=False, range="HEAD~0..HEAD", rev=None), "all": NS(staged=False, range=None, rev=None)}
+        for name, args in modes.items():
+            self.reads.clear()
+            self.opens.clear()
+            entries, _ = mod.collect(args, d)
+            got = {e[0]: e for e in entries}
+            for n in env_names:
+                self.assertFalse(any(r.endswith(":" + n) for r in self.reads), (name, n, self.reads))
+                self.assertFalse(any(o.endswith(os.sep + n.replace("/", os.sep)) for o in self.opens), (name, n, self.opens))
+                if n in got:
+                    self.assertEqual((n, 0, None), got[n], name)
+            if name in ("staged", "rev", "all"):
+                for n in env_names:
+                    self.assertIn(n, got, name)
+        # The ordinary file is still read, so the hooks above did see reads.
+        mod2, _ = self.load_kit()
+        entries, _ = mod2.collect(modes["all"], d)
+        self.assertTrue(any(o.endswith("ok.txt") for o in self.opens))
+        self.assertEqual(b"fine again\n", {e[0]: e for e in entries}["ok.txt"][2])
+
+    def test_env_paths_skipped_end_to_end_in_every_mode(self):
+        p = chr(46) + "en" + "v"
+        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", "b.txt": "x\n"})
+        sh(d, "git", "add", "-A", "-f")
+        sh(d, "git", "commit", "-qm", "base")
+        for args in (["--staged"], ["--all"], ["--all", "--rev", "HEAD"]):
+            r = self.kit(d, *args)
+            self.assertEqual(r.returncode, 0, (args, r.stdout))
+
+
+class ThisRepository(unittest.TestCase):
+    def test_config_parses_and_every_entry_has_a_reason(self):
+        with open(os.path.join(ROOT, ".repo-checks.json"), encoding="utf-8") as f:
+            cfg = json.load(f)
+        for a in cfg.get("allowlist", []):
+            self.assertGreaterEqual(len(a["reason"].strip()), 12, a)
+        for s in cfg.get("size_budgets", []) + cfg.get("exempt_spans", []):
+            self.assertGreaterEqual(len(s["reason"].strip()), 12, s)
+
+    def test_ci_job_is_read_only(self):
+        """PR #31 review 8: the CI job that runs this script has a read token and keeps no checkout credentials."""
+        with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
+            text = f.read()
+        start = text.index("\n  repo-checks:\n")
+        nxt = text.find("\n  build:\n", start)
+        job = text[start:nxt if nxt > 0 else len(text)]
+        self.assertIn("\n    permissions:\n      contents: read\n", job)
+        self.assertNotIn("contents: write", job)
+        self.assertIn("persist-credentials: false", job)
+
+
+if __name__ == "__main__":
+    unittest.main()

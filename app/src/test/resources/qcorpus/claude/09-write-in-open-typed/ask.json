@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "header": "Pet",
+   "question": "Which pet should the mascot be?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Cat",
+     "description": "Quiet and independent."
+    },
+    {
+     "label": "Dog",
+     "description": "Loyal and loud."
+    },
+    {
+     "label": "Fish",
+     "description": "Calm, needs a tank."
+    }
+   ]
+  }
+ ]
+}

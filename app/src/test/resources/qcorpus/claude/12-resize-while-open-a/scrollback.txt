@@ -1,0 +1,288 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/…/_work/claude
+
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-05-multiselect-4opts.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Make the question a
+  multi-select question so several options
+  can be chosen. Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which checks should run on every
+     pull request? You may pick several.
+     (Unit tests / Lint / Leak scan /
+     Release build)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-06-two-questions.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Put all 2 questions in ONE
+  call of the tool, as separate entries of
+  the questions list. Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · What size should the new dashboard
+     card be? (Small / Large)
+     · Which theme should the dashboard
+     card use? (Light / Dark / Auto)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-07-four-questions.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Put all 4 questions in ONE
+  call of the tool, as separate entries of
+  the questions list. Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · What size should the card be? (Small
+     / Large)
+     · Which theme should it use? (Light /
+     Dark)
+     · Which chart type fits the data best?
+     (Line / Bar / None)
+     · How often should the card refresh?
+     (Every minute / Hourly)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-08-preview-panes.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Also pass each option's
+  preview field. Do not answer it yourself
+  and do nothing else until I answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which layout do you prefer for the
+     settings page? (Single column / Two
+     columns)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-09-write-in-open.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Do not answer it yourself and
+  do nothing else until I answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which pet should the mascot be? (Cat
+     / Dog / Fish)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-10-reask-in-place.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words).  The file holds two questions
+  but ask them ONE AT A TIME in two
+  separate calls: the first alone, and
+  after I answer, immediately the second
+  alone.  Do not answer it yourself and do
+  nothing else until I answer.
+
+  Read 1 file
+
+● Answered Claude's questions:
+  ⎿  · First question: should the build use
+     caching? → Yes
+
+● Declined to answer Claude's questions:
+  ⎿  · Second question: which cache backend
+     should it use, a local disk volume or
+     a remote server, given the answer
+     above? (Local disk / Remote server /
+     Both)
+
+❯ First write a plain-text numbered list
+  of 25 software engineering practices,
+  one sentence each, as your normal reply
+  text. Then, in the same turn, call the
+  AskUserQuestion tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given as
+  JSON in the file case-11-after-long-ass
+  istant-message.json in this folder. Read
+  the file first, then pass its header,
+  question, label and description strings
+  EXACTLY unchanged as the tool arguments
+  (no extra prefixes or words). Do not
+  answer it yourself and do nothing else
+  until I answer.
+
+● 1. Write tests for behavior before or
+     alongside the code that implements it.
+  2. Keep commits small and focused so each
+     one is easy to review and revert.
+  3. Review every change through a pull
+     request, even when working alone.
+  4. Name variables, functions, and files
+     so their purpose is clear without a
+     comment.
+  5. Prefer simple designs and remove
+     complexity until a real need requires
+     it.
+  6. Use version control for all project
+     files, including configuration and
+     documentation.
+  7. Automate builds, tests, and
+     deployments so they run the same way
+     every time.
+  8. Write comments that explain why code
+     exists, not what it does line by line.
+  9. Handle errors explicitly and fail
+     early with a clear message.
+  10. Validate inputs at system boundaries,
+      such as user input and external
+      APIs.
+  11. Keep secrets out of source code and
+      load them from a secure store or
+      environment.
+  12. Log enough context to diagnose a
+      failure without logging sensitive
+      data.
+  13. Pin dependency versions and update
+      them deliberately, not by accident.
+  14. Measure performance before
+      optimizing, and optimize the measured
+      bottleneck.
+  15. Write documentation for setup, usage,
+      and architecture decisions, and keep
+      it current.
+  16. Run static analysis and linters in
+      continuous integration to catch
+      problems early.
+  17. Refactor in small steps while tests
+      pass, rather than rewriting large
+      sections at once.
+  18. Design interfaces that are hard to
+      misuse, with clear names and sensible
+      defaults.
+  19. Plan for failure by adding timeouts,
+      retries with limits, and graceful
+      degradation.
+  20. Conduct blameless postmortems after
+      incidents and track the fixes they
+      produce.
+  21. Keep the main branch always in a
+      deployable state.
+  22. Ask for and give specific, respectful
+      code review feedback focused on the
+      code.
+  23. Delete dead code and unused
+      dependencies instead of leaving them
+      in place.
+  24. Use feature flags to separate
+      deploying code from releasing
+      features to users.
+  25. Make changes reversible, with a
+      tested rollback path for every
+      release.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · How should this project be deployed?
+     (Manual / On merge / Scheduled)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-12-resize-while-open.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Do not answer it yourself and
+  do nothing else until I answer.
+
+  Read 1 file
+───────────────────────────────────────────
+ ☐ Cache
+
+│ Before I touch the release pipeline I
+│ need one decision about how the nightly
+│ build should handle its dependency cache.
+│ Today the job takes about 47 minutes and
+│ 31 of those are spent downloading the
+│ same packages again. A named volume is
+│ fast but can grow past 12 GB on the build
+│ host, a clean rebuild is slow but always
+│ reproducible, and the weekly full
+│ rebuild on Sundays stays exactly as it is
+│ whichever way you decide. Which caching
+│ strategy should the nightly job use from
+│ now on?
+
+❯ 1. Named volume
+     Fast, but the volume can grow past 12
+     GB.
+  2. Rebuild nightly
+     Slow but always clean.
+  3. Remote cache
+     Needs a small server.
+  4. Type something.
+───────────────────────────────────────────
+  5. Chat about this
+ ↑ 7 more lines
+Enter to select · ↑/↓ to navigate · Esc to
+cancel

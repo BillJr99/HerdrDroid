@@ -1,0 +1,22 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mor words). Do not answer it yourself and[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdo nothing else until I answer.[0m[48;2;55;55;55m          [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+───────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Pet [0m
+
+[0m[1mWhich pet should the mascot be?[0m
+
+  [0m[38;2;153;153;153m1. [0mCat
+     [0m[38;2;153;153;153mQuiet and independent.[0m
+  [0m[38;2;153;153;153m2.[0m Dog
+     [0m[38;2;153;153;153mLoyal and loud.[0m
+  [0m[38;2;153;153;153m3. [0mFish
+     [0m[38;2;153;153;153mCalm, needs a tank.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m4. [0ma fluffy red panda with a very long
+     name
+[0m[38;2;153;153;153m───────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · ctrl+g [0m
+[0m[38;2;153;153;153mto edit in Vim · Esc to cancel[0m

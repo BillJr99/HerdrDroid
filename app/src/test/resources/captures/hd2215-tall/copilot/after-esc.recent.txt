@@ -1,0 +1,47 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                  │
+│  ╭─╮╭─╮                             │  Getting started                                                                           │
+│  ╰─╯╰─╯  Copilot v1.0.120 uses AI.  │  Use the tabs above to explore your sessions and pull requests                             │
+│  █ ╴╶ █  Check for mistakes.        │  /model - Switch models across providers, or use Copilot Fusion                            │
+│   ▔▔▔▔                              │                                                                                            │
+│                                                                                                                                  │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Discover Copilot Fusion                                                                                                          │
+│ Get 30% off Copilot Fusion usage through December 31, 2026.                                                                      │
+│ Click here or enter /model fusion to switch                                                                                      │
+│ ctrl+x → m switch for this session                                                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ❯ Use your ask_user tool to ask me exactly the question in q.txt in this folder, word for word, with exactly the four options 15:00
+   listed there (label and description). Do nothing else until I answer.
+
+ ❯ Thought for 1s
+
+ ● Read q.txt
+
+ ● Asked user Before I change the release pipeline I need one decision about the nightly build cache. The job takes about 47 mi… 11s
+   └ User cancelled the request.
+
+ ❯ Thought for 1s
+
+ The question prompt was canceled before an answer was provided.
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ~/Projects/sample/probe-dirs0/probe-tall-question0/work                                                       Session: 0.69 AIC used
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Update: v1.0.121 · next launch or /· ← open sidebar · Interactive · Assisted Permissions · / commands · tab next tab    GPT-5.6 Luna

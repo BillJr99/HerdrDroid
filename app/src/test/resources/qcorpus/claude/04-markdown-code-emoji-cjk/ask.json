@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "header": "Format",
+   "question": "Which output style do you want for the report? Note `inline code` and **bold** here.",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "`--json` flag",
+     "description": "Prints **machine** output: `{\"ok\": true, \"count\": 3}` on one line."
+    },
+    {
+     "label": "Emoji summary 🚀✅",
+     "description": "Short lines such as 🚀 deploy ✅ tests ❌ lint."
+    },
+    {
+     "label": "日本語レポート",
+     "description": "テストは全て成功しました。中文说明：构建成功。"
+    }
+   ]
+  }
+ ]
+}
