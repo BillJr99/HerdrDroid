@@ -86,8 +86,48 @@ internal object TypingHold {
 
 internal fun coordinatorTarget(panes: List<Pane>, name: String): Pane? {
     if (!CogloadPrefs.valid(name)) return null
-    val open = panes.filter { !it.isProbe && it.tabLabel.isNotBlank() }
-    return open.firstOrNull { it.tabLabel == name } ?: open.firstOrNull { it.tabLabel.equals(name, ignoreCase = true) }
+    val agents = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() }
+    val byAgent = agents.filter { it.agent.equals(name, ignoreCase = true) }
+    if (byAgent.size == 1) return byAgent[0]
+    if (byAgent.isNotEmpty()) return null
+    return agents.filter { it.tabLabel.equals(name, ignoreCase = true) }.singleOrNull()
+}
+
+/** What the quiet command posts. Typing is only a recent keystroke, so a forced hold cannot refresh itself. */
+internal data class QuietPost(val typing: Boolean, val forced: Boolean)
+
+internal fun quietPost(switchOn: Boolean, typedRecently: Boolean) = QuietPost(typedRecently, switchOn)
+
+internal enum class CoordinatorDelivery { REFUSED, QUEUED, DELIVERED }
+
+internal data class CoordinatorOutcome(val draft: String, val notice: String, val delivery: CoordinatorDelivery)
+
+/** Draft stays until delivery. A refusal keeps it and shows the send outcome. Neither yet means queued. */
+internal fun coordinatorOutcome(draft: String, name: String, refused: String?, delivered: Boolean): CoordinatorOutcome = when {
+    refused != null -> CoordinatorOutcome(draft, refused.ifBlank { "Not sent to $name." }, CoordinatorDelivery.REFUSED)
+    delivered -> CoordinatorOutcome("", "Sent to $name.", CoordinatorDelivery.DELIVERED)
+    else -> CoordinatorOutcome(draft, "Queued for $name.", CoordinatorDelivery.QUEUED)
+}
+
+/** A plugin reply is shown only for the section and server that asked, and only while that ask is the latest. */
+internal fun cogloadAccepts(
+    ticket: Int,
+    generation: Int,
+    serverThen: String?,
+    serverNow: String?,
+    sectionThen: String,
+    sectionNow: String,
+) = ticket == generation && serverThen == serverNow && sectionThen == sectionNow
+
+/** The client captured when the ask started. A later server, or a core backend, does not receive it. */
+internal fun cogloadStill(asked: Any?, askedConn: Any?, now: Any?, nowConn: Any?, core: Boolean) =
+    !core && asked != null && askedConn != null && asked === now && askedConn === nowConn
+
+/** The message from a failed plugin reply. Success and a missing reply leave the notice alone. */
+internal fun cogloadFailure(reply: JSONObject?, error: String?): String? {
+    if (error != null) return error
+    if (reply == null || reply.opt("ok") == true) return null
+    return reply.optJSONObject("error")?.optString("message")?.ifBlank { null } ?: "That did not work."
 }
 
 /** The pane and trimmed text for a coordinator send, or null when the draft is blank or no pane matches. */
@@ -122,23 +162,25 @@ internal data class QueueEntry(val id: String, val tab: String, val state: Strin
     fun line() = listOf(tab, id, state, age, caller).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
-internal data class CogloadCard(val id: String, val title: String, val status: String, val owner: String, val next: String, val why: String) {
+internal data class CogloadCard(
+    val id: String, val title: String, val status: String, val owner: String, val next: String, val why: String,
+    val reasons: List<String> = emptyList(), val marker: String = "",
+) {
     fun line(): String {
         val bits = mutableListOf(id)
         if (title.isNotBlank()) bits += title
         if (status.isNotBlank()) bits += status
         if (owner.isNotBlank()) bits += owner
         if (why.isNotBlank()) bits += why
+        if (reasons.isNotEmpty()) bits += reasons.joinToString(",")
+        if (marker.isNotBlank()) bits += marker
         if (next.isNotBlank()) bits += next
         return bits.joinToString(" · ")
     }
 }
 
 internal data class DecisionRow(val ts: String, val quote: String, val rule: String, val section: String, val card: String) {
-    fun line(): String {
-        val bits = listOf(ts, section, quote).filter { it.isNotBlank() }
-        return if (bits.isEmpty()) card else bits.joinToString(" · ")
-    }
+    fun line(): String = listOf(ts, section, quote, rule, card).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 internal data class CogloadAction(val id: String, val tab: String, val kind: String, val label: String)
@@ -150,11 +192,11 @@ private fun JSONObject.rows(key: String): List<JSONObject> {
 
 private fun JSONObject.text(key: String) = opt(key) as? String ?: ""
 
-private fun JSONObject.pct(key: String): Double? {
+private fun JSONObject.pct(key: String, max: Double = 100.0): Double? {
     if (!has(key) || isNull(key)) return null
     val value = opt(key)
     val number = (value as? Number)?.toDouble() ?: return null
-    if (number.isNaN() || number < 0 || number > 100) return null
+    if (number.isNaN() || number < 0 || number > max) return null
     return number
 }
 
@@ -165,7 +207,7 @@ internal fun parseHealth(reply: JSONObject): List<HealthPane> = reply.rows("pane
         (0 until array.length()).mapNotNull { array.opt(it) as? String }.filter { it.matches(Regex("[a-z][a-z0-9-]{0,23}")) }
     }.orEmpty()
     HealthPane(
-        tab, row.text("model"), row.text("reasoning"), row.pct("context_pct"), row.pct("quota_pct"),
+        tab, row.text("model"), row.text("reasoning"), row.pct("context_pct", 1000.0), row.pct("quota_pct"),
         row.text("quota_age"), skills, row.optInt("queued"), row.optBoolean("quota_hold"), row.optBoolean("stale"),
     )
 }
@@ -180,7 +222,10 @@ internal fun parseQueue(reply: JSONObject) = reply.optBoolean("worker") to reply
 internal fun parseCards(reply: JSONObject) = reply.rows("cards").mapNotNull { row ->
     val id = row.text("id")
     if (!PANE_NAME.matches(id)) return@mapNotNull null
-    CogloadCard(id, row.text("title"), row.text("status"), row.text("owner"), row.text("next"), row.text("why"))
+    val reasons = row.optJSONArray("reasons")?.let { array ->
+        (0 until array.length()).mapNotNull { array.opt(it) as? String }.filter { it.isNotBlank() }
+    }.orEmpty()
+    CogloadCard(id, row.text("title"), row.text("status"), row.text("owner"), row.text("next"), row.text("why"), reasons, row.text("marker"))
 }
 
 internal fun parseDecisions(reply: JSONObject) = reply.rows("decisions").map { row ->
@@ -216,41 +261,50 @@ internal class CogloadSession(
     fun forgetRoot() { rootCache = null }
 
     fun cogload(command: CogloadCommand, body: JSONObject = JSONObject(), done: (JSONObject?, String?) -> Unit) {
+        val asked = client()
+        val askedConn = asked?.connectionIdentity
         scope.launch {
-            val h = client()
-            val conn = h?.connectionIdentity
-            if (h == null || conn == null || h.backend == Backend.CORE) {
+            fun current() = client()
+            fun still(now: Herdr?) = cogloadStill(
+                asked, askedConn, now, now?.connectionIdentity, asked == null || asked.backend == Backend.CORE,
+            )
+            val first = current()
+            if (!still(first)) {
                 done(null, "Connect to a herdr server first.")
                 return@launch
             }
             try {
                 val cached = rootCache
-                val root = if (cached != null && cached.first === conn) cached.second
-                    else h.cogloadRoot(conn).also { rootCache = conn to it }
+                val root = if (cached != null && cached.first === askedConn) cached.second
+                    else asked!!.cogloadRoot(askedConn!!).also { rootCache = askedConn to it }
+                if (!still(current())) {
+                    done(null, "Connect to a herdr server first.")
+                    return@launch
+                }
                 if (root == null) {
                     done(null, "The coordinator plugin is not enabled on this server.")
                     return@launch
                 }
-                done(h.cogloadEndpoint(root, conn).request(command, body), null)
+                done(asked!!.cogloadEndpoint(root, askedConn!!).request(command, body), null)
             } catch (e: Exception) {
                 done(null, e.message ?: "The coordinator plugin did not answer.")
             }
         }
     }
 
-    /** Post the typing hold while it is on, and again every 12 seconds so the server timestamp stays fresh. */
+    /** Post quiet state. A forced hold keeps the start time the plugin stored. A typing pulse is only a keystroke. */
     fun syncTypingHold(now: Long = System.currentTimeMillis()) {
         val h = client() ?: return
         val conn = h.connectionIdentity ?: return
         if (h.backend == Backend.CORE) return
         val cached = rootCache
         if (cached != null && cached.first === conn && cached.second == null) return
-        val forced = CogloadPrefs.quiet(app)
-        val hold = forced || TypingHold.held(now)
+        val post = quietPost(CogloadPrefs.quiet(app), TypingHold.held(now))
+        val hold = post.forced || post.typing
         val refresh = hold && now - holdAt >= 12_000
         if (holdSent == hold && !refresh) return
         holdAt = now
-        cogload(CogloadCommand.Quiet, JSONObject().put("typing", hold).put("forced", forced)) { reply, _ ->
+        cogload(CogloadCommand.Quiet, JSONObject().put("typing", post.typing).put("forced", post.forced)) { reply, _ ->
             if (reply?.opt("ok") == true) holdSent = reply.opt("hold") == true
         }
     }

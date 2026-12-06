@@ -72,7 +72,9 @@ internal fun CogloadScreen(vm: AppViewModel) {
     var actions by remember { mutableStateOf<List<CogloadAction>>(emptyList()) }
     var sinceMarker by remember { mutableStateOf("") }
     val board by vm.boardStore.state.collectAsState()
-    val summary = summarizeBoard(cardsForSummary(board, vm.current?.id))
+    val serverId = vm.current?.id
+    val summary = summarizeBoard(cardsForSummary(board, serverId))
+    val generation = remember { intArrayOf(0) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
@@ -82,11 +84,13 @@ internal fun CogloadScreen(vm: AppViewModel) {
         }
     }
 
+    fun viewOf(which: String) = if (which == "Needs" || which == "Since") "Needs you" else which
+
     fun show(reply: JSONObject?, error: String?, which: String) {
         if (reply == null || reply.opt("ok") != true) {
             pluginNote = error ?: reply?.optJSONObject("error")?.optString("message")?.ifBlank { null }
                 ?: "The coordinator plugin did not answer."
-            if (which != "Needs you") {
+            if (which != "Needs you" && which != "Needs" && which != "Since") {
                 lines = emptyList()
                 actions = emptyList()
             }
@@ -99,7 +103,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
                 val (worker, entries) = parseQueue(reply)
                 lines = listOf(if (worker) "Queue worker: running" else "Queue worker: not running") +
                     entries.map { it.line() }.ifEmpty { listOf("Nothing queued.") }
-                actions = queueActions(entries)
+                actions = if (section == "Queue") queueActions(entries) else emptyList()
             }
             "Decisions" -> lines = parseDecisions(reply).map { it.line() }.ifEmpty { listOf("No decisions yet.") }
             "Needs" -> lines = parseCards(reply).map { it.line() }.ifEmpty { listOf("Nothing needs you.") }
@@ -112,22 +116,40 @@ internal fun CogloadScreen(vm: AppViewModel) {
         }
     }
 
-    fun load(which: String) {
-        notice = null
+    fun accept(ticket: Int, askedServer: String?, which: String, reply: JSONObject?, error: String?) {
+        if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
+                ticket, generation[0], askedServer, vm.current?.id, viewOf(which), section)) return
+        show(reply, error, which)
+    }
+
+    fun keepQueueError(ticket: Int, asked: String?, reply: JSONObject?, error: String?) {
+        if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
+                ticket, generation[0], asked, vm.current?.id, "Queue", section)) return
+        load("Queue", keepNotice = com.billmongan.herdrdroid.cogload.cogloadFailure(reply, error))
+    }
+
+    fun load(which: String, keepNotice: String? = null) {
+        notice = keepNotice
+        val ticket = ++generation[0]
+        val asked = vm.current?.id
+        lines = emptyList()
+        actions = emptyList()
         when (which) {
-            "Health" -> vm.cogloadSession.cogload(CogloadCommand.Health) { reply, error -> show(reply, error, "Health") }
-            "Queue" -> vm.cogloadSession.cogload(CogloadCommand.Queue) { reply, error -> show(reply, error, "Queue") }
-            "Decisions" -> vm.cogloadSession.cogload(CogloadCommand.Decisions) { reply, error -> show(reply, error, "Decisions") }
+            "Health" -> vm.cogloadSession.cogload(CogloadCommand.Health) { reply, error -> accept(ticket, asked, "Health", reply, error) }
+            "Queue" -> vm.cogloadSession.cogload(CogloadCommand.Queue) { reply, error -> accept(ticket, asked, "Queue", reply, error) }
+            "Decisions" -> vm.cogloadSession.cogload(CogloadCommand.Decisions) { reply, error -> accept(ticket, asked, "Decisions", reply, error) }
             "Needs you" -> vm.cogloadSession.cogload(CogloadCommand.Needs) { reply, error ->
+                if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
+                        ticket, generation[0], asked, vm.current?.id, "Needs you", section)) return@cogload
                 lines = emptyList()
                 actions = emptyList()
                 show(reply, error, "Needs")
-                vm.cogloadSession.cogload(CogloadCommand.Since) { since, sinceError -> show(since, sinceError, "Since") }
+                vm.cogloadSession.cogload(CogloadCommand.Since) { since, sinceError -> accept(ticket, asked, "Since", since, sinceError) }
             }
         }
     }
 
-    LaunchedEffect(section) {
+    LaunchedEffect(section, serverId) {
         if (section != "Status" && section != "To coordinator") load(section)
     }
 
@@ -156,11 +178,23 @@ internal fun CogloadScreen(vm: AppViewModel) {
         onDraft = { TypingHold.pulse(); draft = it },
         onSend = {
             val ready = coordinatorSend(vm.panes, coordinator, draft)
-            if (ready == null) notice = if (draft.isBlank()) "Type a message first." else "No open pane is named $coordinator."
-            else {
-                vm.sendMessage(ready.first, ready.second)
-                draft = ""
-                notice = "Sent to ${ready.first.tabLabel}."
+            if (ready == null) {
+                notice = if (draft.isBlank()) "Type a message first." else "No single agent pane is named $coordinator."
+            } else {
+                val name = ready.first.agentName
+                var settled = false
+                vm.sendMessage(ready.first, ready.second, failed = { why, _ ->
+                    settled = true
+                    val view = com.billmongan.herdrdroid.cogload.coordinatorOutcome(draft, name, why, false)
+                    draft = view.draft
+                    notice = view.notice
+                }, delivered = {
+                    settled = true
+                    val view = com.billmongan.herdrdroid.cogload.coordinatorOutcome(draft, name, null, true)
+                    draft = view.draft
+                    notice = view.notice
+                })
+                if (!settled) notice = com.billmongan.herdrdroid.cogload.coordinatorOutcome(draft, name, null, false).notice
             }
         },
         onDictate = {
@@ -174,20 +208,24 @@ internal fun CogloadScreen(vm: AppViewModel) {
             if (section == "Status") notice = null else load(section)
         },
         onMark = {
+            val ticket = generation[0]
+            val asked = vm.current?.id
             vm.cogloadSession.cogload(CogloadCommand.Since, JSONObject().put("mark", true)) { reply, error ->
-                show(reply, error, "Since")
+                accept(ticket, asked, "Since", reply, error)
             }
         },
         onCancel = { id ->
-            vm.cogloadSession.cogload(CogloadCommand.Cancel, JSONObject().put("id", id)) { _, error ->
-                notice = error
-                load("Queue")
+            val ticket = generation[0]
+            val asked = vm.current?.id
+            vm.cogloadSession.cogload(CogloadCommand.Cancel, JSONObject().put("id", id)) { reply, error ->
+                keepQueueError(ticket, asked, reply, error)
             }
         },
         onMerge = { tab ->
-            vm.cogloadSession.cogload(CogloadCommand.Merge, JSONObject().put("tab", tab)) { _, error ->
-                notice = error
-                load("Queue")
+            val ticket = generation[0]
+            val asked = vm.current?.id
+            vm.cogloadSession.cogload(CogloadCommand.Merge, JSONObject().put("tab", tab)) { reply, error ->
+                keepQueueError(ticket, asked, reply, error)
             }
         },
         onMenu = { vm.drawerOpen = true },
@@ -281,7 +319,7 @@ internal fun CogloadBody(
                 else -> {
                     lines.forEach { Text(it, color = Palette.Ink, fontSize = 15.sp) }
                     if (section == "Needs you") TextButton(onClick = onMark) { Text("Mark seen") }
-                    actions.forEach { action ->
+                    if (section == "Queue") actions.forEach { action ->
                         OutlinedButton(onClick = {
                             if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab)
                         }) { Text(action.label) }

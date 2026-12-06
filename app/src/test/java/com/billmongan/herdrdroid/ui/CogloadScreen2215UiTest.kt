@@ -6,12 +6,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.cogload.CogloadAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,5 +70,41 @@ class CogloadScreen2215UiTest {
         rule.onNodeWithTag("cogload-send").assertIsEnabled()
         rule.onNodeWithTag("cogload-send").performClick()
         rule.runOnIdle { assertEquals(1, sent) }
+    }
+
+    @Test fun queueControlsLeaveWithTheSectionAndAFailureStaysVisible() {
+        var section by mutableStateOf("Queue")
+        rule.setContent {
+            CogloadBody(
+                coordinator = "claude",
+                quiet = false,
+                section = section,
+                summary = "",
+                lines = listOf("Queue worker: running"),
+                actions = listOf(CogloadAction("q1", "claude", "cancel", "Cancel q1")),
+                draft = "",
+                notice = "Cancel is not available on this server yet.",
+                pluginNote = null,
+                sendEnabled = false,
+                onSection = { section = it },
+                onQuiet = {},
+                onCoordinator = {},
+                onDraft = {},
+                onSend = {},
+                onDictate = {},
+                onRefresh = {},
+                onMark = {},
+                onCancel = {},
+                onMerge = {},
+                onMenu = {},
+                onBack = {},
+            )
+        }
+        rule.onNodeWithText("Cancel q1").assertExists()
+        rule.onNodeWithTag("cogload-notice").assertExists()
+        rule.onNodeWithText("Queue worker: running").assertExists()
+        rule.onNodeWithText("Decisions").performClick()
+        rule.onNodeWithText("Cancel q1").assertDoesNotExist()
+        rule.onNodeWithTag("cogload-notice").assertExists()
     }
 }

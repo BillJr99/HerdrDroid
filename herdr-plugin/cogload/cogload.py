@@ -9,8 +9,8 @@ decisions). A missing tool is "unavailable", never a guess. Message text from th
 never copied into the reply.
 
 Quiet mode writes typing.json under the plugin state directory. A nudge or kickoff tool
-treats that file as a hold while it is forced and under 15 minutes old, or while a typing
-pulse is under 20 seconds old.
+treats that file as a hold for 15 minutes from the first forced write, or while a typing
+pulse is under 20 seconds old. Later writes do not move the forced start.
 """
 
 import json
@@ -30,7 +30,7 @@ MAX_REQUEST = 64_000
 MAX_TOOL = 200_000
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 SECRET = re.compile(
-    r"(?i)(api[_-]?key|secret|password|(?:access[_-])?token\s*[:=]|-----BEGIN|sk-|ghp_|github_pat_|xox[abposr]-)"
+    r"(?i)(api[_-]?key|secret|password|(?:access[_-])?token\s*[:=]|-----BEGIN|(?<![A-Za-z0-9])sk-|ghp_|github_pat_|xox[abposr]-)"
 )
 COMMANDS = (
     "startup", "info", "health", "queue", "cancel", "merge",
@@ -72,10 +72,10 @@ def as_bool(value):
     return bool(value)
 
 
-def as_num(value):
+def as_num(value, limit=100):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if value < 0 or value > 100:
+    if value < 0 or value > limit:
         return None
     return int(value) if float(value).is_integer() else round(float(value), 1)
 
@@ -134,6 +134,71 @@ def load_json(text):
     return value if isinstance(value, dict) else None
 
 
+def json_lines(text):
+    """One JSON value per line. None when any non-empty line is not JSON."""
+    rows = []
+    saw = False
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        saw = True
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(item, list):
+            if not all(isinstance(row, dict) for row in item):
+                return None
+            rows.extend(item)
+        elif isinstance(item, dict):
+            rows.append(item)
+        else:
+            return None
+    return rows if saw else []
+
+
+def card_payload(text):
+    """Cards from a {cards:[]} object, a bare array, or JSON Lines. Empty text is no cards."""
+    raw = (text or "").strip()
+    if not raw:
+        return [], {}
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        rows = json_lines(raw)
+        return None if rows is None else (rows, {})
+    if isinstance(value, dict):
+        rows = value.get("cards")
+        if isinstance(rows, list):
+            return rows, value
+        if isinstance(value.get("id"), str):
+            return [value], {}
+        return None
+    if isinstance(value, list):
+        return value, {}
+    return None
+
+
+def pane_payload(text):
+    """Health rows from a JSON array or an object with panes. None when the shape is neither."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        rows = value.get("panes")
+        if rows is None:
+            rows = value.get("rows")
+        return rows if isinstance(rows, list) else None
+    return None
+
+
 def require_name(value, label):
     if not isinstance(value, str) or not NAME.fullmatch(value) or value.lower() == "copilot":
         raise Failure("bad_request", label + " is not a usable name.")
@@ -150,7 +215,7 @@ def first(obj, *keys):
 def health_row(obj):
     if not isinstance(obj, dict):
         return None
-    tab = plain(first(obj, "tab", "label", "name") or "", 80)
+    tab = plain(first(obj, "tab", "pane", "label", "name") or "", 80)
     if not tab or not NAME.fullmatch(tab):
         return None
     skills = []
@@ -165,7 +230,7 @@ def health_row(obj):
         "tab": tab,
         "model": plain(first(obj, "model") or "", 80),
         "reasoning": plain(first(obj, "reasoning", "effort") or "", 40),
-        "context_pct": as_num(first(obj, "context_pct", "context")),
+        "context_pct": as_num(first(obj, "context_pct", "ctx_pct", "context"), 1000),
         "quota_pct": as_num(first(obj, "quota_pct", "quota")),
         "quota_age": plain(age if age is not None else "", 40),
         "skills": skills,
@@ -199,7 +264,7 @@ def card_row(obj):
     ident = plain(first(obj, "id") or "", 80)
     if not ident or not NAME.fullmatch(ident):
         return None
-    return {
+    row = {
         "id": ident,
         "title": plain(first(obj, "title") or "", 160),
         "status": plain(first(obj, "status") or "", 40),
@@ -207,6 +272,18 @@ def card_row(obj):
         "next": plain(first(obj, "next") or "", 160),
         "why": plain(first(obj, "why") or "", 80),
     }
+    reasons = obj.get("reasons")
+    if isinstance(reasons, list):
+        kept = []
+        for item in reasons[:8]:
+            text = plain(item, 40)
+            if text and re.fullmatch(r"[a-z0-9-]{1,40}", text):
+                kept.append(text)
+        row["reasons"] = kept
+    marker = plain(first(obj, "marker") or "", 40)
+    if marker:
+        row["marker"] = marker
+    return row
 
 
 def parse_queue_text(text):
@@ -247,11 +324,24 @@ def tool_json(argv, runner, what):
 
 
 def do_health(runner):
-    _code, parsed, _out = tool_json([tool_path("COGLOAD_HEALTH", HEALTH_BIN), "--json"], runner, "Pane health")
-    rows = parsed.get("panes") if isinstance(parsed, dict) else None
-    if not isinstance(rows, list):
+    code, out, _err = runner([tool_path("COGLOAD_HEALTH", HEALTH_BIN), "--json"])
+    if code == 127:
+        raise Failure("unavailable", "Pane health is not on this server.")
+    rows = pane_payload(out)
+    if rows is None:
         raise Failure("unavailable", "Pane health did not return a pane list.")
     return {"panes": [row for row in (health_row(item) for item in rows[:80]) if row]}
+
+
+def cards_from(code, out, what):
+    if code == 127:
+        raise Failure("unavailable", what + " is not on this server.")
+    parsed = card_payload(out)
+    if parsed is None or (code != 0 and not (out or "").strip()):
+        raise Failure("unavailable", what + " did not return a card list.")
+    rows, meta = parsed
+    cards = [row for row in (card_row(item) for item in rows[:80]) if row]
+    return cards, meta if isinstance(meta, dict) else {}
 
 
 def do_queue(data, runner):
@@ -299,26 +389,24 @@ def do_merge(data, runner):
 
 
 def do_needs(runner):
-    _code, parsed, _out = tool_json(
-        [tool_path("COGLOAD_KANBAN", KANBAN_BIN), "needs-bill", "--json"], runner, "Needs you")
-    rows = parsed.get("cards") if isinstance(parsed, dict) else None
-    if not isinstance(rows, list):
-        raise Failure("unavailable", "Needs you did not return a card list.")
-    return {"cards": [row for row in (card_row(item) for item in rows[:80]) if row]}
+    code, out, _err = runner([tool_path("COGLOAD_KANBAN", KANBAN_BIN), "needs-bill", "--json"])
+    cards, _meta = cards_from(code, out, "Needs you")
+    return {"cards": cards}
 
 
 def do_since(data, runner):
     kanban = tool_path("COGLOAD_KANBAN", KANBAN_BIN)
+    code, out, _err = runner([kanban, "since", "--json"])
+    cards, meta = cards_from(code, out, "Since you looked")
+    marker = plain(meta.get("marker") or meta.get("since") or "", 40)
+    if not marker:
+        marks = [row["marker"] for row in cards if row.get("marker")]
+        marker = marks[0] if marks else ""
     if data.get("mark") is True:
-        code, _parsed, _out = tool_json([kanban, "since", "--mark"], runner, "Mark seen")
-        if code != 0:
+        marked, _mout, _merr = runner([kanban, "since", "--mark"])
+        if marked != 0:
             raise Failure("unavailable", "Mark seen is not available on this server yet.")
-    _code, parsed, _out = tool_json([kanban, "since", "--json"], runner, "Since you looked")
-    rows = parsed.get("cards") if isinstance(parsed, dict) else None
-    if not isinstance(rows, list):
-        raise Failure("unavailable", "Since you looked did not return a card list.")
-    marker = plain(parsed.get("marker") or parsed.get("since") or "", 40)
-    return {"marker": marker, "cards": [row for row in (card_row(item) for item in rows[:80]) if row]}
+    return {"marker": marker, "cards": cards}
 
 
 DECISION_FIELDS = (("ts", 40), ("quote", 240), ("rule", 240), ("section", 80), ("card", 80))
@@ -358,6 +446,12 @@ def do_decisions(path):
     return {"decisions": rows[-40:]}
 
 
+def _stamp(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
 def read_hold(path, now):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -367,19 +461,36 @@ def read_hold(path, now):
         return {"hold": False, "forced": False, "age_s": None}
     forced = data.get("forced") is True
     typing = data.get("typing") is True
-    at = data.get("at")
-    age = None
-    if isinstance(at, (int, float)) and not isinstance(at, bool):
-        age = max(0, int(now - at))
+    at = _stamp(data.get("at"))
+    started = _stamp(data.get("forced_at"))
+    if forced and started is None:
+        started = at
+    age = None if at is None else max(0, int(now - at))
+    forced_age = None if started is None else max(0, int(now - started))
     fresh = age is not None and age <= HOLD_S
-    forced_fresh = forced and age is not None and age <= FORCED_MAX_S
+    forced_fresh = forced and forced_age is not None and forced_age <= FORCED_MAX_S
     hold = forced_fresh or (typing and fresh)
     return {"hold": hold, "forced": forced, "age_s": age}
 
 
 def write_hold(path, typing, forced, now):
     path.parent.mkdir(parents=True, exist_ok=True)
+    previous = None
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        previous = None
+    started = None
+    if forced:
+        if isinstance(previous, dict) and previous.get("forced") is True:
+            started = _stamp(previous.get("forced_at"))
+            if started is None:
+                started = _stamp(previous.get("at"))
+        if started is None:
+            started = int(now)
     body = {"typing": bool(typing), "forced": bool(forced), "at": int(now)}
+    if started is not None:
+        body["forced_at"] = started
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(body), encoding="utf-8")
     os.replace(tmp, path)
