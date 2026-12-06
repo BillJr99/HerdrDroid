@@ -8900,7 +8900,7 @@ class AppViewModel internal constructor(
         fun withText(text: String) = copy(text = text)
     }
 
-    private val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
+    internal val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
 
     internal fun chatAnswerDraft(server: String?, paneId: String) = chatAnswerDrafts[server to paneId]
 
@@ -13507,7 +13507,7 @@ class AppViewModel internal constructor(
      * change; sealed on the phone for a few hours so a brief app switch that ends the process
      * keeps it too. Never shown in another pane or server, never sent by itself.
      */
-    private val composerDrafts = mutableStateMapOf<String, String>()
+    internal val composerDrafts = mutableStateMapOf<String, String>()
     /** Text handed to a send and not yet delivered, by the same key (see [composerDraft]). */
     private val draftsInFlight = mutableStateMapOf<String, String>()
     private fun draftKey(serverId: String, paneId: String) = "$serverId|$paneId"
