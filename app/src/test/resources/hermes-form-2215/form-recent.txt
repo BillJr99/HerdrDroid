@@ -6,7 +6,7 @@ your next backlog card into doing. If a card waits on another card or a running 
 ∴ Thought for 0s
 ────────────────────────────────────────
 
-💻 $ bill-kanban.py --as hermes list --mine + 1 command  5.4s
+💻 $ task-board.py --as hermes list --mine + 1 command  5.4s
 
 ? Clarify: Subscription reset package: the approved quiet reload leaves the old gateway able to read files during the eight-file u… → Approve the controlled stop/install/start (Recommended)
 

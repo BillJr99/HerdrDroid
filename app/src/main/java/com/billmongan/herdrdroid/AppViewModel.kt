@@ -6289,7 +6289,7 @@ class AppViewModel internal constructor(
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
-        if (refuseUnconfirmedSend(paneId, keysOnly = true)) return
+        if (refuseUnconfirmedSend(paneId)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
             h.sendKeys(paneId, *keys)
             readPane(paneId)
@@ -6578,7 +6578,7 @@ class AppViewModel internal constructor(
         finished: () -> Unit = {}, typing: Boolean = false, expected: Prompt? = null, occupant: Pane? = null,
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
-        if (refuseUnconfirmedSend(paneId, keysOnly = true)) { finished(); return }
+        if (refuseUnconfirmedSend(paneId)) { finished(); return }
         val refusal = "Couldn't send terminal input: wait for a verified read and try again."
         if (shown != null && terminalFrameMatches(paneId, shown, shown.source.client)) {
             dispatchTerminalInput(paneId, shown, delivered, finished, send)
@@ -13614,10 +13614,10 @@ class AppViewModel internal constructor(
         if (p.agent != "hermes") return false
         val shown = hermesPendingSession(paneId)
         if (shown != null && shown != p.sessionId) return true
-        // 2.2.15 (Bill: Hermes would not take arrow keys or card answers): the rebind hold guards what the open CHAT shows
-        // after a session change, and ends only when that chat reads the transcript, which terminal view and the
-        // Questions screen never do. Keys and card answers go to the pane's own screen under its digest check, so
-        // only an app /resume still waiting for herdr's report holds them.
+        // 2.2.15 (Bill: Hermes would not take card answers): the rebind hold guards what the open CHAT shows after a
+        // session change and ends only when that chat reads the transcript, which the Questions screen never does. A
+        // card answer goes to the pane's own screen under its digest check, so only an app /resume still waiting for
+        // herdr's report holds it. Typed terminal keys and chat messages are still held (2.2.12 rule).
         return !keysOnly && hermesRebindHold.containsKey(ck(paneId))
     }
 
