@@ -1,0 +1,165 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.herdr.Status
+
+/**
+ * 2.2.15 (Bill, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
+ * message draft is in the chat pane maybe a neon pink"): derived status kind for a server row.
+ *
+ * Precedence for the primary status light on a server row:
+ * 1. [NEEDS_YOU]: highest urgency (an agent is waiting for an approval or answer).
+ * 2. [DOWN]: unreachable server stays red so lost connectivity is never masked.
+ * 3. [CHAT_DRAFT]: neon pink whenever any pane on that server has an unsent chat draft
+ *    (takes precedence over [UP], [AppViewModel.Health.CHECKING], [AppViewModel.Health.LOCKED], and unchecked).
+ * 4. [UP]: server is reachable with no higher-urgency state or chat draft.
+ * 5. [UNCHECKED]: status not yet determined.
+ *
+ * Whenever a chat draft is present alongside [NEEDS_YOU] or [DOWN], the non-color pencil badge and
+ * accessibility description still report the unsent chat draft.
+ */
+enum class ServerStatusKind { NEEDS_YOU, DOWN, CHAT_DRAFT, UP, UNCHECKED }
+
+/**
+ * Derives the server row's primary status from its health and whether any pane has an unsent chat draft.
+ */
+internal fun serverStatusKind(health: AppViewModel.Health?, hasChatDraft: Boolean): ServerStatusKind = when {
+    health == AppViewModel.Health.NEEDS_YOU -> ServerStatusKind.NEEDS_YOU
+    health == AppViewModel.Health.DOWN -> ServerStatusKind.DOWN
+    hasChatDraft -> ServerStatusKind.CHAT_DRAFT
+    health == AppViewModel.Health.UP -> ServerStatusKind.UP
+    else -> ServerStatusKind.UNCHECKED
+}
+
+/**
+ * Derives the drawer server row's primary status using [health], [reachable], and [hasChatDraft].
+ */
+internal fun drawerServerStatusKind(
+    health: AppViewModel.Health?,
+    reachable: Boolean?,
+    hasChatDraft: Boolean,
+): ServerStatusKind = when {
+    health == AppViewModel.Health.NEEDS_YOU -> ServerStatusKind.NEEDS_YOU
+    health == AppViewModel.Health.DOWN || reachable == false -> ServerStatusKind.DOWN
+    hasChatDraft -> ServerStatusKind.CHAT_DRAFT
+    health == AppViewModel.Health.UP || reachable == true -> ServerStatusKind.UP
+    else -> ServerStatusKind.UNCHECKED
+}
+
+/**
+ * Whether a pane row shows neon pink chat-draft status instead of its base status:
+ * [Status.NEEDS_YOU] keeps orange urgency above chat draft; otherwise chat draft takes precedence
+ * over remote terminal-box draft (purple), working, done, idle, and shell.
+ */
+internal fun showsChatDraft(status: Status, chatDraft: Boolean): Boolean =
+    chatDraft && status != Status.NEEDS_YOU
+
+internal fun serverDraftBadgeLabel(draftCount: Int): String =
+    if (draftCount <= 1) "Draft" else "$draftCount drafts"
+
+internal fun serverDraftDescription(serverLabel: String, draftCount: Int): String =
+    if (draftCount <= 1) "$serverLabel: unsent chat draft"
+    else "$serverLabel: $draftCount unsent chat drafts"
+
+internal fun serverStatusDescription(
+    serverLabel: String,
+    kind: ServerStatusKind,
+    draftCount: Int,
+): String {
+    val draftPhrase = if (draftCount <= 1) "unsent chat draft" else "$draftCount unsent chat drafts"
+    val primary = when (kind) {
+        ServerStatusKind.NEEDS_YOU -> "needs you"
+        ServerStatusKind.DOWN -> "unreachable"
+        ServerStatusKind.CHAT_DRAFT -> draftPhrase
+        ServerStatusKind.UP -> "up"
+        ServerStatusKind.UNCHECKED -> "unchecked"
+    }
+    return if (draftCount > 0 && kind != ServerStatusKind.CHAT_DRAFT) {
+        "$serverLabel: $primary, $draftPhrase"
+    } else {
+        "$serverLabel: $primary"
+    }
+}
+
+internal fun paneChatDraftDescription(paneName: String): String =
+    "$paneName: unsent chat draft"
+
+/** 2.2.15: panes on [serverId] with an unsent chat draft (composer or chat answer draft); read-only. */
+internal fun AppViewModel.chatDraftPaneIds(serverId: String): Set<String> {
+    if (serverId.isBlank()) return emptySet()
+    val prefix = "$serverId|"
+    val out = LinkedHashSet<String>()
+    composerDrafts.forEach { (k, v) ->
+        if (k.startsWith(prefix) && v.isNotBlank()) {
+            val pane = k.substring(prefix.length)
+            if (pane.isNotBlank()) out.add(pane)
+        }
+    }
+    chatAnswerDrafts.forEach { (k, v) ->
+        if (k.first == serverId && k.second.isNotBlank() && v.text.isNotBlank()) out.add(k.second)
+    }
+    return out
+}
+
+/** 2.2.15: whether any pane on [serverId] has an unsent chat draft; read-only. */
+internal fun AppViewModel.hasChatDraft(serverId: String): Boolean =
+    chatDraftPaneIds(serverId).isNotEmpty()
+
+/** 2.2.15: whether [paneId] on [serverId] has an unsent chat draft; read-only. */
+internal fun AppViewModel.hasChatDraft(serverId: String, paneId: String): Boolean {
+    if (serverId.isBlank() || paneId.isBlank()) return false
+    if (composerDrafts["$serverId|$paneId"]?.isNotBlank() == true) return true
+    return chatAnswerDrafts[serverId to paneId]?.text?.isNotBlank() == true
+}
+
+/**
+ * Non-color badge (pencil icon + label) with accessible [contentDescription] for unsent chat drafts.
+ */
+@Composable
+internal fun ChatDraftBadge(
+    label: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .background(Palette.DraftPinkSoft, RoundedCornerShape(10.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+            .semantics(mergeDescendants = true) { this.contentDescription = contentDescription },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            Icons.Filled.Edit,
+            contentDescription = null,
+            tint = Palette.DraftPinkInk,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(
+            label,
+            color = Palette.DraftPinkInk,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
