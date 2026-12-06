@@ -5,7 +5,6 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.menuKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,17 +66,32 @@ class GrokLimitNotice2215Test {
         }
     }
 
-    // delta1 D1: an idle Grok whose status line says 0% left is limited, not asking: no card, no keys.
+    // delta1 D1 and delta2 N1: herdr's blocked flag is not reliable for this dialog.
+    // (a) the dialog on screen is the Dismiss card whatever the flag says; (b) the 0% status line alone is no card;
+    // (c) no screen with the Upgrade or Buy rows ever gives a choice other than Dismiss.
     @Test fun anIdleGrokWithAZeroPercentStatusLineHasNoCard() {
         val idle = "  (the agent's earlier output)\n  \u276f \n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n"
-        assertNull(detectPrompt(idle, false, "grok", null))
-        assertNull(detectPrompt(idle, true, "grok", null)?.takeIf { it.limitNotice })
-        // The dialog's words in the history of an idle pane are not the dialog either.
-        assertNull(detectPrompt(screen("dialog-dismiss.txt"), false, "grok", null)?.takeIf { it.limitNotice })
-        // A real Grok question that merely mentions upgrading is not the dialog.
-        val ask = "  Do you want to upgrade tier?\n  1 (\u25cf) Upgrade tier\n  2 (\u25cb) Not now\n"
-        assertNull(detectPrompt(ask, true, "grok", null)?.takeIf { it.limitNotice })
+        for (blocked in listOf(true, false)) assertNull("b blocked=$blocked", detectPrompt(idle, blocked, "grok", null))
     }
+
+    @Test fun theDialogIsTheDismissCardWhateverTheBlockedFlagAndFooterSay() {
+        for (name in listOf("dialog-dismiss.txt", "dialog-expand.txt", "dialog-dismiss-clipped.txt")) for (blocked in listOf(true, false)) {
+            val p = detectPrompt(screen(name), blocked, "grok", null)
+            assertNeverOffersDigits(p)
+            assertEquals("$name blocked=$blocked", listOf("Dismiss"), p!!.choices.map { it.label })
+            assertTrue(p.limitNotice)
+        }
+    }
+
+    @Test fun noScreenWithTheUpgradeOrBuyRowsEverGivesAChoiceOtherThanDismiss() {
+        val ask = "  Do you want to upgrade tier?\n  1 (\u25cf) Upgrade tier\n  2 (\u25cb) Not now\n"
+        val rowsOnly = "  1  Upgrade tier\n  2  Buy more credits\n  3  Try Again\n  Tab:question  Enter:expand\n"
+        for (t in listOf(ask, rowsOnly)) for (blocked in listOf(true, false)) {
+            val p = detectPrompt(t, blocked, "grok", null)
+            assertTrue("c blocked=$blocked: ${p?.choices}", p == null || p.choices.all { it.keys == "X" })
+        }
+    }
+
 
     @Test fun anotherAgentIsNotTheNotice() {
         assertNull(detectPrompt(screen("dialog-dismiss.txt"), true, "codex", null)?.takeIf { it.question.startsWith("grok hit") })
