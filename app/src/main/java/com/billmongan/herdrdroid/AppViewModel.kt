@@ -7745,7 +7745,7 @@ class AppViewModel internal constructor(
                 }
                 when (result.outcome) {
                     NoticeOutcome.POSSIBLY_SENT -> {
-                        tally { it.copy(sent = it.sent + 1, limited = it.limited - who, waiting = it.waiting - who) }
+                        tally { it.copy(sent = it.sent + 1, limited = it.limited - who, waiting = it.waiting - who, unread = it.unread - who) }
                         // Persist before waiting for a receipt. Cancellation must not cause a replay.
                         notifier.sent(c)
                         if (result.confirm?.invoke() == true) notifier.sent(c, confirmed = true)
