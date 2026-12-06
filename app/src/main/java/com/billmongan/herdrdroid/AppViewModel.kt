@@ -7662,6 +7662,7 @@ class AppViewModel internal constructor(
     /** "Tell agents now": the next tick ignores the hourly limit for every agent, and only that. */
     fun tellAgentsNow() {
         if (!noticeActive()) return
+        noticeSummary = emptyMap()
         synchronized(noticeForced) { noticeForced += noticeRecipients().map { "${it.server.id}|${it.pane.id}" } }
         viewModelScope.launch { noticeTick() }
     }
@@ -7717,8 +7718,18 @@ class AppViewModel internal constructor(
                 }
                 synchronized(noticeForced) { noticeForced -= c.key }
                 val result = sendNotice(s, c.text)
+                fun tally(f: (NoticeSummary) -> NoticeSummary) {
+                    noticeSummary = noticeSummary + (s.server.id to f(noticeSummary[s.server.id] ?: NoticeSummary()))
+                }
+                val who = com.billmongan.herdrdroid.ui.sessionName(s.pane)
+                when (result.outcome) {
+                    NoticeOutcome.HELD -> if (result.limited != null) tally { it.copy(limited = (it.limited + who).distinct()) }
+                        else if (result.waiting) tally { it.copy(waiting = (it.waiting + who).distinct()) }
+                    else -> Unit
+                }
                 when (result.outcome) {
                     NoticeOutcome.POSSIBLY_SENT -> {
+                        tally { it.copy(sent = it.sent + 1, limited = it.limited - who, waiting = it.waiting - who) }
                         // Persist before waiting for a receipt. Cancellation must not cause a replay.
                         notifier.sent(c)
                         if (result.confirm?.invoke() == true) notifier.sent(c, confirmed = true)
@@ -7739,7 +7750,20 @@ class AppViewModel internal constructor(
         val outcome: NoticeOutcome,
         val why: String = "",
         val confirm: (suspend () -> Boolean)? = null,
+        /** Held because its screen shows a usage limit, or because a question or dialog is open (2.2.15). */
+        val limited: String? = null,
+        val waiting: Boolean = false,
     )
+
+    /** What one "Tell agents" pass did on one server (2.2.15): sent, held for a limit, held for a question. */
+    data class NoticeSummary(val sent: Int = 0, val limited: List<String> = emptyList(), val waiting: List<String> = emptyList())
+
+    /** The last pass's summary per server id, for Settings. */
+    var noticeSummary by mutableStateOf<Map<String, NoticeSummary>>(emptyMap())
+        private set
+
+    /** 2.2.15: "include limited panes" for the next pass; off by default, never saved. */
+    var noticeIncludeLimited by mutableStateOf(false)
 
     private suspend fun noticeConfirmation(
         pane: Pane,
@@ -7774,6 +7798,14 @@ class AppViewModel internal constructor(
         val held = NoticeDelivery(NoticeOutcome.HELD)
         if (!s.current) {
             val route = promptRelay.bind(s.server.id, s.pane) ?: return held
+            // 2.2.15: an agent out of usage, or with a question open, is told nothing (its screen is read first).
+            val screen = try { route.port.viewport(route.pane.id, route.connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            if (screen != null) {
+                if (!noticeIncludeLimited) com.billmongan.herdrdroid.herdr.usageLimitScreen(screen)?.let { return NoticeDelivery(NoticeOutcome.HELD, limited = it) }
+                if (route.pane.status == Status.NEEDS_YOU ||
+                    detectPrompt(com.billmongan.herdrdroid.herdr.forPhone(screen), false, route.pane.agent, null) != null)
+                    return NoticeDelivery(NoticeOutcome.HELD, waiting = true)
+            }
             val confirm = noticeConfirmation(route.pane, text, {
                 noticeActive() && promptRelay.isCurrent(route) &&
                     route.port.pane(route.pane.id, route.connection)?.let { sameOccupant(it, route.pane) } == true
@@ -7794,12 +7826,16 @@ class AppViewModel internal constructor(
         val server = s.server.id
         fun allowed() = noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
             link == Link.CONNECTED && promptLaneClear(server, s.pane.id)
+        var limitedNow: String? = null
+        var waitingNow = false
         val port = object : LocalPromptSend.Port {
             override suspend fun pane(id: String) =
                 quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
             override suspend fun viewport(id: String) =
                 quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null }
             override fun blocked(fresh: Pane, viewport: String): Boolean {
+                if (!noticeIncludeLimited) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
+                if (blocksNormalSend(fresh, viewport)) { waitingNow = true; return true }
                 if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) ||
                     blocksNormalSend(fresh, viewport)) return true
                 // 2.2.1 (Grok's review): background work no longer holds a Claude here, so a turn the
@@ -7829,7 +7865,7 @@ class AppViewModel internal constructor(
             LocalPromptSend.Outcome.SENT,
             LocalPromptSend.Outcome.UNCERTAIN ->
                 NoticeDelivery(NoticeOutcome.POSSIBLY_SENT, confirm = confirm)
-            else -> held
+            else -> NoticeDelivery(NoticeOutcome.HELD, limited = limitedNow, waiting = waitingNow)
         }
     }
 

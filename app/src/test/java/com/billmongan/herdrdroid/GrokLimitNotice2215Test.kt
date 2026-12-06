@@ -5,6 +5,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.menuKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,30 +25,38 @@ class GrokLimitNotice2215Test {
         assertTrue(!p.numberKeys)
     }
 
-    @Test fun theDismissFooterGivesOneDismissCard() {
-        val p = detectPrompt(screen("dialog-dismiss.txt"), true, "grok", null)
-        assertNeverOffersDigits(p)
-        assertEquals("grok hit its weekly limit", p!!.question)
-        assertEquals(listOf("Dismiss"), p.choices.map { it.label })
-        assertEquals(listOf("X"), menuKeys(p, p.choices.first()))
-    }
-
-    @Test fun theExpandFooterIsAReadOnlyCardWithNoKeys() {
-        val p = detectPrompt(screen("dialog-expand.txt"), true, "grok", null)
-        assertNeverOffersDigits(p)
-        assertTrue(p!!.terminalReview && p.choices.isEmpty())
-        assertTrue(p.question.startsWith("grok hit its weekly limit"))
+    @Test fun bothFootersGiveOneDismissCardThatSendsShiftX() {
+        for (name in listOf("dialog-dismiss.txt", "dialog-expand.txt")) {
+            val p = detectPrompt(screen(name), true, "grok", null)
+            assertNeverOffersDigits(p)
+            assertEquals("grok hit its usage limit", p!!.question)
+            assertEquals(name, listOf("Dismiss"), p.choices.map { it.label })
+            assertEquals(listOf("X"), menuKeys(p, p.choices.first()))
+            assertTrue(p.limitNotice)
+        }
     }
 
     @Test fun aClippedOrWrappedFooterNeverFallsThroughToTheMenu() {
         val clipped = detectPrompt(screen("dialog-dismiss-clipped.txt"), true, "grok", null)
         assertNeverOffersDigits(clipped)
-        assertTrue(clipped!!.choices.isEmpty())
+        assertEquals(listOf("Dismiss"), clipped!!.choices.map { it.label })
         val wrapped = screen("dialog-dismiss.txt").replace("Shift+x:dismiss", "Shift+x:\n  dismiss")
         assertNeverOffersDigits(detectPrompt(wrapped, true, "grok", null))
-        // Upgrade rows with the highlight on row 1, no footer at all.
         val bare = screen("dialog-dismiss.txt").lines().filterNot { "Esc:scrollback" in it }.joinToString("\n")
         assertNeverOffersDigits(detectPrompt(bare, true, "grok", null))
+    }
+
+    @Test fun usageLimitMarkersAreFoundOnTheScreensThatShowThem() {
+        val limited = listOf(
+            screen("dialog-dismiss.txt"), screen("dialog-expand.txt"),
+            "  stuff\n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n",
+            "  \u2717 Error: You have reached your monthly premium request usage limit.\n",
+            "  This turn stopped because your usage limit was reached.\n",
+            "  \u26a0 Usage exhausted\n",
+            "  \u23bf  Claude usage limit reached. Your limit will reset at 7pm (America/New_York).\n",
+        )
+        for (l in limited) assertNotNull(l, com.billmongan.herdrdroid.herdr.usageLimitScreen(l))
+        assertNull(com.billmongan.herdrdroid.herdr.usageLimitScreen("  Weekly limit left: 40%\n  \u276f \n"))
     }
 
     @Test fun noKeyPathEverReachesRows1Or2() {
