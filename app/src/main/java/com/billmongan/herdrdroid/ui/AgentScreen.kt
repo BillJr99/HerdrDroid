@@ -1191,9 +1191,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.chatDraftMismatch?.takeIf { it.server == draftServer && it.paneId == paneId }?.let { m ->
                 Row(Modifier.fillMaxWidth().testTag("draft-mismatch"), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("Another agent or session is in this pane now.", color = Palette.OrangeInk, fontSize = 12.5.sp,
+                    Text(if (m.offered != null) "Another agent or session is in this pane now." else "This pane is not an agent now (a shell or a probe).", color = Palette.OrangeInk, fontSize = 12.5.sp,
                         modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.sendChatDraftAnyway(questionCard) { } }, modifier = Modifier.testTag("draft-send-anyway")) { Text("Send to ${m.agent} anyway") }
+                    if (m.offered != null) TextButton(onClick = { vm.sendChatDraftAnyway(questionCard) { } }, modifier = Modifier.testTag("draft-send-anyway")) { Text("Send to ${m.agent} anyway") }
                     TextButton(onClick = { vm.keepChatDraft() }, modifier = Modifier.testTag("draft-keep")) { Text("Keep draft") }
                 }
             }
@@ -2000,9 +2000,9 @@ internal fun PromptCard(
                     color = Palette.Muted, fontSize = 12.5.sp)
                 // 2.1.4: "Type something." and "Chat about this" show as one "Type your answer".
                 val allRows = p.answerRows()
-                val primary = com.billmongan.herdrdroid.herdr.cardPrimaryChoice(p, com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk))
+                val primary = com.billmongan.herdrdroid.herdr.cardPrimaryChoice(p, com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued))
                 // 2.2.15 (PR #31 re-review 3): merged only where the dialog has the native pair (never on Copilot).
-                com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk).forEach { c ->
+                com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
                     // says why in the approve-everything dialog (Bill, 2026-11-25).
                     // 2.2.15: also an option row while Copilot's or Grok's typed box holds the keys ([cardChoiceBlockedReason]).
@@ -2029,6 +2029,8 @@ internal fun PromptCard(
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
                         typed -> "opens an answer field in Chat"
+                        p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
+                            "opens the picker and skips the question" else "opens the picker and verifies this answer"
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
                         else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c)
                     }
@@ -2047,7 +2049,7 @@ internal fun PromptCard(
                     val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
                     val first = if (carriedHere) c.label == carried else c == primary
-                    val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk)
+                    val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
                     val nativeBox = shownLabel.take(3).takeIf {
                         p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
                     }
