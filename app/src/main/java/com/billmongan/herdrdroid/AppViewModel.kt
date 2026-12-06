@@ -3672,6 +3672,7 @@ class AppViewModel internal constructor(
                 else -> detectPrompt(text, status == Status.NEEDS_YOU, pane(paneId)?.agent, versionOf(paneId))
             }
             autoShowFullCommand(serverId.orEmpty(), paneId, p, cardOwner)
+            autoRevealVibe(serverId.orEmpty(), paneId, p, cardOwner)
             // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
             val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
             if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
@@ -8105,6 +8106,11 @@ class AppViewModel internal constructor(
                     }
                 }
                 parsed = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
+                if (agent.equals("vibe", true)) {
+                    if (vibeEpisode(src.serverId, fresh).running) return com.billmongan.herdrdroid.questions.QuestionRead(null, null)
+                    if (blocked && com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(parsed) && target != null &&
+                        vibeRevealHidden(client, src.serverId, fresh, connection)) { if (!stillCurrent()) return null; continue }
+                }
                 if (claude) parsed = com.billmongan.herdrdroid.herdr.withLoggedAskReview(parsed, parseText,
                     pendingClaudeAsk(src.serverId, pane.id))?.forCard()
                 reviewPreview = if (claude)
@@ -9348,6 +9354,60 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: still showing after the extra Enter; nothing more sent")
             waiting
         } else null
+    }
+
+    /** One blocked episode of a Vibe pane (until herdr stops calling it blocked): whether Left was pressed, and what it showed. */
+    private class VibeEpisode(var tried: Boolean = false, var running: Boolean = false)
+    private val vibeEpisodes = java.util.concurrent.ConcurrentHashMap<String, VibeEpisode>()
+    private fun vibeEpisode(serverId: String?, p: Pane, end: Boolean = false): VibeEpisode {
+        val key = "$serverId|${p.id}|${p.terminalId}|${p.sessionId}"
+        if (end) { vibeEpisodes.remove(key); return VibeEpisode() }
+        return vibeEpisodes.getOrPut(key) { VibeEpisode() }
+    }
+
+    /**
+     * 2.2.15 (Bill: a Vibe question card he could not see): a blocked Vibe pane whose main view shows only "Waiting for N
+     * subagent" has its prompt behind the subagent view. Left (navigation only, never an answer, never Enter) is pressed
+     * once per blocked episode, under a fresh read that must still show exactly that wait and the same occupant. Then:
+     * a "Permission for ..." box is a normal approval card; the session browser Left may open is closed with Esc and,
+     * with no session waiting, the pane is working on a subagent (no card, never needs-you); a session marked waiting
+     * stays as a card to open. True when it acted.
+     */
+    private suspend fun vibeRevealHidden(h: Herdr, serverId: String, pane: Pane, connection: Any): Boolean {
+        val ep = vibeEpisode(serverId, pane)
+        if (ep.tried || ep.running) return false
+        ep.tried = true
+        val (live, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return false
+        if (occupant == null || h.backend != Backend.TUI || live.scrollOffset != 0 || !pane.sameCardOccupant(live) ||
+            live.status != Status.NEEDS_YOU || !foreground || locked) return false
+        val raw = h.readStyledViewport(pane.id, connection)
+        val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
+        val wait = com.billmongan.herdrdroid.herdr.vibeSubagentWait(plain, true) ?: return false
+        // The wait line's timer ticks, so the guard checks the occupant; the fresh read above is what proved the screen.
+        sendCheckedCardInput(h, serverId, pane.id, wait, CardInput.Keys(listOf("left")),
+            CardGuard(occupant, "-"), connection, remembered = false)
+        delay(400)
+        val after = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(h.readStyledViewport(pane.id, connection)))
+        if (com.billmongan.herdrdroid.herdr.vibeSessionBrowser(after) && !com.billmongan.herdrdroid.herdr.vibeBrowserWaitingSession(after)) {
+            val (live2, occupant2) = h.cardPaneGuarded(pane.id, connection) ?: return true
+            if (occupant2 != null && pane.sameCardOccupant(live2)) {
+                sendCheckedCardInput(h, serverId, pane.id, wait, CardInput.Keys(listOf("esc")),
+                    CardGuard(occupant2, "-"), connection, remembered = false)
+            }
+            ep.running = true
+        }
+        return true
+    }
+
+    /** The open pane's reveal, once per episode, from [readPane]. */
+    private fun autoRevealVibe(serverId: String, paneId: String, p: Prompt?, owner: CardTarget?) {
+        if (owner == null || !com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(p) || owner.pane.agent?.equals("vibe", true) != true) return
+        if (!foreground || locked || probePane(serverId, paneId) || owner.server != serverId || answerInFlight(paneId)) return
+        if (vibeEpisode(serverId, owner.pane).let { it.tried || it.running }) return
+        answerOnce(paneId, serverId = owner.server) { h ->
+            vibeRevealHidden(h, owner.server, owner.pane, owner.connection)
+            readAfter(owner.server, paneId)
+        }
     }
 
     private val autoShownFull = object : LinkedHashMap<String, Int>() {
@@ -12513,6 +12573,11 @@ class AppViewModel internal constructor(
     }
 
     fun shownStatus(p: Pane, serverId: String? = current?.id): Status {
+        // 2.2.15: a Vibe pane herdr calls blocked whose Left showed no prompt (the subagent is only running) is working.
+        if (p.agent.equals("vibe", true)) {
+            if (p.status != Status.NEEDS_YOU) vibeEpisode(serverId, p, end = true)
+            else if (vibeEpisode(serverId, p).running) return Status.WORKING
+        }
         terminalAnswerStatus(p, serverId)?.let { return it }
         // 2.2.0: herdr's stale "blocked" on an OpenCode pane whose screen shows no dialog is shown as idle.
         if (p.openCodeStaleBlock && p.status == Status.NEEDS_YOU) return Status.IDLE

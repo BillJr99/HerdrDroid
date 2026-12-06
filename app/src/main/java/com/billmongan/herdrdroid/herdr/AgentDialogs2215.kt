@@ -44,9 +44,28 @@ private val VIBE_SUBAGENT_WAIT = Regex("""^\s*\S?\s*Waiting for (\d+) subagents?
 
 /** What the card says when Vibe is reported waiting but its main view shows no question, only a subagent wait (2.2.15). */
 const val VIBE_SUBAGENT_WAIT_NOTE =
-    "Vibe is reported waiting for you, but its main view shows no question: it is waiting for a subagent. " +
-        "A subagent's question or approval shows only in Vibe's subagent view (Ctrl+X, then s, choose the subagent, Enter; Esc returns). " +
-        "Vibe's subagents can't ask you questions themselves (Vibe refuses with \"Only the main agent can ask the user a question\")."
+    "Vibe is waiting on a hidden subagent prompt: Open the pane. " +
+        "Its main view shows only the subagent wait. The app presses Left once, which only navigates, to bring the prompt up; " +
+        "if none shows, the subagent is still running and Vibe is not asking you anything. " +
+        "A subagent's question or approval shows only in Vibe's subagent view (Ctrl+X, then s, choose the subagent, Enter; Esc returns)."
+
+/** Whether [p] is the card for Vibe's bare subagent wait ([vibeSubagentWait]). */
+internal fun isVibeSubagentWaitCard(p: Prompt?): Boolean = p != null && p.terminalReview && p.choices.isEmpty() && p.question == VIBE_SUBAGENT_WAIT_NOTE
+
+/** Vibe's session browser, opened by Left on the main view: "↑↓/jk navigate  →/Enter open  ← folders". */
+internal fun vibeSessionBrowser(plain: String): Boolean =
+    plain.lines().any { Regex("""navigate\s+→/Enter\s+open\s+←\s+folders""").containsMatchIn(it) }
+
+/** A session row marked "◎" (waiting for you) in the browser; the legend "◎ waiting for you" alone is not one. */
+internal fun vibeBrowserWaitingSession(plain: String): Boolean =
+    vibeSessionBrowser(plain) && plain.lines().any { "◎" in it && !Regex("""^\s*(.*\s)?◎\s*waiting for you\s*$""").matches(it.trimEnd()) }
+
+/** The card for a browser that shows a session waiting for you: only the pane can answer it. */
+internal fun vibeWaitingSessionCard(plain: String, blocked: Boolean): Prompt? {
+    if (!blocked || !vibeBrowserWaitingSession(plain)) return null
+    val row = plain.lines().first { "◎" in it && !Regex("""^\s*(.*\s)?◎\s*waiting for you\s*$""").matches(it.trimEnd()) }
+    return Prompt("A Vibe session is waiting for you: Open the pane to answer it there.", emptyList(), region = listOf(row.trim()), terminalReview = true)
+}
 
 /**
  * 2.2.15: herdr's wait on a Vibe pane whose main view shows only "Waiting for N subagent" (the newest status row, nothing
