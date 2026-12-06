@@ -456,6 +456,26 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
+    // delta1 D2: a browser that opens after the reveal's own window is closed from the open chat too.
+    @Test fun aBrowserThatOpensAfterTheRevealWindowIsClosedFromTheOpenChat() {
+        val rig = Rig("vibe", vibeWait)
+        try {
+            val side = rig.a
+            side.onKeys = { k ->
+                if (k == "left") Thread { Thread.sleep(2600); side.frame = vibeBrowser }.start()
+                else if (k == "esc") side.frame = vibeWait
+            }
+            runBlocking { rig.vm.vibeRevealHidden(side.client, "fixture-a", side.pane(), side.client.connectionIdentity!!) }
+            assertEquals("the window passed with nothing shown", listOf("left"), side.sent)
+            Thread.sleep(1500)
+            rig.vm.screen = Screen.Agent("p1")
+            shadowOf(Looper.getMainLooper()).idle()
+            runBlocking { rig.vm.readPane("p1") }
+            rig.settle(side)
+            assertEquals(listOf("left", "esc"), side.sent)
+        } finally { rig.close() }
+    }
+
     @Test fun anUnclosedBrowserIsNeverShownAsWorking() {
         val rig = Rig("vibe", vibeWait)
         try {

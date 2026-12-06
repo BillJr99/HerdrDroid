@@ -3673,7 +3673,7 @@ class AppViewModel internal constructor(
                 else -> detectPrompt(text, status == Status.NEEDS_YOU, pane(paneId)?.agent, versionOf(paneId))
             }
             autoShowFullCommand(serverId.orEmpty(), paneId, p, cardOwner)
-            autoRevealVibe(serverId.orEmpty(), paneId, p, cardOwner)
+            autoRevealVibe(serverId.orEmpty(), paneId, p, cardOwner, text)
             // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
             val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
             if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
@@ -7705,6 +7705,9 @@ class AppViewModel internal constructor(
     /** One pass: each due agent gets the notice through the guarded send paths, one at a time. */
     internal suspend fun noticeTick() {
         if (!noticeActive() || !noticeLock.tryLock()) return
+        // 2.2.15: "Include agents that are out of usage" counts for the one forced pass it was set for, then clears.
+        val forcedPass = synchronized(noticeForced) { noticeForced.isNotEmpty() }
+        noticeIncludeNow = noticeIncludeLimited && forcedPass
         try {
             for ((s, c) in noticeCandidates()) {
                 if (!noticeActive()) return
@@ -7716,7 +7719,7 @@ class AppViewModel internal constructor(
                     val who = com.billmongan.herdrdroid.ui.sessionName(s.pane)
                     val limit = screen?.let { com.billmongan.herdrdroid.herdr.usageLimitScreen(it) }
                     noticeSummary = noticeSummary + (s.server.id to (noticeSummary[s.server.id] ?: NoticeSummary()).let {
-                        if (limit != null && !noticeIncludeLimited) it.copy(limited = (it.limited + who).distinct())
+                        if (limit != null && !noticeIncludeNow) it.copy(limited = (it.limited + who).distinct())
                         else it.copy(waiting = (it.waiting + who).distinct())
                     })
                     continue
@@ -7736,6 +7739,7 @@ class AppViewModel internal constructor(
                 when (result.outcome) {
                     NoticeOutcome.HELD -> if (result.limited != null) tally { it.copy(limited = (it.limited + who).distinct()) }
                         else if (result.waiting) tally { it.copy(waiting = (it.waiting + who).distinct()) }
+                        else if (result.unread) tally { it.copy(unread = (it.unread + who).distinct()) }
                     else -> Unit
                 }
                 when (result.outcome) {
@@ -7752,6 +7756,8 @@ class AppViewModel internal constructor(
                 }
             }
         } finally {
+            if (forcedPass) noticeIncludeLimited = false
+            noticeIncludeNow = false
             noticeLock.unlock()
         }
     }
@@ -7770,10 +7776,12 @@ class AppViewModel internal constructor(
         /** Held because its screen shows a usage limit, or because a question or dialog is open (2.2.15). */
         val limited: String? = null,
         val waiting: Boolean = false,
+        val unread: Boolean = false,
     )
 
     /** What one "Tell agents" pass did on one server (2.2.15): sent, held for a limit, held for a question. */
-    data class NoticeSummary(val sent: Int = 0, val limited: List<String> = emptyList(), val waiting: List<String> = emptyList())
+    data class NoticeSummary(val sent: Int = 0, val limited: List<String> = emptyList(), val waiting: List<String> = emptyList(),
+        val unread: List<String> = emptyList())
 
     /** The last pass's summary per server id, for Settings. */
     var noticeSummary by mutableStateOf<Map<String, NoticeSummary>>(emptyMap())
@@ -7781,6 +7789,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.15: "include limited panes" for the next pass; off by default, never saved. */
     var noticeIncludeLimited by mutableStateOf(false)
+    private var noticeIncludeNow = false
 
     private suspend fun noticeConfirmation(
         pane: Pane,
@@ -7817,8 +7826,10 @@ class AppViewModel internal constructor(
             val route = promptRelay.bind(s.server.id, s.pane) ?: return held
             // 2.2.15: an agent out of usage, or with a question open, is told nothing (its screen is read first).
             val screen = try { route.port.viewport(route.pane.id, route.connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            if (screen != null) {
-                if (!noticeIncludeLimited) com.billmongan.herdrdroid.herdr.usageLimitScreen(screen)?.let { return NoticeDelivery(NoticeOutcome.HELD, limited = it) }
+            // Fail closed: a screen that can't be read is not known to be free of a limit or a question.
+            if (screen == null) return NoticeDelivery(NoticeOutcome.HELD, unread = true)
+            run {
+                if (!noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(screen)?.let { return NoticeDelivery(NoticeOutcome.HELD, limited = it) }
                 if (route.pane.status == Status.NEEDS_YOU ||
                     detectPrompt(com.billmongan.herdrdroid.herdr.forPhone(screen), false, route.pane.agent, null) != null)
                     return NoticeDelivery(NoticeOutcome.HELD, waiting = true)
@@ -7851,7 +7862,7 @@ class AppViewModel internal constructor(
             override suspend fun viewport(id: String) =
                 quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null }
             override fun blocked(fresh: Pane, viewport: String): Boolean {
-                if (!noticeIncludeLimited) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
+                if (!noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
                 if (blocksNormalSend(fresh, viewport)) { waitingNow = true; return true }
                 if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) ||
                     blocksNormalSend(fresh, viewport)) return true
@@ -9509,8 +9520,13 @@ class AppViewModel internal constructor(
     }
 
     /** The open pane's reveal, once per episode, from [readPane]. */
-    private fun autoRevealVibe(serverId: String, paneId: String, p: Prompt?, owner: CardTarget?) {
-        if (owner == null || !com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(p) || owner.pane.agent?.equals("vibe", true) != true) return
+    private fun autoRevealVibe(serverId: String, paneId: String, p: Prompt?, owner: CardTarget?, screenText: String) {
+        if (owner == null || owner.pane.agent?.equals("vibe", true) != true) return
+        // The first Left needs the wait card; a browser it opened late is closed whatever the card now shows.
+        val ep0 = vibeEpisode(serverId, owner.pane)
+        val lateBrowser = ep0.leftSent && !ep0.running &&
+            com.billmongan.herdrdroid.herdr.vibeSessionBrowser(com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(screenText)))
+        if (!lateBrowser && !com.billmongan.herdrdroid.herdr.isVibeSubagentWaitCard(p)) return
         if (!foreground || locked || probePane(serverId, paneId) || owner.server != serverId || answerInFlight(serverId, paneId)) return
         if (!vibeRevealOpen(vibeEpisode(serverId, owner.pane))) return
         answerOnce(paneId, serverId = owner.server) { h ->

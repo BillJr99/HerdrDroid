@@ -114,12 +114,14 @@ internal fun vibeAnsweredAsks(plain: String): String {
  * a question. Its one card action is Dismiss, which sends Shift+x. Upgrade, Buy and Try Again are never offered, so
  * their digits are never sent; Esc and Ctrl+C do not close it.
  */
-internal fun grokLimitNotice(plain: String, agent: String?): Prompt? {
-    if (!agent.equals("grok", true)) return null
+internal fun grokLimitNotice(plain: String, agent: String?, blocked: Boolean): Prompt? {
+    // Only a pane herdr calls blocked has the dialog open; an idle pane whose status line says 0% left is limited, not asking.
+    if (!blocked || !agent.equals("grok", true)) return null
     val rows = plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
     val head = Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE)
     val offers = rows.any { Regex("""Upgrade tier|Buy more credits""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
-    if (rows.none { head.containsMatchIn(it) } && !offers) return null
+    // The dialog is its headline together with its Upgrade and Buy rows; a stray mention of either alone is not it.
+    if (rows.none { head.containsMatchIn(it) } || !offers) return null
     // Whatever the footer shows (Shift+x is listed in one footer and works in both), this dialog never falls through to
     // the menu parser: its rows 1 (Upgrade tier) and 2 (Buy more credits) must never become buttons.
     val region = rows.filter { r -> val l = r.lowercase()

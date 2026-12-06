@@ -67,6 +67,18 @@ class GrokLimitNotice2215Test {
         }
     }
 
+    // delta1 D1: an idle Grok whose status line says 0% left is limited, not asking: no card, no keys.
+    @Test fun anIdleGrokWithAZeroPercentStatusLineHasNoCard() {
+        val idle = "  (the agent's earlier output)\n  \u276f \n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n"
+        assertNull(detectPrompt(idle, false, "grok", null))
+        assertNull(detectPrompt(idle, true, "grok", null)?.takeIf { it.limitNotice })
+        // The dialog's words in the history of an idle pane are not the dialog either.
+        assertNull(detectPrompt(screen("dialog-dismiss.txt"), false, "grok", null)?.takeIf { it.limitNotice })
+        // A real Grok question that merely mentions upgrading is not the dialog.
+        val ask = "  Do you want to upgrade tier?\n  1 (\u25cf) Upgrade tier\n  2 (\u25cb) Not now\n"
+        assertNull(detectPrompt(ask, true, "grok", null)?.takeIf { it.limitNotice })
+    }
+
     @Test fun anotherAgentIsNotTheNotice() {
         assertNull(detectPrompt(screen("dialog-dismiss.txt"), true, "codex", null)?.takeIf { it.question.startsWith("grok hit") })
     }

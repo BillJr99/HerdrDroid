@@ -139,6 +139,7 @@ class CrossServerNoticeDeliveryTest {
         assertTrue("the limited laptop pane is told once included: ${laptop.writes}", laptop.writes.size == 1)
         assertTrue(server1.writes.any { "'w2:p9'" in it })
         assertTrue(server1.writes.none { "'w2:p5'" in it })
+        assertFalse("the toggle clears after the pass it was set for", vm.noticeIncludeLimited)
     }
 
     @Test fun disposableProbePanesAreNeitherNotifiedNorAdvertised() {
