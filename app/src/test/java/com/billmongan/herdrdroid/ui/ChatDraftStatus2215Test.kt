@@ -237,7 +237,7 @@ class ChatDraftStatus2215Test {
 
             // If p1 closes on the computer and disappears from panes / serverPanes, its draft no longer lights the server.
             state(vm, "panes", listOf(p2))
-            state(vm, "serverPanes", mapOf(s2.id to emptyList()))
+            state(vm, "serverPanes", mapOf(s2.id to emptyList<Pane>()))
             assertEquals(setOf("p2"), vm.chatDraftPaneIds(s1.id))
             assertFalse(vm.hasChatDraft(s1.id, "p1"))
             assertFalse(vm.hasChatDraft(s2.id))
