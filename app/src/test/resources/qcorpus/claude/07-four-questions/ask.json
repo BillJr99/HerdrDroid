@@ -1,0 +1,68 @@
+{
+ "questions": [
+  {
+   "header": "Size",
+   "question": "What size should the card be?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Small",
+     "description": "One row."
+    },
+    {
+     "label": "Large",
+     "description": "Four rows."
+    }
+   ]
+  },
+  {
+   "header": "Theme",
+   "question": "Which theme should it use?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Light",
+     "description": "Bright."
+    },
+    {
+     "label": "Dark",
+     "description": "Dim."
+    }
+   ]
+  },
+  {
+   "header": "Chart",
+   "question": "Which chart type fits the data best?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Line",
+     "description": "Trends over time."
+    },
+    {
+     "label": "Bar",
+     "description": "Totals per day."
+    },
+    {
+     "label": "None",
+     "description": "Skip the chart."
+    }
+   ]
+  },
+  {
+   "header": "Refresh",
+   "question": "How often should the card refresh?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Every minute",
+     "description": "Most current."
+    },
+    {
+     "label": "Hourly",
+     "description": "Light on battery."
+    }
+   ]
+  }
+ ]
+}

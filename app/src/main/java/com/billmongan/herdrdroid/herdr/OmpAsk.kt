@@ -87,6 +87,13 @@ object OmpAsk {
      */
     fun isEmptyOther(label: String): Boolean = clean(label).equals("Other: type your own", ignoreCase = true)
 
+    /** 2.2.15: the Other row with its field opened by Space and still empty (Oh My Pi 19.3.0: "Other:"). */
+    fun isOpenEmptyOther(label: String): Boolean = clean(label).equals("Other:", ignoreCase = true)
+
+    /** 2.2.15: an Other row text can go into: its placeholder showing, or its field open and empty. */
+    fun isFreeOther(label: String): Boolean = isEmptyOther(label) || isOpenEmptyOther(label)
+
+
     /**
      * The rows Oh My Pi and pi draw under a live dialog, by their exact shapes (Grok's review):
      * the dialog's own "⎋ <what it asks>" row; Oh My Pi's status row (a glyph, then " > " segments

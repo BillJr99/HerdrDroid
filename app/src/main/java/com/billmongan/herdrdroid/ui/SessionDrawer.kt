@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,7 +105,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
-                        warningCount = vm.warningFor(s.pane, s.server.id),
+                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
+                        chatDraft = vm.hasChatDraft(s.server.id, s.pane.id),
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
@@ -117,14 +120,34 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             }
             items(vm.serverStates(), key = { "s:" + it.server.id }) { st ->
                 val on = onlyServer == st.server.id
+                val draftCount = vm.chatDraftPaneIds(st.server.id).size
+                val kind = drawerServerStatusKind(vm.healthFor(st.server.id)?.health, st.reachable, draftCount > 0)
+                val dot = when (kind) {
+                    ServerStatusKind.NEEDS_YOU -> Palette.Orange
+                    ServerStatusKind.DOWN -> Palette.Red
+                    ServerStatusKind.CHAT_DRAFT -> Palette.DraftPink
+                    ServerStatusKind.UP -> Palette.Green
+                    ServerStatusKind.UNCHECKED -> Palette.Line
+                }
                 Row(
                     Modifier.fillMaxWidth().background(if (on) Palette.BlueSoft else Palette.Ground)
                         .clickable { onlyServer = if (on) null else st.server.id }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(8.dp).background(if (st.reachable == true) Palette.Green else Palette.Line, CircleShape))
+                    Box(
+                        Modifier.size(8.dp).background(dot, CircleShape)
+                            .semantics { contentDescription = serverStatusDescription(st.server.label, kind, draftCount) }
+                            .testTag("drawer-server-status-${st.server.id}"),
+                    )
                     Text("  " + st.server.label, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (draftCount > 0) {
+                        ChatDraftBadge(
+                            serverDraftBadgeLabel(draftCount),
+                            serverDraftDescription(st.server.label, draftCount),
+                            modifier = Modifier.padding(end = 6.dp).testTag("drawer-server-draft-${st.server.id}"),
+                        )
+                    }
                     Text(
                         when (st.reachable) {
                             false -> "unreachable" + (st.seenAt?.let { " " + com.billmongan.herdrdroid.herdr.ago(it).removeSuffix(" ago") } ?: "")
@@ -140,6 +163,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
             item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
             item(key = "server-settings") { DrawerLink("Servers…") { vm.drawerOpen = false; vm.openServers() } }
+            // 2.2.15: Coordinator sits with Board and Questions, above Settings.
+            item(key = "coordinator") {
+                DrawerLink("Coordinator") {
+                    vm.drawerOpen = false
+                    vm.screen = Screen.Cogload
+                }
+            }
             // 2.2.12 (Bill): Board and Questions above Settings, which is last.
             if (vm.boardPageAvailable) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
@@ -207,8 +237,11 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
+private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val paneName = sessionName(s.pane)
+    val statusDot = if (showsChatDraft(s.status, chatDraft)) Palette.DraftPink else look(s.status, draft = draft).ink
+    val statusDesc = if (chatDraft && s.status != Status.NEEDS_YOU) paneChatDraftDescription(paneName) else look(s.status, draft = draft).label
     Box {
         Row(
             Modifier.fillMaxWidth().background(if (open) Palette.BlueSoft else Palette.Ground)
@@ -216,10 +249,13 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(9.dp).background(look(s.status).ink, CircleShape))
+            Box(
+                Modifier.size(9.dp).background(statusDot, CircleShape)
+                    .semantics { contentDescription = statusDesc },
+            )
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    (if (s.status == Status.NEEDS_YOU) "! " else "") + sessionName(s.pane) + (if (s.pinned) "  ★" else ""),
+                    (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
                     color = Palette.Ink, fontSize = 14.5.sp, fontWeight = if (open) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -228,6 +264,13 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
                     color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 s.pane.quotaReading?.let { PaneQuotaText(it) }
+            }
+            if (chatDraft) {
+                ChatDraftBadge(
+                    "Draft",
+                    paneChatDraftDescription(paneName),
+                    modifier = Modifier.padding(end = 6.dp).testTag("drawer-pane-draft-${s.server.id}-${s.pane.id}"),
+                )
             }
             warningCount?.let { PaneWarningBadge(it, Modifier.padding(end = 6.dp)) }
             // The session on screen now (Bill asked what the old blue check meant: it read as "done").

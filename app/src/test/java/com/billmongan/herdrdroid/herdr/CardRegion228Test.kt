@@ -284,18 +284,22 @@ class CardRegion228Test {
         agent: String = "grok",
         prompt: Prompt? = null,
         input: CardInput = CardInput.Keys(listOf("enter")),
+        /** 2.2.15: the occupant's agent as herdr names it, and a whole-screen guard (Hermes's composer rows left out). */
+        occupantAgent: String? = null,
     ): Int {
         val sh = listOf("/bin/sh", "/usr/bin/sh").map { File(it) }.firstOrNull { it.canExecute() }
         assumeTrue(sh != null)
         val dir = java.nio.file.Files.createTempDirectory("hd228-region").toFile()
         try {
-            File(dir, "get.json").writeText(getJson)
+            val json = occupantAgent?.let { getJson.replace("\"agent\":\"grok\"", "\"agent\":\"$it\"") } ?: getJson
+            File(dir, "get.json").writeText(json)
             File(dir, "screen.txt").writeBytes(live.toByteArray())
             val herdr = File(dir, "herdr")
             herdr.writeText("#!/bin/sh\ncase \"\$2\" in get) /bin/cat '${dir.path}/get.json' ;; read) /bin/cat '${dir.path}/screen.txt' ;; *) : ;; esac\n")
             herdr.setExecutable(true)
-            val g = CardGuard(cardOccupantDigest(JSONObject(getJson).getJSONObject("result").getJSONObject("pane")), cardGuardScreen(guardScreen, prompt ?: card(guardScreen, agent)))
-            assertTrue(g.screen.startsWith("r:"))
+            val g = CardGuard(cardOccupantDigest(JSONObject(json).getJSONObject("result").getJSONObject("pane")),
+                cardGuardScreen(guardScreen, prompt ?: card(guardScreen, agent), occupantAgent))
+            assertTrue(occupantAgent != null || g.screen.startsWith("r:"))
             val h = Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), herdr.path, Backend.TUI, null)
             val c = h.cardSendCommand("p1", input, g, shellOnly = !python).let {
                 if (python) it.replace(Regex("""; st=.*fi \)""", RegexOption.DOT_MATCHES_ALL), " )") else it
@@ -616,6 +620,23 @@ class CardRegion228Test {
             assertTrue(foot > 0)
             assertEquals("python=$python codex row under", CARD_CHANGED_EXIT,
                 runCheck(python, c, withRow(c, foot, stripAnsi(cardRows(c)[foot]) + " · y yes to all"), "codex"))
+        }
+    }
+
+    /**
+     * 2.2.15 (Bill, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
+     * a long clarify question's title is cut on Hermes's composer rule with "...", and both checks on the computer
+     * still leave that ticking rule and the footer out, as the app does; a moved highlight still refuses.
+     */
+    @Test fun bothChecksHoldHermesLongClarifyWhileItsCutRuleTicks() {
+        fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2215-submit/hermes/$n.ansi")).readText()
+        val a = cap("long-1")
+        val p = detectPrompt(sanitizeLivePaneText(stripUntrustedAnsi(a)), blocked = false, agent = "hermes")
+        assertTrue(cardGuardScreenMatches(cap("long-3"), cardGuardScreen(a, p, "hermes"), "hermes"))
+        val hasPython = listOf("/usr/bin/python3", "/bin/python3").any { File(it).canExecute() }
+        for (python in listOfNotNull(false, true.takeIf { hasPython })) {
+            assertEquals("python=$python ticks", 0, runCheck(python, a, cap("long-3"), "hermes", p, occupantAgent = "hermes"))
+            assertEquals("python=$python moved", CARD_CHANGED_EXIT, runCheck(python, a, cap("long-after-down"), "hermes", p, occupantAgent = "hermes"))
         }
     }
 

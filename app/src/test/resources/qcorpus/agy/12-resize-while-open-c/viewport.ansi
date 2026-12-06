@@ -1,0 +1,28 @@
+reproducible, and the weekly full rebuild on
+Sundays stays exactly as it is whichever way you
+decide. Which caching strategy should the nightly
+job use from now on?
+
+[0m[1m[38;5;3mQuestion[0m
+[0m[38;5;8m──────────────────────────────────────────────────[0m
+
+[0m[1mQuestion 1/1: Before I touch the release pipeline[0m
+[0m[1mI need one decision about how the nightly build[0m
+[0m[1mshould handle its dependency cache. Today the job[0m
+[0m[1mtakes about 47 minutes and 31 of those are spent[0m
+[0m[1mdownloading the same packages again. A named[0m
+[0m[1mvolume is fast but can grow past 12 GB on the[0m
+[0m[1mbuild host, a clean rebuild is slow but always[0m
+[0m[1mreproducible, and the weekly full rebuild on[0m
+[0m[1mSundays stays exactly as it is whichever way you[0m
+[0m[1mdecide. Which caching strategy should the nightly[0m
+[0m[1mjob use from now on?[0m
+
+[0m[38;5;12m> 1. Named volume - Fast, but the volume can grow[0m
+[0m[38;5;12mpast 12 GB.[0m
+  2. Rebuild nightly - Slow but always clean.
+  3. Remote cache - Needs a small server.
+  4. Write-in...
+
+  [0m[1m[38;5;12m↑/↓[0m[38;5;8m Navigate · [0m[1m[38;5;12menter[0m[38;5;8m Select · [0m[1m[38;5;12mesc[0m[38;5;8m Skip[0m
+[0m[38;5;8mesc to cancel[0m  [0m[2mOrchestrator · Gemini 4 Neon · high[0m

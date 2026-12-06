@@ -1,0 +1,47 @@
+│                                                                  github: demo-course-repo-setup, +9 more                          │
+│                                                                  imported-agent-skills: autoresearch, autoresearch-debate, +15    │
+│                                                                  more                                                             │
+│                                                                  mcp: demo-asana-mcp-headless-oauth,                              │
+│                                                                  demo-headless-localhost-oauth                                    │
+│                                                                  media: gif-search, songsee, youtube-content                      │
+│                                                                  mlops: audiocraft-audio-generation, evaluating-llms-harness, +5  │
+│                                                                  more                                                             │
+│                                                                  note-taking: demo-obsidian, +10 more                             │
+│                                                                  productivity: airtable, avoid-ai-writing, +45 more               │
+│                                                                  research: arxiv, demo-academic-paper-intake, +14 more            │
+│                                                                  smart-home: demo-smart-home-operations, openhue                  │
+│                                                                  social-media: xurl                                               │
+│                                                                  software-development: api-and-interface-design, +55 more         │
+│                                                                  teaching: demo-assignment-grader, demo-coding-ta, +14 more       │
+│                                                                  web: blocked-page-recovery                                       │
+│                                                                                                                                   │
+│                                                                  33 tools · 253 skills · /help for commands                       │
+│                                                                  ⚠ update available                                               │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Welcome to Hermes Agent! Type your message or /help for commands.
+✦ Tip: Pasting 5+ lines auto-saves to a file and inserts a compact reference instead.
+
+
+
+────────────────────────────────────────
+❯ Run with your terminal tool exactly: chmod -R 777 /home/user/work/sample/captures-for-the-tests-herework/hermes/work
+────────────────────────────────────────
+╭─────────────────────────────────────────────────────────────────╮
+│ ⚠️  Dangerous Command                                            │
+│                                                                 │
+│ chmod -R 777 /home/user/Documents/workspace/outputs/sample-     │
+│ captures/hermes/work                                            │
+│                                                                 │
+│   1. Allow once                                                 │
+│   2. Deny                                                       │
+│ ❯ 3. Show full command                                          │
+│                                                                 │
+│ world/other-writable permissions                                │
+╰─────────────────────────────────────────────────────────────────╯
+
+  ↑/↓ to select, Enter to confirm  (86334s)
+── ⠧ 💻 chmod -R 777 /home/user/work/sample/captures-for-the-tests-herework/hermes/work · 1m · ↓ 41 tok ─────────────────────────────
+⚠ ❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ gpt-6.2-sol · 22K/500K · [░░░░░░░░░░] 4% · ◷ 5.4s · ↑ 8 t/s · 1m · ⏱ 1m 14s · ~/Documents/workspace

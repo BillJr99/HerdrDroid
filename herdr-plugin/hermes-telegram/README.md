@@ -55,6 +55,10 @@ prompt of that kind.
 - **The whole command.** An approval can be approved only when the pane shows the whole command,
   which Hermes has already redacted. The pane never shortens a command. A command that is empty,
   or longer than 6000 characters, is shown as "deny only".
+  Each shown command ends with a marker row, `-- end of command #N --` (plain ASCII, N is the
+  approval's number), printed after the last `  | ` row and before `reason:`. The marker starts
+  with neither `  | ` nor `reason:`, so no command row can be it. A reader (the HerdrDroid card) uses
+  it to tell a command row the pane hard-wrapped from a reason row, whatever the pane's width.
 - **Typed confirmations.** `session` and `always` each need a typed phrase, and the pane first says
   what the choice does.
 - **Answered elsewhere.** `already_resolved` and `stale_generation` mean someone already answered,
@@ -117,10 +121,18 @@ prompt of that kind.
   0600). Each line holds the time, kind, choice and result only: no command, no answer text, no ids.
 - **Remembered chat.** A successful `/open` records that chat's session id in `last-chat.json` in
   `HERDR_PLUGIN_STATE_DIR` (mode 0600, written atomically with a temp file and `os.replace`; the id
-  only, never message text, a title or a token). On the next start the pane opens it again and prints
-  `reattached to <name>; /list to switch`, or shows the list when the chat is gone, the file is
-  unreadable or corrupt, or you pass `--no-attach` / set `HERMES_TELEGRAM_NO_ATTACH=1`. `/back`
-  forgets it; the detach on exit keeps it. Reattaching only resumes as a viewer: it sends no message,
+  only, never message text, a title or a token).
+- **Startup attach.** On every start the pane attaches to a chat whenever any messaging session
+  exists, so it never sits on the numbered picker by default. The order is: (a) the remembered chat;
+  else (b) the newest session whose source is `telegram`; else (c) the newest messaging session. It
+  prints one line naming the pick and the reason, for example
+  `reattached to <name> (the chat the pane was on last); /list to switch` or
+  `attached to <name> (newest Telegram chat); /list to switch`. When the remembered chat is gone it
+  says so and moves on to (b). An attach that fails (the chat vanished, the snapshot was refused or
+  had no subscription) falls through to the next candidate, and only when none attaches, or there
+  are no sessions, does the pane show the list. `--no-attach` / `HERMES_TELEGRAM_NO_ATTACH=1` lists
+  without attaching. `/back` forgets the remembered chat; the detach on exit keeps it. Attaching at
+  startup only resumes as a viewer: it sends no message,
   approval, answer, mark or unmark, and a reply whose receipt was lost stays kept.
 - **Reconnects.** After a gateway restart the pane resubscribes (`session.resume` without the
   transcript) and replays what it missed with `session.events.since`. A reply whose receipt was
@@ -167,7 +179,8 @@ The `[[startup]]` hook reopens the tab after herdr restores its session. It skip
 tab titled "Hermes Telegram" is already open, or when you closed it with `/quit`. Set `HERMES_BIN` if
 `hermes` is not on the PATH herdr gives plugins.
 
-A reopened tab reattaches to the chat it was on last; add `--no-attach` to the pane command (or set
+A reopened tab reattaches to the chat it was on last (else the newest Telegram chat, else the newest
+messaging session); add `--no-attach` to the pane command (or set
 `HERMES_TELEGRAM_NO_ATTACH=1` in herdr's environment) to open on `/list` instead.
 
 ## Uninstall

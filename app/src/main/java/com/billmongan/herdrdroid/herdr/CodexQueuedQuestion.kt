@@ -1,0 +1,215 @@
+package com.billmongan.herdrdroid.herdr
+
+/**
+ * 2.2.15 (Bill, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not", then "Please fix
+ * herdrdroid so it renders those hidden questions"): Codex 0.174 asks a question while a task keeps running by
+ * queueing it. The question text sits in the transcript as a "? ..." block with bullet options (also the
+ * `request_user_input_async` call in the session JSONL), and the only trace under the working line is
+ *
+ *     • Queued follow-up inputs
+ *       ? 1 question · 8s
+ *         shift+← to answer
+ *
+ * shift+Left opens the real picker in place of that entry:
+ *
+ *     • Queued follow-up inputs
+ *
+ *       <question, wrapped>
+ *
+ *       › 1. Rotate the Ferrite cache (Recommended)
+ *         2. Keep the cache ...
+ *         3. Other
+ *
+ *       enter submit   ^] skip   shift+→ main prompt
+ *
+ * Captures: screens/codex/derived-2.2.15-queued-question. The card is built from the "? " block (the picker is
+ * only read after shift+Left, and the answer goes only when it shows the same question and options).
+ */
+internal object CodexQueuedQuestion {
+    const val SKIP_KEYS = "queued-skip"
+    const val SKIP_LABEL = "Skip"
+    const val OTHER_KEYS = "queued-other"
+    const val OTHER_LABEL = "Other"
+    const val USAGE = "Not sent. Choose one of the listed answers, or type one line for Other."
+    const val STALE = "Not sent. Codex's picker did not show this same question and row. Check the terminal."
+    const val TYPED = "Not sent. The typed answer did not show on Codex's Other row. Check the terminal."
+    const val TERMINAL_NOTE = "Codex has a question queued that the app could not read whole. Open the terminal and press shift+Left."
+
+    private const val TITLE = "• Queued follow-up inputs"
+    private val COUNT = Regex("""^ {2}\? ([1-9]\d*) questions?(?: · .+)?$""")
+    private val HINT = Regex("""^\s+shift\+← to answer$""")
+    private val PICKER_FOOTER = Regex("""^\s+enter submit\s+\^] skip\s+shift\+→ main prompt\s*$""")
+    private val PICKER_OPTION = Regex("""^ {2}([› ]) ?(\d{1,2})\. (\S.*)$""")
+
+    data class Picker(val question: String, val options: List<String>, val cursor: Int)
+
+    /** The question block the entry points at: text and bullet options, from the "? " row above the queue. */
+    private data class Block(val text: String, val options: List<String>, val top: Int, val bottom: Int)
+
+    private fun norm(s: String) = s.trim().replace(Regex("""\s+"""), " ")
+
+    private fun blockAbove(rows: List<String>, title: Int): Block? {
+        val start = (title - 1 downTo 0).firstOrNull { rows[it].startsWith("? ") } ?: return null
+        val text = mutableListOf(rows[start].removePrefix("? ").trim())
+        var i = start + 1
+        while (i < rows.size && rows[i].isNotBlank() && rows[i].startsWith("  ") && !rows[i].trimStart().startsWith("•")) {
+            text += rows[i].trim(); i++
+        }
+        while (i < rows.size && rows[i].isBlank()) i++
+        val options = mutableListOf<String>()
+        while (i < rows.size && i < title) {
+            val r = rows[i]
+            when {
+                r.startsWith("  • ") -> options += r.removePrefix("  • ").trim()
+                r.startsWith("    ") && options.isNotEmpty() && r.isNotBlank() && !r.trimStart().startsWith("▸") ->
+                    options[options.lastIndex] = options.last() + " " + r.trim()
+                else -> break
+            }
+            i++
+        }
+        return Block(norm(text.joinToString(" ")), options, start, i - 1)
+    }
+
+    /** The card for a queued entry (or a terminal-only card for a picker or an entry that can't be read whole), else null. */
+    fun detect(plain: String): Prompt? {
+        val rows = plain.lines().map { it.trimEnd() }
+        val title = rows.indexOfLast { it == TITLE }
+        if (title < 0) return null
+        // The picker, opened in the terminal: shown for reading only, never given the generic menu's keys.
+        pickerAt(rows, title)?.let { p ->
+            return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true,
+                parts = questionParts(listOf(QLine(p.question))).let { q ->
+                    q.copy(blocks = q.blocks + p.options.mapIndexed { n, o -> QBlock(QKind.TEXT, "${n + 1}. $o") })
+                })
+        }
+        val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
+        val m = COUNT.matchEntire(rows[count]) ?: return null
+        if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
+        val n = m.groupValues[1].toIntOrNull() ?: return null
+        val block = blockAbove(rows, title)
+        if (n != 1 || block == null || block.text.isBlank() || block.options.isEmpty() || block.options.any { it.isBlank() }) {
+            val q = if (n == 1 && block != null && block.text.isNotBlank()) block.text
+                else if (n == 1) "Codex has a question queued" else "Codex has $n questions queued"
+            return Prompt(q, emptyList(), terminalReview = true, codexQuestion = true,
+                parts = questionParts(listOf(QLine(q), QLine(TERMINAL_NOTE))))
+        }
+        val choices = block.options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) } +
+            Choice(OTHER_LABEL, OTHER_KEYS, false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
+        return Prompt(block.text, choices, selected = "1", parts = questionParts(listOf(QLine(block.text))),
+            codexQuestion = true, codexQueued = true)
+    }
+
+    private fun pickerAt(rows: List<String>, title: Int): Picker? {
+        val footer = (title + 1 until rows.size).firstOrNull { PICKER_FOOTER.matches(rows[it]) } ?: return null
+        val body = rows.subList(title + 1, footer)
+        val firstOpt = body.indexOfFirst { PICKER_OPTION.matches(it) }
+        if (firstOpt < 0) return null
+        val question = norm(body.subList(0, firstOpt).filter { it.isNotBlank() }.joinToString(" "))
+        if (question.isBlank()) return null
+        val options = mutableListOf<String>()
+        var cursor = 0
+        for (r in body.drop(firstOpt)) {
+            if (r.isBlank()) continue
+            val m = PICKER_OPTION.matchEntire(r)
+            if (m != null) {
+                if (m.groupValues[2].toInt() != options.size + 1) return null
+                if (m.groupValues[1] == "›") { if (cursor != 0) return null; cursor = options.size + 1 }
+                options += m.groupValues[3].trim()
+            } else if (r.startsWith("       ") && options.isNotEmpty()) {
+                options[options.lastIndex] = options.last() + " " + r.trim()
+            } else return null
+        }
+        if (cursor == 0 || options.size < 2) return null
+        return Picker(question, options, cursor)
+    }
+
+    /** The open picker in [plain] (the live screen), or null when it is not showing whole. */
+    fun picker(plain: String): Picker? {
+        val rows = plain.lines().map { it.trimEnd() }
+        val title = rows.indexOfLast { it == TITLE }
+        return if (title < 0) null else pickerAt(rows, title)
+    }
+
+    /**
+     * Whether [p] is the question [shown] pointed at: the same text, and the options it listed first (in order),
+     * then Other when Codex offers it. Anything else means the screen is another question: nothing more is sent.
+     */
+    fun matches(shown: Prompt, p: Picker): Boolean {
+        val options = shown.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }.map { it.label }
+        return norm(shown.question) == norm(p.question) && (p.options == options || p.options == options + OTHER_LABEL)
+    }
+
+    private fun viewportRows(raw: String): List<String> =
+        cardRows(raw).map { stripAnsi(stripUntrustedAnsi(it)).trimEnd() }
+
+    /** Keep the transcript question and options in the guard; the working and queue rows are below them. */
+    fun queuedRegion(raw: String): CardRegion? {
+        val rows = viewportRows(raw)
+        val title = rows.indexOfLast { it == TITLE }
+        if (title < 0) return null
+        val block = blockAbove(rows, title)?.takeIf { it.options.isNotEmpty() } ?: return null
+        return CardRegion(rows.lastIndex - block.bottom, block.bottom - block.top + 1)
+    }
+
+    /** The picker has its own static title-to-footer region, below the live working clock. */
+    fun pickerRegion(raw: String): CardRegion? {
+        val rows = viewportRows(raw)
+        val title = rows.indexOfLast { it == TITLE }
+        if (title < 0 || pickerAt(rows, title) == null) return null
+        val footer = (title + 1 until rows.size).first { PICKER_FOOTER.matches(rows[it]) }
+        return CardRegion(rows.lastIndex - footer, footer - title + 1)
+    }
+
+    /** A fresh read of [pane]'s screen (text, and its check), or null when the pane or its occupant changed or is scrolled. */
+    internal suspend fun look(h: Herdr, id: String, connection: Any, same: (Pane) -> Boolean): Pair<String, CardGuard>? {
+        val (now, occ) = h.cardPaneGuarded(id, connection) ?: return null
+        if (occ == null || !same(now) || now.scrollOffset != 0) return null
+        val raw = h.readStyledViewport(id, connection).takeUnless { it.isBlank() } ?: return null
+        val plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
+        val region = pickerRegion(raw) ?: return null
+        val screen = cardGuardScreen(raw, region, now.agent) ?: return null
+        return stripAnsi(plain) to CardGuard(occ, screen)
+    }
+
+    /** What the answer needs from the pane: keys sent under a screen check, and a fresh read (screen text and its check). */
+    class Io(val send: suspend (CardInput, CardGuard) -> Unit, val look: suspend () -> Pair<String, CardGuard>?)
+    fun io(send: suspend (CardInput, CardGuard) -> Unit, look: suspend () -> Pair<String, CardGuard>?) = Io(send, look)
+
+    /**
+     * The answer sequence, each step under the check of the read before it; the refusal text when it stopped
+     * (the picker may then still be open in the terminal), null when Enter went:
+     *  1. shift+Left opens the picker; a fresh read must show the same question and options as [fresh];
+     *  2. down or up from the cursor's row to the chosen row; a fresh read must show the cursor on it;
+     *  3. Enter; for Other the typed [text] first, a fresh read showing it on the Other row, then Enter; Skip is ctrl+].
+     */
+    suspend fun answer(fresh: Prompt, choice: Choice, text: String?, first: CardGuard, io: Io): String? {
+        io.send(CardInput.Keys(listOf("shift+left")), first)
+        kotlinx.coroutines.delay(400)
+        suspend fun look(accept: (Picker) -> Boolean): Pair<Picker, CardGuard>? {
+            val (plain, g) = io.look() ?: return null
+            return picker(plain)?.takeIf(accept)?.let { it to g }
+        }
+        var (pk, g) = look { matches(fresh, it) } ?: return STALE
+        if (choice.keys == SKIP_KEYS) { io.send(CardInput.Keys(listOf("ctrl+]")), g); return null }
+        val row = if (choice.keys == OTHER_KEYS) {
+            if (pk.options.size != fresh.choices.size - 1 || pk.options.last() != OTHER_LABEL) return STALE
+            pk.options.size
+        } else choice.keys.toIntOrNull()?.takeIf { it in 1..pk.options.size } ?: return STALE
+        val steps = row - pk.cursor
+        if (steps != 0) {
+            io.send(CardInput.Keys(List(kotlin.math.abs(steps)) { if (steps > 0) "down" else "up" }), g)
+            kotlinx.coroutines.delay(300)
+            look { matches(fresh, it) && it.cursor == row }?.let { pk = it.first; g = it.second } ?: return STALE
+        }
+        if (text != null) {
+            io.send(CardInput.Text(text, enter = false), g)
+            kotlinx.coroutines.delay(300)
+            val before = pk
+            g = look { it.cursor == row && it.options.size == before.options.size &&
+                it.options.dropLast(1) == before.options.dropLast(1) && norm(it.question) == norm(before.question) &&
+                norm(it.options.last()) == norm(text) }?.second ?: return TYPED
+        }
+        io.send(CardInput.Keys(listOf("enter")), g)
+        return null
+    }
+}

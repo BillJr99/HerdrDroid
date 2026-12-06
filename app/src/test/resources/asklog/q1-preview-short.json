@@ -1,0 +1,26 @@
+{
+ "questions": [
+  {
+   "question": "Which log line format should we use?",
+   "header": "Log format",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Compact",
+     "description": "One short line.",
+     "preview": "12:01 OK build 2.2.12"
+    },
+    {
+     "label": "Verbose",
+     "description": "Adds the host and job.",
+     "preview": "12:01 [job=nightly] OK build 2.2.12 (47m)"
+    },
+    {
+     "label": "JSON",
+     "description": "Machine readable.",
+     "preview": "{\"t\":\"12:01\",\"ok\":true}"
+    }
+   ]
+  }
+ ]
+}

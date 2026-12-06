@@ -1,0 +1,38 @@
+[0m[38;2;238;238;238m[48;2;68;68;68m                                                          [0m
+ 
+[0m[2m• [0mI’ll read the file and pass its text through unchanged.
+[0m[2m    ▸ Read case-04-markdown-code-emoji-cjk.json           [0m
+ 
+■ Conversation interrupted - use /feedback if something
+went wrong
+ 
+[0m[38;2;238;238;238m[48;2;68;68;68m                                                          [0m
+[0m[1m[2m[38;2;238;238;238m[48;2;68;68;68m› [0m[38;2;238;238;238m[48;2;68;68;68mCall the request_user_input tool (the built-in          [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  multiple-choice question tool of this harness, not an   [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  MCP or connector tool) to ask the user the question(s)  [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  given as JSON in the file case-06-two-questions.json in [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  this folder. Read the file first, then pass its header, [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  question, label and description strings EXACTLY         [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  unchanged as the tool arguments (no extra prefixes or   [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  words). Put all 2 questions in ONE call of the tool, as [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  separate entries of the questions list. Do not answer   [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m  it yourself and do nothing else until I answer.         [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m                                                          [0m
+ 
+[0m[2m• [0mI’ll read the file and submit both questions together
+  with their wording unchanged.
+ 
+[0m[2m    ▸ Read case-06-two-questions.json                     [0m
+ 
+ 
+  [0m[2mQuestion 1/2 (2 unanswered)[0m
+  [0m[38;2;99;168;248mWhat size should the new dashboard card be?[0m
+ 
+  [0m[1m[7m› 1. Small              [0m[7mOne row tall.[0m[1m[7m                 [0m
+    2. Large              [0m[2mFour rows tall with a chart.[0m
+    3. None of the above  [0m[2mOptionally, add details in[0m
+                          [0m[2mnotes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer
+  [0m[1m←/→[0m to navigate questions[0m[2m | [0m[1mesc [0mto interrupt
+ 

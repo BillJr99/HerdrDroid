@@ -79,18 +79,17 @@ class ComposerRoute2214Test {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun terminalTextWithALiveQuestionIsTypedIntoThePaneWithoutEnter() = tallFixture {
-        dynamicScreen = { liveAsk }
-        vm.screen = Screen.Agent("p1")
-        runBlocking { vm.readTerminalPane("p1") }
-        val frame = checkNotNull(vm.terminalFrame("p1"))
-        val card = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(liveAsk, true, "claude")).forCard()
-        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null, terminalView = true, terminal = frame)
-        assertEquals(ComposerRoute.TERMINAL, route)
-        drainUntil { sent.isNotEmpty() || vm.error != null }
-        assertNull(vm.error)
-        assertEquals("typed once, no Enter", listOf("TEXT:purple"), sent)
+    // 2.2.15: a live question with a typed row is answered through it from the Terminal view too (as in Chat:
+    // typed-answer path, read back, one Enter), never pasted into the pane without Enter.
+    @Test fun terminalTextWithALiveTypedRowAnswersThroughIt() = fixture("claude", liveAsk) {
+        readSelectedPane()
+        val card = displayed()
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null, terminalView = true, terminal = readTerminal())
+        assertEquals(ComposerRoute.ANSWERING, route)
         assertEquals(0, vm.queued.size)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue("never pasted without Enter: $sent", sent.none { it == "TEXT:purple" })
+        assertTrue("moved toward the typed row first: $sent", sent.isEmpty() || sent.first().startsWith("down"))
     }
 
     @Test fun terminalTextFromAStaleFrameWaitsForAFreshReadAndGoesOnce() = tallFixture {

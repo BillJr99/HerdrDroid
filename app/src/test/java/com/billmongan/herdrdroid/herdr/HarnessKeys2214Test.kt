@@ -98,16 +98,25 @@ class HarnessKeys2214Test {
         assertEquals(emptyList<String>(), moveKeys(on, on.choice("Type your answer")))
     }
 
-    // Grok (not handled in 2.2.14): its "z" write-in row is read into the Blue row and no row's keys can be
-    // worked out, so a card sends nothing rather than a wrong key. Grok answers stay in Terminal.
-    @Test fun grokQuestionSendsNoGuessedKeys() {
-        val p = detectPrompt(screen("grok", "02-question"), blocked = true, agent = "grok") ?: return
-        assertTrue(p.choices.all { menuKeys(p, it) == null && !isTypedAnswerChoice(it.label) })
+    // Grok (2.2.14 left it to Terminal; 2.2.15 reads it, FreeText2215Test): the "z" write-in row is its own
+    // row, a digit answers a numbered row at once, and the write-in row is never tapped or moved to.
+    @Test fun grokQuestionKeysAreDigitsAndTheWriteInRowIsTyped() {
+        val p = card("grok", "02-question")
+        assertTrue(p.grokAsk)
+        assertEquals(listOf("1"), menuKeys(p, p.key("1")))
+        val write = p.choice("Type your answer")
+        assertTrue(isTypedAnswerChoice(write.label))
+        assertNull(menuKeys(p, write))
+        assertNull(moveKeys(p, write))
     }
 
-    // Copilot after moving to Other (a second input box opens) does not parse yet, so the typed answer
-    // stops after the move with nothing typed and no Enter (not handled in 2.2.14).
-    @Test fun copilotOnOtherIsNotReadSoNothingIsTyped() {
-        assertNull(detectPrompt(screen("copilot", "03-on-other"), blocked = true, agent = "copilot"))
+    // Copilot after moving to Other (a second input box opens): 2.2.15 reads it as the same row, focused,
+    // its box empty, so the text goes next and Enter only after it is read back (FreeText2215Test).
+    @Test fun copilotOnOtherIsReadWithItsEmptyBox() {
+        val on = card("copilot", "03-on-other")
+        assertTrue(on.copilotAsk)
+        assertEquals("", on.copilotOtherInput)
+        assertEquals(on.choice("Other (type your answer)").keys, on.selected)
+        assertEquals(emptyList<String>(), moveKeys(on, on.choice("Other (type your answer)")))
     }
 }

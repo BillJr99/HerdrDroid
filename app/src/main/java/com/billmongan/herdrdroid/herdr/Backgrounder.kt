@@ -62,6 +62,10 @@ internal class Backgrounder(private val agent: String?, private val port: Port, 
         UNCERTAIN,
         /** The screen could not be read twice running. */
         UNREADABLE,
+        /** 2.2.15: the pane stayed scrolled back at the computer, so no key was sent. */
+        SCROLLED,
+        /** 2.2.15: the pane is no longer in the computer's list. */
+        NOT_LISTED,
         /** The hint was still there after a press and a full wait: the key did not take. */
         STUCK,
         /** The reads or presses ran out before the goal. */
@@ -388,6 +392,8 @@ internal fun backgroundOutcomeText(outcome: Backgrounder.Outcome, agentName: Str
     Backgrounder.Outcome.CHECK_FAILED -> "Stopped: the check on the computer failed."
     Backgrounder.Outcome.UNCERTAIN -> "Ctrl+B may have reached $agentName. No further key was sent."
     Backgrounder.Outcome.UNREADABLE -> "Stopped: $agentName's screen couldn't be read. The message is still in its queue."
+    Backgrounder.Outcome.SCROLLED -> "Stopped: $agentName's pane is scrolled back at the computer. Scroll it to the bottom; the message is still in its queue."
+    Backgrounder.Outcome.NOT_LISTED -> "Stopped: that pane isn't open on the computer just now. The message is still in its queue."
     Backgrounder.Outcome.STUCK -> "Ctrl+B didn't move $agentName's running command to the background. The message is still in its queue."
     Backgrounder.Outcome.TIMED_OUT -> "$agentName hasn't taken the message yet. It is still in its queue."
 }

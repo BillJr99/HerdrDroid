@@ -117,7 +117,8 @@ class SuccessiveCardAnswerTest {
             val target = checkNotNull(vm.paneTextTarget)
             assertTrue(sent.isEmpty())
             repeat(2) { answer(card, target, index = 1) }
-            assertEquals(listOf("2"), sent)
+            // 2.2.15 (Bill: "arrows to the option, then Enter"): from the highlight on 1, Down then Enter.
+            assertEquals(listOf("down enter"), sent)
         }
 
     /** 2.2.7 (Bill, "check right before send"): the screen changed after the card's last read: nothing typed, and a new tap can go. */
@@ -137,7 +138,7 @@ class SuccessiveCardAnswerTest {
             ansiOverride = null
             readSelectedPane()
             answer(card, checkNotNull(vm.paneTextTarget), index = 1)
-            assertEquals("not held as already answered", listOf("2"), sent)
+            assertEquals("not held as already answered", listOf("down enter"), sent)
         }
 
     /**
@@ -153,7 +154,7 @@ class SuccessiveCardAnswerTest {
             readSelectedPane()
             val card = displayed()
             answer(card, checkNotNull(vm.paneTextTarget), index = 1)
-            assertEquals(listOf("2"), sent)
+            assertEquals(listOf("down enter"), sent)
             assertEquals(1 to 1, pythonChecks to shellChecks)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("python3 isn't on Fixture, so answers are checked with the shell version.",
@@ -166,7 +167,7 @@ class SuccessiveCardAnswerTest {
             sent.clear()
             answer(next, checkNotNull(vm.paneTextTarget), index = 0)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(listOf("1"), sent)
+            assertEquals(listOf("enter"), sent)
             assertEquals("no Python check this time", 1 to 2, pythonChecks to shellChecks)
             assertEquals(1, org.robolectric.shadows.ShadowToast.shownToastCount())
         }
@@ -208,6 +209,8 @@ class SuccessiveCardAnswerTest {
         assertEquals(card.choices[0].label, vm.carriedAnswerFor("p1", displayed()))
         // Its fresh buttons answer it.
         beforeCheck = null
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(displayed(), index = 0)
         assertEquals(listOf("enter"), sent)
     }
@@ -644,6 +647,7 @@ class SuccessiveCardAnswerTest {
         var delivered = false
         vm.sendChatAnswerDraft(target, original, draft) { delivered = true }
         drainWithTime { !vm.answerInFlight("p1") }
+        // The write-in was refused on the changed card: nothing sent, the draft stays with the answer's own note.
         assertFalse(delivered)
         assertTrue(sent.isEmpty())
         assertEquals(draft, vm.chatAnswerDraft("fixture", "p1"))
@@ -660,6 +664,15 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("down down", "text:Compact ledger", "enter"), sent)
         assertTrue(delivered)
     }
+
+    // 2.2.15 (Bill: "Draft kept, reopen the original terminal"): a reconnect makes a new client and connection for the
+    // same terminal: it is the same destination.
+    @Test fun aReconnectIsTheSameChatAnswerDestination() = fixture("claude", robustClaude("second")) {
+        val target = checkNotNull(vm.cardTarget("p1"))
+        assertTrue(vm.sameChatAnswerDestination(target, target.copy(connection = Any())))
+        assertFalse(vm.sameChatAnswerDestination(target, target.copy(server = "other")))
+    }
+
 
     private fun Fixture.confirmedClaudeChatCard(): Prompt {
         readSelectedPane()
@@ -1358,12 +1371,21 @@ class SuccessiveCardAnswerTest {
         (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.CONNECTED
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("not sent after the reconnect either", sent.isEmpty())
-        // Another session in the pane: nothing.
+        // 2.2.15: a new terminal or session of the same agent is not another occupant: Stop goes.
         val pane = checkNotNull(vm.pane("p1"))
         terminal = "replacement"
         vm.stopPane(pane)
-        drainUntil { vm.notice.orEmpty().contains("something else") }
+        drainUntil { sent.isNotEmpty() }
+        assertEquals(listOf("esc"), sent)
+        sent.clear()
+        // Another agent on both reads: nothing typed, and Stop anyway offered with both readings.
+        com.billmongan.herdrdroid.herdr.RefusalPolicy.REREAD_MS = 0
+        liveAgent = "codex"
+        vm.stopPane(pane)
+        drainUntil { com.billmongan.herdrdroid.herdr.SendAnyway.ask != null }
         assertTrue(sent.isEmpty())
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+        com.billmongan.herdrdroid.herdr.RefusalPolicy.REREAD_MS = 400
     }
 
     /** Codex's review: the app locking (or the server changing) during Stop's pane read stops the keys. */
@@ -1699,10 +1721,11 @@ class SuccessiveCardAnswerTest {
         vm.answerTyped(target, card, null, "draft") { error("Typed reply sent") }
         assertTrue(sent.isEmpty())
         // 2.1.2 (Bill: "The alert should offer whatever options the question does"): the alert's
-        // option goes in as its card's digit, after the strict re-read shows the same question.
+        // option goes in after the strict re-read shows the same question; 2.2.15: as arrows and Enter, here
+        // the highlighted first option, so Enter alone.
         recentResult = ExecResult(0, hermesClarify, "")
         alert(card)
-        assertEquals(listOf("1"), sent)
+        assertEquals(listOf("enter"), sent)
     }
 
     @Test fun recentOnlyHermesClarifyDoesNotCreateAQuestionFromScrollback() = bothMessagingSettings("hermes", hermesComposer) {
@@ -1896,13 +1919,18 @@ class SuccessiveCardAnswerTest {
         assertEquals(1, vm.queued.size)
 
         gatewaySnapshot("""{"sessions":[]}""")
-        terminal = "replacement"
+        // 2.2.15 (refusal policy A-guard 2): a replacement is another agent; a restarted terminal of the same Hermes is not.
+        liveAgent = "codex"
         status(Status.IDLE)
         readSelectedPane()
         vm.sendQueuedImmediately(vm.queued.single())
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
         assertTrue(sent.isEmpty())
         assertEquals(1, vm.queued.size)
+        // Review r1: the guard shows who it was queued for and who is there now, with Send anyway.
+        val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(ask.readings.toString(), ask.readings.any { "codex" in it })
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 
     @Test fun hermesUsageHoldsEvenAForcedSendUntilLiveComposerReturns() = fixture("hermes", hermesUsage) {
@@ -2163,6 +2191,8 @@ class SuccessiveCardAnswerTest {
             assertTrue(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
             assertTrue(sent.isEmpty())
             frame = focused("Allow once")
+            // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+            afterSend = "Done."
             answer(card, checkNotNull(vm.paneTextTarget))
             assertEquals(listOf("enter"), sent)
         }
@@ -2595,6 +2625,31 @@ class SuccessiveCardAnswerTest {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the draft changed"))
     }
 
+    /** Review r1 B1: the computer's box check failing once on a draft that reads the same is read again, and one Enter goes. */
+    @Test fun sendDraftReadsAgainWhenTheComputersCheckFailsOnAnUnchangedDraft() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        refuseDraftChecks = 1
+        vm.sendPaneDraft(draft)
+        waitForDraftAction()
+        assertEquals(vm.notice.orEmpty(), 0, refuseDraftChecks.coerceAtLeast(0))
+        assertEquals(vm.notice.orEmpty(), 1, sent.count { it == "enter" })
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        // Refused on both reads: the unchanged-draft message, with the dialog (Show terminal only), and no Enter.
+        frame = hermesBox("❯ second draft")
+        readSelectedPane()
+        val second = checkNotNull(vm.paneDraft)
+        sent.clear()
+        refuseDraftChecks = 2
+        vm.sendPaneDraft(second)
+        waitForDraftAction()
+        assertTrue(sent.isEmpty())
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("the draft is unchanged"))
+        assertNull(checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask).onConfirm)
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+    }
+
     @Test fun sendDraftRefusesAReplacementAtTheHostGuard() = fixture("hermes", hermesBox("❯ first draft")) {
         status(Status.IDLE)
         readSelectedPane()
@@ -2861,6 +2916,8 @@ class SuccessiveCardAnswerTest {
 
     @Test fun successiveClaudeTabsWithIdenticalQuestionAndOptionsBothSend() = fixture("claude", firstStep) {
         val first = shown()
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = "Done."
         answer(first)
         assertEquals(listOf("enter"), sent)
         assertTrue(vm.notice.orEmpty().startsWith("Sent "))
@@ -3547,6 +3604,17 @@ class SuccessiveCardAnswerTest {
         override var connection: Any? = Any()
         val sent = mutableListOf<String>()
         var failAfterSend = false
+        /** 2.2.15 (PR #31 re-review 2): the next send of exactly these keys loses the link ([dropLinkAfterStart]: after its exec). */
+        var dropLinkOnKeys: String? = null
+        var dropLinkAfterStart = true
+        /** The link is back (the test's reconnect): connected again, no reconnect loop running. */
+        fun reconnected() {
+            (AppViewModel::class.java.getDeclaredField("reconnectJob").apply { isAccessible = true }.get(vm) as? kotlinx.coroutines.Job)?.cancel()
+            state("link", Link.CONNECTED)
+            field("herdr").set(vm, herdrClient)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        private lateinit var herdrClient: Herdr
         /** The next plain paste reaches the pane but its acknowledgement is lost (an uncertain delivery). */
         var failNextText = false
         var afterSend: String? = null
@@ -3554,7 +3622,11 @@ class SuccessiveCardAnswerTest {
         var afterText: String? = null
         var afterTextFn: ((String) -> String?)? = null
         var ansiRows = false
+        /** 2.2.15: herdr's agent prompt (an idle pane's send) is recorded for every agent, not only Hermes. */
+        var recordPrompts = false
         var terminal = "t1"
+        /** 2.2.15: another agent in the pane (herdr's pane list and pane get report it), or null for [agent]. */
+        var liveAgent: String? = null
         var liveScrollOffset = 0
         var recentReads = 0
         var recentResult: ExecResult? = null
@@ -3569,7 +3641,8 @@ class SuccessiveCardAnswerTest {
         fun completeSpeech() { speechDone?.invoke(); speechDone = null }
 
         init {
-            field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
+            herdrClient = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
+            field("herdr").set(vm, herdrClient)
             state("current", server)
 
             status(Status.NEEDS_YOU)
@@ -3580,12 +3653,16 @@ class SuccessiveCardAnswerTest {
         }
 
         private var statusNow = Status.NEEDS_YOU
+        /** The title of an agentless pane: null for the Hermes Telegram pane's own, or a plain shell's (set after init). */
+        var agentlessTitle: String? = null
         private var sessionNow: String? = null
         fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
             statusNow = status
             sessionNow = sessionId
             state("panes", listOf(
-            Pane("p1", "tab", "w1", agent, status, "", "/fixture", sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
+            // An agentless pane (2.2.15, the Hermes Telegram pane) has no agent, as herdr's JSON reads ("agent":"").
+            Pane("p1", "tab", "w1", (liveAgent ?: agent).ifBlank { null }, status, if ((liveAgent ?: agent).isBlank()) agentlessTitle ?: "Hermes Telegram" else "", "/fixture",
+                sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
             ))
         }
 
@@ -3686,6 +3763,12 @@ class SuccessiveCardAnswerTest {
             }
         }
 
+        /** Final review round 2: the origin a needs-you alert for p1 would carry (null: the alert offers no buttons). */
+        fun alertOrigin(): String? {
+            val h = field("herdr").get(vm) as Herdr
+            return vm.registerAlertOrigin(server.id, checkNotNull(vm.pane("p1")), h, h.connectionIdentity)
+        }
+
         /** [drainUntil], with the main looper's clock moving on, for answers that wait between keys. */
         fun drainWithTime(done: () -> Boolean) {
             val deadline = System.nanoTime() + 10_000_000_000L
@@ -3719,6 +3802,8 @@ class SuccessiveCardAnswerTest {
         var onPaneGet: (() -> Unit)? = null
         /** 2.2.7: answers waiting on the check before the keys; how many the check refused. */
         var cardChecksRefused = 0
+        /** Final review of 2.2.15: writes that went as one `pane run` request (text and Enter together). */
+        var submits = 0
         /** Runs as the check on the computer starts: what changed between the card's last read and the keys. */
         var beforeCheck: (() -> Unit)? = null
         /** Runs as a guarded write waits for admission, with its 1-based count (the send lane's own order). */
@@ -3744,7 +3829,11 @@ class SuccessiveCardAnswerTest {
         }
         private var denyInstalled = false
         var beforeDraftCheck: (() -> Unit)? = null
+        /** 2.2.15 review r1: how many more Send draft checks on the computer refuse (the screen moved there), then pass. */
+        var refuseDraftChecks = 0
         var afterKeys: ((String) -> String?)? = null
+        /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
+        var afterAgentStart: (() -> Unit)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
         var pythonMissing = false
         var pythonChecks = 0
@@ -3754,6 +3843,23 @@ class SuccessiveCardAnswerTest {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
+            // 2.2.15 integration: Send draft's input-box check (DRAFT_REGION_CHECK), as the computer would run it: the
+            // occupant, then the same box rows with the same words and edges on the screen as it is now.
+            if ("def same_edge" in command) {
+                beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
+                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)!!.groupValues[1]
+                val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
+                val screen = ansiFrame()
+                val args = Regex("""'([^']*)' '([^']*)' '([^']*)' '(\d+)' '(\d+)' '(\d+)' && echo""").find(command)!!.groupValues.drop(1)
+                val region = args[3].toInt()..args[4].toInt()
+                val rows = screen.split('\n')
+                val same = now == occupant && liveScrollOffset == 0 && rows.size == args[5].toInt() && region.last < rows.size &&
+                    com.billmongan.herdrdroid.herdr.draftRegionArgs(screen, region) == args
+                if (!same || refuseDraftChecks-- > 0) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
+                val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
+                val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
+            }
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {
@@ -3763,10 +3869,10 @@ class SuccessiveCardAnswerTest {
             if ("hashlib.sha256(screen)" in command) {
                 beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
                 val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)!!.groupValues[1]
-                val digest = Regex("""'p1' '([0-9a-f]{64})' && echo""").find(command)!!.groupValues[1]
+                val digest = Regex("""'p1' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""").find(command)!!.groupValues[1]
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
                 val visible = com.billmongan.herdrdroid.herdr.sha256Hex(ansiFrame().toByteArray())
-                if (now != occupant || visible != digest)
+                if (now != occupant || visible != digest || refuseDraftChecks-- > 0)
                     return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 val result = immediate(send, timeoutSeconds, expectedConnection)
@@ -3813,11 +3919,25 @@ class SuccessiveCardAnswerTest {
                     ok(if (command.endsWith("'--format' 'ansi'")) ansiFrame() else frame)
                 }
                 command.contains("def occupant():") && command.endsWith("'/fixture/herdr' 'p1' '$agent'") -> ok("")
-                command.contains("'agent' 'prompt' 'p1' ") && agent == "hermes" -> {
+                command.contains("'agent' 'prompt' 'p1' ") && (agent == "hermes" || recordPrompts) -> {
                     sent += "prompt:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     ok("")
                 }
+                // 2.2.15: the resume launch after an agent update (`herdr agent start ... -- <args>`).
+                command.contains("'agent' 'start' ") && command.contains("'--pane' 'p1'") -> {
+                    sent += "agent-start:" + command.substringAfter("'agent' 'start' ").replace("'", "")
+                    afterAgentStart?.invoke()
+                    ok("")
+                }
+                // 2.2.15 (hd2215-auto-recover): herdr's own prompt for any agent, when a test opts in.
+                command.contains("'agent' 'prompt' 'p1' ") && acceptAgentPrompt -> {
+                    sent += "prompt:" + command.substringAfter("'p1' ").removeSurrounding("'")
+                    afterSend?.let { frame = it }
+                    afterPrompt?.invoke()
+                    ok("")
+                }
                 command.contains("'pane' 'run' 'p1' ") -> {
+                    submits++
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     sent += "enter"
                     afterSend?.let { frame = it }
@@ -3839,12 +3959,30 @@ class SuccessiveCardAnswerTest {
                     (afterTextFn?.invoke(pasted) ?: afterText)?.let { frame = it }
                     if (failNextText) { failNextText = false; ExecResult(1, "", "fixture lost acknowledgement") } else ok("")
                 }
+                command.contains("'pane' 'send-keys' 'p1' ") && command.substringAfter("'p1' ").replace("'", "") == dropLinkOnKeys -> {
+                    // 2.2.15 (PR #31 re-review 2): the link drops at these keys, as HerdrSsh reports it (a LinkDown
+                    // with no ExecResult). After the exec went out ([dropLinkAfterStart]) the keys reached the pane
+                    // and the transport had marked the action's SendTrace; before it, nothing was sent.
+                    val keys = checkNotNull(dropLinkOnKeys)
+                    dropLinkOnKeys = null
+                    if (dropLinkAfterStart) {
+                        if (kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.WriteCommand] != null)
+                            kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started = true
+                        sent += keys
+                        (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
+                    }
+                    throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("fixture: link dropped at $keys"))
+                }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "")
                     sent += keys
                     (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
                 }
+                // 2.2.15: on Herdr Core ([setBackend]) its reads fail quietly (no pane for the poller) and any
+                // other command is recorded, so a test sees every key or text the app tried to send there.
+                onCore && (command.contains("'read' 'p1'") || command.contains("'ls' '--json'")) -> ExecResult(1, "", "fixture: no core pane")
+                onCore -> { sent += "core:$command"; ok("") }
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
         }
@@ -3861,12 +3999,20 @@ class SuccessiveCardAnswerTest {
             if (it.startsWith("$ ")) "$it\u001B[44m  \u001B[0m" else it
         }
 
+        /** 2.2.15: `agent prompt` for any agent is accepted (recorded as "prompt:TEXT"); [afterPrompt] runs after it. */
+        var acceptAgentPrompt = false
+        var afterPrompt: (() -> Unit)? = null
+
         /** A raw agent_status for the live pane (e.g. one herdr does not report), over [statusNow]. */
         var agentStatusRaw: String? = null
-        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${agentStatusRaw ?: when (statusNow) {
+        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"${liveAgent ?: agent}","agent_status":"${agentStatusRaw ?: when (statusNow) {
             Status.IDLE -> "idle"; Status.DONE -> "done"; Status.WORKING -> "working"; else -> "blocked"
         }}","cwd":"/fixture","terminal_id":"$terminal"${sessionNow?.let { ""","agent_session":{"agent":"$agent","kind":"id","value":"$it"}""" } ?: ""},"scroll":{"offset_from_bottom":$liveScrollOffset}}"""
         private fun ok(out: String) = ExecResult(0, out, "")
+        /** 2.2.15: the same pane on another backend (Herdr Core gives no occupant digest, so no screen check). */
+        fun setBackend(backend: Backend) { onCore = backend == Backend.CORE; field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this)) }
+        private var onCore = false
+
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }

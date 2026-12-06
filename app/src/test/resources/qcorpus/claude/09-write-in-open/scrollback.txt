@@ -1,0 +1,134 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/…/_work/claude
+
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-05-multiselect-4opts.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Make the question a
+  multi-select question so several options
+  can be chosen. Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which checks should run on every
+     pull request? You may pick several.
+     (Unit tests / Lint / Leak scan /
+     Release build)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-06-two-questions.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Put all 2 questions in ONE
+  call of the tool, as separate entries of
+  the questions list. Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · What size should the new dashboard
+     card be? (Small / Large)
+     · Which theme should the dashboard
+     card use? (Light / Dark / Auto)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-07-four-questions.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Put all 4 questions in ONE
+  call of the tool, as separate entries of
+  the questions list. Do not answer it
+  yourself and do nothing else until I
+  answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · What size should the card be? (Small
+     / Large)
+     · Which theme should it use? (Light /
+     Dark)
+     · Which chart type fits the data best?
+     (Line / Bar / None)
+     · How often should the card refresh?
+     (Every minute / Hourly)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-08-preview-panes.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Also pass each option's
+  preview field. Do not answer it yourself
+  and do nothing else until I answer.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which layout do you prefer for the
+     settings page? (Single column / Two
+     columns)
+
+❯ Call the AskUserQuestion tool (the
+  built-in multiple-choice question tool
+  of this harness, not an MCP or connector
+  tool) to ask the user the question(s)
+  given as JSON in the file
+  case-09-write-in-open.json in this
+  folder. Read the file first, then pass
+  its header, question, label and
+  description strings EXACTLY unchanged as
+  the tool arguments (no extra prefixes
+  or words). Do not answer it yourself and
+  do nothing else until I answer.
+
+  Read 1 file
+───────────────────────────────────────────
+ ☐ Pet
+
+Which pet should the mascot be?
+
+❯ 1. Cat
+     Quiet and independent.
+  2. Dog
+     Loyal and loud.
+  3. Fish
+     Calm, needs a tank.
+  4. Type something.
+───────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to
+cancel

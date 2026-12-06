@@ -5,7 +5,10 @@ private val PICKER_FOOTER = setOf(
     "s to use this session only · Enter to save · Esc to cancel",
     "Enter to set as default · s to use this session only · Esc to cancel",
 )
-private val PICKER_RULE = Regex("""^─{20,}\s*$""")
+// 2.2.15 (Claude Code 2.1.337): the picker now opens under a "▔▔▔" rule rather than "───".
+private val PICKER_RULE = Regex("""^(?:─{20,}|▔{20,})\s*$""")
+/** 2.2.15 (Claude Code 2.1.337): the picker's footer now starts with its arrow-key hint. */
+private const val NAVIGATE_HINT = "↑/↓ to navigate · "
 private val CONFIRM_RULE = Regex("""^▔{20,}$""")
 private val SWITCH_CONFIRM = Regex("""^❯ 1\. (Yes, switch to \S.*)$""")
 private const val SWITCH_HOOK = "A PreModelSwitch hook asked you to confirm"
@@ -85,10 +88,10 @@ internal fun claudeModelCard(screen: String): Prompt? {
     val frame = rows.subList(top, rows.size)
     val content = frame.drop(1).filterNot(String::isBlank)
     val footerSize = (1..minOf(3, content.size)).firstOrNull { size ->
-        val text = content.takeLast(size).joinToString(" ", transform = String::trim)
+        val text = content.takeLast(size).joinToString(" ", transform = String::trim).removePrefix(NAVIGATE_HINT)
         text == MORE_FOOTER || text in PICKER_FOOTER
     }
-    val footer = footerSize?.let { content.takeLast(it).joinToString(" ", transform = String::trim) }
+    val footer = footerSize?.let { content.takeLast(it).joinToString(" ", transform = String::trim).removePrefix(NAVIGATE_HINT) }
     val expanding = footer == MORE_FOOTER
     val body = content.dropLast(footerSize ?: 0)
     val firstOption = body.indexOfFirst(PICKER_OPTION::matches)
