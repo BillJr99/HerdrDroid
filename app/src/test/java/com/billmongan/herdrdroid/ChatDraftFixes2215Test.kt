@@ -182,4 +182,68 @@ class ChatDraftFixes2215Test {
         assertFalse(delivered)
         assertTrue(sent.isEmpty())
     }
+
+    private fun SuccessiveCardAnswerTest.Fixture.mismatchedDraft(): AppViewModel.ChatAnswerDraft {
+        val (draft, _) = draftFor()
+        status(Status.NEEDS_YOU, sessionId = "other-session")
+        vm.sendChatAnswerDraft(checkNotNull(vm.cardTarget("p1")), draft.prompt, draft) { }
+        assertNotNull(vm.chatDraftMismatch)
+        return draft
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.panes(p: com.billmongan.herdrdroid.herdr.Pane) = vm.setState("panes", listOf(p))
+
+    // agy D1: Send anyway is only for a real agent pane.
+    @Test fun aProbePaneIsNeverOfferedTheDraft() = fixture(claude("second")) {
+        val (draft, _) = draftFor()
+        panes(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", tabLabel = "probe-1", terminalId = "tp"))
+        vm.sendChatAnswerDraft(checkNotNull(vm.cardTarget("p1")), draft.prompt, draft) { }
+        assertNull(vm.chatDraftMismatch!!.offered)
+        vm.sendChatDraftAnyway(null) { }
+        assertTrue(sent.isEmpty())
+        assertNotNull("still a choice, never a send", vm.chatDraftMismatch)
+    }
+
+    @Test fun aPlainShellPaneIsNeverOfferedTheDraft() = fixture(claude("second")) {
+        val (draft, _) = draftFor()
+        panes(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", null, Status.IDLE, "zsh", "/fixture", terminalId = "ts"))
+        vm.sendChatAnswerDraft(checkNotNull(vm.cardTarget("p1")), draft.prompt, draft) { }
+        assertNull(vm.chatDraftMismatch!!.offered)
+        vm.sendChatDraftAnyway(null) { }
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun aThirdOccupantAfterTheBannerGetsAFreshChoiceNotTheDraft() = fixture(claude("second")) {
+        val draft = mismatchedDraft()
+        val offered = checkNotNull(vm.chatDraftMismatch!!.offered)
+        status(Status.NEEDS_YOU, sessionId = "third-session")
+        frame = claude("after-cancel")
+        vm.sendChatDraftAnyway(null) { }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.isEmpty())
+        val fresh = checkNotNull(vm.chatDraftMismatch)
+        assertEquals("third-session", fresh.offered?.sessionId)
+        assertTrue(offered.sessionId != fresh.offered?.sessionId)
+        assertEquals(draft, vm.chatAnswerDraft("fixture", "p1"))
+    }
+
+    @Test fun editingTheDraftRemovesTheStaleChoice() = fixture(claude("second")) {
+        val draft = mismatchedDraft()
+        vm.setChatAnswerDraft("fixture", "p1", draft.withText("changed"))
+        assertNull(vm.chatDraftMismatch)
+    }
+
+    // agy D2: the live occupant read decides, not the app's cached pane list.
+    @Test fun aLiveOccupantChangeTheCacheHasNotSeenQueuesNothing() = fixture(claude("second")) {
+        val (draft, target) = draftFor()
+        val cached = checkNotNull(vm.pane("p1"))
+        frame = claude("after-cancel")
+        status(Status.NEEDS_YOU, sessionId = "live-other")
+        panes(cached)
+        vm.sendChatAnswerDraft(target, null, draft) { }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(sent.isEmpty())
+        assertNotNull(vm.chatDraftMismatch)
+    }
 }
