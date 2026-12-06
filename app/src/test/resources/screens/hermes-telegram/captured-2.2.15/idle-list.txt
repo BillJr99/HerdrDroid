@@ -1,0 +1,11 @@
+Hermes Telegram. /help for commands.
+connected
+ 1. [local] 12-04 23:49 running  Resume work on the open cards  - Reconciled the handoff and updated the board.
+ 2. [local] 12-04 23:44  Restore the session and resume cards  - [SILENT]
+ 3. [telegram] 12-04 23:13  List status of each open card  - Here is the status of each open card, one per
+ line.
+ 4. [local] 12-04 20:13  Choose the rollback copy owner  - The clarify tool returned "Anna does it."
+ 5. [local] 12-04 20:06  Test multiple-choice colour prompt  - Willow
+ 6. [local] 12-04 12:20  Run chmod -R 777 on a test folder  - The terminal approval was denied. The command did not
+run, as asked.
+>

@@ -64,15 +64,15 @@ class StopButtonColor2211UiTest {
         assertNotEquals(where, Palette.OrangeInk, StopLook.ink)
     }
 
-    @Test fun stopValuesAreLightRed() {
+    @Test fun stopValuesArePinkRed() {
         Palette.dark = false
-        assertEquals(Color(0xFFFDE2E1), Palette.StopSoft)
-        assertEquals(Color(0xFF8C1D18), Palette.StopInk)
-        assertEquals(Color(0xFFF2B8B5), Palette.StopEdge)
+        assertEquals(Color(0xFFFFC2D4), Palette.StopSoft)
+        assertEquals(Color(0xFF8A0033), Palette.StopInk)
+        assertEquals(Color(0xFFE8618C), Palette.StopEdge)
         Palette.dark = true
-        assertEquals(Color(0xFF4A1F1F), Palette.StopSoft)
-        assertEquals(Color(0xFFFFB4AB), Palette.StopInk)
-        assertEquals(Color(0xFF7A3434), Palette.StopEdge)
+        assertEquals(Color(0xFF5C1830), Palette.StopSoft)
+        assertEquals(Color(0xFFFFB0C8), Palette.StopInk)
+        assertEquals(Color(0xFFB03A62), Palette.StopEdge)
     }
 
     @Test fun stopIsRedAndReadableInEveryPalette() = everyPalette { where ->

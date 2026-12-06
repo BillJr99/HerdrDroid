@@ -6,6 +6,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -265,7 +266,8 @@ fun TabsScreen(vm: AppViewModel) {
                         paneQuota = p.quotaReading?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
-                        git = vm.gitInfo[p.cwd],
+                        git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,
+                        chatDraft = vm.current?.id?.let { vm.hasChatDraft(it, p.id) } == true,
                     ) { vm.openPane(p.id) }
                 }
             }
@@ -325,6 +327,8 @@ internal fun PaneCard(
     git: com.billmongan.herdrdroid.herdr.GitInfo? = null,
     onClose: (() -> Unit)? = null,
     paneQuota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
+    draft: Boolean = false,
+    chatDraft: Boolean = false,
     onClick: () -> Unit,
 ) {
     val needs = p.status == Status.NEEDS_YOU
@@ -337,7 +341,7 @@ internal fun PaneCard(
         // Just what matters at a glance: who and where (the title), how it is (the status), its
         // model and reasoning (blue), and its usage limits, one per line.
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-            AgentTile(p.initial, p.status, size = 40)
+            AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft)
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -346,7 +350,14 @@ internal fun PaneCard(
                         modifier = Modifier.weight(1f),
                     )
                     warningCount?.let { PaneWarningBadge(it) }
-                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt)
+                    if (chatDraft) {
+                        ChatDraftBadge(
+                            "Draft",
+                            paneChatDraftDescription(p.agentName),
+                            modifier = Modifier.testTag("pane-draft-badge-${p.id}"),
+                        )
+                    }
+                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft)
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }

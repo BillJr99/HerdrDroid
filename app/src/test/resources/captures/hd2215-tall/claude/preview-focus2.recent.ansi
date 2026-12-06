@@ -1,0 +1,19 @@
+[0m[2m│[0m [0m[1mon the right shows each layout roughly [0m
+[0m[2m│ [0m[1mas it would look. Pick the one you want [0m
+[0m[2m│ [0m[1mme to build first; the others stay on [0m
+[0m[2m│ [0m[1mthe list for later.[0m
+
+ [0m[38;2;153;153;153m [0m  Scroll inside       [0m[38;2;153;153;153m┌──────┐[0m
+ [0m[38;2;153;153;153m1.[0mcard                 [0m[38;2;153;153;153m│ [0m+---[0m[38;2;153;153;153m │[0m
+[0m[38;2;177;185;249m❯[0m[38;2;153;153;153m 2.[0m[1m[38;2;177;185;249m Full screen [0m       [0m[38;2;255;193;7m├─── ✂ ─── 37 [0m
+    [0m[1m[38;2;177;185;249msheet[0m               [0m[38;2;255;193;7mlines hidden ┤[0m
+ [0m[38;2;153;153;153m 3. [0mCollapsed text     [0m[38;2;153;153;153m└──────┘[0m
+
+                        [0m[38;2;177;185;249mNotes: [0m[3m[38;2;153;153;153mpress n to [0m
+                               [0m[3m[38;2;153;153;153madd notes[0m
+
+[0m[38;2;153;153;153m──────────────────────────────────────────[0m
+  Chat about this
+[0m[38;2;255;193;7m ↑ 7 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · n to [0m
+[0m[38;2;153;153;153madd notes · Esc to cancel[0m

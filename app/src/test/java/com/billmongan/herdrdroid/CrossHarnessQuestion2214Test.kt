@@ -47,6 +47,8 @@ class CrossHarnessQuestion2214Test {
         readSelectedPane()
         val prompt = displayed()
         assertEquals("Yes, single permission", prompt.choices.first().label)
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = capture("kiro", "ordinary")
         answer(prompt)
         assertEquals(listOf("enter"), sent)
     }

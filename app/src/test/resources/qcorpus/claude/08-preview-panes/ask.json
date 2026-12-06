@@ -1,0 +1,21 @@
+{
+ "questions": [
+  {
+   "header": "Layout",
+   "question": "Which layout do you prefer for the settings page?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Single column",
+     "description": "One long list.",
+     "preview": "```\nlayout: Single column\n  [x] item one\n  [ ] item two\n```"
+    },
+    {
+     "label": "Two columns",
+     "description": "Labels left and values right.",
+     "preview": "```\nlayout: Two columns\n  [x] item one\n  [ ] item two\n```"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+user@host:~/Documents/workspace/outputs/sample-c
+user@host:~/Documents/workspace/outputs/sample-c
+aptures/agy/work$ agy --model gemini-pro-orchestrat
+or-neon
+
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.5.24
+  someone@mail.example (Google AI Ultra)
+  Orchestrator (Neon)
+  ~/work/sample/captures-for-the-tests-herework/agy
+
+────────────────────────────────────────────────
+> Use your ask-user question tool to ask which
+  color: red, green or blue (multiple choice).
+  Wait.
+
+▸ Thought for 5s, 353 tokens
+  Targeting a color selection via the interacti...
+
+? Which color?
+
+Question
+───────────────────────────────────────────────────
+
+Question 1/1: Which color?
+
+> 1. Red
+  2. Green
+  3. Blue
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel   Orchestrator · Gemini 4 Neon · high

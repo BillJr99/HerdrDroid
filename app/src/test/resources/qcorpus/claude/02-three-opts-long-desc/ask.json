@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "header": "Strategy",
+   "question": "Which release strategy should we use for the next version?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Rolling release",
+     "description": "Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. Rolling ships every merge."
+    },
+    {
+     "label": "Weekly train",
+     "description": "Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. The train leaves every Thursday."
+    },
+    {
+     "label": "Manual gate",
+     "description": "Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. A human signs off each release."
+    }
+   ]
+  }
+ ]
+}

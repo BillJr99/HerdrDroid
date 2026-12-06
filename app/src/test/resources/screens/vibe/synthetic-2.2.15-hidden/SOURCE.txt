@@ -1,0 +1,1 @@
+Constructed 2026-12-05 from the described Vibe screens (Bill's repro): main-wait.ansi in ../live-2026-12-05-subagent is a real capture; the other three are built from the description (permission box shown after Left; the session browser Left opens, with and without a session marked waiting).

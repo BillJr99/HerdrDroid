@@ -1,0 +1,22 @@
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mPort the 47 first (Recommended)[0m
+     [0m[38;2;153;153;153mHold the cutover briefly. Port the 47 local [0m
+     [0m[38;2;153;153;153mchanges onto v0.23.6 (codex and native [0m
+     [0m[38;2;153;153;153mhelpers, tested offline like the first 20, [0m
+     [0m[38;2;153;153;153mthen sealed into one overlay), then you run [0m
+     [0m[38;2;153;153;153mthe backup command and I cut over the same [0m
+     [0m[38;2;153;153;153mhour. Nothing you use today is lost.[0m
+  [0m[38;2;153;153;153m2. [0mCut over now, lose 47
+     [0m[38;2;153;153;153mYou run the backup command now; I [0m
+     [0m[38;2;153;153;153mimmediately update with the 20-change [0m
+     [0m[38;2;153;153;153moverlay. Those 47 features stop working [0m
+     [0m[38;2;153;153;153muntil each is ported (one follow-up card [0m
+     [0m[38;2;153;153;153meach). Rollback restores them only if we [0m
+     [0m[38;2;153;153;153mnotice.[0m
+  [0m[38;2;153;153;153m3. [0mHold everything
+     [0m[38;2;153;153;153mLeave Hermes on the current version; no [0m
+     [0m[38;2;153;153;153mporting work now.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 24 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

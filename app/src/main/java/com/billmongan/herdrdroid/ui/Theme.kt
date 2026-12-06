@@ -65,11 +65,15 @@ object Palette {
      * 2.2.11 (Bill: "have the stop button be some other color besides the same yellow as the
      * question cards, maybe a light red"): the chat Stop button's own light red, an
      * errorContainer / onErrorContainer pair. Ink on soft is 7.4:1 light, 8.2:1 dark (WCAG AA).
+     * 2.2.15 (Bill: "Could you make the red stop button more red in 2.2.15 so it doesn't look so
+     * much like the blocked / question card yellow? Maybe like a pink color"): now a pink red, hue
+     * about 340 degrees against the question cards' orange at about 26. Ink on soft is 6.5:1 light,
+     * 7.6:1 dark (WCAG AA).
      * No palette variant remaps these, so Stop stays red in every theme.
      */
-    val StopSoft get() = pick(0xFFFDE2E1, 0xFF4A1F1F)
-    val StopInk get() = pick(0xFF8C1D18, 0xFFFFB4AB)
-    val StopEdge get() = pick(0xFFF2B8B5, 0xFF7A3434)
+    val StopSoft get() = pick(0xFFFFC2D4, 0xFF5C1830)
+    val StopInk get() = pick(0xFF8A0033, 0xFFFFB0C8)
+    val StopEdge get() = pick(0xFFE8618C, 0xFFB03A62)
     val Gray get() = pick(0xFFEEF0F3, 0xFF22262E)
     val Key get() = pick(0xFFF7F8FA, 0xFF20242B)
     val KeyEdge get() = pick(0xFFD5DAE2, 0xFF353B46)
@@ -86,6 +90,21 @@ object Palette {
     val CodeString get() = pick(0xFF0F7B4F, 0xFF8BD5A7)
     val CodeNumber get() = pick(0xFFB4530B, 0xFFF2B27A)
     val CodeKeyword get() = pick(0xFF7C3AED, 0xFFC4A5FF)
+    /** 2.2.15: the Draft status (text waiting in an agent's input box). */
+    val Purple get() = pick(0xFF6D28D9, 0xFFC4A5FF)
+    val PurpleSoft get() = pick(0xFFF1EBFE, 0xFF261C3D)
+    val PurpleTile get() = pick(0xFFE7DDFD, 0xFF2E2249)
+    /**
+     * 2.2.15 (Bill: "status color in the server list for when a message draft is in the chat pane
+     * maybe a neon pink"): neon pink for an unsent chat draft, distinct from orange (needs you),
+     * red (unreachable), purple (remote terminal draft) and Stop pink-red.
+     * Dot contrast vs every card: >= 4.1:1 light, >= 3.1:1 dark (WCAG AA non-text).
+     * Ink on soft/tile/card: >= 5.8:1 light, >= 4.7:1 dark (WCAG AA text).
+     */
+    val DraftPink get() = pick(0xFFD600AC, 0xFFFF2BD6)
+    val DraftPinkInk get() = pick(0xFFA60084, 0xFFFF85EB)
+    val DraftPinkSoft get() = pick(0xFFFFF0FB, 0xFF381332)
+    val DraftPinkTile get() = pick(0xFFFFE0F7, 0xFF471840)
     val DiffAdd get() = pick(0xFFE7F6EC, 0xFF14281C)
     val DiffDel get() = pick(0xFFFDECEC, 0xFF2C1517)
     val DiffAddInk get() = pick(0xFF146C3E, 0xFF8BDAAA)
@@ -260,7 +279,13 @@ fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light
 
 data class StatusLook(val label: String, val ink: Color, val bg: Color, val tile: Color)
 
-fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false) = when (status) {
+fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false) = when {
+    showsChatDraft(status, chatDraft) -> StatusLook("Draft", Palette.DraftPinkInk, Palette.DraftPinkSoft, Palette.DraftPinkTile)
+    com.billmongan.herdrdroid.herdr.showsDraft(status, draft) -> StatusLook("Draft", Palette.Purple, Palette.PurpleSoft, Palette.PurpleTile)
+    else -> lookOf(status, backgroundBusy, updatePrompt)
+}
+
+private fun lookOf(status: Status, backgroundBusy: Boolean, updatePrompt: Boolean) = when (status) {
     Status.NEEDS_YOU -> StatusLook(if (updatePrompt) "Update waiting" else "Needs you", Palette.OrangeInk, Palette.OrangeSoft, Palette.OrangeTile)
     Status.WORKING -> StatusLook(if (backgroundBusy) "Busy" else "Working", Palette.Blue, Palette.BlueSoft, Palette.BlueTile)
     Status.DONE -> StatusLook("Done", Palette.Green, Palette.GreenSoft, Palette.Gray)
@@ -269,8 +294,12 @@ fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean 
 }
 
 @Composable
-fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false) {
-    val l = look(status, backgroundBusy, updatePrompt)
+fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false) {
+    if (showsChatDraft(status, chatDraft)) {
+        ChatDraftBadge("Draft", "Unsent chat draft")
+        return
+    }
+    val l = look(status, backgroundBusy, updatePrompt, draft, chatDraft)
     Text(
         l.label,
         color = l.ink,
@@ -283,8 +312,8 @@ fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Bo
 }
 
 @Composable
-fun AgentTile(initial: String, status: Status, size: Int = 44) {
-    val l = look(status)
+fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolean = false) {
+    val l = look(status, chatDraft = chatDraft)
     Box(
         Modifier
             .size(size.dp)
@@ -293,7 +322,7 @@ fun AgentTile(initial: String, status: Status, size: Int = 44) {
     ) {
         Text(
             initial,
-            color = if (status == Status.NEEDS_YOU || status == Status.WORKING) l.ink else Palette.Muted,
+            color = if (status == Status.NEEDS_YOU || status == Status.WORKING || showsChatDraft(status, chatDraft)) l.ink else Palette.Muted,
             fontWeight = FontWeight.Bold,
             fontSize = (size * 0.4).sp,
         )

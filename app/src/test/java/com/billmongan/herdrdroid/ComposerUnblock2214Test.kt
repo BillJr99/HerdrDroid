@@ -98,6 +98,8 @@ class ComposerUnblock2214Test {
 
     private fun yesNo(index: Int) = fixture("claude", capture("approval.txt")) {
         readSelectedPane()
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = capture("ordinary-after-cancel.txt")
         val card = displayed()
         assertEquals(listOf("Yes", "No"), card.choices.map { it.label })
         val target = checkNotNull(vm.cardTarget("p1"))
@@ -125,6 +127,8 @@ class ComposerUnblock2214Test {
 
     private fun afterLane(index: Int) = fixture("claude", capture("approval.txt")) {
         readSelectedPane()
+        // 2.2.15: the agent closes its dialog on the answer (an unchanged dialog would get one more Enter).
+        afterSend = capture("ordinary-after-cancel.txt")
         val card = displayed()
         // The lane was busy and is free again (the scan or check ended) before the tap.
         val dispatch = vmField("paneDispatch") as PaneDispatch

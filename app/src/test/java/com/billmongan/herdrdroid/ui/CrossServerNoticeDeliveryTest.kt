@@ -110,6 +110,54 @@ class CrossServerNoticeDeliveryTest {
         assertEquals(2, server1.writes.size)
     }
 
+    // 2.2.15 (Bill: the notice reopened Grok's limit dialog): an agent out of usage, or with a question open, is told nothing.
+    @Test fun agentsOutOfUsageOrWithAQuestionOpenAreSkippedOnBothServersAndSaidSo() {
+        server1.rows += Row("w2:p6", "w2:t5", "fresh", "claude", "s-fresh")
+        laptop.screen["p1"] = "  some output\n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n\u276f "
+        server1.screen["w2:p9"] = "  \u26a0 Usage exhausted\n\u276f "
+        server1.status["w2:p5"] = "blocked"
+        server1.screen["w2:p5"] = "Do you want to proceed?\n\u276f 1. Yes\n  2. No\n"
+        state(vm, "panes", laptop.panes())
+        watch()
+
+        vm.changeAgentMessaging(true)
+        tick()
+        assertTrue("limited laptop pane got nothing: ${laptop.writes}", laptop.writes.isEmpty())
+        assertEquals("only the free, idle pane was told: ${server1.writes}", 1, server1.writes.size)
+        assertTrue(server1.writes.single(), "'w2:p6'" in server1.writes.single())
+        val laptopSum = checkNotNull(vm.noticeSummary["laptop"])
+        assertEquals(0, laptopSum.sent); assertEquals(1, laptopSum.limited.size)
+        val sum = checkNotNull(vm.noticeSummary["server1"])
+        assertEquals(1, sum.sent)
+        assertEquals("one out of usage", 1, sum.limited.size)
+        assertEquals("one waiting on a question", 1, sum.waiting.size)
+
+        // The per-send toggle includes the limited panes; the question is still never interrupted.
+        vm.noticeIncludeLimited = true
+        vm.tellAgentsNow()
+        tick()
+        assertTrue("the limited laptop pane is told once included: ${laptop.writes}", laptop.writes.size == 1)
+        assertTrue(server1.writes.any { "'w2:p9'" in it })
+        assertTrue(server1.writes.none { "'w2:p5'" in it })
+        assertFalse("the toggle clears after the pass it was set for", vm.noticeIncludeLimited)
+    }
+
+    // delta2 N2: an unreadable remote screen fails closed and is said so; once it reads, the pane is told and the name clears.
+    @Test fun aRemoteScreenThatCannotBeReadIsSkippedAndSaidSoThenToldOnceReadable() {
+        server1.unreadable += "w2:p1"
+        server1.rows.forEach { server1.unreadable += it.id }
+        watch()
+        vm.changeAgentMessaging(true)
+        tick()
+        assertTrue("nothing written to an unreadable screen: ${server1.writes}", server1.writes.isEmpty())
+        assertTrue("said so: ${vm.noticeSummary["server1"]}", checkNotNull(vm.noticeSummary["server1"]).unread.isNotEmpty())
+        server1.unreadable.clear()
+        vm.tellAgentsNow()
+        tick()
+        assertTrue(server1.writes.isNotEmpty())
+        assertTrue("cleared once sent", checkNotNull(vm.noticeSummary["server1"]).unread.isEmpty())
+    }
+
     @Test fun disposableProbePanesAreNeitherNotifiedNorAdvertised() {
         laptop.rows += Row("p2", "w1:t2", "probe-local", "claude", "s-probe-local")
         server1.rows += Row("w2:p7", "w2:t7", "probe-remote", "claude", "s-probe-remote")
@@ -422,6 +470,7 @@ class CrossServerNoticeDeliveryTest {
         val rows = initial.toMutableList()
         val status = mutableMapOf<String, String>()
         val screen = mutableMapOf<String, String>()
+        val unreadable = mutableSetOf<String>()
         val writes = mutableListOf<String>()
         val promptResult = mutableMapOf<String, ExecResult>()
         val noticeHistory = mutableMapOf<String, String>()
@@ -456,6 +505,7 @@ class CrossServerNoticeDeliveryTest {
                 "'pane' 'get'" in command && id != null ->
                     ExecResult(0, """{"result":{"pane":${json(rows.single { it.id == id })}}}""", "")
                 "'agent' 'prompt'" in command -> { writes += command; id?.let(promptResult::get) ?: ExecResult(0, "", "") }
+                "'pane' 'read'" in command && id != null && id in unreadable -> ExecResult(1, "", "no screen")
                 "'pane' 'read'" in command && id != null -> ExecResult(0, screen[id] ?: "❯ ", "")
                 else -> ExecResult(1, "", "not in this fixture: $command")
             }

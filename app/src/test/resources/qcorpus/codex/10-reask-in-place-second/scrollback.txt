@@ -1,0 +1,27 @@
+  nothing else until I answer.
+
+
+• I’ll read the file, then ask each question in
+  order using its exact wording.
+
+• Questions 1/1 answered
+  • First question: should the build use caching?
+    answer: Yes
+
+    ▸ Read case-10-reask-in-place.json
+
+
+  Question 1/1 (1 unanswered)
+  Second question: which cache backend should it
+  use, a local disk volume or a remote server,
+  given the answer above?
+
+  › 1. Local disk         Simple.
+    2. Remote server      Shared by all runners.
+    3. Both               Local first, then
+                          remote.
+    4. None of the above  Optionally, add details
+                          in notes (tab)
+
+  tab to add notes | enter to submit answer
+  esc to interrupt

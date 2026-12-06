@@ -1,0 +1,27 @@
+
+
+• I’ll read the file and pass its text through
+  unchanged.
+
+    ▸ Read case-04-markdown-code-emoji-cjk.json
+
+
+  Question 1/1 (1 unanswered)
+  Which output style do you want for the report?
+  Note `inline code` and **bold** here.
+
+  › 1. `--json` flag       Prints **machine**
+                           output: `{"ok": true,
+                           "count": 3}` on one
+                           line.
+    2. Emoji summary 🚀✅  Short lines such as 🚀
+                           deploy ✅ tests ❌
+                           lint.
+    3. 日本語レポート      テストは全て成功しまし
+                           た。中文说明：构建成
+                           功。
+    4. None of the above   Optionally, add
+                           details in notes (tab)
+
+  tab to add notes | enter to submit answer
+  esc to interrupt

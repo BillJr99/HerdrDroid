@@ -88,6 +88,37 @@ class HermesSessionMenu2212VmTest {
         assertNull(vm.error)
     }
 
+    @Test fun aNewSessionRefusedWhileAResumeIsUnconfirmedKeepsTheResumeWait() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        vm.resumeHermesSession("p1", PastSession("session-b", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        val before = sent.size
+        vm.newSession("p1")
+        shadowOf(Looper.getMainLooper()).idle()
+        kotlinx.coroutines.delay(300)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(before, sent.size)
+        assertEquals("session-b", vm.hermesPendingSession("p1"))
+    }
+
+    @Test fun aNewSessionSentWhileTheResumeWaitIsOpenEndsTheResumeWait() = fixture {
+        allowSend = true
+        rows = listOf("session-a", "session-b")
+        // Resuming the session herdr already reports leaves the wait open with nothing to hold the send back.
+        vm.resumeHermesSession("p1", PastSession("session-a", "/demo/state.db", 2, "Next", 0)).getOrThrow()
+        assertEquals("session-a", vm.hermesPendingSession("p1"))
+        val before = sent.size
+        vm.newSession("p1")
+        val deadline = System.currentTimeMillis() + 5_000
+        while (vm.hermesPendingSession("p1") != null && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            kotlinx.coroutines.delay(20)
+        }
+        assertTrue(sent.size > before)
+        assertNull(vm.hermesPendingSession("p1"))
+        assertEquals("session-a", vm.paneForLogRead(vm.pane("p1")!!).sessionId)
+    }
+
     @Test fun aRefusedResumeDoesNotFollowTheRequestedSession() = fixture {
         allowSend = true
         refusePrompt = true
@@ -120,7 +151,7 @@ class HermesSessionMenu2212VmTest {
         assertTrue(vm.composerDraft("p1").contains("queued while unconfirmed"))
         assertTrue(vm.queued.isEmpty())
         assertTrue(vm.notice.orEmpty().contains("has not confirmed"))
-        assertTrue(commands.none { it.contains("send-keys") || it.contains("hello from the phone") || it.contains("session-c") })
+        assertTrue(commands.none { it.contains("hello from the phone") || it.contains("session-c") })
         vm.hermesResumeClock = { 10_000L + vm.hermesResumeWaitMs }
         // The clock alone does not point the chat at herdr's session while this one is still showing.
         assertEquals("session-b", vm.hermesPendingSession("p1"))
@@ -132,7 +163,8 @@ class HermesSessionMenu2212VmTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
         assertTrue(commands.none { it.contains("hello from the phone") || it.contains("queued while unconfirmed") })
         assertTrue(vm.composerDraft("p1").contains("hello from the phone"))
-        assertTrue(commands.none { it.contains("send-keys") })
+        // Bill 2026-12-06: keys still reach the pane while unconfirmed; only typed text is held.
+        assertTrue(commands.any { it.contains("send-keys") })
     }
 
     @Test fun aRecycledPaneDoesNotInheritTheResume() = fixture {

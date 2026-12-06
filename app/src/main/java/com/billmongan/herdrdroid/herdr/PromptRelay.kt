@@ -134,6 +134,19 @@ internal fun idleForRelay(p: Pane): Boolean =
     if (p.backgroundBusy) takesInputDuringBackgroundWork(p.agent)
     else p.status == Status.IDLE || p.status == Status.DONE
 
+/**
+ * 2.2.15 (Bill: "Background task gets refused too ... no refusals allowed, always fix and proceed"): the
+ * status a send, a menu action or a queued message is judged by. herdr calls the pane idle and only the
+ * app's work sweep ([withBusy]) made it Working because a background task, shell or helper runs; in an
+ * agent whose composer stays live meanwhile ([takesInputDuringBackgroundWork], Claude Code) that pane is
+ * idle for input. Every other status is returned as it is; the fresh screen checks still run before typing.
+ */
+internal fun inputStatus(p: Pane): Status =
+    if (p.backgroundBusy && takesInputDuringBackgroundWork(p.agent)) Status.IDLE else p.status
+
+/** 2.2.15: [inputStatus] is idle or done: the pane takes a message, a command or a queued send now. */
+internal fun idleForInput(p: Pane): Boolean = inputStatus(p).let { it == Status.IDLE || it == Status.DONE }
+
 internal class PromptRelay(
     private val dispatch: PaneDispatch,
     private val portFor: (String) -> PromptRelayPort?,

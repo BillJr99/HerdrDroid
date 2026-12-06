@@ -1,0 +1,28 @@
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Strategy [0m
+
+[0m[1mWhich release strategy should we use for the next [0m
+[0m[1mversion?[0m
+     
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mRolling release[0m
+     [0m[38;2;153;153;153mDetailed note 1: this choice affects the [0m
+     [0m[38;2;153;153;153mnightly job, the weekly rebuild and the disk [0m
+     [0m[38;2;153;153;153mbudget on the build host, so please read the [0m
+     [0m[38;2;153;153;153mwhole description before you pick. Rolling [0m
+     [0m[38;2;153;153;153mships every merge.[0m
+  [0m[38;2;153;153;153m2.[0m Weekly train
+     [0m[38;2;153;153;153mDetailed note 2: this choice affects the [0m
+     [0m[38;2;153;153;153mnightly job, the weekly rebuild and the disk [0m
+     [0m[38;2;153;153;153mbudget on the build host, so please read the [0m
+     [0m[38;2;153;153;153mwhole description before you pick. The train [0m
+     [0m[38;2;153;153;153mleaves every Thursday.[0m
+  [0m[38;2;153;153;153m3.[0m Manual gate
+     [0m[38;2;153;153;153mDetailed note 3: this choice affects the [0m
+     [0m[38;2;153;153;153mnightly job, the weekly rebuild and the disk [0m
+     [0m[38;2;153;153;153mbudget on the build host, so please read the [0m
+     [0m[38;2;153;153;153mwhole description before you pick. A human [0m
+     [0m[38;2;153;153;153msigns off each release.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m───────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

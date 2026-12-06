@@ -1,0 +1,19 @@
+{
+ "questions": [
+  {
+   "question": "Proceed with the dry run?",
+   "header": "Confirm",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Yes",
+     "description": ""
+    },
+    {
+     "label": "No",
+     "description": ""
+    }
+   ]
+  }
+ ]
+}

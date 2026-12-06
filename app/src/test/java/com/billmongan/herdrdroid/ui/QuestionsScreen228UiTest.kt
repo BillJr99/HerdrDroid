@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
@@ -81,14 +82,31 @@ class QuestionsScreen228UiTest {
         }
     }
 
-    @Test fun anEntryOnAnotherServerSaysWhyAndOffersOpenPane() {
+    @Test fun anEntryOnAServerThatIsNotConnectedSaysWhyAndOffersReconnectAndOpenPane() {
         val e = entry("desk", "codex-2", current = false, target = null)
         rule.setContent { list(listOf(e)) }
         rule.onNodeWithTag("question-why").assertIsDisplayed()
-        rule.onNodeWithText("On Desk, which isn't the server open now", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Desk isn't connected right now", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Yes, for this session", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("question-reconnect").performClick()
         rule.onNodeWithText("Open pane").performClick()
-        rule.runOnIdle { assertEquals(listOf("open:codex-2"), events) }
+        rule.runOnIdle { assertEquals(listOf("reconnect:desk", "open:codex-2"), events) }
+    }
+
+    @Test fun anEntryOnAConnectedOtherServerIsAnsweredInPlace() {
+        val e = entry("desk", "codex-2", current = false)
+        rule.setContent { list(listOf(e)) }
+        rule.onNodeWithTag("question-why").assertDoesNotExist()
+        rule.onNodeWithText("No").performClick()
+        rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
+    }
+
+    @Test fun aServerThatIsNotConnectedShowsItsReasonAndReconnect() {
+        rule.setContent { list(emptyList(), problems = listOf(AppViewModel.ServerProblem("desk", "Desk", "Connection refused"))) }
+        rule.onNodeWithText("Desk isn't connected").assertIsDisplayed()
+        rule.onNodeWithText("Connection refused").assertIsDisplayed()
+        rule.onNodeWithTag("server-reconnect").performClick()
+        rule.runOnIdle { assertEquals(listOf("reconnect:desk"), events) }
     }
 
     @Test fun anAnsweredEntrySaysSoWithNoButtons() {
@@ -115,7 +133,8 @@ class QuestionsScreen228UiTest {
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>, carried: (QuestionEntry) -> String? = { null }) = Column {
+    private fun list(entries: List<QuestionEntry>, problems: List<AppViewModel.ServerProblem> = emptyList(),
+        carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
             entries, now, sending = { false },
             onOpen = { events += "open:${it.source.pane.id}" },
@@ -124,6 +143,7 @@ class QuestionsScreen228UiTest {
             onKey = { _, _, k -> events += "key:$k" },
             onType = { _, _, c -> events += "type:${c?.keys}" },
             carriedAnswer = carried,
+            serverProblems = problems, onReconnect = { events += "reconnect:$it" },
         )
     }
 }

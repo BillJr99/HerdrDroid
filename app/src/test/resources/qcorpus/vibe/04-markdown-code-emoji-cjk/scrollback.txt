@@ -1,0 +1,28 @@
+  EXACTLY unchanged as the tool arguments (no
+  extra prefixes or words). Do not answer it
+  yourself and do nothing else until I answer.
+─────────────────────────────────────────────────
+
+⏵ Read 23 lines from case-04-markdown-code-emoji…
+
+■ Asking Which output style do you want for the
+         report? Note `inline code` and **bold**  ▁
+         here.                                    █
+
+⣤  User input required…
+(3s Esc/Ctrl+C to interrupt)
+┌─────────────────────────────────────────────────┐
+│ Which output style do you want for the report?  │
+│ Note `inline code` and **bold** here.           │
+│                                                 │
+│   1. `--json` flag - Prints **machine** output: │
+│ `{"ok": true, "count": 3}` on one line.         │
+│   2. Emoji summary 🚀✅ - Short lines such as   │
+│ 🚀 deploy ✅ tests ❌ lint.                     │
+│   3. 日本語レポート -                           │
+│ テストは全て成功しました。中文说明：构建成功。  │
+│   4. Type your answer...                        │
+│                                                 │
+│ ↑↓/jk navigate  Enter select  Esc cancel        │
+└─────────────────────────────────────────────────┘
+…question-corpus/_work/vibe ⧉ usage ▁ 1% · ctx ▁ 7%

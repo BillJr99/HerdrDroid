@@ -50,7 +50,9 @@ class MenuWriteGuard220Test {
         vm.setThinking("w1:p1", "high")
         settle(4)
         assertEquals(emptyList<String>(), fake.writes())
-        assertTrue(vm.error.orEmpty(), vm.error.orEmpty().contains("text is typed in its input box"))
+        // 2.2.15: held, never typed over the draft; it waits and goes by itself once the box is empty.
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("text is typed in its input box"))
+        assertTrue(vm.menuActionWaiting("w1:p1"))
     }
 
     @Test fun aQuestionOnScreenStopsASessionCommand() {
@@ -59,7 +61,9 @@ class MenuWriteGuard220Test {
         vm.newSession("w1:p1")
         settle(4)
         assertEquals(emptyList<String>(), fake.writes())
-        assertTrue(vm.error.orEmpty(), vm.error.orEmpty().contains("not sent"))
+        // 2.2.15: never typed over the question; it waits and goes once the question is gone.
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting"))
+        assertTrue(vm.menuActionWaiting("w1:p1"))
     }
 
     @Test fun anEmptyBoxTakesTheCommandAsAnUnforcedPrompt() {

@@ -87,7 +87,7 @@ class ClippedDialog2211Test {
         assertEquals(screen, unresolved)
         val prompt = checkNotNull(detectPrompt(unresolved, true, agent))
         assertTrue(prompt.terminalReview)
-        assertTrue(shownText(prompt).contains("beginning of this dialog is cut off"))
+        assertTrue(shownText(prompt).contains("is above the screen and not in the pane"))
         assertFalse(shownText(prompt).contains("Older sample text"))
     }
 
