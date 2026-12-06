@@ -8931,6 +8931,7 @@ class AppViewModel internal constructor(
 
     internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
         if (draft == null) chatAnswerDrafts.remove(server to paneId) else chatAnswerDrafts[server to paneId] = draft
+        chatDraftMismatch?.takeIf { it.server == server && it.paneId == paneId && it.draft != draft }?.let { chatDraftMismatch = null }
     }
 
     /** 2.2.15: same server and pane occupant; a reconnect's new client and connection must not strand a draft. */
@@ -8970,7 +8971,9 @@ class AppViewModel internal constructor(
     }
 
     /** Set when a draft's pane now holds another agent or session: the Chat offers Send anyway or Keep draft. */
-    internal data class DraftMismatch(val server: String, val paneId: String, val agent: String, val draft: ChatAnswerDraft)
+    internal data class DraftMismatch(val server: String, val paneId: String, val agent: String, val draft: ChatAnswerDraft,
+        /** The occupant "Send anyway" would send to: only a real agent pane (not a probe, not a plain shell); else null. */
+        val offered: Pane? = null)
     internal var chatDraftMismatch by mutableStateOf<DraftMismatch?>(null)
         private set
 
@@ -8981,14 +8984,21 @@ class AppViewModel internal constructor(
         val m = chatDraftMismatch ?: return
         chatDraftMismatch = null
         val t = cardTarget(m.paneId)?.takeIf { it.server == m.server } ?: return flash(CHAT_DRAFT_STILL_WAITING)
-        if (chatAnswerDraft(m.server, m.paneId) != m.draft) return
+        if (chatAnswerDraft(m.server, m.paneId) != m.draft) return flash(CHAT_DRAFT_CHANGED)
+        // Only the agent named on the button, still there: a third occupant, a probe or a shell gets a fresh choice, never the draft.
+        val offered = m.offered
+        if (offered == null || t.pane.isProbe || t.pane.agent.isNullOrBlank() || !t.pane.sameCardOccupant(offered)) {
+            draftMismatch(m.server, m.paneId, m.draft, t.pane)
+            return
+        }
         val rebound = m.draft.copy(target = t)
         setChatAnswerDraft(m.server, m.paneId, rebound)
         sendChatAnswerDraft(t, question, rebound, delivered)
     }
 
     private fun draftMismatch(server: String, paneId: String, draft: ChatAnswerDraft, now: Pane?) {
-        chatDraftMismatch = DraftMismatch(server, paneId, now?.agentName ?: "the agent", draft)
+        val real = now?.takeIf { !it.isProbe && !it.agent.isNullOrBlank() }
+        chatDraftMismatch = DraftMismatch(server, paneId, real?.agentName ?: "the agent", draft, real)
         flash(CHAT_DRAFT_OCCUPANT_CHANGED)
     }
 
@@ -9046,7 +9056,7 @@ class AppViewModel internal constructor(
     private fun sendClearedAnswerDraft(target: CardTarget, text: String, delivered: () -> Unit, draft: ChatAnswerDraft? = null) {
         answerOnce(target.pane.id, serverId = target.server) { h ->
             if (sendClearedAnswerDraft(h, target, text)) delivered()
-            else if (!target.isCurrent(h) || pane(target.pane.id)?.sameCardOccupant(target.pane) != true) {
+            else if (!target.isCurrent(h) || !liveOccupantIs(h, target)) {
                 // Another agent or session (or server) is there now: nothing is queued or sent (agy F1).
                 if (draft != null) draftMismatch(target.server, target.pane.id, draft, pane(target.pane.id))
                 else flash(QUEUED_OCCUPANT_CHANGED)
@@ -9062,6 +9072,10 @@ class AppViewModel internal constructor(
     internal fun sendToFreshClaudeComposer(target: CardTarget?, text: String, delivered: () -> Unit) {
         if (target?.pane?.agent == "claude" && text.isNotBlank()) sendClearedAnswerDraft(target, text, delivered)
     }
+
+    /** The occupant read from the computer right now is the one the target names (never the app's cached pane list). */
+    private suspend fun liveOccupantIs(h: Herdr, target: CardTarget): Boolean =
+        h.cardPaneGuarded(target.pane.id, target.connection)?.first?.let { target.pane.sameCardOccupant(it) } == true
 
     private suspend fun sendClearedAnswerDraft(h: Herdr, target: CardTarget, text: String): Boolean {
         val id = target.pane.id
@@ -9472,6 +9486,11 @@ class AppViewModel internal constructor(
         }
         com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(prompt, choice)?.let { report(it); return }
         if (prompt.clipped) { report(CLIPPED_NOTE); return }
+        if (prompt.codexQueued) {
+            if (voiceAllowed == null) answerCodexQueued(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
+            else feedback?.invoke("Open Chat to answer this question.")
+            return
+        }
         val agentName = paneOn(target?.server, paneId)?.agentName ?: "the agent"
         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: tapped \"${choice.label.take(60)}\" (option ${choice.keys}, highlighted ${prompt.selected})")
         val nativeChat = voiceAllowed == null && target?.questionsVisit == -1L &&
@@ -9813,6 +9832,7 @@ class AppViewModel internal constructor(
             feedback?.invoke(hermesUnconfirmedNote)
             return
         }
+        if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
         if (prompt.claudeWriteIn != null || (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty())) {
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
@@ -9939,6 +9959,30 @@ class AppViewModel internal constructor(
             }
             sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
             true
+        }
+    }
+
+    private fun answerCodexQueued(target: CardTarget?, shown: Prompt, choice: Choice?, text: String?,
+        feedback: ((String) -> Unit)?, delivered: (() -> Unit)?) {
+        val queued = com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
+        val other = choice?.keys == queued.OTHER_KEYS
+        if (choice == null || choice !in shown.choices || other && (text.isNullOrBlank() || text.any(Char::isISOControl)) || !other && text != null) {
+            flash(queued.USAGE); feedback?.invoke(queued.USAGE); return
+        }
+        var guard: CardGuard? = null
+        var note: String? = null
+        answerCardInput(target, shown, text ?: choice.label, { delivered?.invoke() }, onGuard = { guard = it },
+            feedback = feedback, refusal = { note }) { h, t, fresh ->
+            val id = t.pane.id
+            if (!fresh.codexQueued || choice !in fresh.choices) return@answerCardInput false
+            val first = guard?.takeIf { it.screen.startsWith("r:") }
+                ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            fun current() = foreground && t.isCurrent(h)
+            val io = queued.io(
+                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
+                look = { if (current()) queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } else null })
+            note = queued.answer(fresh, choice, text, first, io)
+            note == null
         }
     }
 
@@ -13852,7 +13896,7 @@ class AppViewModel internal constructor(
 
     /** The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one. */
     private fun composerTypedChoice(question: Prompt): Choice? =
-        if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk)?.first
+        if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk || question.codexQueued)?.first
             ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
             ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isCardTypedRow(question, it) }.singleOrNull()
 
