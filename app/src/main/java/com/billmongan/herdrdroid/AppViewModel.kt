@@ -494,7 +494,7 @@ class AppViewModel internal constructor(
                 if (link == Link.RECONNECTING) "Reconnecting" else "Can't reach it", at,
             )
             val list = panes
-            val need = list.count { it.status == Status.NEEDS_YOU }
+            val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
             val w = list.count { it.status == Status.WORKING }
             return if (need > 0) ServerHealth(Health.NEEDS_YOU, "$need need you · $w working", at)
             else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
@@ -595,6 +595,9 @@ class AppViewModel internal constructor(
         private set
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
     var paneDrafts by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** 2.2.16: per-server panes with a stuck unsent composer draft for server-list attention state. */
+    var serverPaneDrafts by mutableStateOf<Map<String, Set<String>>>(emptyMap())
         private set
     /** The active model in each pane: read from the agent's footer, or for Claude from /status. */
     var models by mutableStateOf<Map<String, String>>(emptyMap())
@@ -1151,7 +1154,7 @@ class AppViewModel internal constructor(
                 // What was last seen on this server shows at once; fresh reads replace it.
                 panes = serverPanes[saved.id].orEmpty()
                 previews = previewCache[saved.id].orEmpty()
-                paneDrafts = emptySet()
+                paneDrafts = serverPaneDrafts[saved.id].orEmpty()
                 models = modelCache[saved.id].orEmpty()
                 efforts = emptyMap()
                 contextUse = emptyMap(); lastContextTry = 0L
@@ -2916,7 +2919,9 @@ class AppViewModel internal constructor(
                     .filter { footerModel(agent, it) == null }
                     .map { com.billmongan.herdrdroid.ui.cardLine(it) }.firstOrNull { it.isNotBlank() } ?: ""
             }
-            paneDrafts = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { pane(it)?.agent }
+            val detected = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { pane(it)?.agent }
+            paneDrafts = detected
+            serverPaneDrafts = serverPaneDrafts + (server to detected)
             forgetReplacedModels(server, snapshot.values)
             peeks.forEach { (id, peek) ->
                 val expected = snapshot[id] ?: return@forEach
@@ -3712,23 +3717,33 @@ class AppViewModel internal constructor(
     private suspend fun readPaneDraft(paneId: String, text: String, question: Prompt?, owner: CardTarget?, stillShown: () -> Boolean) {
         val now = pane(paneId)
         val agent = now?.agent
+        val stuckDraftOnScreen = agent != null && question == null &&
+            com.billmongan.herdrdroid.herdr.isStuckComposerDraft(text, agent)
         val eligible = owner != null && foreground && !locked && owner.client.backend == Backend.TUI &&
-            owner.isCurrent(owner.client) && question == null && agent != null && now.status != Status.NEEDS_YOU &&
+            owner.isCurrent(owner.client) && question == null && agent != null &&
+            (now.status != Status.NEEDS_YOU || stuckDraftOnScreen) &&
             // 2.1.5: a usage panel drawn where the box is (Kiro's /usage) is not text typed at the computer.
             !usageDialogShown(agent, text) &&
-            (now.scrollOffset ?: 0) == 0 && (!com.billmongan.herdrdroid.herdr.inputLineOf(text, agent).isNullOrEmpty() ||
+            (now.scrollOffset ?: 0) == 0 && (stuckDraftOnScreen ||
+                !com.billmongan.herdrdroid.herdr.inputLineOf(text, agent).isNullOrEmpty() ||
                 com.billmongan.herdrdroid.herdr.paneDraftOf(text, agent) != null)
         if (!eligible) {
             if (stillShown()) {
                 val previous = paneDraft
-                val waitingQuestion = question != null || now?.status == Status.NEEDS_YOU
+                val waitingQuestion = question != null || (now?.status == Status.NEEDS_YOU && !stuckDraftOnScreen)
                 // A question can cover a draft already verified in this same visit. Keep its
                 // existence for the disabled chat card only until we can read the composer again.
                 val heldByQuestion = waitingQuestion && owner != null && previous != null &&
                     owner.isCurrent(owner.client) && owner.client === previous.target.client &&
                     owner.connection === previous.target.connection && owner.visit == previous.target.visit &&
                     owner.pane.sameCardOccupant(previous.target.pane)
-                if (!heldByQuestion) paneDraft = null
+                if (!heldByQuestion) {
+                    paneDraft = null
+                    if (paneReadProblem == null && !waitingQuestion && paneId in paneDrafts) {
+                        paneDrafts = paneDrafts - paneId
+                        current?.id?.let { sid -> serverPaneDrafts = serverPaneDrafts + (sid to paneDrafts) }
+                    }
+                }
                 draftReadFor = null
             }
             return
@@ -3745,9 +3760,16 @@ class AppViewModel internal constructor(
         val live = quietly { h -> if (h === o.client) h.readStyledViewport(paneId, o.connection, timeoutSeconds = 2) else null }
         if (!stillShown()) return
         val draft = live?.takeIf { o.isCurrent(o.client) && detectPrompt(forPhone(it), false, agent, versionOf(paneId)) == null }
-            ?.let { com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
+            ?.let { com.billmongan.herdrdroid.herdr.stuckComposerDraft(it, agent) ?: com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
         // A failed read is not a verdict: read again next time.
         draftReadFor = key.takeIf { live != null }
+        if (live != null) {
+            val nextSet = if (draft != null) paneDrafts + paneId else paneDrafts - paneId
+            if (nextSet != paneDrafts) {
+                paneDrafts = nextSet
+                current?.id?.let { sid -> serverPaneDrafts = serverPaneDrafts + (sid to nextSet) }
+            }
+        }
         paneDraft = draft?.let {
             val shown = PaneDraftShown(o, it.text, it.bounded && com.billmongan.herdrdroid.herdr.hasStableOccupant(o.pane),
                 // A suggestion list may be in the box's buffer: no Clear either.
@@ -3891,7 +3913,7 @@ class AppViewModel internal constructor(
 
     private fun cardStatus(pane: Pane): Status {
         val shown = shownStatus(pane)
-        return if (shown == Status.NEEDS_YOU && openCodeComposerIsCurrent(pane)) Status.IDLE else shown
+        return if (shown == Status.NEEDS_YOU && (openCodeComposerIsCurrent(pane) || pane.id in paneDrafts)) Status.IDLE else shown
     }
 
     /**
@@ -3940,6 +3962,10 @@ class AppViewModel internal constructor(
             else com.billmongan.herdrdroid.herdr.shownCard(parsed, coherent, agent)
         if ((shown == null || shown.unreadQuestion) && pane(paneId)?.agent.equals("claude", true) && screenText != null)
             return com.billmongan.herdrdroid.herdr.claudeReviewPreview(screenText, parsed) ?: shown
+        if (shown != null && shown.unreadQuestion && screenText != null &&
+            (shown.region == null || shown.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) {
+            return com.billmongan.herdrdroid.herdr.terminalReviewFallback(agent, screenText)
+        }
         return shown
     }
 

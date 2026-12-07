@@ -65,16 +65,16 @@ internal fun <T> PaneDraftCard(
             confirmClear = null
     }
     Surface(
-        shape = RoundedCornerShape(14.dp), color = Palette.BlueSoft, border = BorderStroke(1.dp, Palette.Blue),
+        shape = RoundedCornerShape(14.dp), color = Palette.DraftPinkSoft, border = BorderStroke(1.dp, Palette.DraftPink),
         modifier = Modifier.fillMaxWidth().testTag("pane-draft-card"),
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Draft in the pane", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Draft in the pane", color = Palette.DraftPinkInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 when {
                     text == null -> "There may be unsent text in $agent's input box at the computer."
                     lastVerified -> "Last verified draft. The open question covers the input box."
-                    else -> "This is typed in $agent's input box at the computer and hasn't been sent. " +
+                    else -> "Unsent text in the input box. This is typed in $agent's input box at the computer and hasn't been sent. " +
                         "Messages from the app wait until it is sent or cleared."
                 },
                 color = Palette.Muted, fontSize = 12.5.sp,
@@ -112,7 +112,7 @@ internal fun <T> PaneDraftCard(
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
             }
-            if (reason != null || !canClear) TextButton(onClick = onShowTerminal) { Text("Show terminal") }
+            TextButton(onClick = onShowTerminal, modifier = Modifier.testTag("pane-draft-terminal")) { Text("Show terminal") }
         }
     }
     confirmClear?.takeIf { interact && canClear && it.first == draft && it.second == text }?.let { (captured, capturedText) ->

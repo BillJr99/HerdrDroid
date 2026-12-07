@@ -130,7 +130,20 @@ internal fun clearClosedDrafts(vm: AppViewModel, closed: Collection<Pair<String,
     if (clearedComposer) vm.saveDrafts()
 }
 
-/** 2.2.15: live panes on [serverId] with an unsent chat draft (composer or chat answer draft); read-only. */
+/** 2.2.16: live pane ids on [serverId] holding a stuck unsent composer draft. */
+internal fun AppViewModel.stuckPaneDraftIds(serverId: String): Set<String> {
+    if (serverId.isBlank()) return emptySet()
+    val live = knownLivePaneIds(serverId)
+    val raw = if (serverId == current?.id && paneDrafts.isNotEmpty()) paneDrafts else serverPaneDrafts[serverId].orEmpty()
+    if (raw.isEmpty()) return emptySet()
+    return if (live == null) raw else raw.filterTo(LinkedHashSet()) { it in live }
+}
+
+/** 2.2.16: whether any live pane on [serverId] has a stuck unsent composer draft. */
+internal fun AppViewModel.hasStuckPaneDraft(serverId: String): Boolean =
+    stuckPaneDraftIds(serverId).isNotEmpty()
+
+/** 2.2.15: live panes on [serverId] with an unsent chat or stuck composer draft (ignoring closed panes); read-only. */
 internal fun AppViewModel.chatDraftPaneIds(serverId: String): Set<String> {
     if (serverId.isBlank()) return emptySet()
     val live = knownLivePaneIds(serverId)
@@ -147,6 +160,7 @@ internal fun AppViewModel.chatDraftPaneIds(serverId: String): Set<String> {
             out.add(k.second)
         }
     }
+    out.addAll(stuckPaneDraftIds(serverId))
     return out
 }
 
@@ -154,13 +168,14 @@ internal fun AppViewModel.chatDraftPaneIds(serverId: String): Set<String> {
 internal fun AppViewModel.hasChatDraft(serverId: String): Boolean =
     chatDraftPaneIds(serverId).isNotEmpty()
 
-/** 2.2.15: whether [paneId] on [serverId] has an unsent chat draft (ignoring closed panes); read-only. */
+/** 2.2.15: whether [paneId] on [serverId] has an unsent chat or stuck composer draft (ignoring closed panes); read-only. */
 internal fun AppViewModel.hasChatDraft(serverId: String, paneId: String): Boolean {
     if (serverId.isBlank() || paneId.isBlank()) return false
     val live = knownLivePaneIds(serverId)
     if (live != null && paneId !in live) return false
     if (composerDrafts["$serverId|$paneId"]?.isNotBlank() == true) return true
-    return chatAnswerDrafts[serverId to paneId]?.text?.isNotBlank() == true
+    if (chatAnswerDrafts[serverId to paneId]?.text?.isNotBlank() == true) return true
+    return paneId in stuckPaneDraftIds(serverId)
 }
 
 /**

@@ -386,9 +386,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.1.4 (Bill: "it showed the orange ... waiting on you icon but didn't actually render the
     // question in chat"): while the pane shows as needing you, a card is always there, the parsed
     // one or a card that says the question couldn't be read and offers a fresh read in Chat.
+    val visibleDraft = vm.paneDraft?.takeIf { vm.paneTextPane == paneId && it.target.pane.id == paneId }
+    val stuckDraftOnScreen = vm.paneReadProblem == null && (visibleDraft != null ||
+        com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
     val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
-        suppressed = usageBlocksInput || backgroundDrawer || agentError != null,
-        agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId))
+        suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
+        agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
+        visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     fun send() {
@@ -625,14 +629,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
         // 2.2.15: "!" commands the agent asked you to run, each a card with Run in chat (BangCommandCard).
         PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
-        val questionCoversDraft = prompt != null || status == Status.NEEDS_YOU
+        val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen)
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
             backgroundDrawer || usageOverlay != null -> "Close the open panel before sending or clearing the draft."
             vm.paneReadProblem != null -> "The pane couldn't be read. Wait for a fresh view of the draft."
             else -> null
         }
-        val visibleDraft = vm.paneDraft?.takeIf { vm.paneTextPane == paneId && it.target.pane.id == paneId }
         val questionBehindDraft = blockedDraft == null && visibleDraft != null && pane?.agent == "claude" &&
             com.billmongan.herdrdroid.herdr.claudeQuestionBehindDraft(screenText)
         if (showChatDraft && (visibleDraft != null || heldForDraft || queuedForDraft)) {
@@ -1908,6 +1911,25 @@ internal fun PromptCard(
                     else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
+                val visibleReview = p.region?.filter { it.isNotBlank() }?.takeIf {
+                    p.choices.isEmpty() && p.parts?.blocks.isNullOrEmpty() && it.isNotEmpty() &&
+                        it != listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)
+                }
+                if (visibleReview != null) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            visibleReview.joinToString("\n"),
+                            color = Palette.TerminalInk,
+                            fontFamily = Fonts.Mono,
+                            fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState())
+                                .background(Palette.Terminal, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                                .testTag("card-review-visible-text"),
+                        )
+                    }
+                }
                 autoReads?.let { QuestionAutoRead.note(p, it) }?.let { note ->
                     Text(note, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-auto-read"))
                 }
