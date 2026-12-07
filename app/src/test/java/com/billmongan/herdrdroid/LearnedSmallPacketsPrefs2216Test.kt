@@ -9,11 +9,14 @@ import com.billmongan.herdrdroid.store.Server
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LearnedSmallPacketsPrefs2216Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val legacy = context.getSharedPreferences("app", Context.MODE_PRIVATE)
     private val now = 1_800_000_000_000L
