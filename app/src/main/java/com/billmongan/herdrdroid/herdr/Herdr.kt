@@ -971,11 +971,10 @@ class Herdr internal constructor(
             BackgroundStep.CLAUDE_QUEUED -> claudeQueuedIdentity(viewport) ?: return false
             else -> null
         }
-        val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)}" +
-            (task?.let { " " + sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "") +
+        val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)} " +
+            (task?.let { sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "-") +
             (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")
         val full = occupantCheckCommand(paneId, occupant) + " && " + check + " && " +
-            (if (task == null) exactViewportCheck(paneId, viewport, requireBottom = true) + " && " else "") +
             "echo $OCCUPANT_PASSED_MARK && " +
             cmd("pane", "send-keys", paneId, key)
         val r = runWriteResult(full, connection, permit)
