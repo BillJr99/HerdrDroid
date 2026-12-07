@@ -63,6 +63,9 @@ class BackgroundShellTab2216Test {
         val claudeMoved = res("/screens/claude/live-2026-11-25-probe/claude-after-ctrlb.ansi")
         val grokRunning = res("/screens/grok/live-2026-11-25-probe/grok-running.ansi")
         val grokMoved = res("/screens/grok/live-2026-11-25-probe/grok-after-ctrlb.ansi")
+        val agyArm = res("/screens/agy/live-2026-11-25-probe/agy-running.ansi")
+        val agyConfirm = res("/screens/agy/live-2026-11-25-probe/agy-after-ctrlb.ansi")
+        val agyMoved = res("/screens/agy/live-2026-11-25-probe/agy-after-ctrlb2.ansi")
         val museFg = res("/backgrounding/muse-1.4.24/foreground.txt").replace("<running-separator>", "\u2014")
         val museMoved = res("/backgrounding/muse-1.4.24/background.txt")
         val gitFg = res("/screens/claude/captured-2.1.334-foreground/git-foreground.ansi")
@@ -86,6 +89,7 @@ class BackgroundShellTab2216Test {
 
         val keys = mutableListOf<String>()
         var afterCtrlB: String? = null
+        var onCtrlB: (() -> Unit)? = null
         var atCheck: (() -> Unit)? = null
         var terminal = "t1"
         var remoteScroll = 0
@@ -146,15 +150,16 @@ class BackgroundShellTab2216Test {
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 val task = Regex("""'p1' 'claude(?:-queued)?' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
                 if (task != null) {
-                    if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
+                    if (remoteScroll != 0 || (statusNow != Status.IDLE && statusNow != Status.WORKING))
+                        return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                     val identity = if (step == BackgroundStep.CLAUDE_QUEUED) claudeQueuedIdentity(frame) else claudeRunningTasks(frame).singleOrNull()
                     if (identity == null || task.groupValues[1] != sha256Hex(identity.toByteArray())) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                     val region = claudeComposerRegion(frame)
                     if (task.groupValues[2].isNotEmpty() && (region == null || task.groupValues[2] != sha256Hex(region.toByteArray()))) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 }
-                if (remoteScroll != 0 || (statusNow != Status.IDLE && statusNow != Status.WORKING)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
+                if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
-                afterCtrlB?.let { frame = it }
+                onCtrlB?.invoke() ?: afterCtrlB?.let { frame = it }
                 return ok("$OCCUPANT_PASSED_MARK\n")
             }
             return when {
@@ -340,11 +345,87 @@ class BackgroundShellTab2216Test {
 
             assertEquals("grok live tick passes", 0, run(BackgroundStep.GROK, "Tick 99\n" + grokRunning))
             assertEquals("muse live tick passes", 0, run(BackgroundStep.MUSE, "New row\n" + museFg.replace("running (1s", "running (25.4s")))
+            for (st in listOf("idle", "working", "done", "blocked", "unknown", "")) {
+                assertEquals("grok status=$st passes", 0, run(BackgroundStep.GROK, grokRunning, status = st))
+                assertEquals("muse status=$st passes", 0, run(BackgroundStep.MUSE, museFg, status = st))
+                assertEquals("agy-arm status=$st passes", 0, run(BackgroundStep.AGY_ARM, agyArm, status = st))
+                assertEquals("agy-confirm status=$st passes", 0, run(BackgroundStep.AGY_CONFIRM, agyConfirm, status = st))
+            }
             assertEquals("grok scrolled back refuses", BACKGROUND_REFUSED_EXIT, run(BackgroundStep.GROK, grokRunning, offset = 2))
-            assertEquals("grok blocked refuses", BACKGROUND_REFUSED_EXIT, run(BackgroundStep.GROK, grokRunning, status = "blocked"))
             assertEquals("grok dialog refuses", BACKGROUND_REFUSED_EXIT, run(BackgroundStep.GROK, grokRunning + "\n Esc to cancel"))
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    @Test fun terminalBackgroundRefusesWhenTallScanEpochAdvancesAfterFrameWasPainted() = fixture("claude", claudeFg) {
+        val read = vm.viewModelScope.launch { vm.readTerminalPane("p1") }
+        drain(rounds = 10)
+        assertTrue(read.isCompleted)
+        val renderedFrame = checkNotNull(vm.terminalFrame("p1"))
+        val epochField = AppViewModel::class.java.getDeclaredField("tallScanEpoch").apply { isAccessible = true }
+        epochField.setLong(vm, epochField.getLong(vm) + 1L)
+        vm.backgroundTerminalTask("p1", renderedFrame)
+        drain(rounds = 10)
+        assertTrue("stale epoch frame must not send keys: $keys", keys.isEmpty())
+        assertTrue(vm.notice.orEmpty().contains("Wait for a verified read"))
+    }
+
+    @Test fun nonClaudeBackgroundSupportsAllReportedStatusesThroughViewModel() {
+        for (st in listOf(Status.IDLE, Status.WORKING, Status.DONE, Status.UNKNOWN)) {
+            fixture("grok", grokRunning) {
+                status(st)
+                afterCtrlB = grokMoved
+                vm.backgroundForeground("p1")
+                drain()
+                assertEquals("grok status=$st: ${vm.notice}", listOf("ctrl+b"), keys)
+            }
+            fixture("muse", museFg) {
+                status(st)
+                afterCtrlB = museMoved
+                vm.backgroundForeground("p1")
+                drain()
+                assertEquals("muse status=$st: ${vm.notice}", listOf("ctrl+b"), keys)
+            }
+            fixture("agy", agyArm) {
+                status(st)
+                onCtrlB = { frame = if (keys.size == 1) agyConfirm else agyMoved }
+                vm.backgroundForeground("p1")
+                drain(ms = 40, rounds = 120)
+                assertEquals("agy status=$st (${vm.notice})", listOf("ctrl+b", "ctrl+b"), keys)
+            }
+        }
+    }
+
+    @Test fun terminalBackgroundRefusesWhenDifferentAgentReplacesOccupantOrPaneRemovedFromLiveList() {
+        // L1: different agent replaces occupant on the SAME pane id "p1" before click.
+        fixture("claude", claudeFg) {
+            val read = vm.viewModelScope.launch { vm.readTerminalPane("p1") }
+            drain(rounds = 10)
+            assertTrue(read.isCompleted)
+            val renderedFrame = checkNotNull(vm.terminalFrame("p1"))
+            remoteAgent = "grok"
+            state(
+                "panes",
+                listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "grok", Status.WORKING, "", "/fixture", terminalId = terminal)),
+            )
+            vm.backgroundTerminalTask("p1", renderedFrame)
+            drain(rounds = 10)
+            assertTrue("replaced agent must not receive keys: $keys", keys.isEmpty())
+            assertTrue(vm.notice.orEmpty().contains("Wait for a verified read"))
+        }
+
+        // L2: matching frame id "p1" passed when "p1" closed (removed from panes), exercising CardTarget.isCurrent.
+        fixture("claude", claudeFg) {
+            val read = vm.viewModelScope.launch { vm.readTerminalPane("p1") }
+            drain(rounds = 10)
+            assertTrue(read.isCompleted)
+            val renderedFrame = checkNotNull(vm.terminalFrame("p1"))
+            state("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>())
+            vm.backgroundTerminalTask("p1", renderedFrame)
+            drain(rounds = 10)
+            assertTrue("closed tab must not receive keys: $keys", keys.isEmpty())
+            assertTrue(vm.notice.orEmpty().contains("Wait for a verified read"))
         }
     }
 }

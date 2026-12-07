@@ -225,8 +225,9 @@ internal val BACKGROUND_CHECK = """
         try:
             import json
             rec = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))['result']['pane']
-            # The app refuses a pane that herdr reports as blocked (a pending question) or in any state it can't name.
-            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0 or rec.get('agent_status') not in ('idle', 'working'):
+            # The app refuses a task-identity Claude check when herdr reports blocked or an unnamed state;
+            # non-Claude shell backgrounding (`want is None`) checks bottom scroll + live hint + no dialog.
+            if (rec.get('scroll') or {}).get('offset_from_bottom') != 0 or (want is not None and rec.get('agent_status') not in ('idle', 'working')):
                 print('$BACKGROUND_REFUSED_MARK')
                 sys.exit(6)
         except SystemExit:

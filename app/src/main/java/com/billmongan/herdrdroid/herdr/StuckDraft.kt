@@ -8,9 +8,48 @@ private val VIBE_STUCK_CARD_FOOTER = Regex("""↑↓/jk navigate.*(?:Enter selec
 private val CODEX_STUCK_FOOTER = Regex("""Press enter to confirm or esc to cancel|^\s*enter to submit\b|^\s*enter select\s*·\s*esc back\s*$""", RegexOption.IGNORE_CASE)
 private val MUSE_STUCK_FOOTER = Regex("""^\s*Change approval defaults in /permissions\s*$""", RegexOption.IGNORE_CASE)
 private val ANSI_CLEAN_REGEX = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)""")
-private val STUCK_NUMBERED_CHOICE_OR_DOUBLE = Regex("""^[\s\u00A0]*(?:>\s*\d{1,2}[.)]\s|>>)""")
+private val STUCK_DOUBLE_PROMPT = Regex("""^[\s\u00A0]*>>""")
 private val VIBE_PLACEHOLDERS = setOf("Send a message to steer", "Ask anything...", "Ask anything\u2026", "Type a message...")
 private val HERMES_INPUT_FRAME = Regex("""^\s*╭─\s*Hermes needs your input\b.*╮\s*$""")
+
+private data class VibeComposerRegion(
+    val rawRows: List<String>,
+    val plainRows: List<String>,
+    val topRule: Int,
+    val bottomRule: Int,
+    val draft: ComposerDraft,
+)
+
+private fun vibeComposerRegion(screen: String): VibeComposerRegion? {
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(48)
+    val plainRows = rawRows.map { it.replace(ANSI_CLEAN_REGEX, "") }
+    val bottomRule = plainRows.indices.lastOrNull { VIBE_CLOSE_RULE.matches(plainRows[it]) } ?: return null
+    val under = plainRows.drop(bottomRule + 1).filter { it.isNotBlank() }
+    if (under.isEmpty() || under.size > 3 || under.none { VIBE_STATUS_FOOTER.containsMatchIn(it) }) return null
+    if (under.any { VIBE_STUCK_CARD_FOOTER.containsMatchIn(it) }) return null
+    val topRule = (bottomRule - 1 downTo maxOf(0, bottomRule - 34)).firstOrNull { i ->
+        VIBE_OPEN_RULE.matches(plainRows[i]) && !VIBE_PROMPT_ROW.matches(plainRows[i])
+    } ?: return null
+    val first = (topRule + 1 until bottomRule).firstOrNull { plainRows[it].isNotBlank() } ?: return null
+    if (first != topRule + 1) return null
+    val row = plainRows[first]
+    if (STUCK_DOUBLE_PROMPT.containsMatchIn(row)) return null
+    val m = VIBE_PROMPT_ROW.matchEntire(row) ?: return null
+    val firstText = m.groupValues[1].trim()
+    val restIndices = (first + 1 until bottomRule).toList()
+    val hasContinuation = restIndices.any { plainRows[it].isNotBlank() }
+    if (!hasContinuation) {
+        if (firstText.isEmpty()) return null
+        if (isVibePlaceholderRow(rawRows[first], firstText)) return null
+    }
+    val lines = mutableListOf(firstText)
+    for (idx in restIndices) {
+        lines += plainRows[idx].trim()
+    }
+    val text = lines.dropLastWhile { it.isBlank() }.joinToString("\n").trim('\n')
+    if (text.isBlank()) return null
+    return VibeComposerRegion(rawRows, plainRows, topRule, bottomRule, ComposerDraft(text, bounded = true, menu = false))
+}
 
 private fun isVibePlaceholderRow(rawRow: String, text: String): Boolean {
     val norm = text.trim().replace(Regex("""\s+"""), " ")
@@ -33,38 +72,10 @@ private fun isVibePlaceholderRow(rawRow: String, text: String): Boolean {
  * handling arbitrarily long model/mode titles in the opening rule. Returns null when empty, showing only
  * a faint placeholder, or when no Vibe composer frame sits at the bottom of the screen.
  */
-internal fun vibeComposerDraft(screen: String): ComposerDraft? {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(48)
-    val plainRows = rawRows.map { it.replace(ANSI_CLEAN_REGEX, "") }
-    val bottomRule = plainRows.indices.lastOrNull { VIBE_CLOSE_RULE.matches(plainRows[it]) } ?: return null
-    val under = plainRows.drop(bottomRule + 1).filter { it.isNotBlank() }
-    if (under.isEmpty() || under.size > 3 || under.none { VIBE_STATUS_FOOTER.containsMatchIn(it) }) return null
-    val topRule = (bottomRule - 1 downTo maxOf(0, bottomRule - 34)).firstOrNull { i ->
-        VIBE_OPEN_RULE.matches(plainRows[i]) && !VIBE_PROMPT_ROW.matches(plainRows[i])
-    } ?: return null
-    val first = (topRule + 1 until bottomRule).firstOrNull { plainRows[it].isNotBlank() } ?: return null
-    if (first != topRule + 1) return null
-    val row = plainRows[first]
-    if (STUCK_NUMBERED_CHOICE_OR_DOUBLE.containsMatchIn(row)) return null
-    val m = VIBE_PROMPT_ROW.matchEntire(row) ?: return null
-    val firstText = m.groupValues[1].trim()
-    val restIndices = (first + 1 until bottomRule).toList()
-    val hasContinuation = restIndices.any { plainRows[it].isNotBlank() }
-    if (!hasContinuation) {
-        if (firstText.isEmpty()) return null
-        if (isVibePlaceholderRow(rawRows[first], firstText)) return null
-    }
-    val lines = mutableListOf(firstText)
-    for (idx in restIndices) {
-        lines += plainRows[idx].trim()
-    }
-    val text = lines.dropLastWhile { it.isBlank() }.joinToString("\n").trim('\n')
-    if (text.isBlank()) return null
-    return ComposerDraft(text, bounded = true, menu = false)
-}
+internal fun vibeComposerDraft(screen: String): ComposerDraft? = vibeComposerRegion(screen)?.draft
 
 internal fun vibePaneDraftOf(screen: String): ComposerDraft? {
-    val draft = composerDraftOf(screen, "vibe") ?: vibeComposerDraft(screen) ?: return null
+    val draft = vibeComposerDraft(screen) ?: composerDraftOf(screen, "vibe") ?: return null
     if ('\n' !in draft.text) {
         val target = draft.text.trim()
         val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(48)
@@ -87,14 +98,21 @@ internal fun vibePaneDraftOf(screen: String): ComposerDraft? {
 internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
     val plain = stripAnsi(screen)
     if (plain.isBlank()) return false
-    if (showsQuestionDialog(plain) || clippedDialogFooter(plain, agent)) return true
-    val tail = plain.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(8)
+    val outsideComposer = if (agent.equals("vibe", true)) {
+        vibeComposerRegion(screen)?.let { region ->
+            region.plainRows.mapIndexed { idx, row ->
+                if (idx in (region.topRule + 1) until region.bottomRule) "" else row
+            }.joinToString("\n")
+        } ?: plain
+    } else plain
+    if (showsQuestionDialog(outsideComposer) || clippedDialogFooter(outsideComposer, agent)) return true
+    val tail = outsideComposer.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(8)
     return when (agent?.lowercase()) {
         "vibe" -> tail.any { VIBE_STUCK_CARD_FOOTER.containsMatchIn(it) } ||
-            plain.contains("User input required") && vibeScrolledAsk(plain) != null ||
+            outsideComposer.contains("User input required") && vibeScrolledAsk(outsideComposer) != null ||
             detectVibeRelease(screen) != null ||
-            vibeWaitingSessionCard(plain, true) != null ||
-            vibeSubagentWait(plain, true) != null
+            vibeWaitingSessionCard(outsideComposer, true) != null ||
+            vibeSubagentWait(outsideComposer, true) != null
         "claude" -> claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) >= 0 ||
             claudePermissionFooterAtBottom(plain) || claudeQuestionBehindDraft(plain)
         "codex" -> tail.any { CODEX_STUCK_FOOTER.containsMatchIn(it.trim()) } || CodexQueuedQuestion.detect(plain) != null

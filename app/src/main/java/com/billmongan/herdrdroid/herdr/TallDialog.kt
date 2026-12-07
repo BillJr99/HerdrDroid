@@ -123,9 +123,9 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
 
 internal fun extendFramedDialogStyled(screen: String, history: String, blocked: Boolean, version: String?): RebuiltTallDialog? {
     val cleanScreen = sanitizeStyledLivePaneText(screen)
-    val base = detectPrompt(cleanScreen, blocked, "claude", version)
-        ?.takeIf { it.topOffScreen || (it.claudeAsk && claudeAskMissingHeader(cleanScreen)) }
-        ?: return null
+    val detected = detectPrompt(cleanScreen, blocked, "claude", version)
+    if (!claudeTallAskNeedsRecovery(cleanScreen, detected)) return null
+    val base = detected ?: claudeTailAskWithVisibleOptions(cleanScreen, cleanScreen) ?: return null
     val (b, _) = styledScreenRows(screen)
     val (d, dRaw) = styledScreenRows(history)
     if (b.isEmpty() || d.size <= b.size || d.takeLast(b.size) != b) {
@@ -204,8 +204,8 @@ internal suspend fun completeTallDialogStyled(
     read: suspend (Int) -> String?,
 ): RebuiltTallDialog? {
     val cleanScreen = sanitizeStyledLivePaneText(screen)
-    val base = detectPrompt(cleanScreen, blocked, "claude", version) ?: return null
-    if (!base.topOffScreen && !(base.claudeAsk && claudeAskMissingHeader(cleanScreen))) return null
+    val base = detectPrompt(cleanScreen, blocked, "claude", version)
+    if (!claudeTallAskNeedsRecovery(cleanScreen, base)) return null
     for (n in TALL_DIALOG_READS) {
         // A failed read is not "no more history": the log is not used in its place.
         val history = read(n) ?: return null

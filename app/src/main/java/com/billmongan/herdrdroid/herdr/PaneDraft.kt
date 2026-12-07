@@ -126,9 +126,23 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     }
 
     // 2.2.15: the same agent in the same terminal ([sameKeyOccupant]); its folder or session moving is not a new occupant,
-    // and the box's own words are checked before the key goes.
-    private fun ready(shown: Pane, fresh: Pane?) = fresh != null && sameKeyOccupant(shown, fresh) &&
-        fresh.status != Status.NEEDS_YOU && fresh.status != Status.UNKNOWN && (fresh.scrollOffset ?: 0) == 0
+    // and the box's own words are checked before the key goes. A proven stuck composer draft under a stale raw
+    // NEEDS_YOU (with no dialog signal) counts as IDLE on action as well as display.
+    private fun effectiveStatus(pane: Pane, visible: String?): Status {
+        if (pane.status == Status.NEEDS_YOU && pane.agent.equals("vibe", true) && !visible.isNullOrBlank() &&
+            !hasRealDialogSignal(visible, pane.agent) &&
+            vibeComposerDraft(visible) != null &&
+            detectPrompt(forPhone(visible), true, pane.agent) == null &&
+            dismissibleUsageFrame(pane.agent, visible) == null
+        ) return Status.IDLE
+        return pane.status
+    }
+
+    private fun ready(shown: Pane, fresh: Pane?, visible: String? = null): Boolean {
+        if (fresh == null || !sameKeyOccupant(shown, fresh) || (fresh.scrollOffset ?: 0) != 0) return false
+        val st = effectiveStatus(fresh, visible)
+        return st != Status.NEEDS_YOU && st != Status.UNKNOWN
+    }
 
     /** The draft on [visible], or null when nothing may be done with what it shows. */
     private fun draftOn(pane: Pane, visible: String?): ComposerDraft? {
@@ -151,8 +165,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
 
     /** Presses Enter once, only if the box still holds [shownText]. */
     suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome =
-        guarded(server, shown, shownText, allowed, port) { fresh, draft ->
-            if (draftSendBlock(draft, fresh.status, fresh.agentName) != null) return@guarded Outcome.NOT_SENDABLE
+        guarded(server, shown, shownText, allowed, port) { fresh, draft, visibleBefore ->
+            if (draftSendBlock(draft, effectiveStatus(fresh, visibleBefore), fresh.agentName) != null) return@guarded Outcome.NOT_SENDABLE
             // The permit re-checks [allowed] at the transport, right before the key goes.
             val permit = gate.open(server to shown.id, WritePermit(allowed)) ?: return@guarded Outcome.REFUSED
             try {
@@ -161,12 +175,12 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 // in the same command immediately before Enter.
                 val last = port.viewport(shown.id) ?: return@guarded Outcome.REFUSED
                 val current = port.pane(shown.id)
-                if (!allowed() || current == null || !ready(shown, current)) return@guarded Outcome.REFUSED
+                if (!allowed() || current == null || !ready(shown, current, last)) return@guarded Outcome.REFUSED
                 val still = draftOn(current, last)
                     ?: return@guarded if (emptyBox(current, last)) changed(server to shown.id, shownText, null) else Outcome.REFUSED
                 if (!still.bounded) return@guarded Outcome.REFUSED
                 if (!sameDraftText(still.text, shownText)) return@guarded changed(server to shown.id, shownText, still.text)
-                if (draftSendBlock(still, current.status, current.agentName) != null) return@guarded Outcome.NOT_SENDABLE
+                if (draftSendBlock(still, effectiveStatus(current, last), current.agentName) != null) return@guarded Outcome.NOT_SENDABLE
                 if (!port.checkedKeys(shown.id, listOf("enter"), last, permit))
                     return@guarded changed(server to shown.id, shownText, readOrNull { port.viewport(shown.id) }?.let { draftOn(current, it)?.text })
             } catch (e: WriteRevoked) {
@@ -198,7 +212,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
      */
     suspend fun clear(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome {
         val key = draftClearKey(shown.agent) ?: return Outcome.REFUSED
-        return guarded(server, shown, shownText, allowed, port) { _, draft ->
+        return guarded(server, shown, shownText, allowed, port) { _, draft, _ ->
             // A suggestion list may be part of the box's buffer: nothing is typed then.
             if (draft.menu) return@guarded Outcome.NOT_SENDABLE
             if (key == "ctrl+u") return@guarded clearLine(server, shown, draft, allowed, port)
@@ -232,8 +246,13 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 port.pause(SETTLE_MS)
                 val fresh = readOrNull { port.pane(shown.id) }
                 val after = readOrNull { port.viewport(shown.id) }
-                if (!ready(shown, fresh)) return@guarded Outcome.UNCERTAIN
-                if (emptyBox(fresh!!, after)) return@guarded Outcome.CLEARED
+                if (fresh == null || !sameKeyOccupant(shown, fresh) || (fresh.scrollOffset ?: 0) != 0) return@guarded Outcome.UNCERTAIN
+                val dialogNow = after != null && (hasRealDialogSignal(after, fresh.agent) || detectPrompt(forPhone(after), fresh.status == Status.NEEDS_YOU, fresh.agent) != null)
+                if (dialogNow) return@guarded Outcome.UNCERTAIN
+                if (fresh.status != Status.IDLE && fresh.status != Status.WORKING && fresh.status != Status.DONE &&
+                    !(fresh.status == Status.NEEDS_YOU && after != null && emptyBox(fresh, after))) return@guarded Outcome.UNCERTAIN
+                if (emptyBox(fresh, after)) return@guarded Outcome.CLEARED
+                if (effectiveStatus(fresh, after) != fresh.status && fresh.status == Status.NEEDS_YOU && after == null) return@guarded Outcome.UNCERTAIN
                 val still = draftOn(fresh, after) ?: return@guarded Outcome.UNCERTAIN
                 // Backspace from the end leaves the start of what was there, shorter by at most the
                 // keys sent (fewer if some were dropped). Anything else (the cursor mid-text, text
@@ -292,14 +311,19 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             port.pause(SETTLE_MS)
             val fresh = readOrNull { port.pane(shown.id) }
             val after = readOrNull { port.viewport(shown.id) }
-            if (fresh != null && ready(shown, fresh) && emptyBox(fresh, after)) return Outcome.CLEARED
+            if (fresh != null && sameKeyOccupant(shown, fresh) && (fresh.scrollOffset ?: 0) == 0 &&
+                after != null && !hasRealDialogSignal(after, fresh.agent) &&
+                detectPrompt(forPhone(after), fresh.status == Status.NEEDS_YOU, fresh.agent) == null &&
+                emptyBox(fresh, after) &&
+                (fresh.status != Status.UNKNOWN)
+            ) return Outcome.CLEARED
         }
         return Outcome.UNCERTAIN
     }
 
     private suspend fun guarded(
         server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port,
-        act: suspend (Pane, ComposerDraft) -> Outcome,
+        act: suspend (Pane, ComposerDraft, String?) -> Outcome,
     ): Outcome {
         val key = server to shown.id
         if (!hasStableOccupant(shown) || shownText.isBlank()) return Outcome.REFUSED
@@ -309,16 +333,16 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         try {
             if (!valid()) return Outcome.REFUSED
             val fresh = port.pane(shown.id)
-            if (!valid() || !ready(shown, fresh)) return Outcome.REFUSED
-            val visible = port.viewport(shown.id)
             if (!valid()) return Outcome.REFUSED
+            val visible = port.viewport(shown.id)
+            if (!valid() || !ready(shown, fresh, visible)) return Outcome.REFUSED
             val now = draftOn(fresh!!, visible) ?: return if (emptyBox(fresh, visible)) changed(key, shownText, null) else Outcome.REFUSED
             if (!now.bounded) return Outcome.REFUSED
             if (!sameDraftText(now.text, shownText)) return changed(key, shownText, now.text)
             // The occupant may have been replaced while the screen was read.
             val last = port.pane(shown.id)
-            if (!valid() || !ready(shown, last)) return Outcome.REFUSED
-            return act(last!!, now)
+            if (!valid() || !ready(shown, last, visible)) return Outcome.REFUSED
+            return act(last!!, now, visible)
         } catch (c: CancellationException) {
             throw c
         } catch (_: ConnectionChanged) {

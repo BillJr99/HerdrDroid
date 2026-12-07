@@ -186,4 +186,74 @@ class TallAskScrollback2216Test {
         ).joinToString("\n")
         assertNull(claudeTailAskWithVisibleOptions(option1Missing))
     }
+
+    @Test
+    fun olderMatchingAskFollowedByNewerNonChromeOutputDoesNotAttachStaleText() {
+        val (full, visible) = wrappedTallAskWithHeader(useTabHeader = true, includeScrollHint = true)
+        val stalePrefixWithNewerTail = full + "\n\nSome newer turn output appeared after that old question\n" + visible
+        assertNull(extendTallClaudeAskFromScrollback(visible, stalePrefixWithNewerTail))
+    }
+
+    @Test
+    fun clippedCheckboxMultiSelectRecoversFromScrollbackAndFallsBackWithActionIntact() {
+        val visibleCheckbox = listOf(
+            "│ Choose which hardening checks must block release before tagging.",
+            "  1. [ ] Unit regression suite",
+            "  2. [x] Refusal registry parity",
+            "  3. Type something.",
+            "❯ Next",
+            "─".repeat(76),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val fullCheckboxHistory = listOf(
+            "─".repeat(76),
+            "☐ Checks",
+            "",
+            "Which release gates should block shipping 2.2.16?",
+            visibleCheckbox,
+        ).joinToString("\n")
+
+        // Fallback without scrollback stays multi-select answerable in Chat with QUESTION_CONTINUES_ABOVE_NOTE and Next action.
+        val tail = checkNotNull(claudeTailAskWithVisibleOptions(visibleCheckbox, visibleCheckbox)).forCard()
+        assertTrue(tail.multi)
+        assertFalse(tail.terminalReview)
+        assertEquals("Next", tail.claudeCheckboxAction?.label)
+        assertEquals(CLAUDE_CHECKBOX_ACTION, tail.selected)
+        assertTrue(tail.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+        assertEquals(
+            listOf("[ ] Unit regression suite", "[x] Refusal registry parity", "Type something.", "Chat about this"),
+            tail.choices.map { it.label },
+        )
+
+        // With scrollback header, recovers full question + tab and preserves multi-select checkbox action.
+        val rebuilt = checkNotNull(extendTallClaudeAskFromScrollback(visibleCheckbox, fullCheckboxHistory))
+        val recovered = checkNotNull(parseFullScrollbackAsk(rebuilt.plain, rebuilt.styled)).forCard()
+        assertTrue(recovered.multi)
+        assertTrue(recovered.question.contains("Which release gates should block shipping 2.2.16?"))
+        assertEquals(listOf("Checks"), recovered.shownParts().tabs.map { it.title })
+        assertEquals("Next", recovered.claudeCheckboxAction?.label)
+        assertEquals(CLAUDE_CHECKBOX_ACTION, recovered.selected)
+    }
+
+    @Test
+    fun clippedSingleSelectMissingHeaderReceivesContinuesAboveNoteWhenRecoveryUnavailable() {
+        val clippedPlainSingle = listOf(
+            "  Option A description continues here.",
+            "❯ 1. Keep current config",
+            "  2. Rotate keys now",
+            "  3. Type something.",
+            "─".repeat(76),
+            "  4. Chat about this",
+            "↑ 1 more line",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val native = detectPrompt(clippedPlainSingle, blocked = true, agent = "claude")
+        val card = checkNotNull(withLoggedAskReview(native, clippedPlainSingle, null)).forCard()
+        assertFalse(card.terminalReview)
+        assertTrue(
+            "missing-header single select must include QUESTION_CONTINUES_ABOVE_NOTE",
+            card.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE },
+        )
+    }
 }
