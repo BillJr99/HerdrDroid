@@ -69,7 +69,7 @@ internal data class BoardChanges(
     val rev: String?, val cards: List<BoardCard>, val removed: List<String>,
     val resync: Boolean, val unchanged: Boolean,
 )
-internal data class BoardDetail(val card: BoardCard, val dependents: List<BoardCard>, val history: List<JSONObject>)
+internal data class BoardDetail(val card: BoardCard, val dependents: List<BoardCard>, val dependencies: List<BoardCard>, val history: List<JSONObject>)
 internal class BoardFailure(val code: String, message: String, val current: BoardCard?, val base: BoardCard?) : Exception(message)
 
 internal class BoardEndpoint(private val transport: BoardTransport) {
@@ -129,7 +129,14 @@ internal class BoardEndpoint(private val transport: BoardTransport) {
 
     suspend fun get(id: String): BoardDetail {
         val reply = request(BoardCommand.Get, JSONObject().put("id", id))
-        return BoardDetail(BoardCard(reply.getJSONObject("card")), reply.objects("dependents").map(::BoardCard), reply.objects("history"))
+        // "dependencies" is new in 2.2.16; older plugins omit it, so default to none.
+        val dependencies = reply.optJSONArray("dependencies")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+        return BoardDetail(
+            BoardCard(reply.getJSONObject("card")),
+            reply.objects("dependents").map(::BoardCard),
+            dependencies.map(::BoardCard),
+            reply.objects("history"),
+        )
     }
 
     suspend fun create(fields: JSONObject, token: String): BoardCard =

@@ -75,8 +75,8 @@ class BoardScreen2212UiTest {
         val dependent = card("review", "Review the layout", "review")
         dependent.data.put("depends_on", JSONArray(listOf(primary.id)))
         val details = mapOf(
-            primary.id to BoardDetail(primary, listOf(dependent), emptyList()),
-            dependent.id to BoardDetail(dependent, emptyList(), emptyList()),
+            primary.id to BoardDetail(primary, listOf(dependent), emptyList(), emptyList()),
+            dependent.id to BoardDetail(dependent, emptyList(), emptyList(), emptyList()),
         )
         rule.setContent {
             BoardScreen(
@@ -99,7 +99,7 @@ class BoardScreen2212UiTest {
         }
         rule.onNodeWithText("Back to card").performClick()
         rule.onNodeWithText(primary.title).assertExists()
-        rule.onNodeWithText("Dependencies").assertExists()
+        rule.onNodeWithText("Blocking").assertExists()
     }
 
     @Test fun aLiveUnlinkRemovesTheDependentWithoutChangingTheOpenCard() {
@@ -113,7 +113,7 @@ class BoardScreen2212UiTest {
                 servers = listOf(BoardSource("one", "First", online = true)),
                 state = mapOf("one" to current.value),
                 onMenu = {}, onBack = {}, onRefresh = {},
-                onDetail = { _, _ -> BoardDetail(primary, listOf(dependent), emptyList()) },
+                onDetail = { _, _ -> BoardDetail(primary, listOf(dependent), emptyList(), emptyList()) },
                 onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
             )
         }
@@ -137,7 +137,7 @@ class BoardScreen2212UiTest {
         rule.setContent {
             DetailBoard(state.value, onDetail = { _, _ ->
                 if (state.value.cards.getValue("item").rev == old.rev)
-                    BoardDetail(full, emptyList(), listOf(JSONObject().put("subject", "Initial card edit")))
+                    BoardDetail(full, emptyList(), emptyList(), listOf(JSONObject().put("subject", "Initial card edit")))
                 else refresh.await()
             })
         }
@@ -163,7 +163,7 @@ class BoardScreen2212UiTest {
         rule.setContent {
             DetailBoard(
                 boardWith(current).copy(edits = listOf(conflict)),
-                onDetail = { _, _ -> BoardDetail(current, emptyList(), List(40) { JSONObject().put("subject", "History item ${it + 1}") }) },
+                onDetail = { _, _ -> BoardDetail(current, emptyList(), emptyList(), List(40) { JSONObject().put("subject", "History item ${it + 1}") }) },
                 onResolve = { server, token, keep -> resolved += Triple(server, token, keep) },
             )
         }
@@ -202,7 +202,7 @@ class BoardScreen2212UiTest {
         rule.setContent {
             DetailBoard(state.value, onDetail = { _, _ ->
                 if (state.value.cards.getValue("item").incarnation == original.incarnation)
-                    BoardDetail(oldDetail, emptyList(), emptyList())
+                    BoardDetail(oldDetail, emptyList(), emptyList(), emptyList())
                 else null
             })
         }

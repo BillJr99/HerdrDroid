@@ -5,9 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +67,13 @@ import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
+import com.billmongan.herdrdroid.board.boardGantt
+import com.billmongan.herdrdroid.board.BoardGantt
+import com.billmongan.herdrdroid.board.BoardGanttBar
+import com.billmongan.herdrdroid.board.BoardGanttLane
 import com.billmongan.herdrdroid.board.boardStatuses
+import com.billmongan.herdrdroid.board.dependencyIds
+import com.billmongan.herdrdroid.board.waitingChipText
 import com.billmongan.herdrdroid.board.string
 import com.billmongan.herdrdroid.board.stringArray
 import com.billmongan.herdrdroid.board.strings
@@ -126,6 +134,7 @@ internal fun BoardScreen(
     var selectingStatus by remember { mutableStateOf(false) }
     var selectingServer by remember { mutableStateOf(false) }
     var navigation by remember { mutableStateOf(emptyList<BoardSelection>()) }
+    var chartVisible by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
@@ -179,6 +188,8 @@ internal fun BoardScreen(
                 IconButton(onClick = { onRefresh(refreshIds) }, enabled = refreshIds.isNotEmpty(), modifier = Modifier.testTag("board-refresh")) {
                     Icon(Icons.Filled.Refresh, "Refresh boards", tint = Palette.Muted)
                 }
+                TextButton(onClick = { chartVisible = true }, enabled = sources.any { state[it.id]?.loaded == true },
+                    modifier = Modifier.testTag("board-chart")) { Text("Chart") }
             }
         }
 
@@ -264,7 +275,9 @@ internal fun BoardScreen(
                             }
                         }
                         item(key = "columns") {
-                            BoardColumns(entries, Modifier.fillParentMaxHeight(0.92f).fillMaxWidth()) { server, id ->
+                            val cardsById = sources.flatMap { source -> state[source.id]?.cards?.values.orEmpty() }
+                                .associateBy { it.id }
+                            BoardColumns(entries, Modifier.fillParentMaxHeight(0.92f).fillMaxWidth(), cardsById) { server, id ->
                                 navigation = listOf(BoardSelection(server, id))
                             }
                         }
@@ -280,6 +293,15 @@ internal fun BoardScreen(
                 }
             }
         }
+    }
+    if (chartVisible) {
+        val loaded = sources.mapNotNull { source ->
+            state[source.id]?.takeIf { it.loaded }?.let { source to it }
+        }
+        BoardDependencyChart(loaded, onOpen = { server, id ->
+            chartVisible = false
+            navigation = listOf(BoardSelection(server, id))
+        }, onDismiss = { chartVisible = false })
     }
     confirmingSetup?.let { row ->
         AlertDialog(
@@ -333,18 +355,66 @@ private fun BoardCardDetail(
                     TextButton(onClick = { noteFor = card }, enabled = !replaced) { Text("Add note") }
                 }
             }
-            item { BoardText("Dependencies", bold = true) }
-            items((card.dependsOn + card.waitingOn).distinct()) { target ->
-                TextButton(onClick = { onOpen(target) }) { Text(board?.cards?.get(target)?.title ?: target) }
-            }
-            item { BoardText("Dependents", bold = true) }
-            val dependents = if (board?.loaded == true) {
-                board.cards.values.filter { id in it.dependsOn || id in it.waitingOn }.associate { it.id to it.title }
+            item { BoardText("Waiting on", bold = true) }
+            val waitingTargets = (card.dependsOn + card.waitingOn).distinct()
+            if (waitingTargets.isEmpty()) {
+                item { BoardText("None", color = Palette.Muted) }
             } else {
-                detail?.dependents.orEmpty().associate { it.id to it.title }
+                items(waitingTargets) { target ->
+                    val targetCard = board?.cards?.get(target) ?: detail?.dependents?.find { it.id == target }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onOpen(target) }) {
+                                Text(targetCard?.title ?: target, fontWeight = FontWeight.Medium)
+                            }
+                            targetCard?.let { card ->
+                                Row {
+                                    if (card.owner.isNotBlank()) BoardChip(card.owner, Palette.Blue)
+                                    BoardChip(statusLabel(card.status), statusColor(card.status))
+                                }
+                            }
+                        }
+                        targetCard?.let { card ->
+                            if (card.status == "waiting" || card.status == "waiting-on-user") {
+                                val waitingText = if (card.waitingOn.isNotEmpty()) {
+                                    "Waiting on ${card.waitingOn.size} item${if (card.waitingOn.size > 1) "s" else ""}"
+                                } else {
+                                    "Waiting (no specific dependencies)"
+                                }
+                                BoardText(waitingText, color = Palette.Muted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
             }
-            items(dependents.entries.toList()) { target ->
-                TextButton(onClick = { onOpen(target.key) }) { Text(target.value.ifBlank { target.key }) }
+            item { BoardText("Blocking", bold = true) }
+            val blocking = if (board?.loaded == true) {
+                board.cards.values.filter { card.id in it.dependsOn || card.id in it.waitingOn }
+            } else {
+                detail?.dependents.orEmpty()
+            }
+            if (blocking.isEmpty()) {
+                item { BoardText("None", color = Palette.Muted) }
+            } else {
+                items(blocking) { dependentCard ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onOpen(dependentCard.id) }) {
+                                Text(dependentCard.title, fontWeight = FontWeight.Medium)
+                            }
+                            Row {
+                                if (dependentCard.owner.isNotBlank()) BoardChip(dependentCard.owner, Palette.Blue)
+                                BoardChip(statusLabel(dependentCard.status), statusColor(dependentCard.status))
+                            }
+                        }
+                        val dependencyType = when {
+                            card.id in dependentCard.dependsOn -> "depends on"
+                            card.id in dependentCard.waitingOn -> "waiting on"
+                            else -> "related to"
+                        }
+                        BoardText("This card is ${dependencyType} this task", color = Palette.Muted, fontSize = 12.sp)
+                    }
+                }
             }
             item { BoardText("Notes", bold = true) }
             val notes = card.notes.ifEmpty { detail?.card?.notes.orEmpty() }
@@ -490,8 +560,8 @@ private fun BoardSetupItem(row: BoardSetupRow, onAction: () -> Unit, onDismiss: 
 }
 
 @Composable
-private fun BoardText(value: String, bold: Boolean = false) {
-    Text(value, color = Palette.Ink, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+private fun BoardText(value: String, bold: Boolean = false, color: androidx.compose.ui.graphics.Color = Palette.Ink, fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified) {
+    Text(value, color = color, fontSize = fontSize, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
 }
 
@@ -506,7 +576,7 @@ internal fun boardColumnStatuses(entries: List<BoardColumnEntry>): List<String> 
 
 /** 2.2.13: one column per status, side by side; the next column peeks in so it is clear the row scrolls. */
 @Composable
-internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = Modifier, onOpen: (String, String) -> Unit) {
+internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = Modifier, cardsById: Map<String, BoardCard> = emptyMap(), onOpen: (String, String) -> Unit) {
     val statuses = boardColumnStatuses(entries)
     if (statuses.isEmpty()) {
         BoardText("No cards in this view.")
@@ -534,7 +604,7 @@ internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = 
                         Text(cards.size.toString(), color = Palette.Muted, modifier = Modifier.testTag("board-column-count-$status"))
                     }
                     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(cards, key = { it.server + ":" + it.card.id }) { entry -> BoardCardTile(entry, onOpen) }
+                        items(cards, key = { it.server + ":" + it.card.id }) { entry -> BoardCardTile(entry, onOpen, cardsById) }
                     }
                 }
             }
@@ -543,11 +613,12 @@ internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = 
 }
 
 @Composable
-private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> Unit) {
+private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> Unit, cardsById: Map<String, BoardCard>) {
     val card = entry.card
     val next = card.data.string("next").orEmpty()
     val updated = card.data.string("updated").orEmpty().replace('T', ' ').take(16)
-    val waits = card.waitingOn.size
+    var expanded by remember(card.id) { mutableStateOf(false) }
+    val waitingChip = if (card.status.startsWith("waiting") || card.waitingOn.isNotEmpty()) waitingChipText(card, cardsById) else null
     Card(
         onClick = { onOpen(entry.server, card.id) },
         colors = CardDefaults.cardColors(containerColor = Palette.Card),
@@ -564,9 +635,113 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
             if (next.isNotBlank()) Text(next, color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (card.status == "blocked") BoardChip("Blocked", Palette.Red)
-                else if (card.status.startsWith("waiting") || waits > 0) BoardChip(if (waits > 0) "Waiting on $waits" else "Waiting", Palette.OrangeInk)
+                else if (waitingChip != null) BoardChip(waitingChip, Palette.OrangeInk)
                 if (entry.reviewPending) BoardChip("Review pending edit", Palette.OrangeInk)
                 if (updated.isNotBlank()) Text(updated, color = Palette.Muted, fontSize = 12.sp)
+            }
+            if (card.waitingOn.isNotEmpty()) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Hide dependencies" else "Show dependencies")
+                }
+                if (expanded) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        card.waitingOn.forEach { depId ->
+                            val targetCard = cardsById[depId]
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { onOpen(entry.server, depId) }) {
+                                    Text(depId, fontSize = 11.sp, color = Palette.Blue)
+                                }
+                                targetCard?.let { target ->
+                                    Row {
+                                        if (target.owner.isNotBlank()) BoardChip(target.owner, Palette.Blue)
+                                        BoardChip(statusLabel(target.status), statusColor(target.status))
+                                    }
+                                }
+                            }
+                            if (targetCard != null && (targetCard.status == "waiting" || targetCard.status == "waiting-on-user")) {
+                                val itsWaits = dependencyIds(targetCard)
+                                if (itsWaits.isNotEmpty()) {
+                                    BoardText("It waits on: " + itsWaits.joinToString(", ") { dep -> cardsById[dep]?.title ?: dep },
+                                        color = Palette.Muted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 2.2.16: the dependency chart: lanes of cards (by owner or status) with a time bar and the links
+ * each card waits on. Rows open the card. */
+@Composable
+private fun BoardDependencyChart(
+    loaded: List<Pair<BoardSource, BoardServer>>,
+    onOpen: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var byOwner by remember { mutableStateOf(true) }
+    val now = System.currentTimeMillis()
+    val charts = loaded.map { (source, board) -> source to boardGantt(board.cards.values.toList(), now, byOwner) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Dependency chart") },
+        text = {
+            Column(Modifier.fillMaxHeight(0.8f)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { byOwner = true }) { Text(if (byOwner) "By owner (on)" else "By owner") }
+                    TextButton(onClick = { byOwner = false }) { Text(if (!byOwner) "By status (on)" else "By status") }
+                }
+                LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    charts.forEach { (source, chart) ->
+                        if (charts.size > 1) item(key = source.id + ":heading") { BoardText(source.label, bold = true) }
+                        if (chart.lanes.isEmpty()) item(key = source.id + ":empty") { BoardText("No cards.", color = Palette.Muted) }
+                        items(chart.lanes, key = { source.id + ":lane:" + it.label }) { lane ->
+                            BoardChartLane(source, lane, chart, onOpen)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun BoardChartLane(source: BoardSource, lane: BoardGanttLane, chart: BoardGantt, onOpen: (String, String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(lane.label, color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        lane.bars.forEach { bar ->
+            BoardChartRow(source, bar, chart, onOpen)
+        }
+    }
+}
+
+@Composable
+private fun BoardChartRow(source: BoardSource, bar: BoardGanttBar, chart: BoardGantt, onOpen: (String, String) -> Unit) {
+    val color = statusColor(bar.status)
+    val start = chart.startFraction(bar)
+    val end = chart.endFraction(bar)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { onOpen(source.id, bar.id) }) { Text(bar.title, fontWeight = FontWeight.Medium) }
+            BoardChip(statusLabel(bar.status), color)
+        }
+        Row(Modifier.fillMaxWidth().height(8.dp)) {
+            Spacer(Modifier.weight(start.coerceAtLeast(0.001f)))
+            Box(Modifier.weight((end - start).coerceAtLeast(0.02f)).fillMaxHeight().background(color, RoundedCornerShape(3.dp)))
+            Spacer(Modifier.weight((1f - end).coerceAtLeast(0.001f)))
+        }
+        chart.edgesFrom(bar).forEach { edge ->
+            val text = if (edge.toId != null) "-> waits on ${edge.label}" else "-> job: ${edge.label}"
+            val target = edge.toId
+            if (target != null) {
+                TextButton(onClick = { onOpen(source.id, target) }, modifier = Modifier.padding(start = 8.dp)) {
+                    Text(text, color = Palette.Muted, fontSize = 12.sp)
+                }
+            } else {
+                Text(text, color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 24.dp))
             }
         }
     }
@@ -575,7 +750,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
 @Composable
 private fun BoardChip(text: String, color: androidx.compose.ui.graphics.Color) {
     Text(text, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.border(1.dp, color, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+        modifier = Modifier.border(1.dp, color, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp))
 }
 
 /** 2.2.13: the remembered Board view (columns by default). */
