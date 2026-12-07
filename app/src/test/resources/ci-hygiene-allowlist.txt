@@ -2,7 +2,7 @@
 # Format: <rule> | <repo-relative-path> | <line> | <count> | <reason>
 # Only em-dash fixture entries under app/src/test/ may be allow-listed; privacy rules may never be allow-listed.
 
-em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/HermesClarifyTest.kt | 67 | 1 | Asserts literal Hermes CLI timeout banner text containing an em dash
+em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/HermesClarifyTest.kt | 125 | 1 | Asserts literal Hermes CLI timeout banner text containing an em dash
 em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/MuseQuotaTest.kt | 12 | 1 | Constructs synthetic Muse quota menu text matching upstream CLI em dash delimiter
 em-dash | app/src/test/java/com/billmongan/herdrdroid/herdr/QuotaTest.kt | 96 | 1 | Tests literal upstream CLI quota warning string containing an em dash
 em-dash | app/src/test/resources/captures/agy-1.5.18/deny-approve-focused.txt | 9 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
