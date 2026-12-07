@@ -3984,7 +3984,8 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
 internal fun markHermesScreen(p: Pane, tail: String): Pane {
     val composer = hermesComposer(tail)
     if (composer == null) {
-        return if (hermesClassicClarify(stripAnsi(tail)) != null)
+        val plain = stripAnsi(tail)
+        return if (hermesClassicClarify(plain) != null || hermesClarifyFrame(plain)?.card?.terminalReview == false)
             p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
     }
     return when {
@@ -6455,7 +6456,9 @@ private fun detectPlainPrompt(
     if (agent.equals("hermes", true)) {
         // 2.2.7: the modern layout's rules, session title and footer under a live prompt are chrome,
         // and the "⚠ ❯" input row says Hermes waits whatever herdr reports (HermesComposer.kt).
-        hermesWaitingScreen(text)?.let { return detectPlainPrompt(it, true, agent, version) }
+        hermesWaitingScreen(text)?.let {
+            return hermesClassicClarify(it, verifiedCompactInput = true) ?: detectPlainPrompt(it, true, agent, version)
+        }
         // 2.2.8: the classic CLI's clarify panel (HermesClarify.kt), proven by its hint and input rows.
         hermesClassicClarify(text)?.let { return it }
         if (hermesStaleClassicPanel(text)) return null
