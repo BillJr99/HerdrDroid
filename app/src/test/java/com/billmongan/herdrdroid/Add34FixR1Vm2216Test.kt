@@ -17,6 +17,8 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.ui.ServerStatusKind
 import com.billmongan.herdrdroid.ui.hasChatDraft
 import com.billmongan.herdrdroid.ui.serverStatusKind
@@ -249,6 +251,13 @@ class Add34FixR1Vm2216Test {
             ${"─".repeat(48)}
             usage ▓▓░░░░░░░░ · ~0% · /fixture
         """.trimIndent().replace("\\u001B", "\u001B")
+
+        fun vibeScreenWithDraft(text: String): String = listOf(
+            "\u001B[0m${"─".repeat(48)}",
+            "> $text",
+            "─".repeat(48),
+            "usage ██░░░░░░░░ · ~0% · /fixture",
+        ).joinToString("\n")
     }
 
     @Test
@@ -428,5 +437,137 @@ class Add34FixR1Vm2216Test {
         runBlocking { vm.checkServers() }
         assertFalse("cleared peer draft must be removed", "peer-p1" in vm.serverPaneDrafts["peer"].orEmpty())
         assertEquals(ServerStatusKind.UP, serverStatusKind(vm.serverHealth["peer"]?.health, vm.hasChatDraft("peer")))
+    }
+
+    @Test
+    fun m2MatchingPendingMultiSelectLogStaysAnswerableThroughViewModelWhenHistoryUnavailable() {
+        val clippedCheckbox = """
+            │ Choose which deployment targets to enable now.
+              1. [ ] Alpha
+              2. [x] Beta
+            ❯ Next
+            ────────────────────────────────────────────────────
+              3. Chat about this
+
+            Enter to select · ↑/↓ to navigate · Esc to cancel
+        """.trimIndent()
+        val multiSelectJson = """{"questions":[{"question":"Deploy rollout plan? Choose which deployment targets to enable now.","header":"Targets","multiSelect":true,"options":[{"label":"Alpha","description":"Primary node"},{"label":"Beta","description":"Canary node"}]}]}"""
+        fixture("claude", clippedCheckbox) {
+            recentResult = ExecResult(0, clippedCheckbox, "")
+            setVmField("transcriptPane", "p1")
+            setVmState(
+                "transcriptItems",
+                listOf(ToolItem("t1", "c1", "AskUserQuestion", "AskUserQuestion", "other", multiSelectJson, null, null, null, ToolState.RUNNING)),
+            )
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertFalse("matching pending multi-select log must remain answerable when history is unavailable", card.terminalReview)
+            assertTrue(card.multi)
+            assertEquals("Next", card.claudeCheckboxAction?.label)
+            assertTrue(card.question.contains("Deploy rollout plan?"))
+
+            sent.clear()
+            afterSend = "● Answered Claude's questions:\n\n──────────\n❯ \n──────────"
+            var delivered = false
+            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue("checkbox action answer must deliver: ${vm.notice}", delivered)
+            assertEquals(listOf("enter"), sent)
+        }
+    }
+
+    @Test
+    fun m5StuckVibeDraftUnderRawBlockedStatusClearsAcrossBatchesAndRejectsNonVibeNeedsYou() {
+        val longDraft = "alpha beta gamma delta 25"
+        var remaining = longDraft
+        fixture("vibe", vibeScreenWithDraft(longDraft)) {
+            status(Status.NEEDS_YOU)
+            recentResult = ExecResult(0, frame, "")
+            readSelectedPane()
+            val shown = checkNotNull(vm.paneDraft)
+            assertTrue("clearable multi-batch Vibe draft under raw NEEDS_YOU", shown.clearable)
+            assertTrue("actionable multi-batch Vibe draft under raw NEEDS_YOU", shown.actionable)
+
+            afterKeys = { keys ->
+                val erased = keys.split(" ").count { it == "backspace" }
+                remaining = remaining.dropLast(erased.coerceAtMost(remaining.length))
+                if (remaining.isEmpty()) emptyVibeComposer else vibeScreenWithDraft(remaining)
+            }
+            vm.clearPaneDraft(shown)
+            drainWithTime { vm.paneDraftBusy("p1") == null }
+            assertEquals(2, sent.size)
+            assertEquals(listOf(8, 17), sent.map { it.split(" ").size })
+            assertEquals("", remaining)
+            assertFalse("must confirm full clear instead of UNCERTAIN: ${vm.notice}", vm.notice.orEmpty().contains("couldn't confirm"))
+        }
+
+        // Non-Vibe draft under raw NEEDS_YOU must never offer actionable Send/Clear controls.
+        val hermesDraft = "  ┊ review done\n" + "─".repeat(48) + "\n❯ check hermes status\n" + "─".repeat(48) + "\n ☤ gpt-6.1-sol · 295K/500K"
+        fixture("hermes", hermesDraft) {
+            status(Status.NEEDS_YOU)
+            recentResult = ExecResult(0, frame, "")
+            readSelectedPane()
+            val shown = vm.paneDraft
+            assertTrue(
+                "non-Vibe draft under raw NEEDS_YOU must not enable Send or Clear: $shown",
+                shown == null || (!shown.actionable && !shown.clearable && shown.sendNote != null),
+            )
+        }
+    }
+
+    @Test
+    fun m7FailedPeerPreviewDoesNotSuppressFreshNeedsYouWithStaleDraftProof() = fixture("claude", clippedGutteredWithoutQuestionMark) {
+        val peerServer = Server(
+            id = "peer",
+            name = "PeerBox",
+            host = "127.0.0.2",
+            port = 22,
+            user = "peer",
+            herdrPath = "/peer/herdr",
+            fingerprint = "SHA256:peer",
+            useKey = true,
+            keyKind = "keystore",
+        )
+        var failPreviews = false
+        val peerCommands = object : Herdr.Commands {
+            override var connection: Any? = Any()
+            override suspend fun bulk(command: String): ExecResult = when {
+                "@@herdrdroid@@peer-p1" in command ->
+                    if (failPreviews) throw RuntimeException("preview timeout")
+                    else ExecResult(0, "@@herdrdroid@@peer-p1\n${vibeDraftFixture()}", "")
+                "'pane' 'list'" in command -> ExecResult(
+                    0,
+                    """{"result":{"panes":[{"pane_id":"peer-p1","workspace_id":"w1","tab_id":"tab","agent":"vibe","agent_status":"blocked","cwd":"/fixture","terminal_id":"pt1","scroll":{"offset_from_bottom":0}}]}}
+                    |@@herdrdroid-tabs@@
+                    |{"result":{"tabs":[]}}""".trimMargin(),
+                    "",
+                )
+                else -> ExecResult(0, "", "")
+            }
+
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
+                ExecResult(0, "", "")
+        }
+        val peerSsh = HerdrSsh(peerServer.host, peerServer.port, peerServer.user, Credentials(null, null), null, { null })
+        val peerHerdr = Herdr(peerSsh, peerServer.herdrPath, Backend.TUI, null, peerCommands)
+        val fleet = com.billmongan.herdrdroid.fleet.Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        val clientsField = fleet.javaClass.getDeclaredField("clients").apply { isAccessible = true }
+        clientsField.set(fleet, mutableMapOf("peer" to (peerSsh to peerHerdr)))
+
+        setVmState("servers", listOf(getServer(), peerServer))
+        setVmField("fleet", fleet)
+        status(Status.IDLE)
+
+        runBlocking { vm.checkServers() }
+        assertTrue("peer-p1" in vm.serverPaneDrafts["peer"].orEmpty())
+        assertEquals(ServerStatusKind.CHAT_DRAFT, serverStatusKind(vm.serverHealth["peer"]?.health, vm.hasChatDraft("peer")))
+
+        // Poll 2: pane list still reports NEEDS_YOU, but preview read fails -> must NOT keep pink/UP using stale proof.
+        failPreviews = true
+        runBlocking { vm.checkServers() }
+        assertFalse("failed preview must clear stale draft proof", "peer-p1" in vm.serverPaneDrafts["peer"].orEmpty())
+        assertEquals(AppViewModel.Health.NEEDS_YOU, vm.serverHealth["peer"]?.health)
+        assertEquals(ServerStatusKind.NEEDS_YOU, serverStatusKind(vm.serverHealth["peer"]?.health, vm.hasChatDraft("peer")))
     }
 }

@@ -295,6 +295,7 @@ internal fun claudeTailAskWithVisibleOptions(plain: String, styled: String? = nu
     val footer = claudeAskFooterStart(window)
     if (footer <= 0 || (0 until footer).any { claudeAskFooterAt(window, it) }) return null
     if (window.take(footer).any { claudeAskTab(it) }) return null
+    if (window.subList(footer, window.size).any { "Tab/Arrow keys" in it }) return null
 
     val hasScroll = CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
     val contentEnd = if (hasScroll) footer - 1 else footer

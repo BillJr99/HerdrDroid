@@ -190,8 +190,20 @@ class TallAskScrollback2216Test {
     @Test
     fun olderMatchingAskFollowedByNewerNonChromeOutputDoesNotAttachStaleText() {
         val (full, visible) = wrappedTallAskWithHeader(useTabHeader = true, includeScrollHint = true)
-        val stalePrefixWithNewerTail = full + "\n\nSome newer turn output appeared after that old question\n" + visible
-        assertNull(extendTallClaudeAskFromScrollback(visible, stalePrefixWithNewerTail))
+        val chrome = "  ⏵⏵ accept edits on (shift+tab to cycle)"
+        val visibleWithChrome = "$visible\n$chrome"
+        assertEquals(visible, withoutClaudeChromeUnderDialog(visibleWithChrome))
+
+        val historyWithNewerOutput = "$full\n\nSome newer turn output appeared after that old question"
+        assertFalse(historyWithNewerOutput.endsWith(visibleWithChrome))
+        val visibleRows = visible.lines()
+        val histRows = historyWithNewerOutput.lines()
+        assertTrue(
+            "older matching slice must sit strictly above newer non-chrome output",
+            (0 until histRows.size - visibleRows.size).any { i -> histRows.subList(i, i + visibleRows.size) == visibleRows },
+        )
+        assertNull(extendTallClaudeAskFromScrollback(visibleWithChrome, historyWithNewerOutput))
+        assertNotNull(extendTallClaudeAskFromScrollback(visibleWithChrome, "$full\n  ● helper running"))
     }
 
     @Test
@@ -255,5 +267,57 @@ class TallAskScrollback2216Test {
             "missing-header single select must include QUESTION_CONTINUES_ABOVE_NOTE",
             card.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE },
         )
+    }
+
+    @Test
+    fun matchingPendingMultiSelectLogPreservesVisibleCheckboxChoicesAndNextWhenHistoryUnavailable() {
+        val visibleCheckbox = listOf(
+            "│ Choose which hardening checks must block release before tagging.",
+            "  1. [ ] Unit regression suite",
+            "  2. [x] Refusal registry parity",
+            "  3. Type something.",
+            "❯ Next",
+            "─".repeat(76),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val matchingMultiAsk = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Checks",
+                    question = "Which release gates should block shipping 2.2.16? Choose which hardening checks must block release before tagging.",
+                    multi = true,
+                    labels = listOf("Unit regression suite", "Refusal registry parity"),
+                    descriptions = listOf("Run JVM suite first", "Verify refusal messages"),
+                ),
+            ),
+        )
+        val native = detectPrompt(visibleCheckbox, blocked = true, agent = "claude")
+        val card = checkNotNull(withLoggedAskReview(native, visibleCheckbox, matchingMultiAsk)).forCard()
+        assertFalse("matching pending multi-select log must keep visible checkbox choices answerable", card.terminalReview)
+        assertTrue(card.multi)
+        assertEquals(
+            listOf("[ ] Unit regression suite", "[x] Refusal registry parity", "Type something.", "Chat about this"),
+            card.choices.map { it.label },
+        )
+        assertEquals("Run JVM suite first", card.choices[0].description)
+        assertEquals("Verify refusal messages", card.choices[1].description)
+        assertEquals("Next", card.claudeCheckboxAction?.label)
+        assertEquals(CLAUDE_CHECKBOX_ACTION, card.selected)
+        assertTrue(card.question.contains("Which release gates should block shipping 2.2.16?"))
+        assertTrue(cardAnswerStillFits(card, card))
+
+        // Option 1 off-screen must still stay read-only even with a matching log.
+        val missingOption1 = listOf(
+            "  2. [x] Refusal registry parity",
+            "  3. Type something.",
+            "❯ Next",
+            "─".repeat(76),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val missingCard = checkNotNull(withLoggedAskReview(detectPrompt(missingOption1, blocked = true, agent = "claude"), missingOption1, matchingMultiAsk)).forCard()
+        assertTrue("clipped multi-select missing option 1 must remain terminalReview", missingCard.terminalReview)
+        assertTrue(missingCard.choices.isEmpty())
     }
 }

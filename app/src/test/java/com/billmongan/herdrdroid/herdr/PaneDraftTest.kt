@@ -18,6 +18,10 @@ class PaneDraftTest {
     private fun hermes(vararg rows: String) =
         (listOf("  ┊ review done", rule) + rows + listOf(rule, " ☤ gpt-6.1-sol · 295K/500K")).joinToString("\n")
 
+    private fun vibe(vararg rows: String) =
+        (listOf("$e[0m" + "─".repeat(48)) + rows.mapIndexed { i, r -> if (i == 0) "> $r" else r } +
+            listOf("─".repeat(48), "usage ██░░░░░░░░ · ~0% · /fixture")).joinToString("\n")
+
     private fun codex(vararg rows: String) =
         (listOf("• Ran the tests.", "") + rows + listOf("", "  GPT-6.1-Sol default · ~/agents/codex", "  ← for agents · ? for shortcuts")).joinToString("\n")
 
@@ -351,5 +355,43 @@ class PaneDraftTest {
     @Test fun `a relay to a pane with a draft names the draft`() {
         assertTrue(RelayResult.DRAFT.feedback.contains("draft"))
         assertTrue(draftOutcomeText(PaneDraftAction.Outcome.UNCERTAIN, "Hermes", clear = true).contains("Enter was not pressed"))
+    }
+
+    @Test fun `vibe clear removes a draft longer than the probe across rounds under raw NEEDS_YOU and stops on prefix mismatch`() = runBlocking {
+        val vibePane = Pane("w2:p2", "w2:t2", "w2", "vibe", Status.NEEDS_YOU, "Vibe", "/home/u", scrollOffset = 0,
+            terminalId = "term-2", sessionId = "s-2")
+        val longDraft = "alpha beta gamma delta 25"
+        assertEquals(25, longDraft.length)
+
+        class VibeBuffer(var draftText: String, val tamperAfterFirst: String? = null) : PaneDraftAction.Port {
+            val writes = mutableListOf<List<String>>()
+            var screenOverride: String? = null
+            override suspend fun pane(id: String) = vibePane
+            override suspend fun viewport(id: String): String =
+                screenOverride ?: vibe(*draftText.split("\n").toTypedArray())
+            override suspend fun checkedKeys(id: String, keys: List<String>, viewport: String, permit: WritePermit): Boolean {
+                permit.admit()
+                writes += keys
+                draftText = draftText.dropLast(keys.count { it == "backspace" }.coerceAtMost(draftText.length))
+                if (writes.size == 1 && tamperAfterFirst != null) {
+                    if ("\n" in tamperAfterFirst) screenOverride = tamperAfterFirst else draftText = tamperAfterFirst
+                }
+                return true
+            }
+            override suspend fun pause(ms: Long) {}
+        }
+
+        val multiBatch = VibeBuffer(longDraft)
+        assertEquals(PaneDraftAction.Outcome.CLEARED, action().clear("srv", vibePane, longDraft, { true }, multiBatch))
+        assertEquals(listOf(8, 17), multiBatch.writes.map { it.size })
+        assertEquals("", multiBatch.draftText)
+
+        val mismatchedPrefix = VibeBuffer(longDraft, tamperAfterFirst = "completely unrelated draft")
+        assertEquals(PaneDraftAction.Outcome.PARTIAL, action().clear("srv", vibePane, longDraft, { true }, mismatchedPrefix))
+        assertEquals(1, mismatchedPrefix.writes.size)
+
+        val dialogCovered = VibeBuffer(longDraft, tamperAfterFirst = "Allow command execution?\n❯ 1. Yes\n  2. No\nEnter to select")
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, action().clear("srv", vibePane, longDraft, { true }, dialogCovered))
+        assertEquals(1, dialogCovered.writes.size)
     }
 }

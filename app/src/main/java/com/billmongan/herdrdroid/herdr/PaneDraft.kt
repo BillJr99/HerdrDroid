@@ -129,12 +129,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     // and the box's own words are checked before the key goes. A proven stuck composer draft under a stale raw
     // NEEDS_YOU (with no dialog signal) counts as IDLE on action as well as display.
     private fun effectiveStatus(pane: Pane, visible: String?): Status {
-        if (pane.status == Status.NEEDS_YOU && pane.agent.equals("vibe", true) && !visible.isNullOrBlank() &&
-            !hasRealDialogSignal(visible, pane.agent) &&
-            vibeComposerDraft(visible) != null &&
-            detectPrompt(forPhone(visible), true, pane.agent) == null &&
-            dismissibleUsageFrame(pane.agent, visible) == null
-        ) return Status.IDLE
+        if (isVibeStuckDraftStatusOverride(pane.agent, pane.status, visible)) return Status.IDLE
         return pane.status
     }
 
@@ -247,12 +242,13 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 val fresh = readOrNull { port.pane(shown.id) }
                 val after = readOrNull { port.viewport(shown.id) }
                 if (fresh == null || !sameKeyOccupant(shown, fresh) || (fresh.scrollOffset ?: 0) != 0) return@guarded Outcome.UNCERTAIN
-                val dialogNow = after != null && (hasRealDialogSignal(after, fresh.agent) || detectPrompt(forPhone(after), fresh.status == Status.NEEDS_YOU, fresh.agent) != null)
+                if (after == null) return@guarded Outcome.UNCERTAIN
+                val dialogNow = hasRealDialogSignal(after, fresh.agent) || detectPrompt(forPhone(after), fresh.status == Status.NEEDS_YOU, fresh.agent) != null
                 if (dialogNow) return@guarded Outcome.UNCERTAIN
-                if (fresh.status != Status.IDLE && fresh.status != Status.WORKING && fresh.status != Status.DONE &&
-                    !(fresh.status == Status.NEEDS_YOU && after != null && emptyBox(fresh, after))) return@guarded Outcome.UNCERTAIN
+                if (fresh.status == Status.UNKNOWN) return@guarded Outcome.UNCERTAIN
                 if (emptyBox(fresh, after)) return@guarded Outcome.CLEARED
-                if (effectiveStatus(fresh, after) != fresh.status && fresh.status == Status.NEEDS_YOU && after == null) return@guarded Outcome.UNCERTAIN
+                val effStatus = effectiveStatus(fresh, after)
+                if (effStatus != Status.IDLE && effStatus != Status.WORKING && effStatus != Status.DONE) return@guarded Outcome.UNCERTAIN
                 val still = draftOn(fresh, after) ?: return@guarded Outcome.UNCERTAIN
                 // Backspace from the end leaves the start of what was there, shorter by at most the
                 // keys sent (fewer if some were dropped). Anything else (the cursor mid-text, text
@@ -284,6 +280,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
      */
     private suspend fun verifiedViewport(shown: Pane, expected: String, port: Port): String? {
         val last = port.viewport(shown.id) ?: return null
+        if (hasRealDialogSignal(last, shown.agent)) return null
+        if (shown.status == Status.NEEDS_YOU && !isVibeStuckDraftStatusOverride(shown.agent, shown.status, last)) return null
         val still = draftOn(shown, last) ?: return null
         return last.takeIf { still.bounded && !still.menu && still.text.trimEnd() == expected.trimEnd() }
     }
@@ -354,6 +352,14 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         }
     }
 }
+
+/** True when raw [Status.NEEDS_YOU] on a Vibe pane represents a proven stuck composer draft with no dialog/usage frame. */
+internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, visible: String?): Boolean =
+    status == Status.NEEDS_YOU && agent.equals("vibe", ignoreCase = true) && !visible.isNullOrBlank() &&
+        !hasRealDialogSignal(visible, agent) &&
+        vibeComposerDraft(visible) != null &&
+        detectPrompt(forPhone(visible), true, agent) == null &&
+        dismissibleUsageFrame(agent, visible) == null
 
 /** What the chat says after Send draft or Clear draft (2.1.0). */
 internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {

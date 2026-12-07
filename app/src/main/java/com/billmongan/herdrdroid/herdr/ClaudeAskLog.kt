@@ -388,11 +388,12 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
 internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
-    val reviewed = if (ask != null && (card == null || card.topOffScreen)) {
-        claudeAskLogReview(screen, ask) ?: card?.let { enrichAskWithLog(it, ask) }
+    val logReview = if (ask != null && (card == null || card.topOffScreen)) {
+        claudeAskLogReview(screen, ask)
     } else {
-        card?.let { enrichAskWithLog(it, ask) }
+        null
     }
+    val reviewed = logReview ?: card?.let { enrichAskWithLog(it, ask) }
     if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) {
         if (reviewed.claudeAsk && !reviewed.recoveredClaudeAsk && !reviewed.rebuiltTallDialog &&
             claudeAskMissingHeader(screen) &&
@@ -405,8 +406,31 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
         }
         return reviewed
     }
-    if (reviewed == null || reviewed.topOffScreen) {
+    if (reviewed == null || reviewed.topOffScreen || (reviewed.claudeAsk && reviewed.terminalReview && reviewed.choices.isEmpty())) {
         claudeTailAskWithVisibleOptions(screen, screen)?.let { tail ->
+            if (logReview != null && reviewed === logReview) {
+                val q = ask?.questions?.singleOrNull { squash(it.question) == squash(logReview.question) }
+                val checkboxPrefix = Regex("""^\[[ xX✓✔]]\s+""")
+                val updatedChoices = if (q == null) tail.choices else tail.choices.map { c ->
+                    val stripped = c.label.replace(checkboxPrefix, "")
+                    val matchIdx = q.labels.indices.firstOrNull { squash(q.labels[it]) == squash(stripped) }
+                    val desc = matchIdx?.let { q.descriptions.getOrNull(it)?.takeIf(String::isNotBlank) }
+                    if (desc != null && c.description.isNullOrBlank()) c.copy(description = desc) else c
+                }
+                val logParts = logReview.shownParts()
+                val tailParts = tail.shownParts()
+                val headings = logParts.blocks.filter { it.kind == QKind.HEADING }
+                return tail.copy(
+                    question = logReview.question,
+                    choices = updatedChoices,
+                    terminalReview = false,
+                    claudeAsk = true,
+                    parts = QuestionParts(
+                        tabs = logParts.tabs.ifEmpty { tailParts.tabs },
+                        blocks = headings + listOf(QBlock(QKind.TEXT, logReview.question)),
+                    ),
+                ).withSpanOf(tail)
+            }
             return enrichAskWithLog(tail, ask)
         }
     }
