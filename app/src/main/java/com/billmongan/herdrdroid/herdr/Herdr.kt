@@ -2102,7 +2102,7 @@ data class Prompt(
     internal val freeTextMax: Int = 0,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
-    internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
+    internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
 
     /**
      * 2.2.8 (Grok's review 4; Codex's review 4B): the exact rows the parser read the dialog from, from
@@ -2121,10 +2121,6 @@ data class Prompt(
      * screen region or, when the screen couldn't be read, a note saying so, with the generic keys.
      */
     fun forCard(): Prompt = when {
-        historyReviewOnly && !terminalReview -> copy(
-            choices = emptyList(), selected = null, terminalReview = true,
-            region = region ?: listOf(UNREAD_SCREEN),
-        )
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
         else -> copy(region = listOf(UNREAD_SCREEN))
     }
@@ -2217,8 +2213,12 @@ internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     val s = shown.forCard()
     val f = fresh.forCard()
     if (s.region == listOf(UNREAD_SCREEN)) return false
-    if (s.copy(selected = null) != f.copy(selected = null)) return false
     if ((s.preview != null || f.preview != null) && s.selected != f.selected) return false
+    if (!s.topOffScreen && f.topOffScreen) {
+        if (tallDialogFits(s, f)) return true
+        return clippedTailMatches(s, f)
+    }
+    if (normalizedForFit(s) != normalizedForFit(f)) return false
     return true
 }
 
@@ -2373,10 +2373,10 @@ private val CLAUDE_GUTTER_ROW = Regex("""^ {0,2}│(?: (.*))?$""")
  * What the card says when a tall dialog's top has scrolled off the screen (2.2.4) and, since 2.2.7,
  * the pane's history read back to [TALL_DIALOG_MAX_LINES] lines still does not reach it ([completeTallDialog]).
  */
-internal const val CLAUDE_TOP_OFF_NOTE = "Part of this command is above what the app can read; Show terminal to see it."
-/** 2.2.13: what a Claude question card says when part of the question is above what the app can read. */
-/** The same, when the whole command shows but the dialog's title and description scrolled off. */
-internal const val CLAUDE_TITLE_OFF_NOTE = "Part of this dialog is above what the app can read; Show terminal to see it."
+/** Note shown when neither the session log nor scrollback held the top of a tall/clipped prompt. */
+internal const val CLIPPED_TOP_UNAVAILABLE_NOTE = "Start of the text is not available."
+internal const val CLAUDE_TOP_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
+internal const val CLAUDE_TITLE_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
 
 /** A Claude permission dialog read by its frame: its lines for [questionParts], and whether its top scrolled off. */
 internal class ClaudeFramed(val lines: List<QLine>, val topOffScreen: Boolean, /** 2.2.7: the top rule's row, or -1 when off the read. */ val top: Int = -1)
@@ -2460,7 +2460,7 @@ internal fun claudeFramedDialog(raw: List<String>, at: Int, rebuilt: Boolean = f
     }
     val out = mutableListOf<QLine>()
     if (topOff) out += QLine(if (j < 0) CLAUDE_TOP_OFF_NOTE else CLAUDE_TITLE_OFF_NOTE)
-    titleRows.forEach { out += QLine(it) }
+    titleRows.forEachIndexed { n, row -> out += QLine(row, gapBefore = topOff && n == 0) }
     command.filter { it.isNotBlank() }.forEach { out += QLine(it, cmd = true, row = true) }
     // The explanation as text, without the gutter, its paragraphs split at blank rows (questionParts lays it out as before).
     var gap = true
@@ -5875,8 +5875,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         val askRows = withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)
         val askFooter = claudeAskFooterStart(askRows)
         val ask = askFooter >= 0
-        val clippedTop = askFooter > 0 && CLAUDE_SINGLE_CLIP_COUNT.matches(askRows[askFooter - 1].trim()) &&
-            askRows.take(askFooter).none(::claudeAskTab)
+        val clippedTop = claudeAskTopClipped(askRows, askFooter)
         if (ask) return if (clippedTop || (p.selected == null && !claudeAskHasFocusedAction(askRows)))
             (if (clippedTop) p.copy(choices = emptyList(), claudeCheckboxAction = null, terminalReview = true) else p.reviewKeepingOptions(askRows.take(askFooter)))
                 .copy(topOffScreen = clippedTop || p.topOffScreen, region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)

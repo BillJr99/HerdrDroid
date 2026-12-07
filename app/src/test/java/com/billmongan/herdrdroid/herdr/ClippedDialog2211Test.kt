@@ -30,7 +30,7 @@ class ClippedDialog2211Test {
         assertTrue(shownText(prompt).contains("What should happen if the sample task still has work left to do"))
         assertTrue(shownText(prompt).contains("Wait for completion"))
         assertTrue(shownText(prompt).contains("Review sample condition 001"))
-        assertTrue(prompt.historyReviewOnly)
+        assertTrue(prompt.rebuiltTallDialog)
     }
 
     @Test fun openCodeRecoversTheLongCommandAboveItsVisibleControls() = runBlocking {
@@ -55,8 +55,13 @@ class ClippedDialog2211Test {
         assertTrue(agent, display.contains("sample-record-000"))
         assertTrue(agent, display.contains("sample-record-206"))
         assertTrue(agent, display.contains(option))
-        assertTrue(agent, prompt.historyReviewOnly)
-        assertTrue(agent, prompt.forCard().terminalReview)
+        if (agent == "opencode") {
+            assertTrue(agent, prompt.historyReviewOnly)
+            assertTrue(agent, prompt.forCard().terminalReview)
+        } else {
+            assertFalse(agent, prompt.forCard().terminalReview)
+            assertFalse(agent, prompt.forCard().choices.isEmpty())
+        }
     }
 
     @Test fun unrelatedSuffixCannotCompleteAnOpenCodePermission() = runBlocking {
@@ -86,8 +91,7 @@ class ClippedDialog2211Test {
         assertEquals(TALL_DIALOG_READS, reads)
         assertEquals(screen, unresolved)
         val prompt = checkNotNull(detectPrompt(unresolved, true, agent))
-        assertTrue(prompt.terminalReview)
-        assertTrue(shownText(prompt).contains("is above the screen and not in the pane"))
+        assertTrue(shownText(prompt).contains(CLIPPED_TOP_UNAVAILABLE_NOTE))
         assertFalse(shownText(prompt).contains("Older sample text"))
     }
 

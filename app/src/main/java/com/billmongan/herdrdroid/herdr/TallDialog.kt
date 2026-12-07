@@ -57,10 +57,10 @@ internal fun rebuiltClaudeAsk(text: String, styled: String? = null): Prompt? {
         VERIFIED_TALL_ASK_MARK, VERIFIED_SCANNED_ASK_MARK -> {
             val fromScan = head == VERIFIED_SCANNED_ASK_MARK
             val styledBody = styled?.takeIf { isVerifiedTallAsk(it) }?.substringAfter('\n')
-            claudeGutteredTabAsk(body, recovered = true, styled = styledBody, allowUnclippedFooter = fromScan)
+            claudeGutteredTabAsk(body, recovered = true, styled = styledBody, allowUnclippedFooter = true)
                 ?.takeUnless { it.terminalReview }
                 ?.copy(recoveredClaudeAsk = true, approvalIdentity = stripAnsi(body))
-                ?: claudeRecoveredCheckboxAsk(body, styled = styledBody, allowUnclippedFooter = fromScan)
+                ?: claudeRecoveredCheckboxAsk(body, styled = styledBody, allowUnclippedFooter = true)
                 ?: claudeRecoveredSubmitReview(body)
         }
         else -> null
@@ -130,7 +130,7 @@ internal fun extendFramedDialogStyled(screen: String, history: String, blocked: 
     // The screen's own top rows again right above it are a redraw left in the history.
     val k = minOf(3, b.size, start)
     if (k >= 2 && d.subList(start - k, start) == b.subList(0, k)) return null
-    if (base.terminalReview) {
+    if (base.terminalReview || base.claudeAsk) {
         val startTab = (start - 1 downTo 0).firstOrNull { claudeAskTab(d[it]) || claudeAskFooterAt(d, it) }
             ?.takeIf { claudeAskTab(d[it]) } ?: return null
         val body = d.drop(startTab)
@@ -187,6 +187,8 @@ internal suspend fun completeTallDialogStyled(
     screen: String, blocked: Boolean, version: String?,
     /** 2.2.15: the pending AskUserQuestion call from Claude's log, used when the history lacks the dialog's top. */
     ask: LoggedAsk? = null,
+    /** 2.2.16: pending tool_use (e.g. Bash) from Claude's log, used when scrollback lacks the dialog's top. */
+    tool: LoggedToolUse? = null,
     read: suspend (Int) -> String?,
 ): RebuiltTallDialog? {
     val cleanScreen = sanitizeStyledLivePaneText(screen)
@@ -200,9 +202,17 @@ internal suspend fun completeTallDialogStyled(
         // The pane has no more history than this.
         if (screenRows(history).size < n - 1) break
     }
-    if (ask == null || !base.terminalReview) return null
-    val drawn = claudeAskLogHistory(screen, ask) ?: return null
-    return extendFramedDialogStyled(screen, drawn, blocked, version)
+    if (ask != null) {
+        val drawn = claudeAskLogHistory(screen, ask)
+        if (drawn != null) {
+            extendFramedDialogStyled(screen, drawn, blocked, version)?.let { return it }
+        }
+    }
+    if (tool != null) {
+        val drawn = claudeToolLogHistory(screen, tool) ?: return null
+        return extendFramedDialogStyled(screen, drawn, blocked, version)
+    }
+    return null
 }
 
 /**
@@ -225,12 +235,34 @@ internal fun tallDialogFits(shown: Prompt, fresh: Prompt): Boolean {
     val seenText = b.details.filter { it != CLAUDE_TOP_OFF_NOTE && it != CLAUDE_TITLE_OFF_NOTE }
     if (shownText.size - seenText.size !in 0..3) return false
     var at = 0
-    for (t in shownText) if (at < seenText.size && t == seenText[at]) at++
+    for (t in shownText) if (at < seenText.size && (t == seenText[at] || (at == 0 && t.endsWith(" " + seenText[at])))) at++
     if (at != seenText.size) return false
     fun bare(p: Prompt) = p.copy(selected = null, question = "", parts = null, region = null,
         topOffScreen = false, rebuiltTallDialog = false)
     return bare(shown) == bare(fresh)
 }
+
+/** Matches a completed full-text dialog against its visible clipped bottom viewport. */
+internal fun clippedTailMatches(full: Prompt, clipped: Prompt): Boolean {
+    if (full.choices.isEmpty() || clipped.choices.isEmpty()) return false
+    if (full.choices.map { it.keys to it.label } != clipped.choices.map { it.keys to it.label }) return false
+    val a = full.shownParts()
+    val b = clipped.shownParts()
+    val tailCmd = b.command?.replace(Regex("\\s+"), "")
+    if (!tailCmd.isNullOrEmpty()) {
+        val fullCmd = a.command?.replace(Regex("\\s+"), "") ?: return false
+        return fullCmd.endsWith(tailCmd)
+    }
+    val seenText = b.details.filter { it.isNotBlank() && it != CLIPPED_TOP_UNAVAILABLE_NOTE }
+    val fullAll = (listOfNotNull(a.heading) + a.details + a.blocks.map { it.text }).joinToString("\n").replace(Regex("\\s+"), " ")
+    if (seenText.isEmpty()) return full.question.isNotBlank()
+    val needle = seenText.last().replace(Regex("\\s+"), " ").trim()
+    return needle.isNotEmpty() && fullAll.contains(needle)
+}
+
+internal fun normalizedForFit(p: Prompt): Prompt =
+    if ((p.topOffScreen || p.rebuiltTallDialog) && p.choices.isNotEmpty()) p.copy(selected = null, region = null)
+    else p.copy(selected = null)
 
 private const val TALL_CLIPPED_MARK = "\u2060\u2060\u2060"
 private const val LIVE_APPROVAL_MARK = "\u2060\u2060\u2061"
@@ -286,12 +318,7 @@ internal fun rebuiltLiveApproval(text: String, blocked: Boolean, agent: String?,
     val body = text.substringAfter('\n')
     val rows = screenRows(body)
     if (count !in 2 until rows.size || rows.size > TALL_DIALOG_MAX_LINES) return null
-    val nativeTitle = rows.first().trim().removePrefix("╭─ ").substringBefore(" ─").trim()
-    val validTitle = when (ruleAgent(agent)) {
-        "codex" -> nativeTitle in setOf("Would you like to run the following command?", "Do you want to make these changes?")
-        "agy" -> nativeTitle in setOf("Requesting permission for:", "⚠ Approval Required")
-        else -> false
-    }
+    val validTitle = clippedDialogHeading(rows.first(), agent)
     if (!validTitle || !clippedDialogFooter(body, agent)) return null
     val live = rows.takeLast(count).map { rowBody(it).second }
     val starts = live.mapIndexedNotNull { index, row ->
@@ -331,7 +358,7 @@ private fun liveApprovalLabelMatches(expected: String, first: String, continuati
     return expected == actual
 }
 
-/** Recovered text is display-only. A marker can never make an old question answerable. */
+/** Restores the full clipped dialog from verified scrollback and keeps sequential answer choices when present. */
 internal fun rebuiltClippedDialog(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? {
     if (text.substringBefore('\n') != TALL_CLIPPED_MARK) return null
     val body = text.substringAfter('\n')
@@ -339,12 +366,21 @@ internal fun rebuiltClippedDialog(text: String, blocked: Boolean, agent: String?
     if (rows.size !in 2..TALL_DIALOG_MAX_LINES || !clippedDialogHeading(rows.first(), agent) ||
         !clippedDialogFooter(body, agent)) return null
     val parsed = detectPrompt(body, blocked, agent, version)
-    val labels = parsed?.choices.orEmpty().map { it.label }
+    val parsedChoices = parsed?.choices?.takeIf { it.isNotEmpty() }
+    val (fallbackChoices, fallbackSelected) = parseVisibleBottomChoices(rows)
+    val finalChoices = parsedChoices ?: fallbackChoices
+    val finalSelected = parsed?.selected ?: fallbackSelected
     val heading = rowBody(rows.first()).second
     val parts = parsed?.parts?.takeIf { !parsed.terminalReview && !parsed.topOffScreen }
         ?: QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, heading),
             QBlock(QKind.TEXT, rows.drop(1).joinToString("\n") { rowBody(it).second })))
-    return Prompt(heading, emptyList(), region = rows, terminalReview = true,
-        rebuiltTallDialog = true, parts = if (labels.isEmpty()) parts else parts.copy(
-            blocks = parts.blocks + labels.map { QBlock(QKind.TEXT, it) }))
+    return Prompt(
+        parsed?.question ?: heading,
+        finalChoices,
+        selected = finalSelected,
+        region = rows,
+        terminalReview = finalChoices.isEmpty(),
+        rebuiltTallDialog = true,
+        parts = if (finalChoices.isNotEmpty()) parts else parts,
+    )
 }

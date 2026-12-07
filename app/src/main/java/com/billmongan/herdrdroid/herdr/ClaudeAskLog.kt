@@ -66,17 +66,19 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
     val rows = plain.dropLastWhile(String::isBlank)
     if (rows.isEmpty()) return null
     val footer = claudeAskFooterStart(withoutClaudeChromeUnderDialog(rows.joinToString("\n")).lines())
-    if (footer <= 0 || !CLAUDE_SINGLE_CLIP_COUNT.matches(rows[footer - 1].trim())) return null
-    // The dialog's top is off: no tab row, no question start, no rule row in the shown part.
-    if ((0 until footer).any { claudeAskTab(rows[it]) || CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) && it < firstOptionRow(rows, footer) }) return null
+    if (footer <= 0) return null
     val firstOption = firstOptionRow(rows, footer)
     if (firstOption >= footer) return null
+    // The dialog's top is off: no tab row, no question start, no rule row in the shown part.
+    if ((0 until footer).any { claudeAskTab(rows[it]) || CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) && it < firstOption }) return null
     // What is shown above the first numbered option: the question's last rows (in Claude's "│" gutter or
     // plain), or the wrapped label and description rows of an option whose numbered row is off screen.
-    val lead = rows.take(firstOption).dropLastWhile(String::isBlank)
-    val guttered = lead.isNotEmpty() && lead.all { it.startsWith("│") }
-    val continuation = lead.isNotEmpty() && !guttered && lead.all { it.isBlank() || it.startsWith("   ") }
-    val shownTail = if (continuation) "" else squash(lead.joinToString(" ") { it.removePrefix("│").trim() })
+    val leadEnd = if (CLAUDE_SCROLL_INDICATOR.matches(rows[footer - 1].trim())) firstOption else firstOption
+    val lead = rows.take(leadEnd).dropLastWhile(String::isBlank)
+    val nonBlankLead = lead.filter(String::isNotBlank)
+    val guttered = nonBlankLead.isNotEmpty() && nonBlankLead.all { it.trimStart().startsWith("│") }
+    val continuation = nonBlankLead.isNotEmpty() && !guttered && lead.all { it.isBlank() || it.startsWith("   ") }
+    val shownTail = if (continuation) "" else squash(lead.joinToString(" ") { it.trimStart().removePrefix("│").trim() })
     val leadText = if (continuation) squash(lead.joinToString(" ")) else ""
     // Numbered option rows (with their wrapped label rows and descriptions under them) up to "Type something".
     val shown = mutableListOf<Pair<Int, String>>()
@@ -84,6 +86,7 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
         val m = LOG_OPTION_ROW.matchEntire(rows[i]) ?: continue
         shown += m.groupValues[2].toInt() to squash(m.groupValues[3])
     }
+    if (shown.isEmpty()) return null
     val numbers = shown.map { it.first }
     if (numbers != (numbers.first()..numbers.last()).toList()) return null
     val firstShown = numbers.first()
@@ -98,9 +101,10 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
         // Past "Type something" only Claude's own "Chat about this" row (numbered n + 2 below the rule).
         if (shown.any { it.first > n + 2 || it.first == n + 2 && it.second != "Chat about this" }) return@filter false
         if (q.multi != checkbox) return@filter false
-        shown.filter { it.first <= n }.all { (k, text) ->
+        shown.filter { it.first <= n }.all { (k, rawText) ->
             val label = squash(q.labels[k - 1])
-            label == text || text.isNotEmpty() && label.startsWith(text) && label.length > text.length
+            val text = rawText.removeSuffix("…").removeSuffix("...").trimEnd()
+            label == rawText || text.isNotEmpty() && label.startsWith(text) && label.length >= text.length
         } && (shownTail.isEmpty() || squash(q.question).endsWith(shownTail)) &&
             (!continuation || squash(optionText(q, firstShown - 2)).let { it.endsWith(leadText) && it.length > leadText.length })
     }
@@ -109,17 +113,15 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
     if (continuation && q.multi) return null
     val whole = squash(q.question)
     val hidden = whole.substring(0, whole.length - shownTail.length).trim()
-    if (lead.isNotEmpty() && !continuation && hidden.isEmpty()) return null
     val width = (rows.maxOf { it.length }).coerceAtLeast(20)
     val above = mutableListOf<String>()
     above += "\u001B[2m" + "─".repeat(width) + "\u001B[0m"
     above += if (ask.questions.size == 1) {
-        val header = q.header ?: return null
-        if (header.length > 25) return null
+        val header = q.header?.take(25)?.trim()?.takeIf(String::isNotEmpty) ?: "Question"
         " ☐ $header"
     } else {
         val tabs = ask.questions.mapIndexed { i, it ->
-            val title = it.header ?: return null
+            val title = it.header?.take(25)?.trim()?.takeIf(String::isNotEmpty) ?: "Q${i + 1}"
             if (i == index) "\u001B[38;2;0;0;0m\u001B[48;2;177;185;249m ☐ $title \u001B[0m" else " ☐ $title "
         }
         "\u001B[38;2;153;153;153m←\u001B[0m " + tabs.joinToString(" ") + " ✔ Submit  →"
@@ -188,32 +190,206 @@ private fun wrapWords(text: String, width: Int): List<String> {
  * Show terminal to answer. Only when the screen is a live Ask (its footer at the bottom) and what it shows of
  * the question's text, or of its option labels, belongs to exactly one logged question.
  */
+/** Input of a pending Claude tool_use call extracted from the session JSONL via Transcript. */
+internal data class LoggedToolUse(
+    val name: String,
+    val command: String?,
+    val description: String? = null,
+    val diffText: String? = null,
+) {
+    companion object {
+        fun fromToolItem(
+            name: String,
+            input: String?,
+            diffOld: String?,
+            diffNew: String?,
+            patch: String?,
+        ): LoggedToolUse? {
+            val obj = input?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val cmd = obj?.let {
+                (it.opt("command") as? String) ?: (it.opt("cmd") as? String) ?: (it.opt("input") as? String)
+            }?.takeIf(String::isNotBlank)
+                ?: input?.takeIf { !it.trimStart().startsWith("{") && it.isNotBlank() }
+            val desc = (obj?.opt("description") as? String)?.takeIf(String::isNotBlank)
+            val diff = when {
+                !patch.isNullOrBlank() -> patch
+                !diffOld.isNullOrBlank() || !diffNew.isNullOrBlank() -> listOfNotNull(diffOld, diffNew).joinToString("\n")
+                else -> null
+            }
+            if (cmd == null && diff == null) return null
+            return LoggedToolUse(name = name, command = cmd, description = desc, diffText = diff)
+        }
+    }
+}
+
+private val TOOL_OPTION_ONE_ROW = Regex("""^\s*[❯›]?\s*1\.\s+\S""")
+
+/**
+ * Reconstructs the missing top of a clipped Claude tool approval (`Bash command`, `Edit file`) from
+ * [tool] when the tool kind and the visible command/diff tail strictly match the live screen.
+ * Returns null on any mismatch or clipped tool payload so stale log items never corrupt a prompt.
+ */
+internal fun claudeToolLogHistory(screen: String, tool: LoggedToolUse): String? {
+    val cleaned = sanitizeStyledLivePaneText(screen)
+    val rawRows = cleaned.lines().map { it.replace("\r", "").trimEnd() }
+    val plain = stripAnsi(cleaned).lines().map { it.replace("\r", "").trimEnd() }.dropLastWhile(String::isBlank)
+    if (plain.isEmpty() || rawRows.size < plain.size) return null
+    val header = (plain.lastIndex downTo 0).firstOrNull { plain[it].trim().startsWith("Do you want to ") } ?: return null
+    val at = (header + 1 until plain.size).firstOrNull { TOOL_OPTION_ONE_ROW.containsMatchIn(plain[it]) } ?: return null
+    val framed = claudeFramedDialog(plain, at) ?: return null
+    if (!framed.topOffScreen) return null
+
+    val isEdit = plain[header].trim().startsWith("Do you want to make this edit")
+    val low = tool.name.lowercase().substringAfterLast("__").substringAfterLast(".")
+    if (isEdit) {
+        if (low !in setOf("edit", "multiedit", "write", "apply_patch", "patch")) return null
+        return null // Edit line numbers differ from raw JSONL old/new; scrollback handles diffs.
+    }
+    if (low !in setOf("bash", "shell", "execute", "sh", "run")) return null
+    val fullCmd = tool.command?.trimEnd()?.takeIf(String::isNotEmpty) ?: return null
+    val visibleCmd = framed.lines.filter { it.cmd }.map { it.text.trimEnd() }.filter(String::isNotEmpty)
+    if (visibleCmd.isEmpty()) return null
+
+    val fullNorm = fullCmd.replace(Regex("""\s+"""), "")
+    val visNorm = visibleCmd.joinToString("").replace(Regex("""\s+"""), "")
+    if (visNorm.isEmpty() || !fullNorm.endsWith(visNorm)) return null
+
+    val width = (plain.maxOfOrNull { it.length } ?: 60).coerceAtLeast(40)
+    val dashedRule = Regex("""^ ?╌{20,}\s*$""")
+    val gutterRow = Regex("""^ {0,2}│(?: (.*))?$""")
+    val below = (header - 1 downTo 0).firstOrNull { dashedRule.matches(plain[it]) } ?: return null
+    var j = below - 1
+    while (j >= 0 && gutterRow.matches(plain[j])) j--
+    val hasDashedAboveCmd = j >= 0 && dashedRule.matches(plain[j])
+    val above = mutableListOf<String>()
+    above += "─".repeat(width)
+    if (hasDashedAboveCmd) {
+        val existingTop = (0 until j).map { plain[it].trim() }.filter { it.isNotEmpty() }
+        if (existingTop.firstOrNull() != "Bash command") {
+            above += "Bash command"
+            if (existingTop.isEmpty()) {
+                tool.description?.lines()?.firstOrNull { it.isNotBlank() }?.let { above += it.trim() }
+            }
+        }
+    } else {
+        above += "Bash command"
+        tool.description?.lines()?.firstOrNull { it.isNotBlank() }?.let { above += it.trim() }
+        above += "╌".repeat(width)
+        val rawFullLines = fullCmd.lines().map { it.trimEnd() }
+        val dropTailCount = findTailLineOverlapCount(rawFullLines, visibleCmd)
+        val prefixLines = if (dropTailCount > 0) rawFullLines.dropLast(dropTailCount) else rawFullLines
+        prefixLines.forEach { line -> above += " │ $line" }
+    }
+    return (above + rawRows).joinToString("\n")
+}
+
+private fun findTailLineOverlapCount(fullLines: List<String>, visibleLines: List<String>): Int {
+    val visCollapsed = visibleLines.joinToString("").replace(Regex("""\s+"""), "")
+    val acc = StringBuilder()
+    var count = 0
+    for (line in fullLines.asReversed()) {
+        acc.insert(0, line.replace(Regex("""\s+"""), ""))
+        count++
+        if (acc.toString() == visCollapsed) return count
+        if (acc.length > visCollapsed.length + 200) break
+    }
+    val k = minOf(fullLines.size, visibleLines.size)
+    return if (fullLines.takeLast(k).map { it.trim() } == visibleLines.takeLast(k).map { it.trim() }) k else 0
+}
+
+/** True when a live Claude Ask viewport lost its top header or scrolled inside the dialog frame. */
+internal fun claudeAskTopClipped(askRows: List<String>, askFooter: Int): Boolean {
+    if (askFooter <= 0 || askRows.take(askFooter).any(::claudeAskTab)) return false
+    if (CLAUDE_SCROLL_INDICATOR.matches(askRows[askFooter - 1].trim())) return true
+    val firstOpt = firstOptionRow(askRows, askFooter)
+    if (firstOpt == 0) return true
+    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() } ?: return false
+    return first.trimStart().startsWith("│") || first.startsWith("   ")
+}
+
 internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     ask ?: return null
     val rows = withoutClaudeChromeUnderDialog(stripUntrustedAnsi(sanitizeLivePaneText(screen))).lines()
         .map { it.trimEnd() }.dropLastWhile(String::isBlank)
     val footer = claudeAskFooterStart(rows)
     if (footer <= 0 || (0 until footer).any { claudeAskFooterAt(rows, it) }) return null
-    val gutterTail = squash(rows.take(footer).takeWhile { it.startsWith("│") || it.isBlank() }
-        .joinToString(" ") { it.removePrefix("│").trim() })
-    val labelsShown = (0 until footer).mapNotNull { LOG_OPTION_ROW.matchEntire(rows[it])?.groupValues?.get(3)?.let(::squash) }
-    val matches = ask.questions.filter { q ->
-        gutterTail.length >= 12 && squash(q.question).endsWith(gutterTail) ||
+    val firstOpt = firstOptionRow(rows, footer)
+    val gutterTail = squash(rows.take(firstOpt)
+        .takeWhile { it.trimStart().startsWith("│") || it.isBlank() }
+        .joinToString(" ") { it.trimStart().removePrefix("│").trim() })
+    val plainLead = if (gutterTail.length >= 12) "" else squash(rows.take(firstOpt).filter { !CLAUDE_DIALOG_TOP_RULE.matches(it) && !claudeAskTab(it) }.joinToString(" "))
+    val qTail = if (gutterTail.length >= 12) gutterTail else plainLead
+    val shownOpts = (0 until footer).mapNotNull { i ->
+        LOG_OPTION_ROW.matchEntire(rows[i])?.let { m ->
+            Triple(m.groupValues[1].trim(), m.groupValues[2].toInt(), squash(m.groupValues[3]).removeSuffix("…").removeSuffix("...").trimEnd())
+        }
+    }
+    val labelsShown = shownOpts.map { it.third }
+    val matches = ask.questions.withIndex().filter { (_, q) ->
+        qTail.length >= 12 && squash(q.question).endsWith(qTail) ||
             labelsShown.size >= 2 && labelsShown.filterNot { it.startsWith("Type something") || it == "Chat about this" }
                 .let { shown -> shown.isNotEmpty() && shown.all { s -> q.labels.any { squash(it).startsWith(s) } } }
     }
-    val q = matches.singleOrNull() ?: return null
+    val (index, q) = matches.singleOrNull() ?: return null
+    val heading = listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) }
+    val tabs = if (ask.questions.size > 1) {
+        ask.questions.mapIndexed { i, it ->
+            QTab(it.header?.take(25)?.trim()?.takeIf(String::isNotEmpty) ?: "Q${i + 1}", done = false, current = i == index)
+        } + QTab("Submit", done = false, current = false, submit = true)
+    } else emptyList()
+    val nums = shownOpts.map { it.second }
+    val focusList = shownOpts.filter { it.first == "❯" || it.first == "›" }.map { it.second.toString() }
+    val allSequentialFromOne = !q.multi && nums.firstOrNull() == 1 && nums == (1..nums.last()).toList() && focusList.size == 1 &&
+        nums.count { it <= q.labels.size } == q.labels.size
+    if (allSequentialFromOne) {
+        val liveChoices = q.labels.mapIndexed { i, label ->
+            Choice(label, "${i + 1}", false, description = q.descriptions.getOrNull(i)?.takeIf(String::isNotBlank))
+        } + buildList {
+            if ((q.labels.size + 1) in nums) add(Choice("Type something.", "${q.labels.size + 1}", false))
+            if ((q.labels.size + 2) in nums) add(Choice("Chat about this", "${q.labels.size + 2}", false))
+        }
+        return Prompt(
+            q.question,
+            liveChoices,
+            selected = focusList.single(),
+            region = rows,
+            terminalReview = false,
+            claudeAsk = true,
+            parts = QuestionParts(tabs, heading + listOf(QBlock(QKind.TEXT, q.question))),
+        )
+    }
     val blocks = listOf(QBlock(QKind.TEXT, q.question)) + q.labels.mapIndexed { i, label ->
         QBlock(QKind.TEXT, "${i + 1}. $label" + (q.descriptions.getOrNull(i)?.takeIf(String::isNotBlank)?.let { " - $it" } ?: ""))
     }
-    val heading = listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) }
-    return Prompt(q.question, emptyList(), region = rows, terminalReview = true, claudeAsk = true,
-        parts = QuestionParts(emptyList(), heading + blocks))
+    return Prompt(
+        q.question,
+        emptyList(),
+        region = rows,
+        terminalReview = true,
+        claudeAsk = true,
+        parts = QuestionParts(tabs, heading + blocks),
+    )
+}
+
+/** Enriches a live or recovered single-select Claude Ask prompt with full logged option descriptions when uniquely matched. */
+internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
+    if (ask == null || !card.claudeAsk || card.multi || card.terminalReview || card.choices.isEmpty() ||
+        card.preview != null || (!card.recoveredClaudeAsk && !card.topOffScreen && !card.rebuiltTallDialog)) return card
+    val q = ask.questions.singleOrNull { q ->
+        squash(q.question) == squash(card.question) ||
+            (q.labels.size <= card.choices.size && q.labels.indices.all { i -> squash(card.choices[i].label) == squash(q.labels[i]) })
+    } ?: return card
+    val updated = card.choices.mapIndexed { i, c ->
+        if (i < q.labels.size) c.copy(description = q.descriptions.getOrNull(i)?.takeIf(String::isNotBlank) ?: c.description)
+        else c
+    }
+    return card.copy(choices = updated)
 }
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
 internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? =
-    if (ask != null && (card == null || card.topOffScreen && card.choices.isEmpty())) claudeAskLogReview(screen, ask) ?: card else card
+    if (ask != null && (card == null || card.topOffScreen)) claudeAskLogReview(screen, ask) ?: card?.let { enrichAskWithLog(it, ask) }
+    else card?.let { enrichAskWithLog(it, ask) }
 
 /**
  * 2.2.15: [p] as a read-only card that still lists every option it had ("1. Cat - Quiet and independent."),

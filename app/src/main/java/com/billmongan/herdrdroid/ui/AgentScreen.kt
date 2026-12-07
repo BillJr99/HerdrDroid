@@ -1904,7 +1904,7 @@ internal fun PromptCard(
                 Text(when {
                     p.unreadQuestion -> "The app couldn't read this question from the screen."
                     p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
-                    p.topOffScreen -> "Part of this question is above what the app can read."
+                    p.topOffScreen -> com.billmongan.herdrdroid.herdr.CLIPPED_TOP_UNAVAILABLE_NOTE
                     else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))

@@ -188,7 +188,10 @@ internal fun dialogRead(
         if (isDialogHeaderRow(rows[top]) && !isNamedDialogHeading(rows[top]) && parseTabBar(rows[top].trim()) == null &&
             (top + 1 until first).any { rows[it].isBlank() }) continue
         val checkRows = styledRows ?: rows
-        if (detectPrompt(checkRows.drop(top).joinToString("\n"), blocked, agent, version)?.forCard() == p)
+        if (detectPrompt(checkRows.drop(top).joinToString("\n"), blocked, agent, version)?.forCard() == p ||
+            (top == 0 && p.topOffScreen && footer != null &&
+                (clippedDialogReview(checkRows.joinToString("\n"), agent)?.forCard() == p ||
+                    agyClippedQuestion(checkRows.joinToString("\n"))?.forCard() == p)))
             return QuestionRead(p, topped = true, complete = footer != null)
     }
     return unproven.copy(refused = echoed)

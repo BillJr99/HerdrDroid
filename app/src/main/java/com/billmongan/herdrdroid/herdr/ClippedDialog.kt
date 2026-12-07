@@ -106,17 +106,63 @@ internal fun clippedDialogFooter(screen: String, agent: String?): Boolean {
     }
 }
 
-/** A clipped dialog has no actionable choices until its own beginning can be verified. */
+private val visibleChoiceRow = Regex("""^([❯›>])?\s*(\d{1,2})(?:[.)]|\s+\(([○●◯◉])\))\s+(.+)$""")
+private val bottomHintRow = Regex("""^(?:esc|enter|←→|↑/↓|↑↓|\d+\/\d+:select|ctrl\+|tab\s+amend)""", RegexOption.IGNORE_CASE)
+
+/** Parses sequential numbered choices and any single focus marker from the bottom of a visible dialog. */
+internal fun parseVisibleBottomChoices(rows: List<String>): Pair<List<Choice>, String?> {
+    val clean = rows.map { rowBody(stripAnsi(it)).second.trimEnd() }.dropLastWhile(String::isBlank)
+    val lastIdx = clean.indexOfLast { visibleChoiceRow.matches(it.trim()) }
+    if (lastIdx < 0) return emptyList<Choice>() to null
+    val tailStart = (lastIdx + 1 until clean.size)
+    if (tailStart.any { i ->
+            val t = clean[i].trim()
+            t.isNotEmpty() && !bottomBorder.matches(t) && !bottomHintRow.containsMatchIn(t) && !t.startsWith("  ")
+        }) return emptyList<Choice>() to null
+    var first = lastIdx
+    while (first > 0) {
+        val prev = clean[first - 1].trim()
+        if (visibleChoiceRow.matches(prev) || (prev.isNotEmpty() && clean[first - 1].startsWith("   "))) first--
+        else break
+    }
+    val matches = (first..lastIdx).mapNotNull { i -> visibleChoiceRow.matchEntire(clean[i].trim()) }
+    if (matches.size < 2) return emptyList<Choice>() to null
+    val nums = matches.mapNotNull { it.groupValues[2].toIntOrNull() }
+    if (nums.size != matches.size || nums.zipWithNext().any { (a, b) -> b != a + 1 }) return emptyList<Choice>() to null
+    val focused = matches.mapNotNull { m ->
+        val mark = m.groupValues[1].isNotEmpty() || m.groupValues[3] in setOf("●", "◉")
+        m.groupValues[2].takeIf { mark }
+    }
+    if (focused.size > 1) return emptyList<Choice>() to null
+    val choices = matches.map { m ->
+        val rawLabel = m.groupValues[4].trim().split(Regex("""\s{2,}"""), limit = 2)
+        Choice(rawLabel[0].trim(), m.groupValues[2], true, description = rawLabel.getOrNull(1)?.trim()?.takeIf(String::isNotEmpty))
+    }
+    return choices to focused.singleOrNull()
+}
+
+/** A clipped dialog keeps its visible text and sequential bottom choices so the user can answer from chat. */
 internal fun clippedDialogReview(screen: String, agent: String?): Prompt? {
     if (!clippedDialogFooter(screen, agent)) return null
     val rows = stripAnsi(screen).lines().dropLastWhile(String::isBlank).takeLast(80)
-    val title = "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it."
-    return Prompt(title, emptyList(), region = rows, terminalReview = true, topOffScreen = true,
-        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title)) +
-            rows.mapNotNull { row ->
-                val body = clippedBody(row).takeIf(String::isNotBlank) ?: return@mapNotNull null
-                val text = if (nativeNumber.containsMatchIn(body)) body.removePrefix("› ").removePrefix("❯ ").removePrefix("> ")
+    val (choices, selected) = parseVisibleBottomChoices(rows)
+    val note = CLIPPED_TOP_UNAVAILABLE_NOTE
+    return Prompt(
+        note,
+        choices,
+        selected = selected,
+        region = rows,
+        terminalReview = choices.isEmpty(),
+        topOffScreen = true,
+        parts = QuestionParts(
+            emptyList(),
+            listOf(QBlock(QKind.TEXT, note)) +
+                rows.mapNotNull { row ->
+                    val body = clippedBody(row).takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    val text = if (nativeNumber.containsMatchIn(body)) body.removePrefix("› ").removePrefix("❯ ").removePrefix("> ")
                     else body
-                QBlock(QKind.TEXT, text)
-            }))
+                    QBlock(QKind.TEXT, text)
+                },
+        ),
+    )
 }
