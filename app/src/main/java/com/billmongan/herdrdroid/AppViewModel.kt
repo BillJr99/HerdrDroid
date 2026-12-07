@@ -661,6 +661,8 @@ class AppViewModel internal constructor(
         val target: CardTarget, val text: String, val actionable: Boolean, val clearable: Boolean,
         /** Why Send draft is off now ([com.billmongan.herdrdroid.herdr.draftSendBlock]), or null. */
         val sendNote: String? = null,
+        /** True only while a verified draft is retained display-only beneath an active question. */
+        val heldByQuestion: Boolean = false,
     )
     private var paneDraftShown by mutableStateOf<PaneDraftShown?>(null)
 
@@ -1309,10 +1311,13 @@ class AppViewModel internal constructor(
             val connection = watched.connectionIdentity
             val sequence = ++modelReadSequence
             val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
-            val footers = runCatching { watched.previews(eligible.map { it.id }) }.getOrDefault(emptyMap())
-            if (s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection) {
+            val footers = runCatching { watched.previews(eligible.map { it.id }) }.getOrNull()
+            if (footers != null && s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection) {
                 forgetReplacedModels(s.id, eligible)
+                val byId = listed.associateBy { it.id }
                 eligible.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
+                val detectedDrafts = com.billmongan.herdrdroid.herdr.draftPanes(footers) { byId[it]?.agent }
+                serverPaneDrafts = serverPaneDrafts + (s.id to detectedDrafts)
             }
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
@@ -1348,10 +1353,12 @@ class AppViewModel internal constructor(
         }.getOrNull()
         panes?.let { serverPanes = serverPanes + (s.id to it) }
         if (s.id != current?.id) { if (panes == null) failed(s.id) else succeeded(s.id) }
+        val confirmedDrafts = if (s.id == current?.id) paneDrafts else serverPaneDrafts[s.id].orEmpty()
+        val effectiveNeedsYou = panes?.filter { it.status == Status.NEEDS_YOU && it.id !in confirmedDrafts }.orEmpty()
         val h = when {
             panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
-            panes.any { it.status == Status.NEEDS_YOU } ->
-                ServerHealth(Health.NEEDS_YOU, "${panes.count { it.status == Status.NEEDS_YOU }} need you · ${panes.count { it.status == Status.WORKING }} working", now)
+            effectiveNeedsYou.isNotEmpty() ->
+                ServerHealth(Health.NEEDS_YOU, "${effectiveNeedsYou.size} need you · ${panes.count { it.status == Status.WORKING }} working", now)
             else -> {
                 val w = panes.count { it.status == Status.WORKING }
                 ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)
@@ -3548,11 +3555,11 @@ class AppViewModel internal constructor(
             val liveClippedDialog = liveViewport != null && (!probeClaudeAsk || liveCandidate != null) &&
                 isClippedDialogViewport(liveViewport, agent) &&
                 (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen)
-            val nativeClaudeTall = agent == "claude" && liveCandidate != null && (
-                (liveCandidate.topOffScreen && (liveCandidate.choices.isNotEmpty() || liveCandidate.claudeAsk || liveCard?.let {
+            val nativeClaudeTall = agent == "claude" && (
+                (liveCandidate != null && liveCandidate.topOffScreen && (liveCandidate.choices.isNotEmpty() || liveCandidate.claudeAsk || liveCard?.let {
                     com.billmongan.herdrdroid.herdr.claudeClippedAskReview(it)
                 } != null)) ||
-                (liveCandidate.claudeAsk && liveCard != null && com.billmongan.herdrdroid.herdr.claudeAskMissingHeader(liveCard))
+                (liveCard != null && com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(liveCard, liveCandidate))
             )
             val cachedTall = if (liveCandidate?.claudeExitControl == true) null
                 else cachedTallClaudeAsk(serverId, cardOwner?.pane, liveViewport)
@@ -3739,12 +3746,12 @@ class AppViewModel internal constructor(
                     owner.isCurrent(owner.client) && owner.client === previous.target.client &&
                     owner.connection === previous.target.connection && owner.visit == previous.target.visit &&
                     owner.pane.sameCardOccupant(previous.target.pane)
-                if (!heldByQuestion) {
-                    paneDraft = null
-                    if (paneReadProblem == null && !waitingQuestion && paneId in paneDrafts) {
-                        paneDrafts = paneDrafts - paneId
-                        current?.id?.let { sid -> serverPaneDrafts = serverPaneDrafts + (sid to paneDrafts) }
-                    }
+                paneDraft = if (heldByQuestion) previous!!.copy(heldByQuestion = true) else null
+                if (paneReadProblem == null && paneId in paneDrafts &&
+                    (!waitingQuestion || question != null || (now?.status == Status.NEEDS_YOU && !stuckDraftOnScreen))
+                ) {
+                    paneDrafts = paneDrafts - paneId
+                    current?.id?.let { sid -> serverPaneDrafts = serverPaneDrafts + (sid to paneDrafts) }
                 }
                 draftReadFor = null
             }
@@ -3773,11 +3780,12 @@ class AppViewModel internal constructor(
             }
         }
         paneDraft = draft?.let {
+            val effectiveDraftStatus = if (now.status == Status.NEEDS_YOU && stuckDraftOnScreen) Status.IDLE else now.status
             val shown = PaneDraftShown(o, it.text, it.bounded && com.billmongan.herdrdroid.herdr.hasStableOccupant(o.pane),
                 // A suggestion list may be in the box's buffer: no Clear either.
                 // 2.2.8: per agent's clear key (Backspace, or Ctrl+U on a one-row draft).
                 o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
-                com.billmongan.herdrdroid.herdr.draftSendBlock(it, now.status, now.agentName))
+                com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName))
             paneDraft?.takeIf { d -> d == shown } ?: shown
         }
     }
@@ -6539,8 +6547,8 @@ class AppViewModel internal constructor(
 
     /** Background/Ctrl+Enter from Terminal tracks stable pane ID and agent harness, ignoring cwd/session/screen redraws. */
     private fun terminalBackgroundFrameMatches(paneId: String, frame: TerminalFrame?, client: Herdr) =
-        frame != null && frame.live.id == paneId &&
-            frame.source.isCurrent(client) { a, b -> a.id == b.id && sameKeyOccupant(a, b) } &&
+        frame != null && frame.live.id == paneId && frame.source.isCurrent(client) { a, b -> a.id == b.id && sameKeyOccupant(a, b) } &&
+            tallScanEpochOfFrame[frame] == tallScanEpoch &&
             !scanningTallAsk.contains("${frame.source.server}|$paneId") &&
             paintedTerminal?.takeIf {
                 it.live.id == paneId && it.source.isCurrent(it.source.client) { a, b -> a.id == b.id && sameKeyOccupant(a, b) } &&
@@ -8177,9 +8185,9 @@ class AppViewModel internal constructor(
                     raw = cachedTall.first
                     parseText = cachedTall.second ?: cachedTall.first
                     parsed = HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
-                } else if (parsed != null && claude && (
-                        (parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) ||
-                        (parsed.claudeAsk && com.billmongan.herdrdroid.herdr.claudeAskMissingHeader(plain))
+                } else if (claude && (
+                        (parsed != null && parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) ||
+                        com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(plain, parsed)
                     )) {
                     val recovered = recoverTallClaudeAsk(
                         h = client,
@@ -8849,13 +8857,17 @@ class AppViewModel internal constructor(
             }
             if (recovered == raw || !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
             detectPrompt(recovered, blocked, currentPane.agent, versionFor(server, pane.agent))?.takeIf { it.recoveredClippedApproval }
-        } else detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
-            ?.let { d -> if (currentPane.agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.withLoggedAskReview(d, text, pendingClaudeAsk(server, pane.id)) ?: d else d }
-            ?: if (currentPane.status == Status.NEEDS_YOU &&
+        } else {
+            val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
+            val evaluated = if (currentPane.agent.equals("claude", true)) {
+                com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
+            } else detected
+            evaluated ?: if (currentPane.status == Status.NEEDS_YOU &&
                 (shown.topOffScreen || shown.rebuiltTallDialog) &&
                 !shown.recoveredClaudeAsk && !shown.recoveredClippedApproval) {
                 com.billmongan.herdrdroid.herdr.clippedDialogReview(text, currentPane.agent)
             } else null
+        }
         if (live == null) onGone()
         // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { CardGuard(it,

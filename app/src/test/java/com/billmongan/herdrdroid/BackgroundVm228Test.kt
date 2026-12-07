@@ -181,7 +181,7 @@ class BackgroundVm228Test {
                     if (task.groupValues[2].isNotEmpty() && (region == null || task.groupValues[2] != com.billmongan.herdrdroid.herdr.sha256Hex(region.toByteArray()))) return refuse()
                     // ... and herdr's own status for the pane: only idle or working, as the app requires.
                     if (statusNow != Status.IDLE && statusNow != Status.WORKING) return refuse()
-                } else if (remoteScroll != 0 || (statusNow != Status.IDLE && statusNow != Status.WORKING)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
+                } else if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()

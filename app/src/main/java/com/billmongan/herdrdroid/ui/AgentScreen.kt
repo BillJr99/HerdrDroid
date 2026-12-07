@@ -387,8 +387,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // question in chat"): while the pane shows as needing you, a card is always there, the parsed
     // one or a card that says the question couldn't be read and offers a fresh read in Chat.
     val visibleDraft = vm.paneDraft?.takeIf { vm.paneTextPane == paneId && it.target.pane.id == paneId }
-    val stuckDraftOnScreen = vm.paneReadProblem == null && (visibleDraft != null ||
-        com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
+    val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
+        ((visibleDraft != null && !visibleDraft.heldByQuestion) ||
+            com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
     val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
@@ -629,7 +630,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
         // 2.2.15: "!" commands the agent asked you to run, each a card with Run in chat (BangCommandCard).
         PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
-        val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen)
+        val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
             backgroundDrawer || usageOverlay != null -> "Close the open panel before sending or clearing the draft."

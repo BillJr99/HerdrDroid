@@ -140,4 +140,27 @@ class StuckDraft2216Test {
         assertTrue(region.any { it.contains("Confirm step A / abort step B") })
         assertFalse(region.contains(UNREAD_SCREEN))
     }
+
+    @Test
+    fun framedVibeDraftWithLeadingNumberedItemOrDialogPhraseContinuationStaysADraft() {
+        val base = "$esc[0m" + res("/fixtures/vibe-stuck-draft.ansi")
+        val leadingNumbered = base.replace(
+            "> [1] Check why the smoke test timed out on step 2?",
+            "> 1. Inspect the logs",
+        )
+        val numberedDraft = checkNotNull(stuckComposerDraft(leadingNumbered, "vibe"))
+        assertTrue(numberedDraft.bounded)
+        assertTrue(numberedDraft.text.startsWith("1. Inspect the logs"))
+        assertTrue(hasUnsentDraft(leadingNumbered, "vibe"))
+        assertNull(detectPrompt(leadingNumbered, blocked = true, agent = "vibe"))
+
+        val withDialogPhraseInComposer = base.replace(
+            "2. Confirm whether the cache warmed cleanly",
+            "Press enter to confirm or esc",
+        )
+        assertFalse(hasRealDialogSignal(withDialogPhraseInComposer, "vibe"))
+        val phraseDraft = checkNotNull(stuckComposerDraft(withDialogPhraseInComposer, "vibe"))
+        assertTrue(phraseDraft.text.contains("Press enter to confirm or esc"))
+        assertNull(detectPrompt(withDialogPhraseInComposer, blocked = true, agent = "vibe"))
+    }
 }
