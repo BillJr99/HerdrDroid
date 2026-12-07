@@ -593,7 +593,10 @@ class Board:
                 raise Failure("not_found", "The card does not exist.")
             dependents = [summary(card) for card in cards
                           if ident in card.get("depends_on", []) or ident in card.get("waiting_on", [])]
+            dependencies = [summary(card) for card in cards
+                          if card["id"] in card.get("depends_on", []) or card["id"] in card.get("waiting_on", [])]
             return {"card": current, "dependents": dependents,
+                    "dependencies": dependencies,
                     "history": self.history(ident, history_limit, 0)}
         if command == "history":
             ident = card_id(data["id"]) if data.get("id") is not None else None
