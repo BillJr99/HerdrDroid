@@ -101,6 +101,8 @@ import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.notificationAnswerStillFits
 import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.ui.DarkPalette
+import com.billmongan.herdrdroid.ui.paneAttention
+import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
@@ -2264,17 +2266,19 @@ class AppViewModel internal constructor(
     private fun updateWidget(fresh: List<Pane>) {
         val s = current ?: return
         val agents = fresh.filter { it.agent != null }
-        val lines = agents.take(5).joinToString("\n") { p ->
+        val pending = pendingMessagePaneIds(s.id)
+        val lines = agents.sortedBy { paneAttention(it.status, it.id in pending) }.take(5).joinToString("\n") { p ->
             val mark = when (p.status) { Status.NEEDS_YOU -> "● "; Status.WORKING -> "◐ "; else -> "○ " }
-            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy, p.updatePrompt).label
+            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy, p.updatePrompt, chatDraft = p.id in pending).label
         }
         val needs = agents.count { it.status == Status.NEEDS_YOU }
-        val working = agents.count { it.status == Status.WORKING }
-        val sig = "${s.id}|$needs|$working|$lines"
+        val working = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.WORKING }
+        val waiting = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.PENDING }
+        val sig = "${s.id}|$needs|$waiting|$working|$lines"
         if (sig == widgetSig) return
         widgetSig = sig
         prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
-            .put("lines", lines).put("at", System.currentTimeMillis()).toString()
+            .put("pending", waiting).put("lines", lines).put("at", System.currentTimeMillis()).toString()
         runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
     }
 
@@ -11559,7 +11563,8 @@ class AppViewModel internal constructor(
     // -- 1.1: every agent on every server, in one drawer ------------------------------------------
 
     /** One agent in the drawer: the server it is on, and the status the drawer shows. */
-    data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean)
+    data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean,
+                       val pending: Boolean = false, val blocked: Boolean = false)
 
     /** Back to the agent last open on this server, or its tab list when there is none. */
     fun goHome() {
@@ -11592,7 +11597,7 @@ class AppViewModel internal constructor(
     private val statusOrder = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
 
     /**
-     * Every agent on every server, sorted needs you, working, done, idle; pinned ones first in
+     * Every agent on every server, sorted by attention; pinned ones first in
      * each group. The open server's agents are live; the others come from the watcher, or the last
      * startup check when the watcher has not reached that server yet.
      */
@@ -11613,7 +11618,14 @@ class AppViewModel internal constructor(
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
             list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), "${s.id}|${p.tabLabel}" in pins, false) }
         }
-        return out.sortedWith(compareBy({ statusOrder.indexOf(it.status) }, { !it.pinned }, { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
+        val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
+        return out.map { session ->
+            val serverId = session.server.id
+            val unreachable = healthFor(serverId)?.health == Health.DOWN ||
+                !session.current && fleetStates[serverId]?.error != null
+            session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = unreachable)
+        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked) }, { !it.pinned },
+            { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
 
     /** 2.2.15: a server the Questions screen can't answer on now, and why (shown with a Reconnect action). */
