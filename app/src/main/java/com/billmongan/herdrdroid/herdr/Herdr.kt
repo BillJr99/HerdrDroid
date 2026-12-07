@@ -5007,7 +5007,8 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
         return if (right >= 0 && edge + right >= column && edge + right - left.length >= 4) left else row
     }
     fun cleanBody(i: Int) = clean(bodyRow(i))
-    val hint = OPENCODE_PERMISSION_HINT.find(clean(rows[footer]))
+    val control = clean(rows[footer])
+    val hint = OPENCODE_PERMISSION_HINT.find(control) ?: openCodeClippedPermissionHint(rows, footer, control)
     val title = (footer downTo maxOf(0, footer - 60)).firstOrNull { OPENCODE_PERMISSION_TITLE.matches(clean(rows[it])) }
     if (hint == null && (title == null || openCodePermissionRan(text))) return null
     // A shell command wrapped inside the dialog can start a row with ">" (">/dev/null 2>&1"): it is
@@ -5062,10 +5063,9 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     // against two matching unselected buttons; plain or ambiguous frames cannot approve.
     val focused = if (fills.size == 3 && fills.none { it == null } && fills.distinct().size == 2)
         fills.indexOfFirst { fill -> fills.count { it == fill } == 1 }.takeIf { it >= 0 }?.let { (it + 1).toString() }
-        else null
-    // Every button the dialog shows, Always allow included (2.1.2, Bill: "The alert should offer
-    // whatever options the question does").
-    return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused, escRejects = true, parts = details,
+        else openCodePermissionTwoButtonFocus(chars, fills)
+    return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused,
+        escRejects = openCodePermissionEscRejects(control, hint), parts = details,
         horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true).also { p ->
         // 2.2.12 (Bill: a tap on OpenCode's permission said the question changed): the send guard reads the
         // dialog's own rows, the title down to the buttons, not the spinner, the background hint or the footer.
