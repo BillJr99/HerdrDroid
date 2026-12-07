@@ -774,8 +774,8 @@ internal fun withoutClaudeAskPreview(rows: List<String>): List<String> = extract
 
 private val CLAUDE_CLIPPED_OPTION = Regex("""^\s*([❯›]?)\s*(\d{1,2})[.)]\s+\S.*$""")
 
-private val CLAUDE_CLIPPED_CHECKBOX = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. \[[ xX✓✔]\] \S.*$""")
-private val CLAUDE_CLIPPED_CHAT = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Chat about this$""")
+internal val CLAUDE_CLIPPED_CHECKBOX = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. \[[ xX✓✔]\] \S.*$""")
+internal val CLAUDE_CLIPPED_CHAT = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Chat about this$""")
 internal val CLAUDE_CLIPPED_ACTION = Regex("""^\s*([❯›]?)\s*(Next|Submit)$""")
 private val CLAUDE_SUBMIT_CHOICE = Regex("""^\s*([❯›]?)\s*1\. Submit answers$""")
 private val CLAUDE_CANCEL_CHOICE = Regex("""^\s*([❯›]?)\s*2\. Cancel$""")
@@ -862,18 +862,49 @@ internal fun claudeVisibleCheckboxAsk(text: String, styled: String? = null): Pro
     }
     if (question.isEmpty()) return null
     val options = body.drop(question.size)
+    val lines = claudeAskQuestionLines(question)
+    val title = lines.joinToString(" ") { it.text }.trim()
+    if (title.isBlank()) return null
+    val styledWindow = alignStyledWindow(styled, window)
+    return parseClaudeCheckboxPrompt(
+        title = title,
+        parts = questionParts(lines),
+        window = window,
+        options = options,
+        styledWindow = styledWindow,
+        approvalIdentityText = text,
+        minParsed = 3,
+    )
+}
+
+/**
+ * Shared parser for Claude Code multi-select checkbox Ask sections (2..K `[ ]/[x]` choices, optional
+ * `Type something.`, `Next`/`Submit` action, divider, and `Chat about this`).
+ */
+internal fun parseClaudeCheckboxPrompt(
+    title: String,
+    parts: QuestionParts,
+    window: List<String>,
+    options: List<IndexedValue<String>>,
+    styledWindow: List<String>?,
+    approvalIdentityText: String,
+    regionStart: Int = 0,
+    minParsed: Int = 2,
+): Prompt? {
     val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
     if (rule < 3 || rule != options.lastIndex - 1) return null
     val actionRow = options[rule - 1]
     val actionMatch = CLAUDE_CLIPPED_ACTION.matchEntire(actionRow.value) ?: return null
     val chatRow = options.last()
-    val chatMatch = CLAUDE_TABBED_CHOICE.matchEntire(chatRow.value) ?: return null
-    if (chatMatch.groupValues[3].trimEnd() != "Chat about this") return null
-    val styledWindow = alignStyledWindow(styled, window)
+    val chatMatch = CLAUDE_CLIPPED_CHAT.matchEntire(chatRow.value) ?: return null
     val wrapWidth = claudeAskWrapWidth(window)
     val hasAnsi = hasClaudeGreyAnsi(styledWindow)
     val parsed = mutableListOf<ParsedAskOption>()
-    for (row in options.take(rule - 1)) {
+    val beforeAction = options.take(rule - 1)
+    val customWriteInIdx = beforeAction.indexOfLast { CLAUDE_CLIPPED_TYPE_FOCUSABLE.matches(it.value) }
+    val hasTrailingWriteIn = customWriteInIdx >= 0 && customWriteInIdx == beforeAction.lastIndex
+    val checkboxRows = if (hasTrailingWriteIn) beforeAction.dropLast(1) else beforeAction
+    for (row in checkboxRows) {
         val m = CLAUDE_CLIPPED_CHECKBOX.matchEntire(row.value)
         if (m != null) {
             val number = m.groupValues[2]
@@ -911,12 +942,23 @@ internal fun claudeVisibleCheckboxAsk(text: String, styled: String? = null): Pro
         }
         return null
     }
-    if (parsed.size < 3 || parsed.count { isCheckbox(it.label) } < 2) return null
+    if (hasTrailingWriteIn) {
+        val row = beforeAction.last()
+        val m = CLAUDE_CLIPPED_TYPE_FOCUSABLE.matchEntire(row.value) ?: return null
+        parsed += ParsedAskOption(
+            rowIndex = row.index,
+            key = m.groupValues[2],
+            focused = m.groupValues[1].isNotEmpty(),
+            label = "Type something.",
+            lastLabelRowLen = row.value.trimEnd().length,
+        )
+    }
+    if (parsed.size < minParsed || parsed.count { isCheckbox(it.label) } < 2) return null
     val numbers = parsed.mapNotNull { it.key.toIntOrNull() }
     val chatNum = chatMatch.groupValues[2].toIntOrNull() ?: return null
     if (numbers != (1..parsed.size).toList() || chatNum != parsed.size + 1) return null
     val actionFocused = actionMatch.groupValues[1].isNotEmpty()
-    val chatFocused = chatMatch.groupValues[1] != "  "
+    val chatFocused = chatMatch.groupValues[1] != "  " && chatMatch.groupValues[1].isNotEmpty()
     val focusedCount = parsed.count { it.focused } + (if (actionFocused) 1 else 0) + (if (chatFocused) 1 else 0)
     if (focusedCount != 1) return null
     val selectedKey = when {
@@ -924,26 +966,27 @@ internal fun claudeVisibleCheckboxAsk(text: String, styled: String? = null): Pro
         chatFocused -> chatNum.toString()
         else -> parsed.single { it.focused }.key
     }
-    val lines = claudeAskQuestionLines(question)
-    val title = lines.joinToString(" ") { it.text }.trim()
-    if (title.isBlank()) return null
     val checkboxChoices = parsed.map { opt ->
         val desc = if (isTypedAnswerChoice(opt.label)) null
         else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
         Choice(opt.label, opt.key, false, description = desc)
     }
     val chatChoice = Choice("Chat about this", chatNum.toString(), false)
+    val regionSlice = if (regionStart in 0 until window.size) window.subList(regionStart, window.size) else window
     return Prompt(
         title,
         checkboxChoices + chatChoice,
         selected = selectedKey,
-        parts = questionParts(lines),
+        parts = parts,
         multi = true,
         claudeCheckboxAction = Choice(actionMatch.groupValues[2], CLAUDE_CHECKBOX_ACTION, false),
         claudeAsk = true,
-        approvalIdentity = stripAnsi(text),
+        approvalIdentity = stripAnsi(approvalIdentityText),
     ).also {
-        it.dialogRows = DialogRows(window.map(::cardRegionRow), parsed.map { opt -> opt.rowIndex } + chatRow.index)
+        it.dialogRows = DialogRows(
+            regionSlice.map(::cardRegionRow),
+            parsed.map { opt -> opt.rowIndex - regionStart } + (chatRow.index - regionStart),
+        )
     }
 }
 

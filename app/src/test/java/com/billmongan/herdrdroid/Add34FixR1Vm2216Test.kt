@@ -12,10 +12,14 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QUESTION_CONTINUES_ABOVE_NOTE
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.withNeedsYouCard
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ui.ServerStatusKind
+import com.billmongan.herdrdroid.ui.hasChatDraft
+import com.billmongan.herdrdroid.ui.serverStatusKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,7 +62,9 @@ class Add34FixR1Vm2216Test {
         var recentResult: ExecResult? = null
         var recentCapture: ((Int) -> String)? = null
         var afterSend: String? = null
+        var afterKeys: ((String) -> String?)? = null
         var beforeCheck: (() -> Unit)? = null
+        var beforeDraftCheck: (() -> Unit)? = null
         var cardChecksRefused = 0
         var pythonChecks = 0
         var shellChecks = 0
@@ -68,6 +74,7 @@ class Add34FixR1Vm2216Test {
 
         init {
             field("herdr").set(vm, herdrClient)
+            state("servers", listOf(server))
             state("current", server)
             state("link", Link.CONNECTED)
             status(Status.NEEDS_YOU)
@@ -76,6 +83,11 @@ class Add34FixR1Vm2216Test {
             vm.screen = Screen.Agent("p1")
             shadowOf(Looper.getMainLooper()).idle()
         }
+
+        fun getServer(): Server = server
+        fun getSsh(): HerdrSsh = ssh
+        fun setVmState(name: String, value: Any?) = state(name, value)
+        fun setVmField(name: String, value: Any?) { field(name).set(vm, value) }
 
         fun status(s: Status) {
             statusNow = s
@@ -104,6 +116,39 @@ class Add34FixR1Vm2216Test {
             if (expectedConnection != null) assertEquals(connection, expectedConnection)
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") {
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
+            }
+            if ("def same_edge" in command) {
+                beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
+                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)!!.groupValues[1]
+                val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
+                val args = Regex("""'([^']*)' '([^']*)' '([^']*)' '(\d+)' '(\d+)' '(\d+)' && echo""").find(command)!!.groupValues.drop(1)
+                val region = args[3].toInt()..args[4].toInt()
+                val rows = frame.split('\n')
+                val same = now == occupant && liveScrollOffset == 0 && rows.size == args[5].toInt() && region.last < rows.size &&
+                    com.billmongan.herdrdroid.herdr.draftRegionArgs(frame, region) == args
+                if (!same) return ExecResult(
+                    com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT,
+                    com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK,
+                    "",
+                )
+                val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
+                val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
+            }
+            if ("hashlib.sha256(screen)" in command) {
+                beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
+                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)!!.groupValues[1]
+                val digest = Regex("""'p1' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""").find(command)!!.groupValues[1]
+                val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane))
+                val visible = com.billmongan.herdrdroid.herdr.sha256Hex(frame.toByteArray())
+                if (now != occupant || visible != digest) return ExecResult(
+                    com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT,
+                    com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK,
+                    "",
+                )
+                val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
+                val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             Regex("""(?s)'p1' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64})'.*\) && (.*)$""").find(command)
                 ?.takeIf { "herdrdroid-check" in command }
@@ -149,7 +194,7 @@ class Add34FixR1Vm2216Test {
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "")
                     sent += keys
-                    afterSend?.let { frame = it }
+                    (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     ok("")
                 }
                 else -> ok("")
@@ -192,8 +237,18 @@ class Add34FixR1Vm2216Test {
 
             Which deployment stage should proceed?
             │ Rollout checklist details before options:
-            $clippedGutteredWithoutQuestionMark
-        """.trimIndent()
+        """.trimIndent() + "\n" + clippedGutteredWithoutQuestionMark
+
+        fun vibeDraftFixture(): String =
+            "\u001B[0m" + checkNotNull(Add34FixR1Vm2216Test::class.java.getResource("/fixtures/vibe-stuck-draft.ansi"))
+                .readText().replace("\r", "")
+
+        val emptyVibeComposer = """
+            \u001B[0m${"─".repeat(48)}
+            > 
+            ${"─".repeat(48)}
+            usage ▓▓░░░░░░░░ · ~0% · /fixture
+        """.trimIndent().replace("\\u001B", "\u001B")
     }
 
     @Test
@@ -246,5 +301,132 @@ class Add34FixR1Vm2216Test {
             assertTrue("recovered card answer must deliver: ${vm.notice}", delivered)
             assertEquals(listOf("down enter"), sent)
         }
+    }
+
+    @Test
+    fun m4GenuineUnparseableQuestionOverVerifiedDraftRevealsFallbackAndClearsDraftStatus() = fixture("vibe", vibeDraftFixture()) {
+        recentResult = ExecResult(0, frame, "")
+        readSelectedPane()
+        val verifiedDraft = checkNotNull(vm.paneDraft)
+        assertFalse(verifiedDraft.heldByQuestion)
+
+        val unparseableBlockedDialog = """
+            Unhandled modal confirmation for release pipeline
+            Esc to cancel · Enter to confirm
+        """.trimIndent()
+        status(Status.NEEDS_YOU)
+        frame = unparseableBlockedDialog
+        recentResult = ExecResult(0, unparseableBlockedDialog, "")
+        readSelectedPane()
+
+        val cached = vm.paneDraft
+        assertTrue("retained draft must be marked display-only", cached == null || cached.heldByQuestion)
+        assertFalse("blocked dialog must clear pane from stuck draft set", "p1" in vm.paneDrafts)
+        val p = checkNotNull(vm.pane("p1"))
+        val parsedCard = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Vibe", vm.paneText)
+        val shown = checkNotNull(
+            withNeedsYouCard(vm.shownStatus(p), parsedCard, suppressed = false, agent = "Vibe", visibleScreen = vm.paneText, agentId = "vibe"),
+        )
+        assertTrue("unread fallback must be shown instead of suppressed", shown.unreadQuestion)
+        assertTrue(shown.terminalReview)
+    }
+
+    @Test
+    fun m5StuckVibeDraftUnderRawBlockedStatusClearsAndSendsThroughViewModelAndRefusesRealDialog() {
+        fixture("vibe", vibeDraftFixture()) {
+            status(Status.NEEDS_YOU)
+            recentResult = ExecResult(0, frame, "")
+            readSelectedPane()
+            val shown = checkNotNull(vm.paneDraft)
+            assertTrue("clearable draft under raw NEEDS_YOU", shown.clearable)
+            assertTrue("actionable draft under raw NEEDS_YOU", shown.actionable)
+            assertEquals(null, shown.sendNote)
+
+            afterKeys = { emptyVibeComposer }
+            vm.clearPaneDraft(shown)
+            drainWithTime { vm.paneDraftBusy("p1") == null }
+            assertTrue("clear must send backspace keys on stuck draft under raw NEEDS_YOU: $sent", sent.any { "backspace" in it })
+        }
+
+        fixture("vibe", vibeDraftFixture()) {
+            status(Status.NEEDS_YOU)
+            recentResult = ExecResult(0, frame, "")
+            readSelectedPane()
+            val shown = checkNotNull(vm.paneDraft)
+
+            afterSend = emptyVibeComposer
+            vm.sendPaneDraft(shown)
+            drainWithTime { vm.paneDraftBusy("p1") == null }
+            assertEquals(listOf("enter"), sent)
+        }
+
+        // If a genuine dialog covers the screen right before the action check runs, refuse with 0 keys.
+        fixture("vibe", vibeDraftFixture()) {
+            status(Status.NEEDS_YOU)
+            recentResult = ExecResult(0, frame, "")
+            readSelectedPane()
+            val shown = checkNotNull(vm.paneDraft)
+            frame = "Allow command execution?\n❯ 1. Yes\n  2. No\nEnter to select · Esc to cancel"
+            vm.sendPaneDraft(shown)
+            drainWithTime { vm.paneDraftBusy("p1") == null }
+            assertTrue("real dialog before action must send 0 keys: $sent", sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun m7WatchedPeerServerDiscoversClearsStuckDraftsAndPrefersHotPinkOverStaleBlocked() = fixture("claude", clippedGutteredWithoutQuestionMark) {
+        val peerServer = Server(
+            id = "peer",
+            name = "PeerBox",
+            host = "127.0.0.2",
+            port = 22,
+            user = "peer",
+            herdrPath = "/peer/herdr",
+            fingerprint = "SHA256:peer",
+            useKey = true,
+            keyKind = "keystore",
+        )
+        var peerStatus = Status.NEEDS_YOU
+        var peerPreview = vibeDraftFixture()
+        val peerCommands = object : Herdr.Commands {
+            override var connection: Any? = Any()
+            override suspend fun bulk(command: String): ExecResult = when {
+                "@@herdrdroid@@peer-p1" in command -> ExecResult(0, "@@herdrdroid@@peer-p1\n$peerPreview", "")
+                "'pane' 'list'" in command -> ExecResult(
+                    0,
+                    """{"result":{"panes":[{"pane_id":"peer-p1","workspace_id":"w1","tab_id":"tab","agent":"vibe","agent_status":"${
+                        if (peerStatus == Status.NEEDS_YOU) "blocked" else "idle"
+                    }","cwd":"/fixture","terminal_id":"pt1","scroll":{"offset_from_bottom":0}}]}}
+                    |@@herdrdroid-tabs@@
+                    |{"result":{"tabs":[]}}""".trimMargin(),
+                    "",
+                )
+                else -> ExecResult(0, "", "")
+            }
+
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
+                ExecResult(0, "", "")
+        }
+        val peerSsh = HerdrSsh(peerServer.host, peerServer.port, peerServer.user, Credentials(null, null), null, { null })
+        val peerHerdr = Herdr(peerSsh, peerServer.herdrPath, Backend.TUI, null, peerCommands)
+        val fleet = com.billmongan.herdrdroid.fleet.Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        val clientsField = fleet.javaClass.getDeclaredField("clients").apply { isAccessible = true }
+        clientsField.set(fleet, mutableMapOf("peer" to (peerSsh to peerHerdr)))
+
+        setVmState("servers", listOf(getServer(), peerServer))
+        setVmField("fleet", fleet)
+        status(Status.IDLE)
+
+        runBlocking { vm.checkServers() }
+        assertTrue("peer stuck draft must be discovered", "peer-p1" in vm.serverPaneDrafts["peer"].orEmpty())
+        assertEquals(AppViewModel.Health.UP, vm.serverHealth["peer"]?.health)
+        assertEquals(ServerStatusKind.CHAT_DRAFT, serverStatusKind(vm.serverHealth["peer"]?.health, vm.hasChatDraft("peer")))
+
+        // Next poll after draft is cleared removes peer-p1 from serverPaneDrafts and restores plain UP.
+        peerStatus = Status.IDLE
+        peerPreview = emptyVibeComposer
+        runBlocking { vm.checkServers() }
+        assertFalse("cleared peer draft must be removed", "peer-p1" in vm.serverPaneDrafts["peer"].orEmpty())
+        assertEquals(ServerStatusKind.UP, serverStatusKind(vm.serverHealth["peer"]?.health, vm.hasChatDraft("peer")))
     }
 }

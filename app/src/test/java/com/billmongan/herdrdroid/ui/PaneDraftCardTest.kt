@@ -80,7 +80,27 @@ class PaneDraftCardTest {
         assertEquals(1, clears)
         assertEquals(0, sends)
         rule.onNodeWithText("Send draft").performClick()
+        assertEquals(0, sends)
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
         assertEquals(1, sends)
+    }
+
+    @Test fun sendAsksFirstCancelDoesNothingAndDraftChangeDismissesDialog() {
+        show()
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-confirm-send-text").assertIsDisplayed()
+        assertEquals(0, sends)
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(0, sends)
+
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        text.value = "edited before send"
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+        assertEquals(0, sends)
     }
 
     @Test fun noClearWithoutAKnownSafeClear() {
@@ -109,6 +129,7 @@ class PaneDraftCardTest {
         show(holdNote = "A queued message is waiting for this draft.")
         rule.onNodeWithText("A queued message is waiting for this draft.").assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
         rule.onNodeWithTag("pane-draft-clear").performClick()
         rule.onNodeWithTag("pane-draft-confirm-clear").performClick()
         assertEquals(1, sends)

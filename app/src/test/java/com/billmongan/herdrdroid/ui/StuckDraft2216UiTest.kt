@@ -119,7 +119,14 @@ class StuckDraft2216UiTest {
         rule.onNodeWithTag("pane-draft-terminal").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, terminalOpened)
 
+        // Send asks for confirmation before invoking onSend.
         rule.onNodeWithTag("pane-draft-send").assertIsDisplayed().assertIsEnabled().performClick()
+        assertEquals(0, sent)
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(0, sent)
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
         assertEquals(1, sent)
 
         // Clear asks for confirmation before invoking onClear.
