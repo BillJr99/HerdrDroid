@@ -72,6 +72,8 @@ import com.billmongan.herdrdroid.board.BoardGantt
 import com.billmongan.herdrdroid.board.BoardGanttBar
 import com.billmongan.herdrdroid.board.BoardGanttLane
 import com.billmongan.herdrdroid.board.boardStatuses
+import com.billmongan.herdrdroid.board.dependencyIds
+import com.billmongan.herdrdroid.board.waitingChipText
 import com.billmongan.herdrdroid.board.string
 import com.billmongan.herdrdroid.board.stringArray
 import com.billmongan.herdrdroid.board.strings
@@ -748,7 +750,7 @@ private fun BoardChartRow(source: BoardSource, bar: BoardGanttBar, chart: BoardG
 @Composable
 private fun BoardChip(text: String, color: androidx.compose.ui.graphics.Color) {
     Text(text, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.border(1.dp, color, RoundedCornerShape(50)).padding(horizontal = 50.dp, vertical = 4.dp))
+        modifier = Modifier.border(1.dp, color, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp))
 }
 
 /** 2.2.13: the remembered Board view (columns by default). */
