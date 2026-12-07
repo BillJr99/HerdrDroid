@@ -32,7 +32,7 @@ class OpenCodePermission243Test {
     }
 
     @Test fun anInteriorOrIncompleteHintStaysInTerminalReview() {
-        val screen = fixture("opencode-narrow-visible")
+        val screen = stripAnsi(fixture("opencode-narrow-visible"))
         val badFrames = listOf(
             screen.replace("confir", "confir "),
             screen.replace("confir", "confi"),
@@ -46,11 +46,13 @@ class OpenCodePermission243Test {
     }
 
     @Test fun twoButtonsNeedAUniqueMatchToTheStyledFrame() {
-        val screen = fixture("opencode-narrow-visible").replace("  Always allow", "")
-        val card = checkNotNull(detectPrompt(screen.replace("confir", "confirm"), blocked = true, agent = "opencode"))
+        val screen = fixture("opencode-narrow-visible").lineSequence().joinToString("\n") { row ->
+            if ("fullscreen" in row) stripAnsi(row) + "m" else row.replace("  Always allow", "")
+        }
+        val card = checkNotNull(detectPrompt(screen, blocked = true, agent = "opencode"))
         assertEquals(listOf("Allow once", "Reject"), card.choices.map { it.label })
         assertEquals("1", card.selected)
-        val noStyle = checkNotNull(detectPrompt(stripAnsi(screen).replace("confir", "confirm"), true, "opencode"))
+        val noStyle = checkNotNull(detectPrompt(stripAnsi(screen), true, "opencode"))
         assertNull(noStyle.selected)
         assertNull(menuKeys(noStyle, noStyle.choices.first()))
     }
