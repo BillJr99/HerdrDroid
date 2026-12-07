@@ -320,4 +320,87 @@ class TallAskScrollback2216Test {
         assertTrue("clipped multi-select missing option 1 must remain terminalReview", missingCard.terminalReview)
         assertTrue(missingCard.choices.isEmpty())
     }
+
+    @Test
+    fun staleLogWithSharedLabelsAndContradictingQuestionTextNeverSuppliesTitleOrDescriptions() {
+        val clippedCheckbox = listOf(
+            "│ Choose which deployment targets to enable now.",
+            "  1. [ ] Alpha",
+            "  2. [x] Beta",
+            "❯ Next",
+            "─".repeat(52),
+            "  3. Chat about this",
+            "",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val staleMultiAsk = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Legacy",
+                    question = "Earlier stale rollout? Pick which legacy environments to keep offline.",
+                    multi = true,
+                    labels = listOf("Alpha", "Beta"),
+                    descriptions = listOf("Stale primary", "Stale canary"),
+                ),
+            ),
+        )
+        assertNull("contradicting question suffix must prevent label-only log review match", claudeAskLogReview(clippedCheckbox, staleMultiAsk))
+        val multiCard = checkNotNull(withLoggedAskReview(detectPrompt(clippedCheckbox, blocked = true, agent = "claude"), clippedCheckbox, staleMultiAsk)).forCard()
+        assertFalse(multiCard.terminalReview)
+        assertTrue(multiCard.multi)
+        assertEquals("Next", multiCard.claudeCheckboxAction?.label)
+        assertFalse("stale logged title must never appear on live card", multiCard.question.contains("Earlier stale rollout"))
+        assertTrue(multiCard.question.contains("Choose which deployment targets to enable now."))
+        assertTrue(multiCard.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+        assertNull(multiCard.choices[0].description)
+        assertNull(multiCard.choices[1].description)
+
+        // Single-select clipped card with shared options and contradicting question suffix must refuse stale log too.
+        val clippedSingle = listOf(
+            "│ Choose which deployment targets to enable now.",
+            "❯ 1. Alpha",
+            "  2. Beta",
+            "  3. Type something.",
+            "─".repeat(52),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val staleSingleAsk = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Legacy",
+                    question = "Earlier stale rollout? Pick which legacy environments to keep offline.",
+                    multi = false,
+                    labels = listOf("Alpha", "Beta"),
+                    descriptions = listOf("Stale primary", "Stale canary"),
+                ),
+            ),
+        )
+        assertNull(claudeAskLogReview(clippedSingle, staleSingleAsk))
+        val singleCard = checkNotNull(withLoggedAskReview(detectPrompt(clippedSingle, blocked = true, agent = "claude"), clippedSingle, staleSingleAsk)).forCard()
+        assertFalse(singleCard.terminalReview)
+        assertFalse(singleCard.question.contains("Earlier stale rollout"))
+        assertTrue(singleCard.question.contains("Choose which deployment targets to enable now."))
+        assertTrue(singleCard.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+        assertNull(singleCard.choices[0].description)
+        assertNull(singleCard.choices[1].description)
+
+        // Reordered option labels even with matching question suffix must refuse logged title substitution.
+        val reorderedAsk = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Targets",
+                    question = "Deploy rollout plan? Choose which deployment targets to enable now.",
+                    multi = true,
+                    labels = listOf("Beta", "Alpha"),
+                    descriptions = listOf("Canary node", "Primary node"),
+                ),
+            ),
+        )
+        val reorderedCard = checkNotNull(withLoggedAskReview(detectPrompt(clippedCheckbox, blocked = true, agent = "claude"), clippedCheckbox, reorderedAsk)).forCard()
+        assertFalse(reorderedCard.terminalReview)
+        assertFalse(reorderedCard.question.contains("Deploy rollout plan?"))
+        assertTrue(reorderedCard.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+        assertNull(reorderedCard.choices[0].description)
+    }
 }

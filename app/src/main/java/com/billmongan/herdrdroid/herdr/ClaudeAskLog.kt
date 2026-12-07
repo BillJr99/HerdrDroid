@@ -317,18 +317,25 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     val gutterTail = squash(rows.take(firstOpt)
         .takeWhile { it.trimStart().startsWith("│") || it.isBlank() }
         .joinToString(" ") { it.trimStart().removePrefix("│").trim() })
-    val plainLead = if (gutterTail.length >= 12) "" else squash(rows.take(firstOpt).filter { !CLAUDE_DIALOG_TOP_RULE.matches(it) && !claudeAskTab(it) }.joinToString(" "))
-    val qTail = if (gutterTail.length >= 12) gutterTail else plainLead
     val shownOpts = (0 until footer).mapNotNull { i ->
         LOG_OPTION_ROW.matchEntire(rows[i])?.let { m ->
             Triple(m.groupValues[1].trim(), m.groupValues[2].toInt(), squash(m.groupValues[3]).removeSuffix("…").removeSuffix("...").trimEnd())
         }
     }
+    val leadRows = rows.take(firstOpt).filter { !CLAUDE_DIALOG_TOP_RULE.matches(it) && !claudeAskTab(it) }
+    val isOptionContinuation = gutterTail.isEmpty() && shownOpts.firstOrNull()?.second?.let { it > 1 } == true &&
+        leadRows.all { it.isBlank() || it.startsWith("   ") }
+    val plainLead = if (gutterTail.length >= 12 || isOptionContinuation) "" else squash(leadRows.joinToString(" "))
+    val qTail = if (gutterTail.length >= 12) gutterTail else plainLead
     val labelsShown = shownOpts.map { it.third }
+    val nonMetaShown = shownOpts.filterNot { (_, _, label) -> label.startsWith("Type something") || label == "Chat about this" }
     val matches = ask.questions.withIndex().filter { (_, q) ->
-        qTail.length >= 12 && squash(q.question).endsWith(qTail) ||
-            labelsShown.size >= 2 && labelsShown.filterNot { it.startsWith("Type something") || it == "Chat about this" }
-                .let { shown -> shown.isNotEmpty() && shown.all { s -> q.labels.any { squash(it).startsWith(s) } } }
+        if (qTail.isNotEmpty() && !squash(q.question).endsWith(qTail)) return@filter false
+        (qTail.length >= 12 && squash(q.question).endsWith(qTail)) ||
+            (labelsShown.size >= 2 && nonMetaShown.isNotEmpty() && nonMetaShown.all { (_, num, label) ->
+                val logged = q.labels.getOrNull(num - 1)?.let(::squash) ?: return@all false
+                logged == label || (label.isNotEmpty() && logged.startsWith(label))
+            })
     }
     val (index, q) = matches.singleOrNull() ?: return null
     val heading = listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) }
@@ -339,7 +346,13 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     } else emptyList()
     val nums = shownOpts.map { it.second }
     val focusList = shownOpts.filter { it.first == "❯" || it.first == "›" }.map { it.second.toString() }
-    val allSequentialFromOne = !q.multi && nums.firstOrNull() == 1 && nums == (1..nums.last()).toList() && focusList.size == 1 &&
+    val completeOrderedOptions = nonMetaShown.size == q.labels.size && nonMetaShown.indices.all { i ->
+        val (_, num, label) = nonMetaShown[i]
+        num == i + 1 && label.isNotEmpty() && squash(q.labels[i]).startsWith(label)
+    }
+    val allSequentialFromOne = !q.multi && qTail.length >= 12 && squash(q.question).endsWith(qTail) &&
+        completeOrderedOptions &&
+        nums.firstOrNull() == 1 && nums == (1..nums.last()).toList() && focusList.size == 1 &&
         nums.count { it <= q.labels.size } == q.labels.size
     if (allSequentialFromOne) {
         val liveChoices = q.labels.mapIndexed { i, label ->
@@ -371,12 +384,30 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     )
 }
 
+private fun loggedQuestionMatchesLiveTail(tail: Prompt, q: LoggedQuestion): Boolean {
+    if (q.multi != tail.multi) return false
+    val tailText = squash(tail.shownParts().blocks.filter { it.text != QUESTION_CONTINUES_ABOVE_NOTE }.joinToString(" ") { it.text })
+    if (tailText.length < 12 || !squash(q.question).endsWith(tailText)) return false
+    val checkboxPrefix = Regex("""^\[[ xX✓✔]]\s+""")
+    val liveLabels = tail.choices
+        .filterNot { isTypedAnswerChoice(it.label) || it.label.equals("Chat about this", ignoreCase = true) }
+        .map { squash(it.label.replace(checkboxPrefix, "")).removeSuffix("…").removeSuffix("...").trimEnd() }
+    return liveLabels.size == q.labels.size && liveLabels.indices.all { i ->
+        val logged = squash(q.labels[i])
+        val live = liveLabels[i]
+        live.isNotEmpty() && (logged == live || logged.startsWith(live))
+    }
+}
+
 /** Enriches a live or recovered single-select Claude Ask prompt with full logged option descriptions when uniquely matched. */
 internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
     if (ask == null || !card.claudeAsk || card.multi || card.terminalReview || card.choices.isEmpty() ||
         card.preview != null || (!card.recoveredClaudeAsk && !card.topOffScreen && !card.rebuiltTallDialog)) return card
+    val cardQ = squash(card.question)
+    val cardHasVisibleQ = cardQ.isNotEmpty() && cardQ != squash(QUESTION_CONTINUES_ABOVE_NOTE)
     val q = ask.questions.singleOrNull { q ->
-        squash(q.question) == squash(card.question) ||
+        if (cardHasVisibleQ && !squash(q.question).endsWith(cardQ)) return@singleOrNull false
+        squash(q.question) == cardQ ||
             (q.labels.size <= card.choices.size && q.labels.indices.all { i -> squash(card.choices[i].label) == squash(q.labels[i]) })
     } ?: return card
     val updated = card.choices.mapIndexed { i, c ->
@@ -409,27 +440,30 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
     if (reviewed == null || reviewed.topOffScreen || (reviewed.claudeAsk && reviewed.terminalReview && reviewed.choices.isEmpty())) {
         claudeTailAskWithVisibleOptions(screen, screen)?.let { tail ->
             if (logReview != null && reviewed === logReview) {
-                val q = ask?.questions?.singleOrNull { squash(it.question) == squash(logReview.question) }
-                val checkboxPrefix = Regex("""^\[[ xX✓✔]]\s+""")
-                val updatedChoices = if (q == null) tail.choices else tail.choices.map { c ->
-                    val stripped = c.label.replace(checkboxPrefix, "")
-                    val matchIdx = q.labels.indices.firstOrNull { squash(q.labels[it]) == squash(stripped) }
-                    val desc = matchIdx?.let { q.descriptions.getOrNull(it)?.takeIf(String::isNotBlank) }
-                    if (desc != null && c.description.isNullOrBlank()) c.copy(description = desc) else c
+                val q = ask?.questions?.singleOrNull { loggedQuestionMatchesLiveTail(tail, it) }
+                    ?.takeIf { squash(it.question) == squash(logReview.question) }
+                if (q != null) {
+                    val checkboxPrefix = Regex("""^\[[ xX✓✔]]\s+""")
+                    val updatedChoices = tail.choices.map { c ->
+                        val stripped = c.label.replace(checkboxPrefix, "")
+                        val matchIdx = q.labels.indices.firstOrNull { squash(q.labels[it]) == squash(stripped) }
+                        val desc = matchIdx?.let { q.descriptions.getOrNull(it)?.takeIf(String::isNotBlank) }
+                        if (desc != null && c.description.isNullOrBlank()) c.copy(description = desc) else c
+                    }
+                    val logParts = logReview.shownParts()
+                    val tailParts = tail.shownParts()
+                    val headings = logParts.blocks.filter { it.kind == QKind.HEADING }
+                    return tail.copy(
+                        question = logReview.question,
+                        choices = updatedChoices,
+                        terminalReview = false,
+                        claudeAsk = true,
+                        parts = QuestionParts(
+                            tabs = logParts.tabs.ifEmpty { tailParts.tabs },
+                            blocks = headings + listOf(QBlock(QKind.TEXT, logReview.question)),
+                        ),
+                    ).withSpanOf(tail)
                 }
-                val logParts = logReview.shownParts()
-                val tailParts = tail.shownParts()
-                val headings = logParts.blocks.filter { it.kind == QKind.HEADING }
-                return tail.copy(
-                    question = logReview.question,
-                    choices = updatedChoices,
-                    terminalReview = false,
-                    claudeAsk = true,
-                    parts = QuestionParts(
-                        tabs = logParts.tabs.ifEmpty { tailParts.tabs },
-                        blocks = headings + listOf(QBlock(QKind.TEXT, logReview.question)),
-                    ),
-                ).withSpanOf(tail)
             }
             return enrichAskWithLog(tail, ask)
         }

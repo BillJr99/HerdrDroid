@@ -570,4 +570,45 @@ class Add34FixR1Vm2216Test {
         assertEquals(AppViewModel.Health.NEEDS_YOU, vm.serverHealth["peer"]?.health)
         assertEquals(ServerStatusKind.NEEDS_YOU, serverStatusKind(vm.serverHealth["peer"]?.health, vm.hasChatDraft("peer")))
     }
+
+    @Test
+    fun m2StalePendingMultiSelectLogWithReusedLabelsKeepsLiveTailInsteadOfStaleTitle() {
+        val clippedCheckbox = """
+            │ Choose which deployment targets to enable now.
+              1. [ ] Alpha
+              2. [x] Beta
+            ❯ Next
+            ────────────────────────────────────────────────────
+              3. Chat about this
+
+            Enter to select · ↑/↓ to navigate · Esc to cancel
+        """.trimIndent()
+        val staleMultiSelectJson = """{"questions":[{"question":"Earlier stale rollout? Pick which legacy environments to keep offline.","header":"Legacy","multiSelect":true,"options":[{"label":"Alpha","description":"Stale primary"},{"label":"Beta","description":"Stale canary"}]}]}"""
+        fixture("claude", clippedCheckbox) {
+            recentResult = ExecResult(0, clippedCheckbox, "")
+            setVmField("transcriptPane", "p1")
+            setVmState(
+                "transcriptItems",
+                listOf(ToolItem("t1", "c1", "AskUserQuestion", "AskUserQuestion", "other", staleMultiSelectJson, null, null, null, ToolState.RUNNING)),
+            )
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertFalse("live checkbox options must stay answerable", card.terminalReview)
+            assertTrue(card.multi)
+            assertEquals("Next", card.claudeCheckboxAction?.label)
+            assertFalse("stale logged title must not appear on live card", card.question.contains("Earlier stale rollout"))
+            assertTrue(card.question.contains("Choose which deployment targets to enable now."))
+            assertTrue(card.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+            assertEquals(null, card.choices[0].description)
+
+            sent.clear()
+            afterSend = "● Answered Claude's questions:\n\n──────────\n❯ \n──────────"
+            var delivered = false
+            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction), target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue("live checkbox card answer must deliver: ${vm.notice}", delivered)
+            assertEquals(listOf("enter"), sent)
+        }
+    }
 }
