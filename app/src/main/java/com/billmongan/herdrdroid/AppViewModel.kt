@@ -9730,7 +9730,7 @@ class AppViewModel internal constructor(
                 reread("The highlighted option was not visible. Try the current card.")
                 return@answerOnce
             }
-            if (fresh.openCodePermission && (keys == null || confirmed && guard == null)) {
+            if (fresh.openCodePermission && (keys == null || guard == null)) {
                 reread("The selected permission button was not visible. Try the current card.")
                 return@answerOnce
             }
