@@ -58,15 +58,20 @@ internal fun hermesClarifyFrame(plain: String): HermesClarifyFrame? {
         return HermesClarifyFrame(remainder = lines.drop(tailIndices[hintCount + statusCount]).joinToString("\n"))
     }
 
-    val question = rows.getOrNull(head + 1)?.takeIf { head >= 0 && it.startsWith("▸ ") }?.substring(2)
-    fun terminal() = HermesClarifyFrame(card = Prompt(question ?: "Hermes needs clarification", emptyList(),
+    val lead = rows.getOrNull(head + 1)?.takeIf { head >= 0 && it.startsWith("▸ ") }?.substring(2)
+    fun terminal() = HermesClarifyFrame(card = Prompt(lead ?: "Hermes needs clarification", emptyList(),
         region = listOf("Open Terminal to answer this Hermes question."), terminalReview = true, hermesClarify = true))
-    if (head < 0 || footer <= head + 2 || !chrome || rows[head] != "ask 1 question" || question.isNullOrBlank() ||
+    if (head < 0 || footer <= head + 2 || !chrome || rows[head] != "ask 1 question" || lead.isNullOrBlank() ||
         (listOf(rows[footer]) + tail.take(hintCount)).joinToString(" ") != SINGLE_FOOTER) return terminal()
 
-    // A strict contiguous run, including the automatic Other row, proves none are clipped.
-    // Refuse if wrapping, checkbox markers, missing focus, or larger indices make it ambiguous.
-    val options = rows.subList(head + 2, footer).map { optionRow.matchEntire(it) ?: return terminal() }
+    // Ink can wrap the question before its indented option block. Option numbering and the
+    // final Other row still have to prove the complete single-select menu.
+    val body = (head + 2 until footer)
+    val firstOption = body.firstOrNull { optionRow.matches(rows[it]) } ?: return terminal()
+    val continuation = (body.first until firstOption).map { rows[it] }
+    if (continuation.any { it.isBlank() || it.first() in "▸·✓>" }) return terminal()
+    val question = (listOf(lead) + continuation).joinToString(" ")
+    val options = (firstOption until footer).map { optionRow.matchEntire(rows[it]) ?: return terminal() }
     if (options.size !in 2..10 || options.withIndex().any { (i, row) -> row.groupValues[2] != "${i + 1}" } ||
         options.last().groupValues[3] != OTHER || options.dropLast(1).any { it.groupValues[3] == OTHER }) return terminal()
     val focus = options.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return terminal()
@@ -136,14 +141,14 @@ private fun classicNarrowInput(lines: List<String>, last: Int): Int? {
  * Hermes's classic clarify panel at the bottom of [plain] (the screen already cut at the composer by
  * [hermesWaitingScreen], so only its input row is under the hint), or null when it isn't there.
  */
-internal fun hermesClassicClarify(plain: String): Prompt? {
+internal fun hermesClassicClarify(plain: String, verifiedCompactInput: Boolean = false): Prompt? {
     val lines = plain.lines().takeLast(80).map { it.trimEnd() }
     val last = lines.indexOfLast { it.isNotBlank() }
     val narrow = classicNarrowInput(lines, last)
     val input = narrow ?: last
     val inputRow = lines.getOrNull(input)?.trim() ?: return null
     val emptyEditor = CLASSIC_EMPTY_EDITOR.matches(inputRow)
-    val narrowChoosing = narrow != null && inputRow == "?"
+    val narrowChoosing = inputRow == "?" && (narrow != null || verifiedCompactInput)
     if (input < 2 || !CLASSIC_INPUT.matches(inputRow) && !emptyEditor && !narrowChoosing) return null
     val nearInput = (input - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
     val hint = if ((emptyEditor || narrowChoosing) && CLASSIC_EDIT_STATUS.matches(lines[nearInput].trim()))

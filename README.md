@@ -824,6 +824,8 @@ To keep a new test class safe:
 
 ### 2.2.16
 
+- **Hermes Clarify in Chat.** Live single-select questions show their full wrapped text, the highlighted choice, and any recommendation. Selecting an option uses the existing answer confirmation.
+
 - **Automatic packet size.** Direct SSH quietly retries with smaller packets after an unexpected drop or stall and remembers that size for seven days for the affected server and network type. See [Staying connected](#staying-connected).
 - **Messages waiting take priority over Working and Done.** Tab badges, the session order, and summary indicators show red when a server is unreachable, then orange for a question, hot pink for a queued message or unsent draft, blue for working, and green for done. A working pane with a message waiting shows pink, and a pane waiting for an answer stays orange. Question and error alerts retain their own priority without adding notifications for drafts.
 - **OpenCode permissions on narrow panes.** OpenCode panes, including named variants, can answer in Chat when the permission content and buttons are complete and only the end of the key hint is clipped. Expanded panels use the visible Reject button. An unverified focus or changed pane prevents sending.
