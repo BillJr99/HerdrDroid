@@ -63,6 +63,11 @@ class HermesClarifyTest {
         assertEquals(listOf("down", "enter"), menuKeys(card, card.choices[1]))
         val pane = Pane("p1", "t1", "w1", "hermes", Status.WORKING, "", "/fixture")
         assertEquals(Status.NEEDS_YOU, markHermesScreen(pane, text).status)
+
+        val numberedWrap = text.replace("fixture use?", "1. fixture use?")
+        val wrapped = checkNotNull(detectPrompt(numberedWrap, false, "hermes"))
+        assertEquals("Which database should the 1. fixture use?", wrapped.question)
+        assertFalse(wrapped.terminalReview)
     }
 
     @Test fun answeredClarifyLogDoesNotOfferAnAnswer() {
