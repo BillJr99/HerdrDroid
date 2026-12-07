@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
@@ -11,6 +12,8 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -49,9 +52,9 @@ class ChatDraftStatus2215Test {
         Server(id = id, name = name, host = "127.0.0.1", port = 22, user = "fixture", herdrPath = "herdr")
 
     @Suppress("UNCHECKED_CAST")
-    private fun state(vm: AppViewModel, name: String, value: Any?) {
-        val f = vm.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
-        (f.get(vm) as MutableState<Any?>).value = value
+    private fun state(owner: Any, name: String, value: Any?) {
+        val f = owner.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (f.get(owner) as MutableState<Any?>).value = value
     }
 
     private fun hue(c: Color): Float {
@@ -161,6 +164,36 @@ class ChatDraftStatus2215Test {
             }
         }
         assertEquals(ServerStatusKind.DOWN, drawerServerStatusKind(AppViewModel.Health.NEEDS_YOU, false, true))
+    }
+
+    @Test fun paneBadgesAndSessionsTreatOnlyPeerFleetErrorsAsBlocked() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val home = server("srv-1", "One")
+        val peer = server("srv-2", "Two")
+        val pane = Pane("p1", "t1", "w1", "claude", Status.WORKING, "", "/fixture")
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        try {
+            state(vm, "servers", listOf(home, peer))
+            state(vm, "current", home)
+            state(vm, "panes", listOf(pane))
+            vm.javaClass.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+            state(fleet, "states", listOf(home, peer).associate {
+                it.id to FleetState(it, listOf(pane), "Fixture watcher error", 0)
+            })
+
+            val sessions = vm.sessions().associateBy { it.server.id }
+            assertFalse(sessions.getValue(home.id).blocked)
+            assertTrue(sessions.getValue(peer.id).blocked)
+            assertFalse(vm.paneBadgesBlocked(home.id))
+            assertTrue("A peer watcher error should block its pane badges", vm.paneBadgesBlocked(peer.id))
+
+            state(fleet, "states", fleet.states + (peer.id to fleet.states.getValue(peer.id).copy(error = null)))
+            assertFalse(vm.paneBadgesBlocked(peer.id))
+            state(vm, "serverHealth", mapOf(home.id to AppViewModel.ServerHealth(AppViewModel.Health.DOWN, "", 0)))
+            assertTrue(vm.paneBadgesBlocked(home.id))
+        } finally {
+            vm.clearForTest()
+        }
     }
 
     @Test fun queuedMessagesMakeOnlyTheirOwnLivePanePinkInTheSessionOrder() {
