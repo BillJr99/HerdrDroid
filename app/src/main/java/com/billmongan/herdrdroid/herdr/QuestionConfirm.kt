@@ -85,11 +85,23 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             claudeVisibleSubmitReview(plain) == p ||
             rebuiltClaudeAsk(plain, styled = text) == p ||
-            (p.topOffScreen && !p.terminalReview && claudeTailAskWithVisibleOptions(plain, text)?.forCard() == p.forCard())))
+            (p.topOffScreen && !p.terminalReview &&
+                claudeTailAskWithVisibleOptions(plain, text)?.let { claudeTailMatchesLiveOptions(it, p) } == true)))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
     val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
     return if (p.choices.isEmpty()) regionRead(rows, p, agent) else dialogRead(rows, p, agent, version, blocked, styledRows)
+}
+
+private fun claudeTailMatchesLiveOptions(tail: Prompt, p: Prompt): Boolean {
+    val t = tail.forCard()
+    val c = p.forCard()
+    if (t == c) return true
+    return t.multi == c.multi &&
+        t.selected == c.selected &&
+        t.claudeCheckboxAction == c.claudeCheckboxAction &&
+        t.region == c.region &&
+        t.choices.map { it.keys to it.label } == c.choices.map { it.keys to it.label }
 }
 
 private fun letters(s: String) = s.filter(Char::isLetterOrDigit).lowercase()

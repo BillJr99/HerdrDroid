@@ -1304,6 +1304,7 @@ class AppViewModel internal constructor(
             healthFor(s.id)?.let { serverHealth = serverHealth + (s.id to it.copy(at = now)) }
             return
         }
+        var freshPeerDrafts: Set<String>? = null
         val panes: List<Pane>? = if (s.id == current?.id && herdr != null) panes
         else if (watched != null) runCatching {
             com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
@@ -1311,13 +1312,17 @@ class AppViewModel internal constructor(
             val connection = watched.connectionIdentity
             val sequence = ++modelReadSequence
             val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
-            val footers = runCatching { watched.previews(eligible.map { it.id }) }.getOrNull()
+            val footers = if (eligible.isEmpty()) emptyMap() else runCatching { watched.previews(eligible.map { it.id }) }.getOrNull()
             if (footers != null && s.id != current?.id && fleet?.herdr(s.id) === watched && watched.connectionIdentity === connection) {
                 forgetReplacedModels(s.id, eligible)
                 val byId = listed.associateBy { it.id }
                 eligible.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
                 val detectedDrafts = com.billmongan.herdrdroid.herdr.draftPanes(footers) { byId[it]?.agent }
+                freshPeerDrafts = detectedDrafts
                 serverPaneDrafts = serverPaneDrafts + (s.id to detectedDrafts)
+            } else if (footers == null && s.id != current?.id) {
+                val blockedIds = listed.filter { it.status == Status.NEEDS_YOU }.map { it.id }.toSet()
+                serverPaneDrafts[s.id]?.minus(blockedIds)?.let { serverPaneDrafts = serverPaneDrafts + (s.id to it) }
             }
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
@@ -1352,8 +1357,16 @@ class AppViewModel internal constructor(
                 "net=${com.billmongan.herdrdroid.diag.NetworkWatch.type} session=${if (s.id == current?.id) link.name.lowercase() else "none"}")
         }.getOrNull()
         panes?.let { serverPanes = serverPanes + (s.id to it) }
+        if (watched == null && s.id != current?.id && panes != null) {
+            val blockedIds = panes.filter { it.status == Status.NEEDS_YOU }.map { it.id }.toSet()
+            serverPaneDrafts[s.id]?.minus(blockedIds)?.let { serverPaneDrafts = serverPaneDrafts + (s.id to it) }
+        }
         if (s.id != current?.id) { if (panes == null) failed(s.id) else succeeded(s.id) }
-        val confirmedDrafts = if (s.id == current?.id) paneDrafts else serverPaneDrafts[s.id].orEmpty()
+        val confirmedDrafts = when {
+            s.id == current?.id -> paneDrafts
+            watched != null -> freshPeerDrafts.orEmpty()
+            else -> emptySet()
+        }
         val effectiveNeedsYou = panes?.filter { it.status == Status.NEEDS_YOU && it.id !in confirmedDrafts }.orEmpty()
         val h = when {
             panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
@@ -3780,11 +3793,13 @@ class AppViewModel internal constructor(
             }
         }
         paneDraft = draft?.let {
-            val effectiveDraftStatus = if (now.status == Status.NEEDS_YOU && stuckDraftOnScreen) Status.IDLE else now.status
-            val shown = PaneDraftShown(o, it.text, it.bounded && com.billmongan.herdrdroid.herdr.hasStableOccupant(o.pane),
+            val liveVibeOverride = com.billmongan.herdrdroid.herdr.isVibeStuckDraftStatusOverride(agent, now.status, live)
+            val statusAllowsAction = now.status != Status.NEEDS_YOU || liveVibeOverride
+            val effectiveDraftStatus = if (liveVibeOverride) Status.IDLE else now.status
+            val shown = PaneDraftShown(o, it.text, statusAllowsAction && it.bounded && com.billmongan.herdrdroid.herdr.hasStableOccupant(o.pane),
                 // A suggestion list may be in the box's buffer: no Clear either.
                 // 2.2.8: per agent's clear key (Backspace, or Ctrl+U on a one-row draft).
-                o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
+                statusAllowsAction && o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
                 com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName))
             paneDraft?.takeIf { d -> d == shown } ?: shown
         }
