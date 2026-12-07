@@ -94,19 +94,21 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
             val groups = listOf(
-                "Needs you" to listOf(Status.NEEDS_YOU),
-                "Working" to listOf(Status.WORKING),
-                "Done and idle" to listOf(Status.DONE, Status.IDLE, Status.UNKNOWN),
+                "Unavailable" to setOf(PaneAttention.BLOCKED),
+                "Needs you" to setOf(PaneAttention.QUESTION),
+                "Messages waiting" to setOf(PaneAttention.PENDING),
+                "Working" to setOf(PaneAttention.WORKING),
+                "Done and idle" to setOf(PaneAttention.DONE, PaneAttention.IDLE, PaneAttention.UNKNOWN),
             )
             for ((title, statuses) in groups) {
-                val rows = shown.filter { it.status in statuses }
+                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked) in statuses }
                 if (rows.isEmpty()) continue
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
-                        chatDraft = vm.hasChatDraft(s.server.id, s.pane.id),
+                        chatDraft = s.pending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
@@ -120,7 +122,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             }
             items(vm.serverStates(), key = { "s:" + it.server.id }) { st ->
                 val on = onlyServer == st.server.id
-                val draftCount = vm.chatDraftPaneIds(st.server.id).size
+                val draftCount = vm.pendingMessagePaneIds(st.server.id).size
                 val kind = drawerServerStatusKind(vm.healthFor(st.server.id)?.health, st.reachable, draftCount > 0)
                 val dot = when (kind) {
                     ServerStatusKind.NEEDS_YOU -> Palette.Orange
@@ -240,8 +242,10 @@ internal fun sessionName(p: Pane): String {
 private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val paneName = sessionName(s.pane)
-    val statusDot = if (showsChatDraft(s.status, chatDraft)) Palette.DraftPink else look(s.status, draft = draft).ink
-    val statusDesc = if (chatDraft && s.status != Status.NEEDS_YOU) paneChatDraftDescription(paneName) else look(s.status, draft = draft).label
+    val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
+    val pink = paneAttention(s.status, chatDraft, s.blocked) == PaneAttention.PENDING
+    val statusDot = if (pink) Palette.DraftPink else status.ink
+    val statusDesc = if (pink) "$paneName: message waiting" else status.label
     Box {
         Row(
             Modifier.fillMaxWidth().background(if (open) Palette.BlueSoft else Palette.Ground)

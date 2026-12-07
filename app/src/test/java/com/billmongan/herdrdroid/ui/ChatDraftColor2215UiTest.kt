@@ -108,7 +108,7 @@ class ChatDraftColor2215UiTest {
         }
     }
 
-    @Test fun paneCardShowsChatDraftAlongsideWorkingIdleAndNeedsYou() {
+    @Test fun paneCardShowsPinkBeforeWorkingAndIdleAndKeepsTheOrangeQuestion() {
         val pWorking = pane("p0", "hermes", Status.WORKING)
         val pIdle = pane("p1", "claude", Status.IDLE)
         val pNeeds = pane("p2", "codex", Status.NEEDS_YOU)
@@ -122,8 +122,8 @@ class ChatDraftColor2215UiTest {
             }
         }
         rule.onAllNodesWithText("Draft").assertCountEquals(3)
-        rule.onNodeWithText("Working").assertIsDisplayed()
-        rule.onNodeWithText("Idle").assertIsDisplayed()
+        rule.onNodeWithText("Working").assertDoesNotExist()
+        rule.onNodeWithText("Idle").assertDoesNotExist()
         rule.onNodeWithText("Needs you").assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-badge-p0", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-badge-p1", useUnmergedTree = true).assertIsDisplayed()

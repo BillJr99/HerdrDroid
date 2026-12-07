@@ -127,6 +127,56 @@ class ChatDraftStatus2215Test {
         assertEquals(Palette.Purple, look(Status.IDLE, draft = true, chatDraft = false).ink)
     }
 
+    @Test fun attentionOrdersEveryHigherAndLowerPairAndPicksTheMatchingColor() {
+        val cases = listOf(
+            Triple(Status.NEEDS_YOU, true, true) to Palette.Red,
+            Triple(Status.NEEDS_YOU, true, false) to Palette.OrangeInk,
+            Triple(Status.WORKING, true, false) to Palette.DraftPinkInk,
+            Triple(Status.WORKING, false, false) to Palette.Blue,
+            Triple(Status.DONE, false, false) to Palette.Green,
+            Triple(Status.IDLE, false, false) to Palette.Muted,
+            Triple(Status.UNKNOWN, false, false) to Palette.Muted,
+        )
+        for ((i, case) in cases.withIndex()) {
+            val (flags, color) = case
+            val (status, pending, blocked) = flags
+            val priority = paneAttention(status, pending, blocked)
+            assertEquals(color, look(status, chatDraft = pending, blocked = blocked).ink)
+            for ((lower, _) in cases.drop(i + 1)) {
+                assertTrue("$flags should precede $lower", priority < paneAttention(lower.first, lower.second, lower.third))
+            }
+        }
+        assertEquals(ServerStatusKind.DOWN, drawerServerStatusKind(AppViewModel.Health.NEEDS_YOU, false, true))
+    }
+
+    @Test fun queuedMessagesMakeOnlyTheirOwnLivePanePinkInTheSessionOrder() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val home = server("srv-1", "One")
+        val other = server("srv-2", "Two")
+        val working = Pane("z", "z", "w1", "claude", Status.WORKING, "", "/fixture")
+        val pink = working.copy(id = "y", tabId = "y")
+        val question = working.copy(id = "x", tabId = "x", status = Status.NEEDS_YOU)
+        try {
+            state(vm, "servers", listOf(home, other))
+            state(vm, "current", home)
+            state(vm, "panes", listOf(working, pink, question))
+            state(vm, "serverPanes", mapOf(other.id to listOf(working)))
+            state(vm, "queued", listOf(
+                AppViewModel.QueuedPrompt(1, home.id, pink.id, "waiting"),
+                AppViewModel.QueuedPrompt(2, home.id, question.id, "waiting on a question"),
+                AppViewModel.QueuedPrompt(3, other.id, working.id, "waiting on another server"),
+                AppViewModel.QueuedPrompt(4, home.id, "closed", "not visible"),
+            ))
+            assertEquals(setOf(pink.id, question.id), vm.pendingMessagePaneIds(home.id))
+            assertEquals(setOf(working.id), vm.pendingMessagePaneIds(other.id))
+            assertEquals(listOf(question.id, pink.id, working.id),
+                vm.sessions().filter { it.server.id == home.id }.map { it.pane.id })
+        } finally {
+            state(vm, "queued", emptyList<AppViewModel.QueuedPrompt>())
+            vm.clearForTest()
+        }
+    }
+
     @Test fun statusDescriptionsAndBadgeLabelsKeepDraftSignalAccessible() {
         assertEquals("Draft", serverDraftBadgeLabel(1))
         assertEquals("2 drafts", serverDraftBadgeLabel(2))

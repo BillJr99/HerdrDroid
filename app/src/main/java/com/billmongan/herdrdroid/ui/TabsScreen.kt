@@ -97,10 +97,12 @@ fun TabsScreen(vm: AppViewModel) {
     }
 
     // Agents with subagents or background shells still running show as working.
-    // Done turns idle once opened here or after 30 minutes. Sorted: needs you, working, done, idle.
-    val order = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
+    // Done turns idle once opened here or after 30 minutes.
+    val serverId = vm.current?.id
+    val pending = serverId?.let { vm.pendingMessagePaneIds(it) }.orEmpty()
+    val blocked = serverId?.let { vm.healthFor(it)?.health } == AppViewModel.Health.DOWN
     val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> if (s != p.status) p.copy(status = s) else p } }
-        .sortedWith(compareBy({ order.indexOf(it.status) }, { it.id }))
+        .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked) }, { it.id }))
     var confirmStopAll by remember { mutableStateOf(false) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
 
@@ -253,10 +255,10 @@ fun TabsScreen(vm: AppViewModel) {
                 if (byWorkspace.size > 1) {
                     item(key = "_ws:$ws") {
                         // Each workspace rolls up to its most urgent agent state.
-                        val urgent = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN).first { s -> list.any { it.status == s } || s == Status.UNKNOWN }
+                        val urgent = list.first()
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                             Text("Workspace $ws  ", color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            StatusPill(urgent)
+                            StatusPill(urgent.status, chatDraft = urgent.id in pending, blocked = blocked)
                         }
                     }
                 }
@@ -267,7 +269,7 @@ fun TabsScreen(vm: AppViewModel) {
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,
-                        chatDraft = vm.current?.id?.let { vm.hasChatDraft(it, p.id) } == true,
+                        chatDraft = p.id in pending, blocked = blocked,
                     ) { vm.openPane(p.id) }
                 }
             }
@@ -329,19 +331,24 @@ internal fun PaneCard(
     paneQuota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
     draft: Boolean = false,
     chatDraft: Boolean = false,
+    blocked: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val needs = p.status == Status.NEEDS_YOU
+    val attention = paneAttention(p.status, chatDraft, blocked)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = Palette.Card,
-        border = if (needs) BorderStroke(2.dp, Palette.Orange) else BorderStroke(1.dp, Palette.Line),
+        border = when (attention) {
+            PaneAttention.BLOCKED -> BorderStroke(2.dp, Palette.Red)
+            PaneAttention.QUESTION -> BorderStroke(2.dp, Palette.Orange)
+            else -> BorderStroke(1.dp, Palette.Line)
+        },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     ) {
         // Just what matters at a glance: who and where (the title), how it is (the status), its
         // model and reasoning (blue), and its usage limits, one per line.
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-            AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft)
+            AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft, blocked = blocked)
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -357,7 +364,7 @@ internal fun PaneCard(
                             modifier = Modifier.testTag("pane-draft-badge-${p.id}"),
                         )
                     }
-                    StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft)
+                    if (attention != PaneAttention.PENDING) StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, blocked = blocked)
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }
