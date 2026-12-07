@@ -450,3 +450,55 @@ class BoardTest(unittest.TestCase):
         error = self.call("create", ok=False, by="editor", card={"id": "../../escape", "title": "Sample"})
         self.assertEqual(error["error"]["code"], "invalid_request")
         self.assertFalse(self.call("list")["cards"])
+
+    def test_dependency_information_provided(self):
+        """Test that get command provides sufficient dependency information for the dependency view."""
+        # Create test cards with dependencies
+        self.call("create", by="editor", card={"id": "card1", "title": "First task", "status": "doing"})
+        self.call("create", by="editor", card={"id": "card2", "title": "Second task", "status": "backlog", "depends_on": ["card1"]})
+        self.call("create", by="editor", card={"id": "card3", "title": "Third task", "status": "waiting", "waiting_on": ["card2"]})
+        self.call("create", by="editor", card={"id": "card4", "title": "Fourth task", "status": "done", "depends_on": ["card1"]})
+        
+        # Get detailed information for card1 (should show what it depends on and what depends on it)
+        result = self.call("get", id="card1")
+        self.assertIn("card", result)
+        self.assertIn("dependents", result)
+        
+        card = result["card"]
+        self.assertEqual(card["id"], "card1")
+        self.assertEqual(card["title"], "First task")
+        self.assertEqual(card["status"], "doing")
+        
+        # Card1 should have no dependencies
+        self.assertEqual(card.get("depends_on", []), [])
+        self.assertEqual(card.get("waiting_on", []), [])
+        
+        # Card1 should have dependents (card2, card3, card4)
+        dependents = result["dependents"]
+        print(f"Dependents: {dependents}")  # Debug: print actual dependents
+        self.assertGreaterEqual(len(dependents), 2)  # At least card2 and card4
+        dependent_ids = {d["id"] for d in dependents}
+        self.assertIn("card2", dependent_ids)
+        self.assertIn("card4", dependent_ids)
+        # card3 depends on card2, not directly on card1, so it may not appear as a direct dependent
+        
+        # Test that each dependent has the right dependency type
+        for dep in dependents:
+            if dep["id"] == "card2":
+                self.assertIn("card1", dep["depends_on"])
+                self.assertNotIn("card1", dep["waiting_on"])
+            elif dep["id"] == "card3":
+                self.assertIn("card2", dep["waiting_on"])
+                # card3 indirectly depends on card1 through card2
+            elif dep["id"] == "card4":
+                self.assertIn("card1", dep["depends_on"])
+                self.assertNotIn("card1", dep["waiting_on"])
+        
+        # Test waiting card dependency information
+        result = self.call("get", id="card3")
+        self.assertEqual(result["card"]["id"], "card3")
+        self.assertEqual(result["card"]["status"], "waiting")
+        self.assertEqual(result["card"]["waiting_on"], ["card2"])
+        
+        # Card3 should have no dependents
+        self.assertEqual(len(result["dependents"]), 0)

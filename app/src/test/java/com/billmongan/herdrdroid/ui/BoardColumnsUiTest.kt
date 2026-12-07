@@ -55,7 +55,7 @@ class BoardColumnsUiTest {
                 servers = listOf(BoardSource("one", "First", online = true)),
                 state = mapOf("one" to BoardServer("store", loaded = true, cards = cards.associateBy { it.id })),
                 onMenu = {}, onBack = {}, onRefresh = {},
-                onDetail = { _, id -> opened += id; cards.firstOrNull { it.id == id }?.let { BoardDetail(it, emptyList(), emptyList()) } },
+                onDetail = { _, id -> opened += id; cards.firstOrNull { it.id == id }?.let { BoardDetail(it, emptyList(), emptyList(), emptyList()) } },
                 onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
                 columns = columns, onColumns = onColumns,
             )
@@ -127,7 +127,7 @@ class BoardColumnsUiTest {
                     "two" to BoardServer("store", loaded = true, cards = mapOf(two.id to two)),
                 ),
                 onMenu = {}, onBack = {}, onRefresh = {},
-                onDetail = { s, id -> opened += "$s:$id"; BoardDetail(if (id == "p1") one else two, emptyList(), emptyList()) },
+                onDetail = { s, id -> opened += "$s:$id"; BoardDetail(if (id == "p1") one else two, emptyList(), emptyList(), emptyList()) },
                 onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
                 columns = true, onColumns = {},
             )
