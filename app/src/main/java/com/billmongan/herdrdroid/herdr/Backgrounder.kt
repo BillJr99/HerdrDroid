@@ -212,7 +212,7 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
 internal val BACKGROUND_CHECK = """
     import hashlib, re, subprocess, sys
     herdr, pane, step = sys.argv[1:4]
-    want = sys.argv[4] if len(sys.argv) > 4 else None
+    want = None if len(sys.argv) <= 4 or sys.argv[4] == '-' else sys.argv[4]
     want_box = sys.argv[5] if len(sys.argv) > 5 else None
     try:
         # 2.2.13: the input box is compared with its styles (a muted suggestion and typed text differ only there).
