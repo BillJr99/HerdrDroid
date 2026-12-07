@@ -80,7 +80,8 @@ internal object CardMatrix2215 {
             else -> sanitizeLivePaneText(stripUntrustedAnsi(raw))
         }.takeUnless { it.isBlank() } ?: return null
         if (agent == "pi") activePiQuestion(text, null)?.let { return it }
-        return detectPrompt(text, true, agent, null)
+        val p = detectPrompt(text, true, agent, null)
+        return if (agent == "claude" && p != null) withLoggedAskReview(p, text, null) ?: p else p
     }
 
     fun kind(p: Prompt): String {

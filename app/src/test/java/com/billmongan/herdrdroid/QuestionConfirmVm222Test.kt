@@ -150,7 +150,13 @@ class QuestionConfirmVm222Test {
         f.vm.readPane("ask")
         f.vm.readPane("ask")
         assertTrue(f.vm.paneText.contains("more lines"))
-        assertTrue(card()?.choices.isNullOrEmpty())
+        val shown = checkNotNull(card())
+        assertFalse(shown.terminalReview)
+        assertTrue(shown.shownParts().blocks.any { it.text == com.billmongan.herdrdroid.herdr.QUESTION_CONTINUES_ABOVE_NOTE })
+        assertEquals(
+            listOf("Preview the result (Recommended)", "Propose a small change", "Keep the existing layout", "Type something.", "Chat about this"),
+            shown.choices.map { it.label },
+        )
     }
 
     private suspend fun openWithStaleClaudeRecent(name: String, status: String) {

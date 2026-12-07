@@ -1,0 +1,189 @@
+package com.billmongan.herdrdroid.herdr
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.2.16 Addendum 4: tall Claude AskUserQuestion dialogs whose header/top scrolled off the visible
+ * viewport automatically reconstruct the full question from scrollback (`--source recent`) with
+ * zero "above what the app can see/read" notice, and when scrollback lacks the top while options
+ * `1..N` are visible, render the tail with `"Question text continues above."` and stay answerable
+ * in Chat view.
+ */
+class TallAskScrollback2216Test {
+    private fun res(path: String): String =
+        checkNotNull(javaClass.getResource(path)) { path }.readText().replace("\r", "")
+
+    private val capturedIpForwardingQuestion = listOf(
+        "On Oct 25 you turned off IP forwarding on devbox1 (90-host-no-forwarding.conf) so it can",
+        "never route between the home LAN Wi-Fi and the NAS Wi-Fi. But Docker turns forwarding",
+        "back on whenever it starts, and every build container needs it for downloads, so in",
+        "practice it has been on whenever Docker runs. Tonight's reload put your setting back in",
+        "force and cut builds off until I restored Docker's runtime setting. How should devbox1",
+        "handle this for good?",
+    )
+
+    private fun wrappedTallAskWithHeader(useTabHeader: Boolean, includeScrollHint: Boolean): Pair<String, String> {
+        val w = 88
+        val full = buildList {
+            add("─".repeat(w))
+            if (useTabHeader) add("☐ Networking")
+            capturedIpForwardingQuestion.forEach { add("│ $it") }
+            add("❯ 1. Forward, but block Wi-Fi bridging (Recommended)")
+            add("     Keep forwarding on for build containers and block traffic between the Wi-Fi LANs.")
+            add("  2. Keep IP forwarding off at boot")
+            add("     Preserve strict isolation even if container builds require manual toggle.")
+            add("  3. Type something.")
+            add("─".repeat(w))
+            add("  4. Chat about this")
+            if (includeScrollHint) add("↑ 4 more lines")
+            add("Enter to select · ↑/↓ to navigate · Esc to cancel")
+        }.joinToString("\n")
+
+        val visible = buildList {
+            add("│ force and cut builds off until I restored Docker's runtime setting. How should devbox1")
+            add("│ handle this for good?")
+            add("❯ 1. Forward, but block Wi-Fi bridging (Recommended)")
+            add("     Keep forwarding on for build containers and block traffic between the Wi-Fi LANs.")
+            add("  2. Keep IP forwarding off at boot")
+            add("     Preserve strict isolation even if container builds require manual toggle.")
+            add("  3. Type something.")
+            add("─".repeat(w))
+            add("  4. Chat about this")
+            if (includeScrollHint) add("↑ 4 more lines")
+            add("Enter to select · ↑/↓ to navigate · Esc to cancel")
+        }.joinToString("\n")
+        return full to visible
+    }
+
+    @Test
+    fun tallAskWithScrolledHeaderRecoversFullQuestionFromScrollbackWithoutLog() = runBlocking {
+        for ((useTab, showScroll) in listOf(true to true, true to false, false to true, false to false)) {
+            val (full, visible) = wrappedTallAskWithHeader(useTabHeader = useTab, includeScrollHint = showScroll)
+            val base = checkNotNull(detectPrompt(visible, blocked = true, agent = "claude"))
+            assertTrue("visible clipped Ask must trigger missing header or topOffScreen (tab=$useTab, scroll=$showScroll)",
+                base.topOffScreen || (base.claudeAsk && claudeAskMissingHeader(visible)))
+
+            val history = "  Earlier assistant output above the question.\n\n$full"
+            val rebuilt = checkNotNull(
+                completeTallDialogStyled(visible, blocked = true, version = null, ask = null, tool = null) { n ->
+                    history.lines().takeLast(n).joinToString("\n")
+                },
+            )
+            assertTrue(isVerifiedTallAsk(rebuilt.plain))
+
+            val card = checkNotNull(detectPrompt(rebuilt.plain, blocked = true, agent = "claude")).forCard()
+            assertFalse(card.terminalReview)
+            assertFalse(card.topOffScreen)
+            assertTrue(card.claudeAsk)
+            assertTrue(card.question.contains("On Oct 25 you turned off IP forwarding on devbox1 (90-host-no-forwarding.conf)"))
+            assertTrue(card.question.contains("How should devbox1 handle this for good?"))
+            assertEquals(
+                listOf(
+                    "Forward, but block Wi-Fi bridging (Recommended)",
+                    "Keep IP forwarding off at boot",
+                    "Type something.",
+                    "Chat about this",
+                ),
+                card.choices.map { it.label },
+            )
+            assertEquals("1", card.selected)
+            assertEquals(listOf("enter"), menuKeys(card, card.choices[0]))
+            assertEquals(listOf("down", "enter"), menuKeys(card, card.choices[1]))
+            assertTrue(questionRead(rebuilt.plain, card, "claude", null, blocked = true).complete)
+            val tailLiveCard = checkNotNull(withLoggedAskReview(base, visible, ask = null)).forCard()
+            assertTrue(cardAnswerStillFits(card, tailLiveCard))
+            val body = card.shownParts().blocks.joinToString("\n") { it.text }
+            assertFalse(body.contains("above what the app can see", ignoreCase = true))
+            assertFalse(body.contains("above what the app can read", ignoreCase = true))
+            assertFalse(body.contains(CLIPPED_TOP_UNAVAILABLE_NOTE))
+        }
+    }
+
+    @Test
+    fun unrecoverableTopWithVisibleOptionsShowsContinuesAboveNoteAndStaysAnswerable() {
+        val (_, visible) = wrappedTallAskWithHeader(useTabHeader = true, includeScrollHint = true)
+        val initial = detectPrompt(visible, blocked = true, agent = "claude")
+        val card = checkNotNull(withLoggedAskReview(initial, visible, ask = null)).forCard()
+
+        assertFalse(card.terminalReview)
+        assertTrue(card.topOffScreen)
+        assertTrue(card.claudeAsk)
+        assertEquals(
+            listOf(
+                "Forward, but block Wi-Fi bridging (Recommended)",
+                "Keep IP forwarding off at boot",
+                "Type something.",
+                "Chat about this",
+            ),
+            card.choices.map { it.label },
+        )
+        assertEquals("1", card.selected)
+        assertEquals(listOf("enter"), menuKeys(card, card.choices[0]))
+        assertEquals(listOf("down", "enter"), menuKeys(card, card.choices[1]))
+        val details = card.shownParts().blocks.joinToString("\n") { it.text }
+        assertTrue(details.contains(QUESTION_CONTINUES_ABOVE_NOTE))
+        assertTrue(details.contains("How should devbox1 handle this for good?"))
+        assertFalse(details.contains("above what the app can see", ignoreCase = true))
+        assertFalse(details.contains("above what the app can read", ignoreCase = true))
+        assertFalse(details.contains(CLIPPED_TOP_UNAVAILABLE_NOTE))
+        assertTrue(questionRead(visible, card, "claude", null, blocked = true).complete)
+        assertTrue(cardAnswerStillFits(card, checkNotNull(withLoggedAskReview(initial, visible, ask = null)).forCard()))
+    }
+
+    @Test
+    fun midQuestionSyntheticClipWithoutScrollbackOrLogStaysAnswerable() {
+        val syntheticVisible = listOf(
+            "│ clause continues cleanly across several wrapped sentences for the operator to inspect.",
+            "❯ 1. Apply firewall rule",
+            "     Add the permanent forward-drop rule between both wireless interfaces.",
+            "  2. Leave temporary rule only",
+            "     Revert on next daemon reload.",
+            "  3. Type something.",
+            "─".repeat(76),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val card = checkNotNull(withLoggedAskReview(detectPrompt(syntheticVisible, true, "claude"), syntheticVisible, null)).forCard()
+        assertFalse(card.terminalReview)
+        assertEquals(listOf("Apply firewall rule", "Leave temporary rule only", "Type something.", "Chat about this"),
+            card.choices.map { it.label })
+        assertTrue(card.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+        assertTrue(questionRead(syntheticVisible, card, "claude", null, blocked = true).complete)
+    }
+
+    @Test
+    fun sanitizedPostAnswerFixturesDoNotTriggerFalseQuestionAndNegativeGuardsHold() {
+        val postVisible = res("/fixtures/claude-askuserquestion-tall-visible.txt")
+        val postRecent = res("/fixtures/claude-askuserquestion-tall-recent.txt")
+        assertNull(detectPrompt(postVisible, blocked = false, agent = "claude"))
+        assertNull(detectPrompt(postRecent, blocked = false, agent = "claude"))
+
+        val (full, visible) = wrappedTallAskWithHeader(useTabHeader = true, includeScrollHint = true)
+        // Redraw duplicate directly above visible must be refused.
+        val redrawHistory = full + "\n" + visible.lines().take(3).joinToString("\n") + "\n" + visible
+        assertNull(extendTallClaudeAskFromScrollback(visible, redrawHistory))
+
+        // Prior answered footer between a rule and visible must stop recovery.
+        val staleBorder = "─".repeat(80) + "\n● Answered Claude's questions:\n" + visible
+        assertNull(extendTallClaudeAskFromScrollback(visible, staleBorder))
+
+        // Bare echoed user prompt above clipped options must refuse answerable tail fallback.
+        val echoedTail = "❯ Wait don't answer this\n$visible"
+        assertNull(claudeTailAskWithVisibleOptions(echoedTail))
+
+        // Screen missing option 1 (starts at option 2) must never become answerable tail choices.
+        val option1Missing = listOf(
+            "  2. Gold",
+            "❯ 3. Silver",
+            "  4. Type something.",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        assertNull(claudeTailAskWithVisibleOptions(option1Missing))
+    }
+}

@@ -63,12 +63,13 @@ internal fun rebuiltClaudeAsk(text: String, styled: String? = null): Prompt? {
                 ?: claudeRecoveredCheckboxAsk(body, styled = styledBody, allowUnclippedFooter = true)
                 ?: claudeRecoveredSubmitReview(body)
         }
+        VERIFIED_SCROLLBACK_ASK_MARK -> parseFullScrollbackAsk(text, styled)
         else -> null
     }
 }
 
 internal fun isVerifiedTallAsk(text: String): Boolean = text.substringBefore('\n').let {
-    it == VERIFIED_TALL_ASK_MARK || it == VERIFIED_SCANNED_ASK_MARK
+    it == VERIFIED_TALL_ASK_MARK || it == VERIFIED_SCANNED_ASK_MARK || it == VERIFIED_SCROLLBACK_ASK_MARK
 }
 
 /** A rebuilt dialog: the mark, then the dialog's top rule, then its title row. */
@@ -122,34 +123,45 @@ internal fun extendFramedDialog(screen: String, history: String, blocked: Boolea
 
 internal fun extendFramedDialogStyled(screen: String, history: String, blocked: Boolean, version: String?): RebuiltTallDialog? {
     val cleanScreen = sanitizeStyledLivePaneText(screen)
-    val base = detectPrompt(cleanScreen, blocked, "claude", version)?.takeIf { it.topOffScreen } ?: return null
+    val base = detectPrompt(cleanScreen, blocked, "claude", version)
+        ?.takeIf { it.topOffScreen || (it.claudeAsk && claudeAskMissingHeader(cleanScreen)) }
+        ?: return null
     val (b, _) = styledScreenRows(screen)
     val (d, dRaw) = styledScreenRows(history)
-    if (b.isEmpty() || d.size <= b.size || d.takeLast(b.size) != b) return null
+    if (b.isEmpty() || d.size <= b.size || d.takeLast(b.size) != b) {
+        if (base.terminalReview || base.claudeAsk) {
+            extendTallClaudeAskFromScrollback(screen, history)?.let { return it }
+        }
+        return null
+    }
     val start = d.size - b.size
     // The screen's own top rows again right above it are a redraw left in the history.
     val k = minOf(3, b.size, start)
     if (k >= 2 && d.subList(start - k, start) == b.subList(0, k)) return null
     if (base.terminalReview || base.claudeAsk) {
         val startTab = (start - 1 downTo 0).firstOrNull { claudeAskTab(d[it]) || claudeAskFooterAt(d, it) }
-            ?.takeIf { claudeAskTab(d[it]) } ?: return null
-        val body = d.drop(startTab)
-        val bodyRaw = dRaw.drop(startTab)
-        val bodyFooter = claudeAskFooterStart(body)
-        val footerLimit = if (bodyFooter >= 0) bodyFooter else body.size
-        if (body.size > TALL_DIALOG_MAX_LINES || (0 until footerLimit).any { claudeAskFooterAt(body, it) }) return null
-        val plainVerified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
-        val styledVerified = (listOf(VERIFIED_TALL_ASK_MARK) + bodyRaw).joinToString("\n")
-        val card = rebuiltClaudeAsk(plainVerified, styled = styledVerified)
-        if (card != null && recoveredAskFocusSafe(card, b, body, start - startTab))
-            return RebuiltTallDialog(plainVerified, styledVerified)
-        // The earlier rows must contain the first option of this dialog, not a stray tab label.
-        if (bodyFooter < 0) return null
-        val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.take(bodyFooter)
-            else d.subList(startTab + 1, start)
-        if (leadingOptions.none { CLAUDE_FIRST_ASK_OPTION.matches(it) }) return null
-        val candidate = (listOf(TALL_ASK_MARK) + body).joinToString("\n")
-        return candidate.takeIf { rebuiltClaudeAsk(it) != null }?.let { RebuiltTallDialog(it, null) }
+            ?.takeIf { claudeAskTab(d[it]) }
+        if (startTab != null) {
+            val body = d.drop(startTab)
+            val bodyRaw = dRaw.drop(startTab)
+            val bodyFooter = claudeAskFooterStart(body)
+            val footerLimit = if (bodyFooter >= 0) bodyFooter else body.size
+            if (body.size > TALL_DIALOG_MAX_LINES || (0 until footerLimit).any { claudeAskFooterAt(body, it) }) return null
+            val plainVerified = (listOf(VERIFIED_TALL_ASK_MARK) + body).joinToString("\n")
+            val styledVerified = (listOf(VERIFIED_TALL_ASK_MARK) + bodyRaw).joinToString("\n")
+            val card = rebuiltClaudeAsk(plainVerified, styled = styledVerified)
+            if (card != null && recoveredAskFocusSafe(card, b, body, start - startTab))
+                return RebuiltTallDialog(plainVerified, styledVerified)
+            extendTallClaudeAskFromScrollback(screen, history)?.let { return it }
+            // The earlier rows must contain the first option of this dialog, not a stray tab label.
+            if (bodyFooter < 0) return null
+            val leadingOptions = if (claudeClippedCheckboxRows(b) != null) body.take(bodyFooter)
+                else d.subList(startTab + 1, start)
+            if (leadingOptions.none { CLAUDE_FIRST_ASK_OPTION.matches(it) }) return null
+            val candidate = (listOf(TALL_ASK_MARK) + body).joinToString("\n")
+            return candidate.takeIf { rebuiltClaudeAsk(it) != null }?.let { RebuiltTallDialog(it, null) }
+        }
+        return extendTallClaudeAskFromScrollback(screen, history)
     }
     if (base.choices.isEmpty()) return null
     // The nearest top rule above the screen; the parser then proves every row from it down.
@@ -193,7 +205,7 @@ internal suspend fun completeTallDialogStyled(
 ): RebuiltTallDialog? {
     val cleanScreen = sanitizeStyledLivePaneText(screen)
     val base = detectPrompt(cleanScreen, blocked, "claude", version) ?: return null
-    if (!base.topOffScreen) return null
+    if (!base.topOffScreen && !(base.claudeAsk && claudeAskMissingHeader(cleanScreen))) return null
     for (n in TALL_DIALOG_READS) {
         // A failed read is not "no more history": the log is not used in its place.
         val history = read(n) ?: return null
@@ -253,7 +265,9 @@ internal fun clippedTailMatches(full: Prompt, clipped: Prompt): Boolean {
         val fullCmd = a.command?.replace(Regex("\\s+"), "") ?: return false
         return fullCmd.endsWith(tailCmd)
     }
-    val seenText = b.details.filter { it.isNotBlank() && it != CLIPPED_TOP_UNAVAILABLE_NOTE }
+    val seenText = b.details.filter {
+        it.isNotBlank() && it != CLIPPED_TOP_UNAVAILABLE_NOTE && it != QUESTION_CONTINUES_ABOVE_NOTE
+    }
     val fullAll = (listOfNotNull(a.heading) + a.details + a.blocks.map { it.text }).joinToString("\n").replace(Regex("\\s+"), " ")
     if (seenText.isEmpty()) return full.question.isNotBlank()
     val needle = seenText.last().replace(Regex("\\s+"), " ").trim()
