@@ -38,7 +38,8 @@ class TallDialog227Test {
         val p = checkNotNull(detectPrompt(scrolled, true, "claude"))
         assertTrue(p.topOffScreen)
         assertTrue(p.shownParts().details.contains(CLAUDE_TOP_OFF_NOTE))
-        assertEquals("Part of this command is above what the app can read; Show terminal to see it.", CLAUDE_TOP_OFF_NOTE)
+        assertEquals(CLIPPED_TOP_UNAVAILABLE_NOTE, CLAUDE_TOP_OFF_NOTE)
+        assertEquals("Start of the text is not available.", CLIPPED_TOP_UNAVAILABLE_NOTE)
     }
 
     @Test fun theHistoryGivesTheWholeCommandAndNoNote() {
@@ -61,13 +62,12 @@ class TallDialog227Test {
         // The visible screen's card is its bottom, so an answer checked against the live screen still fits.
         val live = checkNotNull(detectPrompt(scrolled, true, "claude"))
         assertTrue("rebuilt command should match its live suffix", tallDialogFits(p, live))
-        // The answer path checks the whole dialog, rebuilt again; the visible tail alone is not enough.
-        assertFalse(cardAnswerStillFits(p, live))
-        assertFalse(cardAnswerStillFits(p, checkNotNull(detectPrompt(complete(200 to good).first, true, "claude"))))
-        assertTrue("rebuilt command should be terminal-only", p.forCard().terminalReview)
-        assertTrue(p.forCard().choices.isEmpty())
-        assertTrue(live.forCard().terminalReview)
-        assertTrue(live.forCard().choices.isEmpty())
+        assertTrue(cardAnswerStillFits(p, live))
+        assertTrue(cardAnswerStillFits(p, checkNotNull(detectPrompt(complete(200 to good).first, true, "claude"))))
+        assertFalse("rebuilt command stays answerable in chat", p.forCard().terminalReview)
+        assertFalse(p.forCard().choices.isEmpty())
+        assertFalse("clipped command keeps visible chat answers", live.forCard().terminalReview)
+        assertFalse(live.forCard().choices.isEmpty())
         // And the confirmation finds the dialog's top (its top rule, more than 60 rows above the options).
         val read = questionRead(text, p, "claude", null, true)
         assertTrue("read of rebuilt command should be proven", read.topped)
@@ -135,7 +135,8 @@ class TallDialog227Test {
         assertFalse("third read recovered the header", parsed.topOffScreen)
         assertTrue("command includes its beginning", parsed.shownParts().command.orEmpty().contains("# long command row 1"))
         assertTrue("command includes its end", parsed.shownParts().command.orEmpty().contains("# long command row 700"))
-        assertTrue("third read is terminal-only", parsed.forCard().terminalReview)
+        assertFalse("third read keeps chat answers", parsed.forCard().terminalReview)
+        assertFalse(parsed.forCard().choices.isEmpty())
     }
 
     @Test fun aClippedEditRecoversItsPathAndWholeDiffForReview() = runBlocking {
@@ -146,8 +147,8 @@ class TallDialog227Test {
         val live = (diff.takeLast(12) + footer).joinToString("\n")
         val rebuilt = completeTallDialog(live, true, null) { n -> history.lines().takeLast(n).joinToString("\n") }
         val card = checkNotNull(detectPrompt(rebuilt, true, "claude")).forCard()
-        assertTrue(card.terminalReview)
-        assertTrue(card.choices.isEmpty())
+        assertFalse(card.terminalReview)
+        assertEquals(listOf("1", "2"), card.choices.map { it.keys })
         assertFalse(card.topOffScreen)
         assertTrue(card.shownParts().details.any { it.contains("sample.txt") })
         val diffShown = checkNotNull(card.shownParts().command)

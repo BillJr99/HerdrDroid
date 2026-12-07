@@ -23,7 +23,8 @@ class ClippedDialogFooter2211Test {
         )
         examples.forEach { (agent, frame) ->
             assertTrue(agent, clippedDialogFooter(frame, agent))
-            assertTrue(agent, checkNotNull(clippedDialogReview(frame, agent)).historyReviewOnly)
+            val review = checkNotNull(clippedDialogReview(frame, agent))
+            assertTrue(agent, review.topOffScreen && (review.choices.isNotEmpty() || review.historyReviewOnly))
             assertFalse(agent, clippedDialogFooter("$frame\n> New input", agent))
         }
     }

@@ -201,7 +201,7 @@ def tool_item(key, call_id, name, args, out=None, err=None, state="run"):
             item["image"] = str(path)
     if "diff" not in item and "patch" not in item:
         item["input"] = clip(a if len(a) != 1 or "input" not in a else a["input"],
-                             ASK_IN_CHARS if low in ASK_TOOLS else IN_CHARS)
+                             ASK_IN_CHARS if (low in ASK_TOOLS or (state == "run" and low in SHELL)) else IN_CHARS)
     if out is not None:
         item["out"] = clip(out, OUT_CHARS)
         item["err"] = bool(err)

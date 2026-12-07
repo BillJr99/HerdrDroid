@@ -283,15 +283,25 @@ internal fun grokAskReview(plain: String): Prompt? {
     val firstOption = body.indexOfFirst { GROK_ASK_ROW.containsMatchIn(it) }
     if (firstOption < 0) return null
     val cut = firstOption == 0
-    val question = if (cut) "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it." else body.take(firstOption).joinToString(" ")
+    val question = if (cut) CLIPPED_TOP_UNAVAILABLE_NOTE else body.take(firstOption).joinToString(" ")
     // Wrapped description rows join the option above them.
     val options = mutableListOf<String>()
     for (row in body.drop(firstOption)) {
         if (GROK_ASK_ROW.containsMatchIn(row)) options += row.replace(GROK_ASK_ROW, "").replace(Regex("""\s{2,}"""), " - ")
         else if (options.isNotEmpty()) options[options.lastIndex] += " " + row
     }
-    return Prompt(question, emptyList(), region = rows.subList(top, end), terminalReview = true, topOffScreen = cut,
-        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, question)) + options.map { QBlock(QKind.TEXT, it) }))
+    val (choices, selected) = if (cut) parseVisibleBottomChoices(rows.subList(top, end)) else (emptyList<Choice>() to null)
+    return Prompt(
+        question,
+        choices,
+        selected = selected,
+        region = rows.subList(top, end),
+        terminalReview = choices.isEmpty(),
+        topOffScreen = cut,
+        numberKeys = choices.isNotEmpty(),
+        grokAsk = choices.isNotEmpty(),
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, question)) + options.map { QBlock(QKind.TEXT, it) }),
+    )
 }
 
 /** An option or write-in row of Grok's ask dialog, radio or checkbox: "1 (○) ", "z [ ] ". */

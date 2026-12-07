@@ -8038,7 +8038,7 @@ class AppViewModel internal constructor(
         val last = client.cardPane(pane.id, connection) ?: return null
         if (!current() || !last.sameCardOccupant(first)) return null
         return if (rebuilt != viewport) detectPrompt(rebuilt, blocked, agent, version)
-            ?.takeIf { it.historyReviewOnly && it.terminalReview ||
+            ?.takeIf { (it.choices.isNotEmpty() && !it.terminalReview) || it.historyReviewOnly && it.terminalReview ||
                 it.recoveredClippedApproval && client.backend == Backend.TUI && foreground &&
                 first.scrollOffset == 0 && last.scrollOffset == 0 }
         else clippedDialogReview(viewport, agent)
@@ -8554,7 +8554,7 @@ class AppViewModel internal constructor(
         // and no arrow scan starts, so no key goes out on a link that just failed. A failed check read
         // means not proven; a failed scan read aborts the scan through its own restore-or-abort path.
         var historyReadFailed = false
-        val completed = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(liveViewport, blocked, version, ask = pendingClaudeAsk(serverId, pane.id)) { n ->
+        val completed = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(liveViewport, blocked, version, ask = pendingClaudeAsk(serverId, pane.id), tool = pendingClaudeToolUse(serverId, pane.id)) { n ->
             if (!stillCurrent()) null
             else try {
                 h.readCardHistory(pane.id, n, connection)
@@ -8733,6 +8733,14 @@ class AppViewModel internal constructor(
         return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
     }
 
+    private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
+        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
+            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val call = items.lastOrNull { it is com.billmongan.herdrdroid.transcript.ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && it.name != "AskUserQuestion" }
+            as? com.billmongan.herdrdroid.transcript.ToolItem ?: return null
+        return com.billmongan.herdrdroid.herdr.LoggedToolUse.fromToolItem(call.name, call.input, call.diff?.old, call.diff?.new, call.patch)
+    }
+
     /** Reconstruct the exact live Claude menu again without sending against a scrollback frame. */
     private suspend fun CardTarget.recoverClaudeAsk(h: Herdr, raw: String, blocked: Boolean): String? {
         if (!com.billmongan.herdrdroid.herdr.hasStableOccupant(pane)) return null
@@ -8741,7 +8749,7 @@ class AppViewModel internal constructor(
         tallAskScans["$server|${pane.id}"]?.takeIf { it.occupant == occ && digest in it.digests }?.let { cached ->
             return cached.styledVerifiedText ?: cached.verifiedText
         }
-        val rebuilt = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(raw, blocked, versionFor(server, pane.agent), ask = pendingClaudeAsk(server, pane.id)) { n ->
+        val rebuilt = com.billmongan.herdrdroid.herdr.completeTallDialogStyled(raw, blocked, versionFor(server, pane.agent), ask = pendingClaudeAsk(server, pane.id), tool = pendingClaudeToolUse(server, pane.id)) { n ->
             if (isCurrent(h)) h.readCardHistory(pane.id, n, connection) else null
         } ?: return null
         if (!com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(rebuilt.plain) ||
@@ -8801,10 +8809,17 @@ class AppViewModel internal constructor(
             if (recovered == raw || !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
             detectPrompt(recovered, blocked, currentPane.agent, versionFor(server, pane.agent))?.takeIf { it.recoveredClippedApproval }
         } else detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
+            ?.let { d -> if (currentPane.agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.withLoggedAskReview(d, text, pendingClaudeAsk(server, pane.id)) ?: d else d }
+            ?: if (currentPane.status == Status.NEEDS_YOU &&
+                (shown.topOffScreen || shown.rebuiltTallDialog) &&
+                !shown.recoveredClaudeAsk && !shown.recoveredClippedApproval) {
+                com.billmongan.herdrdroid.herdr.clippedDialogReview(text, currentPane.agent)
+            } else null
         if (live == null) onGone()
         // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { CardGuard(it,
-            if (shown.recoveredClippedApproval || shown.openCodeForm || shown.claudeWriteIn != null)
+            if (shown.recoveredClippedApproval || shown.openCodeForm || shown.claudeWriteIn != null ||
+                shown.topOffScreen || shown.rebuiltTallDialog)
                 com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, currentPane.agent)
             else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let {
@@ -14039,7 +14054,7 @@ class AppViewModel internal constructor(
      */
     internal fun composerClaudeWriteIn(questionCard: Prompt?, preview: Boolean): Pair<Prompt, com.billmongan.herdrdroid.herdr.Choice>? {
         val q = confirmedComposerQuestion(questionCard, preview) ?: return null
-        if (!q.claudeAsk || q.terminalReview || q.clipped) return null
+        if (!q.claudeAsk || q.terminalReview || q.clipped || q.topOffScreen) return null
         val other = q.choices.singleOrNull { q.isClaudeWriteInChoice(it) } ?: return null
         return q to other
     }
