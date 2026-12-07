@@ -67,11 +67,14 @@ internal fun hermesClarifyFrame(plain: String): HermesClarifyFrame? {
     // Ink can wrap the question before its indented option block. Option numbering and the
     // final Other row still have to prove the complete single-select menu.
     val body = (head + 2 until footer)
-    val firstOption = body.firstOrNull { optionRow.matches(rows[it]) } ?: return terminal()
+    val questionIndent = lines[head + 1].length - rows[head + 1].length
+    fun indentedOption(i: Int): MatchResult? =
+        if (lines[i].length - rows[i].length > questionIndent) optionRow.matchEntire(rows[i]) else null
+    val firstOption = body.firstOrNull { indentedOption(it) != null } ?: return terminal()
     val continuation = (body.first until firstOption).map { rows[it] }
     if (continuation.any { it.isBlank() || it.first() in "▸·✓>" }) return terminal()
     val question = (listOf(lead) + continuation).joinToString(" ")
-    val options = (firstOption until footer).map { optionRow.matchEntire(rows[it]) ?: return terminal() }
+    val options = (firstOption until footer).map { indentedOption(it) ?: return terminal() }
     if (options.size !in 2..10 || options.withIndex().any { (i, row) -> row.groupValues[2] != "${i + 1}" } ||
         options.last().groupValues[3] != OTHER || options.dropLast(1).any { it.groupValues[3] == OTHER }) return terminal()
     val focus = options.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return terminal()
