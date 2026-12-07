@@ -2300,6 +2300,7 @@ class SuccessiveCardAnswerTest {
             val card = shown()
             assertFalse(card.terminalReview)
             if (changed) beforeCheck = { terminal = "replacement-terminal" }
+            else afterSend = openCodeToolRunning
             answer(card, checkNotNull(vm.paneTextTarget))
             assertEquals(if (changed) emptyList<String>() else listOf("enter"), sent)
             if (changed) assertTrue(cardChecksRefused > 0)
