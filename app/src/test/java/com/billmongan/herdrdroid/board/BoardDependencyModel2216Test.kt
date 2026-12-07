@@ -68,7 +68,7 @@ class BoardDependencyModel2216Test {
     }
 
     @Test fun ganttLanesGroupByOwnerAndBarsRunCreatedToDoneOrNow() {
-        val now = 1_000_000L
+        val now = parseBoardTime("2026-01-05T00:00:00Z") ?: 1_000_000L
         val cards = listOf(
             card("a", title = "Alpha", owner = "bill", created = "2026-01-01T00:00:00Z", updated = "2026-01-02T00:00:00Z"),
             card("b", title = "Beta", owner = "bill", status = "done", created = "2026-01-01T00:00:00Z", updated = "2026-01-03T00:00:00Z"),
@@ -89,7 +89,7 @@ class BoardDependencyModel2216Test {
     }
 
     @Test fun ganttEdgesLinkCardsAndKeepJobDependenciesAsLabels() {
-        val now = 1_000_000L
+        val now = parseBoardTime("2026-01-05T00:00:00Z") ?: 1_000_000L
         val cards = listOf(
             card("a", waitingOn = listOf("b", "nightly-build")),
             card("b", title = "Second", created = "2026-01-01T00:00:00Z"),

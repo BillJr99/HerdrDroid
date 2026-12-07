@@ -99,7 +99,7 @@ class BoardScreen2212UiTest {
         }
         rule.onNodeWithText("Back to card").performClick()
         rule.onNodeWithText(primary.title).assertExists()
-        rule.onNodeWithText("Dependencies").assertExists()
+        rule.onNodeWithText("Blocking").assertExists()
     }
 
     @Test fun aLiveUnlinkRemovesTheDependentWithoutChangingTheOpenCard() {
