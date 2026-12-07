@@ -168,7 +168,7 @@ private fun optionText(q: LoggedQuestion, i: Int): String =
 
 private val CLAUDE_TABBED_CHECKBOX_ROW = Regex("""^\s*[❯›]?\s*\d{1,2}\. \[[ xX✓✔]]""")
 
-private fun firstOptionRow(rows: List<String>, footer: Int): Int =
+internal fun firstOptionRow(rows: List<String>, footer: Int): Int =
     (0 until footer).firstOrNull { LOG_OPTION_ROW.matches(rows[it]) } ?: footer
 
 private fun wrapWords(text: String, width: Int): List<String> {
@@ -387,9 +387,20 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
 }
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
-internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? =
-    if (ask != null && (card == null || card.topOffScreen)) claudeAskLogReview(screen, ask) ?: card?.let { enrichAskWithLog(it, ask) }
-    else card?.let { enrichAskWithLog(it, ask) }
+internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
+    val reviewed = if (ask != null && (card == null || card.topOffScreen)) {
+        claudeAskLogReview(screen, ask) ?: card?.let { enrichAskWithLog(it, ask) }
+    } else {
+        card?.let { enrichAskWithLog(it, ask) }
+    }
+    if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) return reviewed
+    if (reviewed == null || reviewed.topOffScreen) {
+        claudeTailAskWithVisibleOptions(screen, screen)?.let { tail ->
+            return enrichAskWithLog(tail, ask)
+        }
+    }
+    return reviewed
+}
 
 /**
  * 2.2.15: [p] as a read-only card that still lists every option it had ("1. Cat - Quiet and independent."),

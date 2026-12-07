@@ -84,7 +84,8 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             claudeVisibleSubmitReview(plain) == p ||
-            rebuiltClaudeAsk(plain, styled = text) == p))
+            rebuiltClaudeAsk(plain, styled = text) == p ||
+            (p.topOffScreen && !p.terminalReview && claudeTailAskWithVisibleOptions(plain, text)?.forCard() == p.forCard())))
         return QuestionRead(p, topped = true, complete = true)
     val rows = claudeDialogWindow(plain.lines(), agent)
     val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
@@ -336,7 +337,7 @@ internal suspend fun confirmByReads(first: String, firstPrompt: Prompt, agent: S
     }
 }
 
-private val CLAUDE_SINGLE_TAB = Regex("""^☐\s+(\S.{0,24})$""")
+internal val CLAUDE_SINGLE_TAB = Regex("""^☐\s+(\S.{0,24})$""")
 private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*)$""")
 
 internal fun claudeAskFooter(row: String): Boolean = row.trim().let {
@@ -372,8 +373,8 @@ internal fun claudeAskFooterStart(rows: List<String>): Int {
 
 internal fun claudeAskTab(row: String): Boolean = parseTabBar(row) != null || CLAUDE_SINGLE_TAB.matches(row.trim())
 
-private val CLAUDE_TABBED_CHOICE = Regex("""^(❯ |› |  )(\d{1,2})\. (\S.*)$""")
-private val CLAUDE_TABBED_CHECKBOX = Regex("""^\s*[❯›]?\s*\d{1,2}\. \[[ xX✓✔]]""")
+internal val CLAUDE_TABBED_CHOICE = Regex("""^(❯ |› |  )(\d{1,2})\. (\S.*)$""")
+internal val CLAUDE_TABBED_CHECKBOX = Regex("""^\s*[❯›]?\s*\d{1,2}\. \[[ xX✓✔]]""")
 private val CLAUDE_UNNUMBERED_CHAT = Regex("""^(❯ |› |  )Chat about this$""")
 internal val CLAUDE_CARD_UNNUMBERED_CHAT = Regex("""^(?:[❯›]\s+)?Chat about this$""")
 
@@ -426,7 +427,7 @@ internal fun isClaudeLabelContinuation(
     return wrapWidth >= 20 && prevRowLen > 0 && prevRowLen + 1 + firstWord.length >= wrapWidth - 2
 }
 
-private data class ParsedAskOption(
+internal data class ParsedAskOption(
     val rowIndex: Int,
     val key: String,
     val focused: Boolean,
@@ -436,10 +437,10 @@ private data class ParsedAskOption(
     var inDescription: Boolean = false,
 )
 
-private fun hasClaudeGreyAnsi(styledWindow: List<String>?): Boolean =
+internal fun hasClaudeGreyAnsi(styledWindow: List<String>?): Boolean =
     styledWindow != null && styledWindow.any { '\u001B' in it && isClaudeGreyStyledRow(it) }
 
-private fun parseClaudeAskOptions(
+internal fun parseClaudeAskOptions(
     beforeRule: List<IndexedValue<String>>,
     styledWindow: List<String>?,
     windowOffset: Int,
@@ -485,7 +486,7 @@ private fun parseClaudeAskOptions(
 }
 
 /** Join consecutive wrapped Ask question rows into paragraphs so embedded colons do not scramble text. */
-private fun claudeAskQuestionLines(question: List<IndexedValue<String>>): List<QLine> {
+internal fun claudeAskQuestionLines(question: List<IndexedValue<String>>): List<QLine> {
     val paras = mutableListOf<String>()
     val gaps = mutableListOf<Boolean>()
     var prevIndex = Int.MIN_VALUE
@@ -505,7 +506,7 @@ private fun claudeAskQuestionLines(question: List<IndexedValue<String>>): List<Q
     return paras.zip(gaps) { text, gap -> QLine(text, gapBefore = gap) }
 }
 
-private fun buildClaudeAskPrompt(
+internal fun buildClaudeAskPrompt(
     title: String,
     parts: QuestionParts,
     window: List<String>,
@@ -786,7 +787,7 @@ private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
 private val CLAUDE_CLIPPED_TYPE = Regex("""^  (\d{1,2})\. Type something\.?$""")
 private val CLAUDE_CLIPPED_TYPE_FOCUSABLE = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Type something\.?$""")
 private val CLAUDE_CLIPPED_CHAT_PLAIN = Regex("""^  (\d{1,2})\. Chat about this$""")
-private val CLAUDE_SINGLE_DESCRIPTION = Regex("""^ {5,}\S.*$""")
+internal val CLAUDE_SINGLE_DESCRIPTION = Regex("""^ {5,}\S.*$""")
 
 /**
  * Q-C2: When Claude scrolls only the tab bar and top rule off screen ("↑ 1 more line"),

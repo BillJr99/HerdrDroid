@@ -3548,13 +3548,15 @@ class AppViewModel internal constructor(
             val liveClippedDialog = liveViewport != null && (!probeClaudeAsk || liveCandidate != null) &&
                 isClippedDialogViewport(liveViewport, agent) &&
                 (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen)
-            val nativeClaudeTall = agent == "claude" && liveCandidate?.topOffScreen == true &&
-                (liveCandidate.choices.isNotEmpty() || liveCard?.let {
+            val nativeClaudeTall = agent == "claude" && liveCandidate != null && (
+                (liveCandidate.topOffScreen && (liveCandidate.choices.isNotEmpty() || liveCandidate.claudeAsk || liveCard?.let {
                     com.billmongan.herdrdroid.herdr.claudeClippedAskReview(it)
-                } != null)
+                } != null)) ||
+                (liveCandidate.claudeAsk && liveCard != null && com.billmongan.herdrdroid.herdr.claudeAskMissingHeader(liveCard))
+            )
             val cachedTall = if (liveCandidate?.claudeExitControl == true) null
                 else cachedTallClaudeAsk(serverId, cardOwner?.pane, liveViewport)
-            val useLive = liveCard != null && (staleClaudeAsk || (forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
+            val useLive = liveCard != null && (staleClaudeAsk || nativeClaudeTall || (forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
                 (blocked || preview != null || openCodeBackgroundDrawer(agent, recent) || openCodeBackgroundDrawer(agent, liveCard)))
             val clippedCard = if (liveCandidate?.claudeExitControl != true && (liveClippedDialog || (forceLive && (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen))) && liveViewport != null && cardOwner != null && !nativeClaudeTall && cachedTall == null) {
                 quietly { h ->
@@ -8165,8 +8167,10 @@ class AppViewModel internal constructor(
                     raw = cachedTall.first
                     parseText = cachedTall.second ?: cachedTall.first
                     parsed = HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
-                } else if (parsed?.topOffScreen == true && claude &&
-                    (parsed.choices.isNotEmpty() || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) {
+                } else if (parsed != null && claude && (
+                        (parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) ||
+                        (parsed.claudeAsk && com.billmongan.herdrdroid.herdr.claudeAskMissingHeader(plain))
+                    )) {
                     val recovered = recoverTallClaudeAsk(
                         h = client,
                         connection = connection,

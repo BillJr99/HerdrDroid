@@ -98,7 +98,10 @@ internal object QuestionCaptures {
             else -> plain
         }
         var parsed = if (plain.isBlank()) null else detectPrompt(parseText, blocked, agent, version)
-        if (parsed?.topOffScreen == true && claude && (parsed.choices.isNotEmpty() || claudeClippedAskReview(plain) != null)) {
+        if (parsed != null && claude && (
+                (parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || claudeClippedAskReview(plain) != null)) ||
+                (parsed.claudeAsk && claudeAskMissingHeader(plain))
+            )) {
             val completed = completeTallDialogStyled(raw, blocked, version, ask = ask, read = read)
             if (completed != null && isVerifiedTallAsk(completed.plain)) {
                 plain = completed.plain
