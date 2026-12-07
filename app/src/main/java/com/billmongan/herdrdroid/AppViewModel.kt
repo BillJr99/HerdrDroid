@@ -11594,6 +11594,10 @@ class AppViewModel internal constructor(
             }
         }
 
+    internal fun paneBadgesBlocked(serverId: String): Boolean =
+        healthFor(serverId)?.health == Health.DOWN ||
+            (serverId != current?.id && fleetStates[serverId]?.error != null)
+
     /**
      * Every agent on every server, sorted by attention; pinned ones first in
      * each group. The open server's agents are live; the others come from the watcher, or the last
@@ -11619,9 +11623,7 @@ class AppViewModel internal constructor(
         val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
         return out.map { session ->
             val serverId = session.server.id
-            val unreachable = healthFor(serverId)?.health == Health.DOWN ||
-                !session.current && fleetStates[serverId]?.error != null
-            session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = unreachable)
+            session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId))
         }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
