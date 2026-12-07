@@ -12,7 +12,7 @@ class OpenCodePermission243Test {
 
     @Test fun clippedPermissionFooterKeepsAllThreeActionsInChat() {
         val screen = fixture("opencode-narrow-visible")
-        for (agent in listOf("opencode", "opencode-ursinus")) {
+        for (agent in listOf("opencode", "opencode-work")) {
             val card = checkNotNull(detectPrompt(screen, blocked = true, agent = agent))
             assertTrue(agent, card.openCodePermission)
             assertFalse("$agent should show the captured permission in Chat", card.terminalReview)
