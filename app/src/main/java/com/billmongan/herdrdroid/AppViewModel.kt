@@ -11594,8 +11594,6 @@ class AppViewModel internal constructor(
             }
         }
 
-    private val statusOrder = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
-
     /**
      * Every agent on every server, sorted by attention; pinned ones first in
      * each group. The open server's agents are live; the others come from the watcher, or the last
@@ -11681,8 +11679,11 @@ class AppViewModel internal constructor(
     var pinVersion by mutableStateOf(0)
         private set
 
-    /** The agent most worth opening: one waiting on you, then working, then the rest. */
-    private fun bestAgent(): String? = panes.filter { it.agent != null }.minByOrNull { statusOrder.indexOf(shownStatus(it)) }?.id
+    /** Pick the first agent in the highest-priority attention state. */
+    private fun bestAgent(): String? {
+        val pending = current?.id?.let { pendingMessagePaneIds(it) }.orEmpty()
+        return panes.filter { it.agent != null }.minByOrNull { paneAttention(shownStatus(it), it.id in pending) }?.id
+    }
 
     /** The herdr client for any server: the open one, or the watcher's. */
     private fun clientFor(serverId: String): Herdr? = if (serverId == current?.id) herdr else fleet?.herdr(serverId)
