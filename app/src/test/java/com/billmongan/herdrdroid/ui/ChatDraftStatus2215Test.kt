@@ -112,6 +112,20 @@ class ChatDraftStatus2215Test {
         assertEquals(ServerStatusKind.UNCHECKED, drawerServerStatusKind(null, reachable = null, hasChatDraft = false))
     }
 
+    @Test fun knownWorkingServerIsBlueOnlyWhenReachableAndBelowHigherAttention() {
+        val up = AppViewModel.Health.UP
+        val needsYou = AppViewModel.Health.NEEDS_YOU
+        assertEquals(ServerStatusKind.WORKING, serverStatusKind(up, false, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.UP, serverStatusKind(up, false, hasWorkingPane = false))
+        assertEquals(ServerStatusKind.CHAT_DRAFT, serverStatusKind(up, true, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.NEEDS_YOU, serverStatusKind(needsYou, true, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.DOWN, serverStatusKind(AppViewModel.Health.DOWN, true, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.UNCHECKED, serverStatusKind(null, false, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.WORKING, drawerServerStatusKind(null, true, false, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.DOWN, drawerServerStatusKind(needsYou, false, true, hasWorkingPane = true))
+        assertEquals("Alpha: working", serverStatusDescription("Alpha", ServerStatusKind.WORKING, 0))
+    }
+
     @Test fun panePrecedenceKeepsNeedsYouOrangeAndOverridesWorkingDoneIdleAndTerminalDraft() {
         assertFalse(showsChatDraft(Status.NEEDS_YOU, chatDraft = true))
         assertEquals("Needs you", look(Status.NEEDS_YOU, draft = false, chatDraft = true).label)

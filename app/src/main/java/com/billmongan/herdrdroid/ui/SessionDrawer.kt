@@ -123,11 +123,14 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             items(vm.serverStates(), key = { "s:" + it.server.id }) { st ->
                 val on = onlyServer == st.server.id
                 val draftCount = vm.pendingMessagePaneIds(st.server.id).size
-                val kind = drawerServerStatusKind(vm.healthFor(st.server.id)?.health, st.reachable, draftCount > 0)
+                val kind = drawerServerStatusKind(
+                    vm.healthFor(st.server.id)?.health, st.reachable, draftCount > 0, vm.serverHasWorkingPane(st.server.id),
+                )
                 val dot = when (kind) {
                     ServerStatusKind.NEEDS_YOU -> Palette.Orange
                     ServerStatusKind.DOWN -> Palette.Red
                     ServerStatusKind.CHAT_DRAFT -> Palette.DraftPink
+                    ServerStatusKind.WORKING -> Palette.Blue
                     ServerStatusKind.UP -> Palette.Green
                     ServerStatusKind.UNCHECKED -> Palette.Line
                 }

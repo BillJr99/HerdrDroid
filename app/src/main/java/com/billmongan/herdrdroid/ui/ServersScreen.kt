@@ -163,12 +163,13 @@ fun ServersScreen(vm: AppViewModel) {
                         modifier = Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { start(s) },
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // The server's light: yellow needs you, red unreachable, neon pink chat draft, green up, grey unchecked.
+                            // Use the highest-priority known server state for the light.
                             val h = vm.healthFor(s.id)
                             val draftCount = vm.pendingMessagePaneIds(s.id).size
-                            val statusKind = serverStatusKind(h?.health, draftCount > 0)
+                            val statusKind = serverStatusKind(h?.health, draftCount > 0, vm.serverHasWorkingPane(s.id))
                             val tileStatus = when (statusKind) {
                                 ServerStatusKind.NEEDS_YOU -> com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU
+                                ServerStatusKind.WORKING -> com.billmongan.herdrdroid.herdr.Status.WORKING
                                 ServerStatusKind.UP, ServerStatusKind.CHAT_DRAFT -> com.billmongan.herdrdroid.herdr.Status.DONE
                                 ServerStatusKind.DOWN, ServerStatusKind.UNCHECKED -> com.billmongan.herdrdroid.herdr.Status.UNKNOWN
                             }
@@ -178,6 +179,7 @@ fun ServersScreen(vm: AppViewModel) {
                                     ServerStatusKind.NEEDS_YOU -> Palette.Orange
                                     ServerStatusKind.DOWN -> Palette.Red
                                     ServerStatusKind.CHAT_DRAFT -> Palette.DraftPink
+                                    ServerStatusKind.WORKING -> Palette.Blue
                                     ServerStatusKind.UP -> Palette.Green
                                     ServerStatusKind.UNCHECKED -> Palette.Muted
                                 }
