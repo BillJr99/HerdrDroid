@@ -2295,7 +2295,7 @@ class SuccessiveCardAnswerTest {
 
     @Test fun narrowOpenCode243PermissionChecksTheLivePaneBeforeSending() {
         val capture = res("/fixtures/opencode-narrow-visible-243.ansi")
-        for (agent in listOf("opencode", "opencode-private")) for (changed in listOf(false, true)) fixture(agent, capture) {
+        for (agent in listOf("opencode", "opencode-work")) for (changed in listOf(false, true)) fixture(agent, capture) {
             readSelectedPane()
             val card = shown()
             assertFalse(card.terminalReview)
