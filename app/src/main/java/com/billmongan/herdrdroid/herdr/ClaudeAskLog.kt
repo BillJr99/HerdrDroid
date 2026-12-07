@@ -393,7 +393,18 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
     } else {
         card?.let { enrichAskWithLog(it, ask) }
     }
-    if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) return reviewed
+    if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) {
+        if (reviewed.claudeAsk && !reviewed.recoveredClaudeAsk && !reviewed.rebuiltTallDialog &&
+            claudeAskMissingHeader(screen) &&
+            reviewed.shownParts().blocks.none { it.text == QUESTION_CONTINUES_ABOVE_NOTE }
+        ) {
+            val parts = reviewed.shownParts()
+            return reviewed.copy(
+                parts = parts.copy(blocks = listOf(QBlock(QKind.TEXT, QUESTION_CONTINUES_ABOVE_NOTE)) + parts.blocks),
+            ).withSpanOf(reviewed)
+        }
+        return reviewed
+    }
     if (reviewed == null || reviewed.topOffScreen) {
         claudeTailAskWithVisibleOptions(screen, screen)?.let { tail ->
             return enrichAskWithLog(tail, ask)

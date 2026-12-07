@@ -25,6 +25,17 @@ internal fun claudeAskMissingHeader(screen: String): Boolean {
         rows.take(firstOpt).none { CLAUDE_DIALOG_TOP_RULE.matches(it) }
 }
 
+/**
+ * True when [cleanScreen] needs tall Claude Ask recovery, whether [detected] parsed natively or was
+ * rejected by the native parser while strict visible-option Ask tail recognition succeeds.
+ */
+internal fun claudeTallAskNeedsRecovery(cleanScreen: String, detected: Prompt?): Boolean {
+    if (detected != null) {
+        return detected.topOffScreen || (detected.claudeAsk && claudeAskMissingHeader(cleanScreen))
+    }
+    return claudeAskMissingHeader(cleanScreen) && claudeTailAskWithVisibleOptions(cleanScreen, cleanScreen) != null
+}
+
 private fun parseAskChoices(
     title: String,
     parts: QuestionParts,
@@ -36,13 +47,27 @@ private fun parseAskChoices(
     styledWindow: List<String>?,
     preview: String?,
     previewMalformed: Boolean,
+    approvalIdentityText: String,
 ): Prompt? {
     val options = body.drop(questionCount)
     if (options.isEmpty() || previewMalformed) return null
-    val hasBadRow = options.any {
-        CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) || CLAUDE_CLIPPED_ACTION.matches(it.value)
+    val hasCheckbox = options.any {
+        CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) || CLAUDE_CLIPPED_CHECKBOX.matches(it.value) ||
+            CLAUDE_CLIPPED_ACTION.matches(it.value)
     }
-    if (hasBadRow) return null
+    if (hasCheckbox) {
+        if (preview != null) return null
+        return parseClaudeCheckboxPrompt(
+            title = title,
+            parts = parts,
+            window = rows,
+            options = options,
+            styledWindow = styledWindow,
+            approvalIdentityText = approvalIdentityText,
+            regionStart = regionStart,
+            minParsed = 2,
+        )
+    }
     val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
     if (rule >= 0) {
         val built = buildClaudeAskPrompt(
@@ -168,13 +193,14 @@ internal fun parseFullScrollbackAsk(text: String, styled: String? = null): Promp
         styledWindow = styledWindow,
         preview = extracted.preview,
         previewMalformed = extracted.malformed,
+        approvalIdentityText = cleanPlain,
     ) ?: return null
     return built.copy(
         topOffScreen = false,
         terminalReview = false,
         recoveredClaudeAsk = true,
         approvalIdentity = stripAnsi(cleanPlain),
-    )
+    ).withSpanOf(built)
 }
 
 /**
@@ -199,17 +225,15 @@ internal fun extendTallClaudeAskFromScrollback(
     if (dAll.takeLast(visible.size) == visible) {
         start = dAll.size - visible.size
     } else {
+        // Match only when the live screen (minus trailing chrome under its footer) still sits at the
+        // very bottom of scrollback after stripping matching trailing chrome, never an older dialog.
         val bAsk = withoutClaudeChromeUnderDialog(visible.joinToString("\n")).lines().dropLastWhile(String::isBlank)
+        val dAsk = withoutClaudeChromeUnderDialog(dAll.joinToString("\n")).lines().dropLastWhile(String::isBlank)
         val bFooter = claudeAskFooterStart(bAsk)
-        if (bFooter > 0 && dAll.size > bAsk.size) {
-            for (tailEnd in dAll.size downTo bAsk.size + 1) {
-                if (dAll.subList(tailEnd - bAsk.size, tailEnd) == bAsk) {
-                    visible = bAsk
-                    start = tailEnd - bAsk.size
-                    endIdx = tailEnd
-                    break
-                }
-            }
+        if (bFooter > 0 && dAsk.size > bAsk.size && dAll.take(dAsk.size) == dAsk && dAsk.takeLast(bAsk.size) == bAsk) {
+            visible = bAsk
+            endIdx = dAsk.size
+            start = dAsk.size - bAsk.size
         }
     }
     if (start <= 0) return null
@@ -240,13 +264,20 @@ internal fun extendTallClaudeAskFromScrollback(
     val styledMarked = (listOf(VERIFIED_SCROLLBACK_ASK_MARK) + bodyRaw).joinToString("\n")
     val card = parseFullScrollbackAsk(plainMarked, styledMarked) ?: return null
     val selected = card.selected ?: return null
-    val optionSplitAboveLive = body.take(start - dialogStart).any { CLAUDE_TABBED_CHOICE.matches(it) }
+    val optionSplitAboveLive = body.take(start - dialogStart).any {
+        CLAUDE_TABBED_CHOICE.matches(it) || CLAUDE_CLIPPED_CHECKBOX.matches(it)
+    }
     if (optionSplitAboveLive && !(selected == "1" && !visible.any { it.startsWith("❯ ") || it.startsWith("› ") })) {
         return null
     }
-    val focusOnLive = visible.any { it.startsWith("❯ $selected. ") || it.startsWith("› $selected. ") } ||
-        (selected == "1" && !visible.any { it.startsWith("❯ ") || it.startsWith("› ") } &&
-            body.take(start - dialogStart).any { it.startsWith("❯ 1. ") || it.startsWith("› 1. ") })
+    val focusOnLive = if (selected == CLAUDE_CHECKBOX_ACTION) {
+        val actionLabel = card.claudeCheckboxAction?.label
+        actionLabel != null && visible.any { it.trimStart().let { r -> r == "❯ $actionLabel" || r == "› $actionLabel" } }
+    } else {
+        visible.any { it.startsWith("❯ $selected. ") || it.startsWith("› $selected. ") } ||
+            (selected == "1" && !visible.any { it.startsWith("❯ ") || it.startsWith("› ") } &&
+                body.take(start - dialogStart).any { it.startsWith("❯ 1. ") || it.startsWith("› 1. ") })
+    }
     if (!focusOnLive) return null
     return RebuiltTallDialog(plainMarked, styledMarked)
 }
@@ -269,7 +300,9 @@ internal fun claudeTailAskWithVisibleOptions(plain: String, styled: String? = nu
     val contentEnd = if (hasScroll) footer - 1 else footer
     val extracted = extractClaudeAskPreview(window)
     val rows = extracted.rows
-    val firstOpt = (0 until contentEnd).firstOrNull { CLAUDE_TABBED_CHOICE.matches(rows[it]) } ?: return null
+    val firstOpt = (0 until contentEnd).firstOrNull {
+        CLAUDE_TABBED_CHOICE.matches(rows[it]) || CLAUDE_CLIPPED_CHECKBOX.matches(rows[it])
+    } ?: return null
     if ((0 until firstOpt).any { BARE_ECHO_ROW.matches(rows[it]) }) return null
 
     val body = rows.subList(0, contentEnd).withIndex().filter { it.value.isNotBlank() }
@@ -297,10 +330,11 @@ internal fun claudeTailAskWithVisibleOptions(plain: String, styled: String? = nu
         styledWindow = styledWindow,
         preview = extracted.preview,
         previewMalformed = extracted.malformed,
+        approvalIdentityText = cleanPlain,
     ) ?: return null
     return built.copy(
         topOffScreen = true,
         terminalReview = false,
         region = rows,
-    )
+    ).withSpanOf(built)
 }
