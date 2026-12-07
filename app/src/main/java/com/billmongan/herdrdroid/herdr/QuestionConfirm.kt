@@ -298,7 +298,10 @@ internal fun shownCard(parsed: Prompt?, decision: CardDecision?, agent: String):
     val d = decision?.takeIf { it.parsed == parsed } ?: return readingQuestionCard(agent)
     return when (d.verdict.shows) {
         CardShows.CARD -> parsed
-        CardShows.UNREAD -> unreadQuestionCard(agent)
+        CardShows.UNREAD -> unreadQuestionCard(agent).copy(
+            region = parsed.region?.takeIf { r -> r.any { it.isNotBlank() } && r != listOf(UNREAD_SCREEN) }
+                ?: listOf(UNREAD_SCREEN),
+        )
         else -> readingQuestionCard(agent)
     }
 }

@@ -214,6 +214,15 @@ fun ServersScreen(vm: AppViewModel) {
                                         else -> Palette.Muted
                                     }, fontSize = 12.5.sp, fontWeight = if (h.health == AppViewModel.Health.NEEDS_YOU) FontWeight.SemiBold else FontWeight.Normal)
                                 }
+                                if (vm.hasStuckPaneDraft(s.id)) {
+                                    Text(
+                                        "Unsent text in the input box",
+                                        color = Palette.DraftPinkInk,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.testTag("server-stuck-draft-${s.id}"),
+                                    )
+                                }
                                 // Its agents, each with its tightest usage limit when there is one.
                                 vm.serverPanes[s.id]?.filter { it.agent != null }?.takeIf { it.isNotEmpty() }?.let { list ->
                                     val q = vm.serverQuotas[s.id].orEmpty()

@@ -52,6 +52,7 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
         ?.takeIf { it.isNotBlank() && it != AgentComposers.UNSURE_BLANK }
         ?.let { ComposerDraft(it, bounded = true, menu = false) }
     isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) }
+    agent.equals("vibe", true) -> vibePaneDraftOf(screen)
     else -> composerDraftOf(screen, agent)
 }
 

@@ -2147,10 +2147,9 @@ const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
  * background drawer, an agent error banner).
  */
 internal fun withNeedsYouCard(
-    status: Status, prompt: Prompt?, suppressed: Boolean, agent: String, codexActivityViewport: String? = null,
-): Prompt? = prompt ?: if (
-    status == Status.NEEDS_YOU && !suppressed && codexActivityViewport?.let { hasCodexInputActivity(it) || codexHooksBrowserPassive(it) } != true
-) unreadQuestionCard(agent) else null
+    status: Status, prompt: Prompt?, suppressed: Boolean, agent: String,
+    codexActivityViewport: String? = null, visibleScreen: String? = null, agentId: String? = null,
+): Prompt? = needsYouFallbackCard(status, prompt, suppressed, agent, codexActivityViewport, visibleScreen, agentId)
 
 /** [withNeedsYouCard]'s card: no options and no keys, only the way to the terminal. */
 internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
@@ -4955,7 +4954,7 @@ private fun joinOpenCodePermissionCommand(lines: List<String>): String = buildSt
     }
 }
 
-private fun detectOpenCodePermission(styled: String, text: String): Prompt? {
+internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     fun clean(row: String) = row.replaceFirst(OPENCODE_PERMISSION_GUTTER, "").trim()
     val rows = text.lines()
     var footer = rows.indexOfLast { clean(it).isNotEmpty() }
@@ -5235,7 +5234,7 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
  * frame (no tabs, review, or custom editor) has that digit-to-submit contract; the others are
  * shown as a card answered in Terminal.
  */
-private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt? {
+internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt? {
     val frame = openCodeFrame(text) ?: return null
     val rows = frame.rows
     val footer = frame.footer
@@ -5651,7 +5650,7 @@ private val HERMES_CONFIRM_HINT =
  * the modern layout's rules and footer). The generic parser reads the box as it reads the panel
  * alone (screens/hermes/derived-1.4.9), so the tool rows above and the hint below change nothing.
  */
-private fun hermesLiveApprovalBox(text: String): String? {
+internal fun hermesLiveApprovalBox(text: String): String? {
     val lines = text.lines().takeLast(80)
     val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) || HERMES_CONFIRM_HINT.matches(it.trim()) }
     if (footer < 0) return null
@@ -5724,7 +5723,10 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * The card for [text]. 2.2.15 (Bill: "It still doesn't render all questions"): a Claude card answered in Terminal
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
-fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
+fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
+    suppressPromptForStuckDraft(text, agent, detectPromptCore(text, blocked, agent, version))
+
+private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.
     if (agent.isNullOrBlank()) HermesTelegramPrompt.detect(text)?.let { return it }
     // 2.2.15: Upgrade/Buy rows: Dismiss card or none.
