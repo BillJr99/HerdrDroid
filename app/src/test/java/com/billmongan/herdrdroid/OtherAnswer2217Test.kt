@@ -17,6 +17,10 @@ import com.billmongan.herdrdroid.herdr.cardOccupantDigest
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.claudeAskFooter
+import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
+import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
+import com.billmongan.herdrdroid.herdr.withSpanOf
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.questions.EntryState
@@ -108,7 +112,12 @@ class OtherAnswer2217Test {
         var done = false
         vm.sendChatAnswerDraft(target, card, draft) { done = true }
         settle()
-        assertEquals("keys and text sent: $sent / $sentText / flash=${vm.notice}", listOf("down down", "enter"), sent)
+        val tp = detectPrompt(frame, blocked = true, agent = "claude")
+        val a = card.maskClaudeWriteIn("3").withSpanOf(card)
+        val b = tp?.maskClaudeWriteIn("3")?.withSpanOf(tp)
+        val why = "frameNow=${frame.lines().takeLast(4)} fits=${b?.let { cardAnswerStillFits(a, it) }} chat=${b?.let { claudeChatAnswerFits(a, it) }} " +
+            "tabsA=${a.shownParts().tabs} tabsB=${b?.shownParts()?.tabs} qA=${a.question} qB=${b?.question} cA=${a.choices} cB=${b?.choices} selA=${a.selected} selB=${b?.selected} wiB=${tp?.claudeWriteIn} foc=${tp?.claudeWriteInFocused}"
+        assertEquals("keys and text sent: $sent / $sentText / flash=${vm.notice} / $why", listOf("down down", "enter"), sent)
         assertEquals(listOf("hello there"), sentText)
     }
 
