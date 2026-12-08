@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "app/src/main/assets/tmp_pane.py"
+SCRIPT = Path(os.environ.get("TMP_PANE_SCRIPT") or Path(__file__).resolve().parents[2] / "app/src/main/assets/tmp_pane.py")
 
 FAKE_HERDR = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -26,19 +26,24 @@ def save(): json.dump(st, open(S, "w"))
 def out(r): print(json.dumps({"id": "x", "result": r}))
 def pane_of(tab): return next(p for p in st["panes"] if p["tab_id"] == tab)
 if a[:2] == ["tab", "list"]:
+    if os.environ.get("FAKE_LIST_FAIL_AFTER_CREATE") and st["n"] > 0: sys.stderr.write("list boom"); sys.exit(1)
+    if os.environ.get("FAKE_BAD_TABS"): out({"tabs": [{"label": "x"}]}); sys.exit(0)
     out({"tabs": st["tabs"]})
 elif a[:2] == ["tab", "create"]:
     if os.environ.get("FAKE_CREATE_FAIL"): sys.stderr.write("create boom"); sys.exit(1)
     st["n"] += 1
     t = {"tab_id": "w2:t%d" % (100 + st["n"]), "label": a[a.index("--label") + 1], "workspace_id": a[a.index("--workspace") + 1]}
     p = {"pane_id": "w2:p%d" % (100 + st["n"]), "tab_id": t["tab_id"], "fg": ["bash"], "agent": None, "agent_status": "unknown"}
-    st["tabs"].append(t); st["panes"].append(p); save()
+    st["tabs"].append(t); st["panes"].append(p)
+    if os.environ.get("FAKE_CLASH"): st["tabs"].append({"tab_id": "w2:t900", "label": t["label"], "workspace_id": "w2"})
+    save()
     out({"tab": t, "root_pane": {"pane_id": p["pane_id"], "tab_id": t["tab_id"]}})
 elif a[:2] == ["tab", "close"]:
     if os.environ.get("FAKE_CLOSE_FAIL"): sys.stderr.write("close boom"); sys.exit(1)
     st["tabs"] = [t for t in st["tabs"] if t["tab_id"] != a[2]]
     st["panes"] = [p for p in st["panes"] if p["tab_id"] != a[2]]; save(); out({})
 elif a[:2] == ["tab", "rename"]:
+    if os.environ.get("FAKE_RENAME_FAIL"): sys.stderr.write("rename boom"); sys.exit(1)
     for t in st["tabs"]:
         if t["tab_id"] == a[2]: t["label"] = a[3]
     save(); out({})
@@ -61,6 +66,8 @@ FAKE_LAUNCHER = r'''#!/usr/bin/env python3
 import sys
 a = sys.argv[1:]
 if a[0] == "show":
+    import os, time
+    if os.environ.get("FAKE_SLOW") == a[1]: time.sleep(5)
     model = a[a.index("--model") + 1] if "--model" in a else "default-model"
     if a[1] == "nomodel" and "--model" in a: sys.exit(1)
     print("%s: fresh in /x: note" % a[1]); print("/usr/bin/env pi --model " + model if a[1] != "nomodel" else "/bin/nomodel")
@@ -237,12 +244,12 @@ class OpenSafety(unittest.TestCase):
         self.assertEqual((rc, d["phase"]), (5, "preflight"))
         self.assertEqual(e.log(), [])
 
-    def test_card_sanitized(self):
+    def test_bad_card_refused_before_any_herdr_call(self):
         e = Env()
-        e.run("open", "--agent", "pi", "--card", "a\tb\nc " + "z" * 200)
-        row = e.rows()[0].split("\t")
-        self.assertEqual(len(row), 5)
-        self.assertLessEqual(len(row[3]), 120)
+        for card in ["a\tb", "a\nb", "a\x0cb", "a\x0bb", "a\x85b", "a\u2028b", "z" * 121, "a b", ""]:
+            rc, d = e.run("open", "--agent", "pi", "--card", card)
+            self.assertEqual((rc, d["ok"]), (2, False), repr(card))
+        self.assertEqual(e.log(), [])
 
     def test_hand_rows_and_missing_newline_kept(self):
         e = Env()
@@ -334,6 +341,114 @@ class ProbeStatus(unittest.TestCase):
         e = Env()
         self.assertEqual(e.run("bogus")[0], 2)
         self.assertEqual(e.run("status", "--evil", "1")[0], 2)
+
+
+class Review1(unittest.TestCase):
+    """Fix round 1: findings H1, M1, M2, M3, L1, L2, L3."""
+
+    def no_orphans(self, e):
+        self.assertEqual([l for l in e.labels() if "-tmp" in l], [])
+        self.assertEqual(e.rows(), [])
+
+    def test_h1_unwritable_tsv_closes_the_new_tab(self):
+        e = Env()
+        os.chmod(e.tsv, 0o444)
+        rc, d = e.run("open", "--agent", "pi")
+        self.assertEqual((rc, d["ok"]), (5, False))
+        self.assertEqual([l for l in e.labels() if "-tmp" in l], [])
+
+    def test_h1_herdr_failure_after_create_closes_tab_and_row(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", FAKE_LIST_FAIL_AFTER_CREATE="1")
+        self.assertEqual((rc, d["ok"]), (5, False))
+        self.no_orphans(e)
+
+    def test_h1_label_clash_rename_failure_cleans_up(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", FAKE_CLASH="1", FAKE_RENAME_FAIL="1")
+        self.assertEqual((rc, d["ok"], d["phase"]), (5, False, "create"))
+        self.assertEqual(e.labels().count("pi-tmp1"), 1)  # only the other creator's tab is left
+        self.assertEqual(e.rows(), [])
+
+    def test_h1_label_clash_rename_success(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", FAKE_CLASH="1")
+        self.assertEqual((rc, d["label"]), (0, "pi-tmp2"))
+        self.assertEqual([r.split("\t")[0] for r in e.rows()], ["pi-tmp2"])
+
+    def test_m1_row_removal_is_an_atomic_replace(self):
+        e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}],
+                rows=["pi-tmp1\tw2:t50\tclaude\tc\twhen\n"])
+        before = e.tsv.stat().st_ino
+        rc, d = e.run("close", "--tab", "w2:t50", "--label", "pi-tmp1")
+        self.assertEqual(rc, 0)
+        self.assertNotEqual(e.tsv.stat().st_ino, before)
+        self.assertEqual([p.name for p in e.tsv.parent.iterdir() if p.name.startswith(".tmp-panes")], [])
+
+    def test_m2_control_chars_in_other_columns_do_not_split_rows(self):
+        e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}])
+        hand = b"zz-tmp5\tw2:t5\ta\x0cb\x0bc\xc2\x85d\n"
+        e.tsv.write_bytes(e.tsv.read_bytes() + hand + b"pi-tmp1\tw2:t50\tclaude\tc\twhen\n")
+        rc, d = e.run("close", "--tab", "w2:t50", "--label", "pi-tmp1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(e.tsv.read_bytes(), b"label\ttab\towner\tcard\tclose_when\n" + hand)
+
+    def test_m3_crlf_hand_rows_kept_byte_for_byte(self):
+        e = Env()
+        e.tsv.write_bytes(b"label\ttab\towner\tcard\tclose_when\r\nclaude-tmp9\tw2:t99\tx\t-\tc\r\nweird\tline\n")
+        rc, d = e.run("open", "--agent", "pi")
+        self.assertEqual(rc, 0)
+        self.assertTrue(e.tsv.read_bytes().startswith(
+            b"label\ttab\towner\tcard\tclose_when\r\nclaude-tmp9\tw2:t99\tx\t-\tc\r\nweird\tline\n"))
+        rc, d = e.run("close", "--tab", d["tab"], "--label", d["label"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(e.tsv.read_bytes(),
+                         b"label\ttab\towner\tcard\tclose_when\r\nclaude-tmp9\tw2:t99\tx\t-\tc\r\nweird\tline\n")
+
+    def test_m3_crlf_row_is_found_and_removed(self):
+        e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}])
+        e.tsv.write_bytes(b"label\ttab\towner\tcard\tclose_when\npi-tmp1\tw2:t50\tclaude\tc\r\n")
+        rc, d = e.run("close", "--tab", "w2:t50", "--label", "pi-tmp1")
+        self.assertEqual((rc, d["state"]), (0, "closed"))
+        self.assertEqual(e.rows(), [])
+
+    def test_m3_non_utf8_hand_row_does_not_disable_the_tool(self):
+        e = Env()
+        bad = b"x\xff\ty\n"
+        e.tsv.write_bytes(e.tsv.read_bytes() + bad)
+        self.assertEqual(e.run("status")[0], 0)
+        rc, d = e.run("open", "--agent", "pi")
+        self.assertEqual(rc, 0)
+        rc, d = e.run("close", "--tab", d["tab"], "--label", d["label"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(e.tsv.read_bytes(), b"label\ttab\towner\tcard\tclose_when\n" + bad)
+
+    def test_l1_malformed_herdr_reply_gives_one_json_line(self):
+        e = Env()
+        e.tsv.write_text(e.tsv.read_text() + "pi-tmp1\tw2:t50\tclaude\tc\twhen\n")
+        rc, d = e.run("status", FAKE_BAD_TABS="1")
+        self.assertEqual((rc, d["ok"]), (5, False))
+        self.assertIn("phase", d)
+
+    def test_l2_workspace_argument_wins(self):
+        e = Env()
+        e.run("open", "--agent", "pi", "--workspace", "w9")
+        create = next(c for c in e.log() if c[:2] == ["tab", "create"])
+        self.assertEqual(create[create.index("--workspace") + 1], "w9")
+
+    def test_l2_default_workspace_is_the_base_tabs(self):
+        e = Env()
+        e.run("open", "--agent", "pi")
+        create = next(c for c in e.log() if c[:2] == ["tab", "create"])
+        self.assertEqual(create[create.index("--workspace") + 1], "w2")
+
+    def test_l3_one_slow_agent_does_not_abort_probe(self):
+        e = Env()
+        rc, d = e.run("probe", FAKE_SLOW="omp", TMP_PANE_SHOW_TIMEOUT="1")
+        self.assertEqual((rc, d["ok"]), (0, True))
+        omp = next(a for a in d["agents"] if a["name"] == "omp")
+        self.assertEqual((omp["unknown"], omp["model_flag"], omp["default_model"]), (True, None, None))
+        self.assertEqual([a["name"] for a in d["agents"]], ["claude", "codex", "pi", "omp", "nomodel"])
 
 
 if __name__ == "__main__":

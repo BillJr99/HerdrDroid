@@ -16,6 +16,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -29,11 +30,14 @@ CLOSE_WHEN = "HerdrDroid: close when its reply is done"
 LABEL_RE = re.compile(r"^[a-z][a-z0-9-]*-tmp[0-9]+$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")
 OWNER_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+CARD_RE = re.compile(r"^[A-Za-z0-9._#:/-]{1,120}$")
 WORKSPACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 NEVER_OPEN = {"copilot", "opencode-private", "hermes"}
 EXTRA_BASE = {"hermes-telegram"}
 MAX_LIVE = 6
+LOCK_WAIT = 30  # seconds; the lock is held for a few herdr calls, normally well under a second
 SHELLS = {"bash", "zsh", "sh", "dash", "fish"}
+SHOW_TIMEOUT = int(os.environ.get("TMP_PANE_SHOW_TIMEOUT", "20"))
 READY_SECONDS = {"kiro": 90, "muse": 150}
 HERDR = os.environ.get("HERDR_BIN_PATH") or "herdr"
 
@@ -71,17 +75,13 @@ def load_config():
         raise Fail("probe", "no launcher", 3)
 
 
-def base_names(cfg):
-    return set(cfg["agents"]) | EXTRA_BASE
-
-
 # ---- registry ----
 
 class Lock:
     def __enter__(self):
         LOCK.parent.mkdir(parents=True, exist_ok=True)
         self.fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + LOCK_WAIT
         while True:
             try:
                 fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -96,15 +96,25 @@ class Lock:
         os.close(self.fd)  # closing drops the flock
 
 
-def read_rows():
-    """[(raw line, fields)] for every non-header, non-blank line."""
+def _fields(raw):
+    """Fields of one raw line (bytes), tolerating CRLF and non-UTF-8 bytes."""
+    return raw.rstrip(b"\r\n").decode("utf-8", "surrogateescape").split("\t")
+
+
+def _lines():
     try:
-        text = TSV.read_text()
+        data = TSV.read_bytes()
     except FileNotFoundError:
         return []
+    parts = data.split(b"\n")
+    return [p + b"\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def read_rows():
+    """[(raw line bytes, fields)] for every non-header, non-blank line. Lines split on \\n only."""
     rows = []
-    for line in text.splitlines(keepends=True):
-        f = line.rstrip("\n").split("\t")
+    for line in _lines():
+        f = _fields(line)
         if f[0] in ("", "label"):
             continue
         rows.append((line, f))
@@ -112,8 +122,7 @@ def read_rows():
 
 
 def append_row(label, tab, owner, card):
-    clean = lambda s, n: re.sub(r"[\t\r\n]+", " ", s or "-").strip()[:n] or "-"
-    line = "\t".join([label, tab, clean(owner, 40), clean(card, 120), CLOSE_WHEN]) + "\n"
+    line = "\t".join([label, tab, owner, card, CLOSE_WHEN]) + "\n"
     TSV.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(TSV, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
@@ -131,14 +140,25 @@ def append_row(label, tab, owner, card):
 
 
 def remove_row(label, tab):
-    """Drop the row for label+tab; every other line stays byte for byte."""
-    try:
-        lines = TSV.read_text().splitlines(keepends=True)
-    except FileNotFoundError:
+    """Drop the row for label+tab. Every other line stays byte for byte; the file is replaced atomically."""
+    lines = _lines()
+    keep = [ln for ln in lines if _fields(ln)[:2] != [label, tab]]
+    if len(keep) == len(lines):
         return
-    keep = [ln for ln in lines if ln.rstrip("\n").split("\t")[:2] != [label, tab]]
-    if len(keep) != len(lines):
-        TSV.write_text("".join(keep))
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-panes.", dir=str(TSV.parent))
+    try:
+        with os.fdopen(fd, "wb") as w:
+            w.write(b"".join(keep))
+            w.flush()
+            os.fsync(w.fileno())
+        os.chmod(tmp, TSV.stat().st_mode & 0o777)
+        os.replace(tmp, TSV)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def tmp_view(tabs, rows):
@@ -157,7 +177,7 @@ def tmp_view(tabs, rows):
 
 def launcher_show(agent, model):
     cmd = ["python3", str(LAUNCHER), "show", agent, "--fresh"] + (["--model", model] if model else [])
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=SHOW_TIMEOUT)
     return r.returncode == 0, r.stdout
 
 
@@ -176,13 +196,17 @@ def op_probe(_args):
     for name in cfg["agents"]:
         if name in NEVER_OPEN:
             continue
-        ok, out = launcher_show(name, None)
-        if not ok:
-            continue
-        lines = out.strip().splitlines()
-        okm, outm = launcher_show(name, "probe-model-x")
-        agents.append({"name": name, "model_flag": okm and "probe-model-x" in (outm.strip().splitlines() or [""])[-1],
-                       "default_model": default_model(lines[-1]) if lines else None})
+        try:
+            ok, out = launcher_show(name, None)
+            if not ok:
+                continue
+            lines = out.strip().splitlines()
+            okm, outm = launcher_show(name, "probe-model-x")
+            agents.append({"name": name,
+                           "model_flag": okm and "probe-model-x" in (outm.strip().splitlines() or [""])[-1],
+                           "default_model": default_model(lines[-1]) if lines else None})
+        except (subprocess.SubprocessError, OSError, ValueError):
+            agents.append({"name": name, "model_flag": None, "default_model": None, "unknown": True})
     ws = tabs[0]["workspace_id"] if tabs else None
     return {"ok": True, "launcher": True, "agents": agents, "workspace": ws,
             "tmp": tmp_view(tabs, read_rows())}
@@ -241,6 +265,8 @@ def op_open(args):
         raise Fail("validate", f"agent {agent[:30]} is not allowed", 2)
     if model is not None and not MODEL_RE.match(model):
         raise Fail("validate", "model name has characters that are not allowed", 2)
+    if not CARD_RE.match(card):
+        raise Fail("validate", "card has characters that are not allowed", 2)
     if not OWNER_RE.match(owner):
         raise Fail("validate", "owner has characters that are not allowed", 2)
     if args.get("workspace") and not WORKSPACE_RE.match(args["workspace"]):
@@ -261,36 +287,44 @@ def op_open(args):
         label = f"{agent}-tmp{n}"
         base = next((t for t in tabs if t.get("label") == agent), None)
         ws = args.get("workspace") or (base or (tabs[0] if tabs else {})).get("workspace_id")
-        if base:
-            ws = base["workspace_id"]
         if not ws:
             raise Fail("create", "no workspace to open the tab in", 5)
         cwd = Path(cfg.get("workspace_root", str(HOME / "agents"))).expanduser() / agent
+        tab = pane = None
+        written = False
         try:
             made = herdr("tab", "create", "--workspace", ws, "--cwd", str(cwd), "--label", label, "--no-focus")
-        except RuntimeError as e:
-            raise Fail("create", str(e), 5)
-        tab = (made.get("tab") or {}).get("tab_id") or made.get("tab_id")
-        pane = (made.get("root_pane") or {}).get("pane_id") or made.get("pane_id")
-        if not tab or not pane:
-            raise Fail("create", "tab create reply had no tab or pane id", 5)
-        append_row(label, tab, owner, card)  # before launching, so a crash leaves a record
-        same = [t for t in live_tabs() if t.get("label") == label]
-        if len(same) > 1:  # a creator that does not take our lock raced us
-            m = n + 1
-            used |= {t.get("label") for t in live_tabs()}
-            while f"{agent}-tmp{m}" in used:
-                m += 1
-            new = f"{agent}-tmp{m}"
-            try:
+            tab = (made.get("tab") or {}).get("tab_id") or made.get("tab_id")
+            pane = (made.get("root_pane") or {}).get("pane_id") or made.get("pane_id")
+            if not tab or not pane:
+                raise RuntimeError("tab create reply had no tab or pane id")
+            append_row(label, tab, owner, card)  # before launching, so a crash leaves a record
+            written = True
+            if len([t for t in live_tabs() if t.get("label") == label]) > 1:
+                # a creator that does not take our lock raced us
+                live = {t.get("label") for t in live_tabs()}
+                m = n + 1
+                while f"{agent}-tmp{m}" in used | live:
+                    m += 1
+                new = f"{agent}-tmp{m}"
                 herdr("tab", "rename", tab, new)
-            except RuntimeError as e:
                 remove_row(label, tab)
-                herdr("tab", "close", tab)
-                raise Fail("create", f"label clash: {e}", 5)
-            remove_row(label, tab)
-            append_row(new, tab, owner, card)
-            label = new
+                written = False
+                append_row(new, tab, owner, card)
+                written = True
+                label = new
+        except Exception as e:  # nothing may leave a tab we created without a row or an agent
+            if tab:
+                try:
+                    herdr("tab", "close", tab)
+                except Exception:
+                    pass
+                if written:
+                    try:
+                        remove_row(label, tab)
+                    except Exception:
+                        pass
+            raise Fail("create", str(e)[:200], 5)
 
     # lock released: the shell wait and agent start do not need it
     try:
@@ -301,7 +335,7 @@ def op_open(args):
             time.sleep(0.3)
         cmd = ["python3", str(LAUNCHER), "agent", agent, "--fresh"] + (["--model", model] if model else [])
         herdr("pane", "run", pane, shlex.join(cmd))
-    except (RuntimeError, KeyError, ValueError, subprocess.SubprocessError) as e:
+    except Exception as e:
         rollback(label, tab)
         raise Fail("launch", str(e)[:200], 5)
 
@@ -331,11 +365,8 @@ def wait_ready(pane, seconds):
 
 def op_close(args):
     tab, label = args.get("tab", ""), args.get("label", "")
-    cfg = load_config()
     if not LABEL_RE.match(label):
         raise Fail("refused", "not a temporary pane label", 5)
-    if label in base_names(cfg):
-        raise Fail("refused", "base tab", 5)
     with Lock():
         rows = [f for _, f in read_rows() if f[0] == label]
         if not any(len(f) > 1 and f[1] == tab for f in rows):
@@ -375,7 +406,7 @@ def main(argv):
     except Fail as e:
         print(json.dumps({"ok": False, "phase": e.phase, "why": e.why, **e.extra}))
         return e.code
-    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as e:
+    except Exception as e:  # always one JSON line, never a traceback
         print(json.dumps({"ok": False, "phase": "error", "why": str(e)[:200]}))
         return 5
 
