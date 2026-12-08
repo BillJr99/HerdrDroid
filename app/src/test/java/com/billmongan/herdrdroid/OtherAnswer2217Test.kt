@@ -58,6 +58,19 @@ class OtherAnswer2217Test {
         assertTrue(claudeAskFooter("  ↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim · Esc to cancel"))
     }
 
+    @Test fun writeInStatesReadBackOnTheWholeScreen() {
+        val on = onTypeRow()
+        val typed = on.replace("3. Type something else", "3. hello there")
+        fun d(t: String) = detectPrompt(t, blocked = true, agent = "claude")?.let {
+            "review=${it.terminalReview} ask=${it.claudeAsk} sel=${it.selected} focused=${it.claudeWriteInFocused} writeIn=${it.claudeWriteIn} max=${it.claudeWriteInMax} tabs=${it.shownParts().tabs} choices=${it.choices.map { c -> c.label }}"
+        }
+        val msg = "on: ${d(on)}\ntyped: ${d(typed)}"
+        val o = detectPrompt(on, blocked = true, agent = "claude")
+        val t = detectPrompt(typed, blocked = true, agent = "claude")
+        assertTrue(msg, o != null && o.claudeWriteInFocused && o.claudeWriteIn == null && o.selected == "3")
+        assertTrue(msg, t != null && t.claudeWriteInFocused && t.claudeWriteIn == "hello there" && t.selected == "3")
+    }
+
     @Test fun plainTabBarGivesStepsAndNotTabNamesInTheQuestion() {
         val q1 = checkNotNull(detectPrompt(cap("tabbar-q1"), blocked = true, agent = "claude"))
         assertFalse(q1.terminalReview)
