@@ -1,38 +1,3 @@
-⚠ Allow rule Bash(git --git-dir=* tag -l*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* tag -l*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager tag -l*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* config --get*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* config --get*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* config --get*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager config --get*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* config --list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* config --list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* config --list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager config --list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* remote -v*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* remote -v*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* remote -v*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager remote -v*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* stash list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* stash list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* stash list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager stash list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* worktree list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* worktree list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* worktree list*) allows any option at its * · use an exact value
-⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager worktree list*) allows any option at its * · use an exact value
-⚠ Deny rule Write(~/scratch/**) never matches · use Edit(~/scratch/**)
-⚠ Deny rule Write(//home/user/scratch/**) never matches · use Edit(//home/user/scratch/**)
-⚠ Deny rule NotebookEdit(~/scratch/**) never matches · use Edit(~/scratch/**)
-⚠ Deny rule NotebookEdit(//home/user/scratch/**) never matches · use Edit(//home/user/scratch/**)
-
-❯ [FROM:claude] Test fixture capture. Call the AskUserQuestion tool exactly once with exactly this input JSON and nothing else, no
-  other tools, no text: {"questions":[{"question":"CIE100 handout, Passage 2: its last sentence matches the public-domain text of
-  The Machine Stops, but I couldn't check it against the course Reader. Keep that sentence on the student
-  handout?","header":"Passage 2","multiSelect":false,"options":[{"label":"Keep it, marked unverified","description":"Leave the
-  sentence on the handout with the 'Reader locator not verified' mark."},{"label":"Cut it","description":"End Passage 2 one sentence
-  earlier on the handout and in the brief's appendix."}]}]}
-
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Ask · Passage 2
 
