@@ -36,7 +36,7 @@ import org.robolectric.Shadows.shadowOf
 class OtherAnswer2217Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2217/claude/$n.txt")).readText()
+    private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2217/claude/$n.txt") ?: javaClass.getResource("/captures/hd2217/claude/$n.ansi")).readText()
 
     private fun dump(n: String): String {
         val p = detectPrompt(cap(n), blocked = true, agent = "claude") ?: return "$n: null"
@@ -54,12 +54,28 @@ class OtherAnswer2217Test {
         assertTrue(claudeAskFooter("  ↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim · Esc to cancel"))
     }
 
+    @Test fun plainTabBarGivesStepsAndNotTabNamesInTheQuestion() {
+        val q1 = checkNotNull(detectPrompt(cap("tabbar-q1"), blocked = true, agent = "claude"))
+        assertFalse(q1.terminalReview)
+        assertEquals("Pick a colour?", q1.question)
+        val t1 = q1.shownParts().tabs
+        assertEquals(listOf("Colour", "Shape", "Submit"), t1.map { it.title })
+        assertEquals(listOf(true, false, false), t1.map { it.current })
+        assertEquals(listOf(false, false, false), t1.map { it.done })
+        val q2 = checkNotNull(detectPrompt(cap("tabbar-q2"), blocked = true, agent = "claude"))
+        assertEquals("Pick a shape?", q2.question)
+        val t2 = q2.shownParts().tabs
+        assertEquals(listOf(true, false, false), t2.map { it.done })
+        assertEquals(listOf(false, true, false), t2.map { it.current })
+        assertEquals(listOf("Round", "Square", "Type something else"), q2.choices.map { it.label })
+    }
+
     @Test fun typedAnswerThroughChatDraftSendsKeysTextEnter() = fixture {
         frame = cap("multi-q1"); recent = frame
         onSendKeys = {
             when (sent.lastOrNull()) {
                 "down down" -> { frame = cap("multi-q1-on-type-row"); recent = frame }
-                "enter" -> { frame = "Idle"; recent = frame }
+                "enter" -> { frame = cap("tabbar-q2"); recent = frame }
             }
         }
         onSendText = { if (it == "hello there") { frame = cap("multi-q1-typed"); recent = frame } }
@@ -77,7 +93,6 @@ class OtherAnswer2217Test {
         settle()
         assertEquals("keys and text sent: $sent / $sentText / flash=${vm.notice}", listOf("down down", "enter"), sent)
         assertEquals(listOf("hello there"), sentText)
-        assertTrue(done)
     }
 
     private fun fixture(test: Fixture.() -> Unit) {

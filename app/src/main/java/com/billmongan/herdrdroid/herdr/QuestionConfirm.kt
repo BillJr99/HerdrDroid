@@ -669,14 +669,14 @@ internal fun claudeGutteredTabAsk(
     } else null
     val (parsedTabs, inlineQuestion) = parsedBar ?: (emptyList<QTab>() to "")
     if (parsedTabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || parsedTabs.count { it.submit } != 1 || !parsedTabs.last().submit ||
-        !window[bar].trim().startsWith("←") || !window[bar].trim().endsWith("→"))) return null
+        !(window[bar].trim().startsWith("←") && window[bar].trim().endsWith("→") || plainAskBar(window[bar])))) return null
     if (!recovered && parsedTabs.isEmpty() && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
     val hasScrollIndicator = footer > 0 && CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
     val hasBottomScrollIndicator = footer > 0 && "↓" in window[footer - 1]
     val hasClipUpOnly = !recovered && parsedTabs.isEmpty() && footer > 0 && CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim())
     if (recovered && (bar != 0 || (!allowUnclippedFooter && !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim())) ||
             parsedTabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
-    val hasAskMargin = singleHeaderMatch != null && window[bar].startsWith("  ")
+    val hasAskMargin = (singleHeaderMatch != null || plainAskBar(window[bar])) && window[bar].startsWith("  ")
     val extracted = extractClaudeAskPreview(window)
     val rows = extracted.rows
     val bodyEnd = footer - if ((recovered && (if (allowUnclippedFooter) hasScrollIndicator else true)) || hasClipUpOnly) 1 else 0
@@ -706,7 +706,8 @@ internal fun claudeGutteredTabAsk(
     val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
     // Other native forms, especially the checkbox dialog and its unnumbered Next button,
     // still use the existing parser.
-    if ((rule < 0 && (recovered || parsedTabs.isNotEmpty())) ||
+    // 2.2.17: the plain tab bar's dialog has no rule or Chat row below its options.
+    if ((rule < 0 && (recovered || parsedTabs.isNotEmpty() && !plainAskBar(window[bar]))) ||
         options.let { if (rule >= 0) it.take(rule) else it }.any {
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) || CLAUDE_CLIPPED_ACTION.matches(it.value)
         }) return null
