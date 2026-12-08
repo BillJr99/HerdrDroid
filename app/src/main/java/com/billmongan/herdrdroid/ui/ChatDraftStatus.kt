@@ -27,25 +27,31 @@ import com.billmongan.herdrdroid.herdr.Status
  * message draft is in the chat pane maybe a neon pink"): derived status kind for a server row.
  *
  * Precedence for the primary status light on a server row:
- * 1. [NEEDS_YOU]: highest urgency (an agent is waiting for an approval or answer).
- * 2. [DOWN]: unreachable server stays red so lost connectivity is never masked.
+ * 1. [DOWN]: red when the server is unreachable, even when its last view showed a question.
+ * 2. [NEEDS_YOU]: orange when an agent is waiting for an approval or answer.
  * 3. [CHAT_DRAFT]: neon pink whenever any pane on that server has an unsent chat draft
  *    (takes precedence over [UP], [AppViewModel.Health.CHECKING], [AppViewModel.Health.LOCKED], and unchecked).
- * 4. [UP]: server is reachable with no higher-urgency state or chat draft.
- * 5. [UNCHECKED]: status not yet determined.
+ * 4. [WORKING]: a reachable server has an agent known to be working.
+ * 5. [UP]: server is reachable with no higher-priority state.
+ * 6. [UNCHECKED]: status not yet determined.
  *
  * Whenever a chat draft is present alongside [NEEDS_YOU] or [DOWN], the non-color pencil badge and
  * accessibility description still report the unsent chat draft.
  */
-enum class ServerStatusKind { NEEDS_YOU, DOWN, CHAT_DRAFT, UP, UNCHECKED }
+enum class ServerStatusKind { DOWN, NEEDS_YOU, CHAT_DRAFT, WORKING, UP, UNCHECKED }
 
 /**
  * Derives the server row's primary status from its health and whether any pane has an unsent chat draft.
  */
-internal fun serverStatusKind(health: AppViewModel.Health?, hasChatDraft: Boolean): ServerStatusKind = when {
-    health == AppViewModel.Health.NEEDS_YOU -> ServerStatusKind.NEEDS_YOU
+internal fun serverStatusKind(
+    health: AppViewModel.Health?,
+    hasChatDraft: Boolean,
+    hasWorkingPane: Boolean = false,
+): ServerStatusKind = when {
     health == AppViewModel.Health.DOWN -> ServerStatusKind.DOWN
+    health == AppViewModel.Health.NEEDS_YOU -> ServerStatusKind.NEEDS_YOU
     hasChatDraft -> ServerStatusKind.CHAT_DRAFT
+    health == AppViewModel.Health.UP && hasWorkingPane -> ServerStatusKind.WORKING
     health == AppViewModel.Health.UP -> ServerStatusKind.UP
     else -> ServerStatusKind.UNCHECKED
 }
@@ -57,22 +63,36 @@ internal fun drawerServerStatusKind(
     health: AppViewModel.Health?,
     reachable: Boolean?,
     hasChatDraft: Boolean,
+    hasWorkingPane: Boolean = false,
 ): ServerStatusKind = when {
-    health == AppViewModel.Health.NEEDS_YOU -> ServerStatusKind.NEEDS_YOU
-    health == AppViewModel.Health.DOWN || reachable == false -> ServerStatusKind.DOWN
-    hasChatDraft -> ServerStatusKind.CHAT_DRAFT
-    health == AppViewModel.Health.UP || reachable == true -> ServerStatusKind.UP
-    else -> ServerStatusKind.UNCHECKED
+    reachable == false -> ServerStatusKind.DOWN
+    reachable == true && health != AppViewModel.Health.DOWN && health != AppViewModel.Health.NEEDS_YOU ->
+        serverStatusKind(AppViewModel.Health.UP, hasChatDraft, hasWorkingPane)
+    else -> serverStatusKind(health, hasChatDraft, hasWorkingPane)
 }
 
-/**
- * Whether a pane row highlights neon pink for an unsent chat draft instead of its base color:
- * [Status.NEEDS_YOU] keeps orange urgency above chat draft; otherwise neon pink applies to the
- * tile and drawer dot while pane cards still show the agent's live [StatusPill] alongside the
- * pencil Draft badge so Working/Done state stays visible.
- */
+/** The last known panes on the live or watched server, without guessing an unchecked link is up. */
+internal fun AppViewModel.serverHasWorkingPane(serverId: String): Boolean {
+    val known = if (serverId == current?.id) panes
+        else fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
+    return known.any { it.agent != null && it.status == Status.WORKING }
+}
+
+/** One ordering for pane badges, lists, and their summaries. */
+internal enum class PaneAttention { BLOCKED, QUESTION, PENDING, WORKING, DONE, IDLE, UNKNOWN }
+
+internal fun paneAttention(status: Status, pending: Boolean = false, blocked: Boolean = false): PaneAttention = when {
+    blocked -> PaneAttention.BLOCKED
+    status == Status.NEEDS_YOU -> PaneAttention.QUESTION
+    pending -> PaneAttention.PENDING
+    status == Status.WORKING -> PaneAttention.WORKING
+    status == Status.DONE -> PaneAttention.DONE
+    status == Status.IDLE -> PaneAttention.IDLE
+    else -> PaneAttention.UNKNOWN
+}
+
 internal fun showsChatDraft(status: Status, chatDraft: Boolean): Boolean =
-    chatDraft && status != Status.NEEDS_YOU
+    paneAttention(status, chatDraft) == PaneAttention.PENDING
 
 internal fun serverDraftBadgeLabel(draftCount: Int): String =
     if (draftCount <= 1) "Draft" else "$draftCount drafts"
@@ -91,6 +111,7 @@ internal fun serverStatusDescription(
         ServerStatusKind.NEEDS_YOU -> "needs you"
         ServerStatusKind.DOWN -> "unreachable"
         ServerStatusKind.CHAT_DRAFT -> draftPhrase
+        ServerStatusKind.WORKING -> "working"
         ServerStatusKind.UP -> "up"
         ServerStatusKind.UNCHECKED -> "unchecked"
     }
@@ -176,6 +197,15 @@ internal fun AppViewModel.hasChatDraft(serverId: String, paneId: String): Boolea
     if (composerDrafts["$serverId|$paneId"]?.isNotBlank() == true) return true
     if (chatAnswerDrafts[serverId to paneId]?.text?.isNotBlank() == true) return true
     return paneId in stuckPaneDraftIds(serverId)
+}
+
+/** Pending work includes the app's send queue as well as chat and pane composer drafts. */
+internal fun AppViewModel.pendingMessagePaneIds(serverId: String): Set<String> {
+    val live = knownLivePaneIds(serverId)
+    return chatDraftPaneIds(serverId) + queued.asSequence()
+        .filter { it.serverId == serverId && (live == null || it.paneId in live) }
+        .map { it.paneId }
+        .toSet()
 }
 
 /**

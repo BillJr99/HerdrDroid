@@ -77,8 +77,7 @@ class ExecInputNowCancellation2212Test {
                 host = "127.0.0.1", port = server.port, user = "fixture",
                 credentials = Credentials(null, "fixture"),
                 pinnedFingerprint = sha256Fingerprint(hostKey.public), keystoreKey = { null },
-                vpnAuto = { false }, networkType = { "test" },
-                cellularAuto = { false }, overCellular = { false }, wifiAuto = { false },
+                networkType = { "test" },
             )
             try {
                 assertEquals(ExecResult(0, "ready\n", ""), ssh.exec("sibling-fixture", timeoutSeconds = 5))

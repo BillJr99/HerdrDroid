@@ -30,6 +30,69 @@ class HermesClarifyTest {
         assertNull(com.billmongan.herdrdroid.voice.voiceCardKeys(fresh, shown.choices[1]))
     }
 
+    @Test fun compactClassicSingleChoiceIsActionable() {
+        val card = compactClassicCard("clarify-single-first")
+        assertEquals("Which branch should the demo build use?", card.question)
+        assertEquals("1", card.selected)
+        assertEquals(listOf("enter"), menuKeys(card, card.choices.first()))
+    }
+
+    @Test fun compactClassicKeepsRecommendationSeparateFromHighlightedChoice() {
+        val card = compactClassicCard("clarify-single-second") {
+            it.replace("1. main", "1. main (Recommended)")
+        }
+        assertEquals("main (Recommended)", card.choices.first().label)
+        assertEquals("2", card.selected)
+        assertEquals(listOf("up", "enter"), menuKeys(card, card.choices.first()))
+    }
+
+    @Test fun compactClassicKeepsTheEntireWrappedQuestion() {
+        val card = compactClassicCard("clarify-long-question")
+        assertEquals(
+            "Before I publish the demo notes, which of the two prepared summaries should go at the top of the page that readers see first?",
+            card.question,
+        )
+        assertEquals(listOf("The short summary", "The detailed summary", "Other"), card.choices.map { it.label })
+    }
+
+    @Test fun wrappedInkQuestionIsActionableAndMarksThePaneWaiting() {
+        val text = hermesClarify.replace("Which database should the fixture use?", "Which database should the\nfixture use?")
+        val card = checkNotNull(detectPrompt(text, false, "hermes"))
+        assertFalse(card.terminalReview)
+        assertEquals("Which database should the fixture use?", card.question)
+        assertEquals(listOf("down", "enter"), menuKeys(card, card.choices[1]))
+        val pane = Pane("p1", "t1", "w1", "hermes", Status.WORKING, "", "/fixture")
+        assertEquals(Status.NEEDS_YOU, markHermesScreen(pane, text).status)
+
+        val numberedWrap = text.replace("fixture use?", "1. fixture use?")
+        val wrapped = checkNotNull(detectPrompt(numberedWrap, false, "hermes"))
+        assertEquals("Which database should the 1. fixture use?", wrapped.question)
+        assertFalse(wrapped.terminalReview)
+    }
+
+    @Test fun answeredClarifyLogDoesNotOfferAnAnswer() {
+        val text = """
+            ? Clarify: Which fixture should run? → Smoke (Recommended)
+            ❓ Clarify Which fixture should run?  12.0s
+            📖 Read fixture.txt  0.2s
+        """.trimIndent()
+        assertNull(detectPrompt(text, false, "hermes"))
+        assertTrue(detectPrompt(text, true, "hermes")?.choices.orEmpty().isEmpty())
+        val pane = Pane("p1", "t1", "w1", "hermes", Status.WORKING, "", "/fixture")
+        assertEquals(Status.WORKING, markHermesScreen(pane, text).status)
+    }
+
+    private fun compactClassicCard(name: String, transform: (String) -> String = { it }): Prompt {
+        val source = checkNotNull(javaClass.getResource("/screens/hermes/derived-2.2.8-question/$name.txt")).readText()
+        val compact = transform(source.replace(Regex("""(?m)^\? ❯ *$"""), "?"))
+        assertNotEquals(source, compact)
+        val card = checkNotNull(detectPrompt(compact, true, "hermes")) { compact }
+        assertTrue(card.hermesClarify)
+        assertFalse(card.terminalReview)
+        assertEquals(card, detectPrompt(compact, false, "hermes"))
+        return card
+    }
+
     @Test fun unsupportedOrAmbiguousLiveShapesAreTerminalOnly() {
         val variants = listOf(
             hermesClarify.replace("↑/↓ select", "Space toggle · ↑/↓ select")

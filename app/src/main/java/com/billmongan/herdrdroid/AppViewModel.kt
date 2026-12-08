@@ -101,6 +101,8 @@ import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.notificationAnswerStillFits
 import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.ui.DarkPalette
+import com.billmongan.herdrdroid.ui.paneAttention
+import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
@@ -240,47 +242,6 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
-    /**
-     * 2.2.7: "Small packets on VPN (automatic)", off by default (Bill: "start with normal size
-     * packets and fall back per session to small"). While on, a direct TCP connect made when the phone's network is a VPN uses small
-     * packets; off restores 2.2.6. It is read at each connect, so it never resets an open link.
-     */
-    var smallPacketsOnVpn by mutableStateOf(prefs.smallPacketsOnVpn.also { com.billmongan.herdrdroid.ssh.VpnSmallPackets.enabled = it })
-        private set
-
-    /** 2.2.7: "Small packets on cellular (automatic)", off by default; read at each connect like the VPN one. */
-    var smallPacketsOnCellular by mutableStateOf(prefs.smallPacketsOnCellular.also { com.billmongan.herdrdroid.ssh.VpnSmallPackets.cellularEnabled = it })
-        private set
-
-    fun changeSmallPacketsOnCellular(on: Boolean) {
-        smallPacketsOnCellular = on
-        prefs.smallPacketsOnCellular = on
-        com.billmongan.herdrdroid.ssh.VpnSmallPackets.cellularEnabled = on
-        com.billmongan.herdrdroid.diag.DiagLog.log("link", "small-packets-on-cellular=${if (on) "on" else "off"}")
-    }
-
-    /**
-     * 2.2.7 (Bill: "maybe it should be a setting to send small packets [on] Wi-Fi as well"):
-     * "Small packets on Wi-Fi (automatic)", off by default; read at each connect like the others.
-     * A VPN over Wi-Fi follows the VPN setting.
-     */
-    var smallPacketsOnWifi by mutableStateOf(prefs.smallPacketsOnWifi.also { com.billmongan.herdrdroid.ssh.VpnSmallPackets.wifiEnabled = it })
-        private set
-
-    fun changeSmallPacketsOnWifi(on: Boolean) {
-        smallPacketsOnWifi = on
-        prefs.smallPacketsOnWifi = on
-        com.billmongan.herdrdroid.ssh.VpnSmallPackets.wifiEnabled = on
-        com.billmongan.herdrdroid.diag.DiagLog.log("link", "small-packets-on-wifi=${if (on) "on" else "off"}")
-    }
-
-    fun changeSmallPacketsOnVpn(on: Boolean) {
-        smallPacketsOnVpn = on
-        prefs.smallPacketsOnVpn = on
-        com.billmongan.herdrdroid.ssh.VpnSmallPackets.enabled = on
-        com.billmongan.herdrdroid.diag.DiagLog.log("link", "small-packets-on-vpn=${if (on) "on" else "off"}")
-    }
-
     fun changeCrossServerNoticeQuota(percent: Int) {
         val v = com.billmongan.herdrdroid.herdr.CrossServerNotice.clampThreshold(percent)
         crossServerNoticeQuota = v
@@ -314,7 +275,9 @@ class AppViewModel internal constructor(
             }
             currentScreen = value
         }
-    var servers by mutableStateOf(store.all().sortedBy { it.label.lowercase() })
+    var servers by mutableStateOf(store.all().sortedBy { it.label.lowercase() }.also {
+        prefs.migrateSmallPackets(it, System.currentTimeMillis())
+    })
         private set
     var current by mutableStateOf<Server?>(null)
         private set
@@ -371,14 +334,7 @@ class AppViewModel internal constructor(
     // unexpected drop or stall of the session's direct TCP link falls back, once per session.
     internal val smallPacketFallback = com.billmongan.herdrdroid.ssh.SmallPacketFallback(windowMs = Long.MAX_VALUE)
     internal var smallPacketClock: () -> Long = System::currentTimeMillis
-    /** The server whose session fell back to small packets, for the one-tap "keep it on" offer; null when none. */
-    var smallPacketOffer by mutableStateOf<String?>(null)
-        private set
-
-    /**
-     * When [e] is a fallback trigger inside the window after sign-in, switches this session to
-     * small packets (the next connection uses them), logs it and offers to keep it; true when it fired.
-     */
+    /** On a real failure of the open connection, switch the session and remember its network. */
     internal fun maybeSmallPacketFallback(e: Throwable?, failing: HerdrSsh?): Boolean {
         val server = current ?: return false
         val s = ssh ?: return false
@@ -389,11 +345,11 @@ class AppViewModel internal constructor(
         val now = smallPacketClock()
         if (!smallPacketFallback.wouldFire(server.id, reason, now)) return false
         // A drop from a network change or from going to the background is not lossy Wi-Fi.
-        // 2.2.7: automatic small packets (VPN, cellular or Wi-Fi) were, or will now be, in effect: nothing to fall back to.
-        val auto = com.billmongan.herdrdroid.ssh.MssChoice.AUTOMATIC
+        val next = s.mssChoice()
+        val previous = s.lastMssChoice
         val skip = when {
-            s.lastMssChoice?.reason?.takeIf { it in auto } != null -> s.lastMssChoice!!.reason
-            s.mssChoice().reason in auto -> s.mssChoice().reason
+            previous?.mss != null -> previous.reason
+            next.mss != null -> next.reason
             com.billmongan.herdrdroid.diag.NetworkWatch.changes != smallPacketFallback.armedNetChanges -> "network-change"
             !foreground -> "background"
             else -> null
@@ -411,17 +367,18 @@ class AppViewModel internal constructor(
         sessionSmallPackets[server.id] = mss
         linkSession?.fallbackUsed = true
         com.billmongan.herdrdroid.diag.LinkDiag.fallback(server.id, reason, mss, smallPacketFallback.sinceArmed(now))
-        smallPacketOffer = server.id
+        prefs.rememberSmallPackets(server.id, (previous ?: next).net, mss, now)
         return true
     }
 
     /**
      * 2.2.7: the servers whose session fell back to small packets, server id to MSS. Until that
-     * session ends (disconnect) or the phone's network changes, after which connections start
-     * with normal packets again.
+     * session ends (disconnect) or the phone's network changes. Later connects consult learning.
      */
     private val sessionSmallPackets = java.util.concurrent.ConcurrentHashMap<String, Int>()
     internal fun sessionMssFor(serverId: String): Int? = sessionSmallPackets[serverId]
+    internal fun learnedMssFor(serverId: String, network: String): Int? =
+        prefs.learnedSmallPacketMss(serverId, network, smallPacketClock())
 
     /**
      * 2.2.7: the network changed, so the fallback waits for the next successful sign-in on the new
@@ -448,14 +405,15 @@ class AppViewModel internal constructor(
     private var networkRecheck: Job? = null
 
     /**
-     * 2.2.7: the phone's network changed. The session's small packets end (the next connection
-     * starts with normal ones), the fallback is armed again for the new network, and the server
+     * The phone's network changed. The session fallback ends and the next connection consults
+     * learning for its network. The fallback is armed again when eligible, and the server
      * list's lights are checked again shortly instead of keeping a stale "Can't reach it".
      */
     internal fun onNetworkChanged(type: String) {
         if (sessionSmallPackets.isNotEmpty() || ssh?.lastMssChoice?.reason == com.billmongan.herdrdroid.ssh.MssChoice.FALLBACK) {
             sessionSmallPackets.clear()
             ssh?.clearSmallPackets()
+            parked?.ssh?.clearSmallPackets()
             com.billmongan.herdrdroid.diag.DiagLog.log("link", "server=${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(current?.id)} small-packets=reset reason=network-change net=$type")
         }
         deferToNextSignIn()
@@ -501,21 +459,6 @@ class AppViewModel internal constructor(
         }
         return serverHealth[serverId]
     }
-
-    /** The one tap on the offer: small packets stay on for this server from now on. */
-    fun keepSmallPacketsOn() {
-        val id = smallPacketOffer ?: return
-        smallPacketOffer = null
-        val stored = store.get(id) ?: return
-        val mss = (if (current?.id == id) ssh?.activeMss else null) ?: com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT
-        val saved = stored.copy(smallPackets = true, mss = mss)
-        store.save(saved)
-        if (current?.id == id) current = current?.copy(smallPackets = true, mss = mss)
-        reloadServers()
-        com.billmongan.herdrdroid.diag.DiagLog.log("link", "server=${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(id)} small-packets=kept mss=$mss")
-    }
-
-    fun dismissSmallPacketOffer() { smallPacketOffer = null }
 
     /**
      * After a read timed out and the fallback fired: reconnect [h]'s connection with small packets,
@@ -1047,8 +990,8 @@ class AppViewModel internal constructor(
             val t0 = System.currentTimeMillis()
             var stage = com.billmongan.herdrdroid.diag.LinkDiag.Stage.LOGIN
             val creds = credentialsFor(server, password)
-            val s = HerdrSsh(server.host, server.port, server.user, creds, server.fingerprint, SshKeyVault::provider, server.wsUrl?.takeIf { server.overWebSocket }, server.smallPacketsMss, server.id,
-                sessionFallbackMss = sessionMssFor(server.id))
+            val s = HerdrSsh(server.host, server.port, server.user, creds, server.fingerprint, SshKeyVault::provider, server.wsUrl?.takeIf { server.overWebSocket }, diagServerId = server.id,
+                learnedMss = { net -> learnedMssFor(server.id, net) }).also { it.sessionFallback = { sessionMssFor(server.id) } }
             // 2.2.7: a read with no first byte for a while falls back early (see [onFirstByteStall]).
             s.firstByteStallListener = { viewModelScope.launch(Dispatchers.Main) { onFirstByteStall(s) } }
             connectingSsh = s
@@ -1148,11 +1091,9 @@ class AppViewModel internal constructor(
                 linkProblem = null
                 // 2.2.6: a direct TCP session without small packets may fall back to them once.
                 beginLinkSession(saved.id)
-                // 2.2.7: not when this connection already used small packets (setting or vpn-auto).
+                // A connection already using small packets does not need the fallback.
                 smallPacketFallback.arm(saved.id, !sNow.overWebSocket && sNow.activeMss == null && sNow.lastMssChoice?.mss == null, smallPacketClock(),
                     com.billmongan.herdrdroid.diag.NetworkWatch.changes)
-                // A new sign-in is a new session: an offer from an earlier one no longer holds.
-                smallPacketOffer = null
                 // What was last seen on this server shows at once; fresh reads replace it.
                 panes = serverPanes[saved.id].orEmpty()
                 previews = previewCache[saved.id].orEmpty()
@@ -1327,8 +1268,8 @@ class AppViewModel internal constructor(
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
         else runCatching {
-            val ssh = HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, s.smallPacketsMss, s.id,
-                sessionFallbackMss = sessionMssFor(s.id))
+            val ssh = HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
+                learnedMss = { net -> learnedMssFor(s.id, net) }).also { it.sessionFallback = { sessionMssFor(s.id) } }
             try {
                 val d = if (s.backend == null) detectBackend(ssh, s.herdrPath) else null
                 val core = s.backend == "core" || (d != null && d.coreRunning && !d.tuiRunning)
@@ -1351,9 +1292,9 @@ class AppViewModel internal constructor(
                 throw e
             }
         }.onFailure {
-            // 2.2.7: why the light went red, and with which packets (names and numbers only).
+            // 2.2.7: why the light went red (names and numbers only).
             com.billmongan.herdrdroid.diag.DiagLog.log("check", "server=${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(s.id)} result=down " +
-                "reason=${com.billmongan.herdrdroid.diag.LinkDiag.errorClass(it)} mss=${s.smallPacketsMss ?: sessionMssFor(s.id) ?: "normal"} " +
+                "reason=${com.billmongan.herdrdroid.diag.LinkDiag.errorClass(it)} " +
                 "net=${com.billmongan.herdrdroid.diag.NetworkWatch.type} session=${if (s.id == current?.id) link.name.lowercase() else "none"}")
         }.getOrNull()
         panes?.let { serverPanes = serverPanes + (s.id to it) }
@@ -1679,11 +1620,11 @@ class AppViewModel internal constructor(
     fun disconnect() {
         endLinkSession("disconnect")
         smallPacketFallback.disarm()
-        smallPacketOffer = null
         fleet?.stop()
         fleet = null
         watchJob?.cancel()
         WatchService.stop(getApplication())
+        ssh?.clearSmallPackets()
         park()
         closeSession()
         current?.id?.let { sessionSmallPackets.remove(it) }
@@ -2277,17 +2218,19 @@ class AppViewModel internal constructor(
     private fun updateWidget(fresh: List<Pane>) {
         val s = current ?: return
         val agents = fresh.filter { it.agent != null }
-        val lines = agents.take(5).joinToString("\n") { p ->
+        val pending = pendingMessagePaneIds(s.id)
+        val lines = agents.sortedBy { paneAttention(it.status, it.id in pending) }.take(5).joinToString("\n") { p ->
             val mark = when (p.status) { Status.NEEDS_YOU -> "● "; Status.WORKING -> "◐ "; else -> "○ " }
-            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy, p.updatePrompt).label
+            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy, p.updatePrompt, chatDraft = p.id in pending).label
         }
         val needs = agents.count { it.status == Status.NEEDS_YOU }
-        val working = agents.count { it.status == Status.WORKING }
-        val sig = "${s.id}|$needs|$working|$lines"
+        val working = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.WORKING }
+        val waiting = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.PENDING }
+        val sig = "${s.id}|$needs|$waiting|$working|$lines"
         if (sig == widgetSig) return
         widgetSig = sig
         prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
-            .put("lines", lines).put("at", System.currentTimeMillis()).toString()
+            .put("pending", waiting).put("lines", lines).put("at", System.currentTimeMillis()).toString()
         runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
     }
 
@@ -9849,7 +9792,7 @@ class AppViewModel internal constructor(
                 reread("The highlighted option was not visible. Try the current card.")
                 return@answerOnce
             }
-            if (fresh.openCodePermission && (keys == null || confirmed && guard == null)) {
+            if (fresh.openCodePermission && (keys == null || guard == null)) {
                 reread("The selected permission button was not visible. Try the current card.")
                 return@answerOnce
             }
@@ -11080,6 +11023,7 @@ class AppViewModel internal constructor(
             // running shell there shows as working in the drawer, cards and notifications.
             busyOf = { h -> h.workCounts(h.panes0Cache, transcriptScript).second },
             sessionMss = ::sessionMssFor,
+            learnedMss = ::learnedMssFor,
         ).also { fleet = it }
         f.everyMs = NeedsYouCadence.fleetGapMs(watching, drawerShown, foreground)
         f.screenOn = ::screenOn
@@ -11669,7 +11613,8 @@ class AppViewModel internal constructor(
     // -- 1.1: every agent on every server, in one drawer ------------------------------------------
 
     /** One agent in the drawer: the server it is on, and the status the drawer shows. */
-    data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean)
+    data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean,
+                       val pending: Boolean = false, val blocked: Boolean = false)
 
     /** Back to the agent last open on this server, or its tab list when there is none. */
     fun goHome() {
@@ -11699,10 +11644,12 @@ class AppViewModel internal constructor(
             }
         }
 
-    private val statusOrder = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
+    internal fun paneBadgesBlocked(serverId: String): Boolean =
+        healthFor(serverId)?.health == Health.DOWN ||
+            (serverId != current?.id && fleetStates[serverId]?.error != null)
 
     /**
-     * Every agent on every server, sorted needs you, working, done, idle; pinned ones first in
+     * Every agent on every server, sorted by attention; pinned ones first in
      * each group. The open server's agents are live; the others come from the watcher, or the last
      * startup check when the watcher has not reached that server yet.
      */
@@ -11723,7 +11670,12 @@ class AppViewModel internal constructor(
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
             list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), "${s.id}|${p.tabLabel}" in pins, false) }
         }
-        return out.sortedWith(compareBy({ statusOrder.indexOf(it.status) }, { !it.pinned }, { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
+        val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
+        return out.map { session ->
+            val serverId = session.server.id
+            session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId))
+        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked) }, { !it.pinned },
+            { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
 
     /** 2.2.15: a server the Questions screen can't answer on now, and why (shown with a Reconnect action). */
@@ -11779,8 +11731,11 @@ class AppViewModel internal constructor(
     var pinVersion by mutableStateOf(0)
         private set
 
-    /** The agent most worth opening: one waiting on you, then working, then the rest. */
-    private fun bestAgent(): String? = panes.filter { it.agent != null }.minByOrNull { statusOrder.indexOf(shownStatus(it)) }?.id
+    /** Pick the first agent in the highest-priority attention state. */
+    private fun bestAgent(): String? {
+        val pending = current?.id?.let { pendingMessagePaneIds(it) }.orEmpty()
+        return panes.filter { it.agent != null }.minByOrNull { paneAttention(shownStatus(it), it.id in pending) }?.id
+    }
 
     /** The herdr client for any server: the open one, or the watcher's. */
     private fun clientFor(serverId: String): Herdr? = if (serverId == current?.id) herdr else fleet?.herdr(serverId)

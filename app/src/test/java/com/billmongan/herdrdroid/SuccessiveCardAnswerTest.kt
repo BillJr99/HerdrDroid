@@ -2293,6 +2293,20 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    @Test fun narrowOpenCode243PermissionChecksTheLivePaneBeforeSending() {
+        val capture = res("/fixtures/opencode-narrow-visible-243.ansi")
+        for (agent in listOf("opencode", "opencode-work")) for (changed in listOf(false, true)) fixture(agent, capture) {
+            readSelectedPane()
+            val card = shown()
+            assertFalse(card.terminalReview)
+            if (changed) beforeCheck = { terminal = "replacement-terminal" }
+            else afterSend = openCodeToolRunning
+            answer(card, checkNotNull(vm.paneTextTarget))
+            assertEquals(if (changed) emptyList<String>() else listOf("enter"), sent)
+            if (changed) assertTrue(cardChecksRefused > 0)
+        }
+    }
+
     /** 2.2.12 round 2 (Codex BLOCK): a row under the hint overwritten by new output, same height, sends nothing. */
     @Test fun openCodePermissionSendsNothingWhenARowUnderTheHintIsOverwritten() {
         val capture = res("/screens/opencode/derived-2.2.12/permission-no-blank.txt")

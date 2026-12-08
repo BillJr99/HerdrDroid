@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
@@ -11,6 +12,8 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -49,9 +52,9 @@ class ChatDraftStatus2215Test {
         Server(id = id, name = name, host = "127.0.0.1", port = 22, user = "fixture", herdrPath = "herdr")
 
     @Suppress("UNCHECKED_CAST")
-    private fun state(vm: AppViewModel, name: String, value: Any?) {
-        val f = vm.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
-        (f.get(vm) as MutableState<Any?>).value = value
+    private fun state(owner: Any, name: String, value: Any?) {
+        val f = owner.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (f.get(owner) as MutableState<Any?>).value = value
     }
 
     private fun hue(c: Color): Float {
@@ -112,6 +115,20 @@ class ChatDraftStatus2215Test {
         assertEquals(ServerStatusKind.UNCHECKED, drawerServerStatusKind(null, reachable = null, hasChatDraft = false))
     }
 
+    @Test fun knownWorkingServerIsBlueOnlyWhenReachableAndBelowHigherAttention() {
+        val up = AppViewModel.Health.UP
+        val needsYou = AppViewModel.Health.NEEDS_YOU
+        assertEquals(ServerStatusKind.WORKING, serverStatusKind(up, false, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.UP, serverStatusKind(up, false, hasWorkingPane = false))
+        assertEquals(ServerStatusKind.CHAT_DRAFT, serverStatusKind(up, true, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.NEEDS_YOU, serverStatusKind(needsYou, true, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.DOWN, serverStatusKind(AppViewModel.Health.DOWN, true, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.UNCHECKED, serverStatusKind(null, false, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.WORKING, drawerServerStatusKind(null, true, false, hasWorkingPane = true))
+        assertEquals(ServerStatusKind.DOWN, drawerServerStatusKind(needsYou, false, true, hasWorkingPane = true))
+        assertEquals("Alpha: working", serverStatusDescription("Alpha", ServerStatusKind.WORKING, 0))
+    }
+
     @Test fun panePrecedenceKeepsNeedsYouOrangeAndOverridesWorkingDoneIdleAndTerminalDraft() {
         assertFalse(showsChatDraft(Status.NEEDS_YOU, chatDraft = true))
         assertEquals("Needs you", look(Status.NEEDS_YOU, draft = false, chatDraft = true).label)
@@ -125,6 +142,86 @@ class ChatDraftStatus2215Test {
             assertEquals(Palette.DraftPinkSoft, l.bg)
         }
         assertEquals(Palette.Purple, look(Status.IDLE, draft = true, chatDraft = false).ink)
+    }
+
+    @Test fun attentionOrdersEveryHigherAndLowerPairAndPicksTheMatchingColor() {
+        val cases = listOf(
+            Triple(Status.NEEDS_YOU, true, true) to Palette.Red,
+            Triple(Status.NEEDS_YOU, true, false) to Palette.OrangeInk,
+            Triple(Status.WORKING, true, false) to Palette.DraftPinkInk,
+            Triple(Status.WORKING, false, false) to Palette.Blue,
+            Triple(Status.DONE, false, false) to Palette.Green,
+            Triple(Status.IDLE, false, false) to Palette.Muted,
+            Triple(Status.UNKNOWN, false, false) to Palette.Muted,
+        )
+        for ((i, case) in cases.withIndex()) {
+            val (flags, color) = case
+            val (status, pending, blocked) = flags
+            val priority = paneAttention(status, pending, blocked)
+            assertEquals(color, look(status, chatDraft = pending, blocked = blocked).ink)
+            for ((lower, _) in cases.drop(i + 1)) {
+                assertTrue("$flags should precede $lower", priority < paneAttention(lower.first, lower.second, lower.third))
+            }
+        }
+        assertEquals(ServerStatusKind.DOWN, drawerServerStatusKind(AppViewModel.Health.NEEDS_YOU, false, true))
+    }
+
+    @Test fun paneBadgesAndSessionsTreatOnlyPeerFleetErrorsAsBlocked() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val home = server("srv-1", "One")
+        val peer = server("srv-2", "Two")
+        val pane = Pane("p1", "t1", "w1", "claude", Status.WORKING, "", "/fixture")
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        try {
+            state(vm, "servers", listOf(home, peer))
+            state(vm, "current", home)
+            state(vm, "panes", listOf(pane))
+            vm.javaClass.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+            state(fleet, "states", listOf(home, peer).associate {
+                it.id to FleetState(it, listOf(pane), "Fixture watcher error", 0)
+            })
+
+            val sessions = vm.sessions().associateBy { it.server.id }
+            assertFalse(sessions.getValue(home.id).blocked)
+            assertTrue(sessions.getValue(peer.id).blocked)
+            assertFalse(vm.paneBadgesBlocked(home.id))
+            assertTrue("A peer watcher error should block its pane badges", vm.paneBadgesBlocked(peer.id))
+
+            state(fleet, "states", fleet.states + (peer.id to fleet.states.getValue(peer.id).copy(error = null)))
+            assertFalse(vm.paneBadgesBlocked(peer.id))
+            state(vm, "serverHealth", mapOf(home.id to AppViewModel.ServerHealth(AppViewModel.Health.DOWN, "", 0)))
+            assertTrue(vm.paneBadgesBlocked(home.id))
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    @Test fun queuedMessagesMakeOnlyTheirOwnLivePanePinkInTheSessionOrder() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val home = server("srv-1", "One")
+        val other = server("srv-2", "Two")
+        val working = Pane("z", "z", "w1", "claude", Status.WORKING, "", "/fixture")
+        val pink = working.copy(id = "y", tabId = "y")
+        val question = working.copy(id = "x", tabId = "x", status = Status.NEEDS_YOU)
+        try {
+            state(vm, "servers", listOf(home, other))
+            state(vm, "current", home)
+            state(vm, "panes", listOf(working, pink, question))
+            state(vm, "serverPanes", mapOf(other.id to listOf(working)))
+            state(vm, "queued", listOf(
+                AppViewModel.QueuedPrompt(1, home.id, pink.id, "waiting"),
+                AppViewModel.QueuedPrompt(2, home.id, question.id, "waiting on a question"),
+                AppViewModel.QueuedPrompt(3, other.id, working.id, "waiting on another server"),
+                AppViewModel.QueuedPrompt(4, home.id, "closed", "not visible"),
+            ))
+            assertEquals(setOf(pink.id, question.id), vm.pendingMessagePaneIds(home.id))
+            assertEquals(setOf(working.id), vm.pendingMessagePaneIds(other.id))
+            assertEquals(listOf(question.id, pink.id, working.id),
+                vm.sessions().filter { it.server.id == home.id }.map { it.pane.id })
+        } finally {
+            state(vm, "queued", emptyList<AppViewModel.QueuedPrompt>())
+            vm.clearForTest()
+        }
     }
 
     @Test fun statusDescriptionsAndBadgeLabelsKeepDraftSignalAccessible() {

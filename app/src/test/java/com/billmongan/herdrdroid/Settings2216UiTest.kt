@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ui.EditServerScreen
 import com.billmongan.herdrdroid.ui.SettingsScreen
 import org.junit.After
 import org.junit.Rule
@@ -34,5 +36,26 @@ class Settings2216UiTest {
         rule.onNodeWithText("Open Coordinator").performScrollTo().assertExists()
         rule.onNodeWithText("Quiet while I type").assertDoesNotExist()
         rule.onNodeWithText("Usage alerts").performScrollTo().assertExists()
+    }
+
+    @Test fun settingsHasNoPacketSizeControls() {
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { it.holdReconnectForTest() }
+        }.also { vm = it }
+        rule.setContent { SettingsScreen(v, Screen.Home) }
+        rule.onNodeWithText("Usage alerts").performScrollTo().assertExists()
+        rule.onNodeWithText("Small packets on", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun serverEditorHasNoPacketSizeControls() {
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { it.holdReconnectForTest() }
+        }.also { vm = it }
+        val server = Server(id = "fixture", name = "Test server", host = "127.0.0.1",
+            user = "fixture", port = 22, herdrPath = "herdr", smallPackets = true)
+        rule.setContent { EditServerScreen(v, server) }
+        rule.onNodeWithText("Signing in").performScrollTo().assertExists()
+        rule.onNodeWithText("Small packets (for lossy Wi-Fi)").assertDoesNotExist()
+        rule.onNodeWithText("Packet size (MSS, bytes)").assertDoesNotExist()
     }
 }

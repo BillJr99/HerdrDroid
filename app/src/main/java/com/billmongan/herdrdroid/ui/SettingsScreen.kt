@@ -223,32 +223,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
-            Section("Connection") {
-                Row(Modifier.fillMaxWidth().clickable { vm.changeSmallPacketsOnVpn(!vm.smallPacketsOnVpn) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Small packets on VPN (automatic)", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.smallPacketsOnVpn, onCheckedChange = { vm.changeSmallPacketsOnVpn(it) })
-                }
-                Text(
-                    "Off by default: connections start with normal packets and fall back to small ones for the session if large replies stall. On: a direct connection made on a VPN starts with small packets.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                Row(Modifier.fillMaxWidth().clickable { vm.changeSmallPacketsOnCellular(!vm.smallPacketsOnCellular) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Small packets on cellular (automatic)", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.smallPacketsOnCellular, onCheckedChange = { vm.changeSmallPacketsOnCellular(it) })
-                }
-                Text(
-                    "Off by default. On: a direct connection made on cellular (also a VPN over cellular) starts with small packets. Takes effect on the next connect.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                Row(Modifier.fillMaxWidth().clickable { vm.changeSmallPacketsOnWifi(!vm.smallPacketsOnWifi) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Small packets on Wi-Fi (automatic)", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.smallPacketsOnWifi, onCheckedChange = { vm.changeSmallPacketsOnWifi(it) })
-                }
-                Text(
-                    "Off by default. On: a direct connection made on Wi-Fi starts with small packets (a VPN over Wi-Fi follows the VPN setting). Takes effect on the next connect.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
             Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->
@@ -376,15 +350,6 @@ fun ServerBanners(vm: AppViewModel) {
         ) { vm.retryNow() }
     }
     vm.error?.let { ErrorBanner(it) { vm.error = null } }
-    // 2.2.6: the session fell back to small packets. 2.2.7: a notice, not a question (Bill: "fall back
-    // to small packets automatically without asking and just tell me when it does this").
-    if (vm.smallPacketOffer != null && vm.smallPacketOffer == vm.current?.id) {
-        ErrorBanner(
-            smallPacketNotice(vm.current?.label ?: "this server"),
-            actionLabel = "Keep for this server",
-            secondLabel = "Dismiss", onSecond = { vm.dismissSmallPacketOffer() },
-        ) { vm.keepSmallPacketsOn() }
-    }
     // 2.2.7: an attachment that didn't arrive whole; the message box doesn't point at it.
     vm.attachFailure?.let { f ->
         ErrorBanner("Couldn't attach ${f.name}: ${f.why}", actionLabel = "Retry",
@@ -665,7 +630,3 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
         color = Palette.Muted, fontSize = 13.sp,
     )
 }
-
-/** 2.2.7: the notice the automatic small-packets fallback shows (it has already switched). */
-internal fun smallPacketNotice(server: String) =
-    "Switched to small packets for $server for this session: large replies were stalling."

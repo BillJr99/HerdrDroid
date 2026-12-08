@@ -35,9 +35,11 @@ class AgentsWidget : AppWidgetProvider() {
             if (o.has("server")) {
                 v.setTextViewText(R.id.widget_title, o.optString("server"))
                 val needs = o.optInt("needs")
+                val pending = o.optInt("pending")
                 val working = o.optInt("working")
                 v.setTextViewText(R.id.widget_summary, when {
                     needs > 0 -> "$needs need you · $working working"
+                    pending > 0 -> "$pending with messages waiting · $working working"
                     working > 0 -> "$working working · none need you"
                     else -> "All agents idle"
                 })
