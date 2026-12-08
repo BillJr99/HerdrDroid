@@ -358,7 +358,8 @@ private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*
 internal fun claudeAskFooter(row: String): Boolean = row.trim().let {
     (it.startsWith("Enter to select · ") || it.startsWith("↑/↓ to navigate · ") ||
         it.startsWith("Tab/Arrow keys to navigate · ")) &&
-        "Enter to select" in it && "to navigate" in it &&
+        // 2.2.17: Claude Code 2.1.339 says "Enter to submit" while the focus is on the write-in row.
+        ("Enter to select" in it || "Enter to submit" in it) && "to navigate" in it &&
         it.endsWith(" · Esc to cancel") && it.length <= 180
 }
 

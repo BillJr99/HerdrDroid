@@ -1,0 +1,12 @@
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour   Shape   Submit
+
+  Pick a colour?
+    1. Red
+       The red one.
+    2. Blue
+       The blue one.
+  ❯ 3. hello there
+
+  ↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim · Esc to cancel
