@@ -670,7 +670,7 @@ internal fun claudeGutteredTabAsk(
     val (parsedTabs, inlineQuestion) = parsedBar ?: (emptyList<QTab>() to "")
     if (parsedTabs.isNotEmpty() && (inlineQuestion.isNotEmpty() || parsedTabs.count { it.submit } != 1 || !parsedTabs.last().submit ||
         !(window[bar].trim().startsWith("←") && window[bar].trim().endsWith("→") || plainAskBar(window[bar])))) return null
-    if (!recovered && parsedTabs.isEmpty() && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
+    if (!recovered && (parsedTabs.isEmpty() || plainAskBar(window[bar])) && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
     val hasScrollIndicator = footer > 0 && CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
     val hasBottomScrollIndicator = footer > 0 && "↓" in window[footer - 1]
     val hasClipUpOnly = !recovered && parsedTabs.isEmpty() && footer > 0 && CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim())

@@ -104,7 +104,7 @@ private val ANSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007]*\u0007
  */
 fun stripAnsi(s: String): String {
     if (s.indexOf('\u001B') < 0) return s
-    if ((s.indexOf('←') < 0 || s.indexOf('→') < 0) && !s.contains("Ask ")) return ANSI.replace(s, "")
+    if ((s.indexOf('←') < 0 || s.indexOf('→') < 0) && !SGR_REVERSE.containsMatchIn(s)) return ANSI.replace(s, "")
     val rows = s.split('\n')
     if (rows.none(::tabBarCandidate)) return ANSI.replace(s, "")
     return ANSI.replace(rows.joinToString("\n") { row -> if (tabBarCandidate(row)) markCurrentTab(row) ?: row else row }, "")
@@ -125,23 +125,7 @@ internal const val TAB_CURRENT_MARK = '\u2060'
 
 private fun tabBarCandidate(row: String): Boolean =
     row.indexOf('\u001B') >= 0 && row.indexOf('←') >= 0 && row.indexOf('→') >= 0 && row.any { it in "☐☒✔✓☑" } ||
-        (row.contains("\u001B[7m") && plainAskBar(ANSI.replace(row, "")))
-
-/** 2.2.17: Claude Code 2.1.339's plain tab bar, "Ask  Colour ✔   Shape   Submit": no box glyphs, no arrows. */
-internal fun plainAskBar(row: String): Boolean = parsePlainAskBar(row.replace(TAB_CURRENT_MARK.toString(), "")) != null
-private val PLAIN_TAB_ITEM = Regex("""\S+(?: \S+)*""")
-
-/** The tabs of a plain bar, each with its start in the trimmed row; null when it is no such bar (it ends in "Submit"). */
-private fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
-    val t = row.trim()
-    if (!t.startsWith("Ask  ")) return null
-    val items = PLAIN_TAB_ITEM.findAll(t).toList().drop(1)
-    if (items.size < 2 || !items.last().value.equals("Submit", true) || items.dropLast(1).any { it.value.equals("Submit", true) }) return null
-    return items.map { m ->
-        val sub = m.value.equals("Submit", true)
-        QTab(m.value.trimEnd('✔', '✓', ' '), done = !sub && (m.value.endsWith("✔") || m.value.endsWith("✓")), current = false, submit = sub) to m.range.first
-    }.takeIf { tabs -> tabs.none { it.first.title.isEmpty() } }
-}
+        (SGR_REVERSE.containsMatchIn(row) && plainAskBar(ANSI.replace(row, "")))
 
 /**
  * Terminal glyphs that the app's fonts lack, mapped to plain ones. Android draws a missing glyph
@@ -2179,18 +2163,6 @@ internal fun Prompt.isClaudeWriteInChoice(choice: Choice?): Boolean = claudeAsk 
         (claudeCheckboxAction != null && claudeWriteInMax > 0 && isCheckbox(choice.label) &&
             isClaudeTypeSomethingLabel(choice.label.drop(3).trimStart())))
 
-internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
-    val checkbox = claudeCheckboxAction != null
-    return copy(
-        claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
-        // 2.2.17: the empty field reads "Type something else" in Claude Code 2.1.339, a typed one "Type something.".
-        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it }
-            else choices.map { if (it.keys == key && isClaudeTypeSomethingLabel(it.label)) it.copy(label = "Type something.") else it },
-        parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
-            else parts,
-    )
-}
-
 private val CLAUDE_ANSWER_SPACE = Regex("""[\s\u00a0]+""")
 
 internal fun claudeAnswerText(text: String?) = text.orEmpty().replace(CLAUDE_ANSWER_SPACE, " ").trim()
@@ -2509,16 +2481,7 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     val markAt = line.indexOf(TAB_CURRENT_MARK).takeIf { it >= 0 && line.indexOf(TAB_CURRENT_MARK, it + 1) < 0 }
         ?.let { it - (unmarked.length - unmarked.trimStart().length) }
     val items = TAB_ITEM.findAll(t).toList()
-    if (items.size < 2) {
-        val plain = parsePlainAskBar(unmarked) ?: return null
-        val cur = plain.indexOfFirst { it.second == markAt }
-        var tabs = plain.mapIndexed { i, (q, _) -> if (i == cur) q.copy(current = true) else q }
-        if (tabs.none { it.current }) {
-            val c = tabs.indexOfFirst { !it.done && !it.submit }.takeIf { it >= 0 } ?: tabs.lastIndex
-            tabs = tabs.mapIndexed { i, q -> if (i == c) q.copy(current = true) else q }
-        }
-        return tabs to ""
-    }
+    if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
     if (!t.startsWith("←") && titles.none { it.equals("Submit", true) }) return null
     val rest = if (t.contains("→")) t.substringAfterLast("→").trim() else ""
@@ -2547,10 +2510,8 @@ internal fun markCurrentTab(row: String): String? {
     if (plain != row.replace(ANSI_SEQ, "") || plain.indexOf(TAB_CURRENT_MARK) >= 0) return null
     if (parseTabBar(plain) == null) return null
     if (TAB_ITEM.findAll(plain).count() < 2) {
-        // 2.2.17: the plain bar draws the current tab in reverse video, padded by a space each side.
-        val lit = chars.indices.filter { chars[it].reverse && !chars[it].ch.isWhitespace() }
-        if (lit.isEmpty() || chars.subList(lit.first(), lit.last() + 1).any { !it.reverse }) return null
-        return plain.substring(0, lit.first()) + TAB_CURRENT_MARK + plain.substring(lit.first())
+        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]).
+        return markPlainCurrentTab(chars, plain)
     }
     val items = TAB_ITEM.findAll(plain).toList()
     val lit = items.filter { chars[it.range.first].background.isNotEmpty() }

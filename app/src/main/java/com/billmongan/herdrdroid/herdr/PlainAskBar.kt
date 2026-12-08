@@ -1,0 +1,64 @@
+package com.billmongan.herdrdroid.herdr
+
+/**
+ * 2.2.17: Claude Code 2.1.339's multi-question tab bar, "Ask  Colour ✔   Shape   Submit": no box glyphs, no
+ * arrows, a tick after an answered tab, the current tab in reverse video.
+ */
+private val PLAIN_TAB_ITEM = Regex("""\S+(?: \S+)*""")
+private const val PLAIN_TAB_MAX = 6
+private const val PLAIN_TITLE_MAX = 25
+
+/** Any SGR that turns reverse video on, alone or combined ("ESC[7m", "ESC[1;7m"). */
+internal val SGR_REVERSE = Regex("\u001B\\[(?:[0-9]+;)*7(?:;[0-9]+)*m")
+
+internal fun plainAskBar(row: String): Boolean = parsePlainAskBar(row.replace(TAB_CURRENT_MARK.toString(), "")) != null
+
+/**
+ * The tabs of a plain bar, each with its start in the trimmed row; null when it is no such bar: it starts "Ask  ",
+ * ends in an exact "Submit", has one to five questions, and no title is long or reads as a sentence.
+ */
+internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
+    val t = row.trim()
+    if (!t.startsWith("Ask  ")) return null
+    val items = PLAIN_TAB_ITEM.findAll(t).toList().drop(1)
+    if (items.size !in 2..PLAIN_TAB_MAX || items.last().value != "Submit" || items.dropLast(1).any { it.value == "Submit" }) return null
+    return items.map { m ->
+        val sub = m.value == "Submit"
+        val title = m.value.trimEnd('✔', '✓', ' ')
+        QTab(title, done = !sub && title != m.value, current = false, submit = sub) to m.range.first
+    }.takeIf { tabs -> tabs.all { (q, _) -> q.title.isNotEmpty() && q.title.length <= PLAIN_TITLE_MAX && q.title.none { it in ".?!:" } } }
+}
+
+/** [plain] with [TAB_CURRENT_MARK] before the one tab drawn in reverse video from its first letter, else null. */
+internal fun markPlainCurrentTab(chars: List<Styled>, plain: String): String? {
+    val tabs = parsePlainAskBar(plain) ?: return null
+    val indent = plain.length - plain.trimStart().length
+    val lit = chars.indices.filter { chars[it].reverse && !chars[it].ch.isWhitespace() }
+    if (lit.isEmpty() || chars.subList(lit.first(), lit.last() + 1).any { !it.reverse }) return null
+    val tab = tabs.singleOrNull { it.second + indent == lit.first() } ?: return null
+    if (lit.last() >= tab.second + indent + tab.first.title.length) return null
+    return plain.substring(0, lit.first()) + TAB_CURRENT_MARK + plain.substring(lit.first())
+}
+
+/** [parseTabBar]'s plain bar: its tabs, the one starting at [markAt] current, else the first unanswered. */
+internal fun plainTabsOf(row: String, markAt: Int?): List<QTab>? {
+    val plain = parsePlainAskBar(row) ?: return null
+    var tabs = plain.mapIndexed { i, (q, at) -> q.copy(current = at == markAt) }
+    if (tabs.none { it.current }) {
+        val c = tabs.indexOfFirst { !it.done && !it.submit }.takeIf { it >= 0 } ?: tabs.lastIndex
+        tabs = tabs.mapIndexed { i, q -> if (i == c) q.copy(current = true) else q }
+    }
+    return tabs
+}
+
+internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
+    val checkbox = claudeCheckboxAction != null
+    return copy(
+        claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
+        // 2.2.17: the empty field reads "Type something else" in Claude Code 2.1.339, a typed one "Type something.".
+        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it }
+            else choices.map { if (it.keys == key && isClaudeTypeSomethingLabel(it.label)) it.copy(label = "Type something.") else it },
+        parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
+            else parts,
+    )
+}

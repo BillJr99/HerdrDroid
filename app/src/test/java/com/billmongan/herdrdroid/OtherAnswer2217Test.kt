@@ -118,6 +118,83 @@ class OtherAnswer2217Test {
             "tabsA=${a.shownParts().tabs} tabsB=${b?.shownParts()?.tabs} qA=${a.question} qB=${b?.question} cA=${a.choices} cB=${b?.choices} selA=${a.selected} selB=${b?.selected} wiB=${tp?.claudeWriteIn} foc=${tp?.claudeWriteInFocused}"
         assertEquals("keys and text sent: $sent / $sentText / flash=${vm.notice} / $why", listOf("down down", "enter"), sent)
         assertEquals(listOf("hello there"), sentText)
+        assertTrue("the answer was delivered: $sent", done)
+    }
+
+    private val noArrows = "↑/↓ to navigate · ←/→ to switch · Enter to select"
+
+    /** Review H2: the Type row's footer has no arrows, and the bar's "Ask" is followed by a reset, as the real capture draws it. */
+    @Test fun currentTabMarkSurvivesAFooterWithoutArrows() {
+        for (n in listOf("tabbar-q1", "tabbar-q2")) {
+            val raw = cap(n).replace(noArrows, "↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim")
+            assertFalse(raw.contains("←") || raw.contains("→"))
+            val shown = com.billmongan.herdrdroid.herdr.stripAnsi(raw)
+            assertTrue("$n: mark kept", shown.contains(com.billmongan.herdrdroid.herdr.TAB_CURRENT_MARK))
+            assertTrue("$n: pills see the current tab", com.billmongan.herdrdroid.herdr.QuestionPills.bar(raw)?.marked == true)
+        }
+    }
+
+    /** Review H2 (Impact 1): backtracking to the answered first tab keeps it current. */
+    @Test fun backtrackedAnsweredTabStaysCurrent() {
+        val raw = cap("tabbar-q2").replace(noArrows, "↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim")
+            .replace("Colour ✔  \u001B[0m\u001B[1m\u001B[7m Shape \u001B[0m", "\u001B[0m\u001B[1m\u001B[7m Colour\u001B[0m ✔   Shape ")
+        assertTrue("fixture edit applied", raw.contains("Colour\u001B[0m ✔"))
+        val tabs = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude")).shownParts().tabs
+        assertEquals(listOf("Colour", "Shape", "Submit"), tabs.map { it.title })
+        assertEquals(listOf(true, false, false), tabs.map { it.current })
+        assertTrue(tabs[0].done)
+    }
+
+    /** Review M1: whole-row reverse video marks nothing; a combined SGR (1;7) still marks the tab. */
+    @Test fun reverseVideoMustSingleOutOneTab() {
+        val whole = "\u001B[7m  Ask  Colour   Shape   Submit\u001B[0m"
+        assertFalse(com.billmongan.herdrdroid.herdr.stripAnsi(whole).contains(com.billmongan.herdrdroid.herdr.TAB_CURRENT_MARK))
+        val combined = "  Ask  \u001B[1;7m Shape \u001B[0m  Colour   Submit"
+        assertTrue(com.billmongan.herdrdroid.herdr.stripAnsi(combined).contains(com.billmongan.herdrdroid.herdr.TAB_CURRENT_MARK))
+    }
+
+    /** Review M2: prose and look-alikes are no tab bar. */
+    @Test fun ordinaryLinesAreNoPlainTabBar() {
+        for (line in listOf("Ask  confirm your changes before you  submit", "Ask  Colour   Shape   submit", "Ask  Why not?   Shape   Submit",
+            "Ask  Colour   Shape   Submit   Submit", "Ask  Submit")) {
+            assertNull(line, com.billmongan.herdrdroid.herdr.parseTabBar(line))
+        }
+        assertNotNull(com.billmongan.herdrdroid.herdr.parseTabBar("Ask  Colour ✔   Shape   Submit"))
+    }
+
+    /** Review M2: a plain bar needs the dialog's top rule above it. */
+    @Test fun plainBarWithoutTheTopRuleIsNotTheDialog() {
+        val raw = cap("multi-q1")
+        val bare = raw.lines().filterNot { it.startsWith("──────") }.joinToString("\n")
+        assertTrue(raw.lines().any { it.startsWith("──────") })
+        val p = detectPrompt(bare, blocked = true, agent = "claude")
+        assertTrue("no tabbed Ask card without the rule: ${p?.shownParts()?.tabs}", p == null || p.shownParts().tabs.isEmpty())
+    }
+
+    /** Review M3: an "Enter to submit" line that is not the Ask footer is not one. */
+    @Test fun enterToSubmitAloneIsNotTheAskFooter() {
+        assertFalse(claudeAskFooter("Press Enter to submit · to navigate · Esc to cancel"))
+        assertFalse(claudeAskFooter("Enter to submit · Esc to cancel"))
+        assertFalse(claudeAskFooter("↑/↓ to navigate · Enter to submit"))
+    }
+
+    /** Review M3: text that never reads back as typed is never followed by Enter. */
+    @Test fun noEnterWhenTheTypedTextDoesNotReadBack() = fixture {
+        frame = cap("multi-q1"); recent = frame
+        onSendKeys = { if (sent.lastOrNull() == "down down") { frame = onTypeRow(); recent = frame } }
+        vm.questionsFeed.hide()
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        val target = checkNotNull(vm.cardTarget("p1"))
+        val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices.last(), "hello there")
+        vm.setChatAnswerDraft(target.server, "p1", draft)
+        var done = false
+        vm.sendChatAnswerDraft(target, card, draft) { done = true }
+        settle()
+        assertEquals(listOf("hello there"), sentText)
+        assertFalse("Enter sent without a read-back: $sent", "enter" in sent)
+        assertFalse(done)
     }
 
     private fun fixture(test: Fixture.() -> Unit) {
