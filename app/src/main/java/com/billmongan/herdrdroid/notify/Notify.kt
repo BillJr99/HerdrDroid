@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -19,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -383,6 +385,7 @@ object Notify {
         if (com.billmongan.herdrdroid.store.Vaults.locked()) {
             val n = NotificationCompat.Builder(ctx, ATTENTION)
                 .setSmallIcon(R.drawable.ic_notify)
+                .setColor(Palette.Orange.toArgb())
                 .setContentTitle("$agent needs you · $serverLabel")
                 .setContentText(LOCKED_TEXT)
                 .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -401,6 +404,7 @@ object Notify {
             else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { it.take(40) }
         val b = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent needs you · $serverLabel")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -479,6 +483,7 @@ object Notify {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Red.toArgb())
             .setContentTitle("$agent stopped on an error · $serverLabel")
             .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$agent: $error")
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -492,6 +497,7 @@ object Notify {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent may need you · $serverLabel")
             .setContentText("The app couldn't read its screen. Open HerdrDroid to see it.")
             .setContentIntent(openIntent(ctx, serverId, paneId))

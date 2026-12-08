@@ -3984,7 +3984,8 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
 internal fun markHermesScreen(p: Pane, tail: String): Pane {
     val composer = hermesComposer(tail)
     if (composer == null) {
-        return if (hermesClassicClarify(stripAnsi(tail)) != null)
+        val plain = stripAnsi(tail)
+        return if (hermesClassicClarify(plain) != null || hermesClarifyFrame(plain)?.card?.terminalReview == false)
             p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
     }
     return when {
@@ -5007,7 +5008,8 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
         return if (right >= 0 && edge + right >= column && edge + right - left.length >= 4) left else row
     }
     fun cleanBody(i: Int) = clean(bodyRow(i))
-    val hint = OPENCODE_PERMISSION_HINT.find(clean(rows[footer]))
+    val control = clean(rows[footer])
+    val hint = OPENCODE_PERMISSION_HINT.find(control) ?: openCodeClippedPermissionHint(rows, footer, control)
     val title = (footer downTo maxOf(0, footer - 60)).firstOrNull { OPENCODE_PERMISSION_TITLE.matches(clean(rows[it])) }
     if (hint == null && (title == null || openCodePermissionRan(text))) return null
     // A shell command wrapped inside the dialog can start a row with ">" (">/dev/null 2>&1"): it is
@@ -5062,10 +5064,9 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     // against two matching unselected buttons; plain or ambiguous frames cannot approve.
     val focused = if (fills.size == 3 && fills.none { it == null } && fills.distinct().size == 2)
         fills.indexOfFirst { fill -> fills.count { it == fill } == 1 }.takeIf { it >= 0 }?.let { (it + 1).toString() }
-        else null
-    // Every button the dialog shows, Always allow included (2.1.2, Bill: "The alert should offer
-    // whatever options the question does").
-    return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused, escRejects = true, parts = details,
+        else openCodePermissionTwoButtonFocus(chars, fills)
+    return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused,
+        escRejects = openCodePermissionEscRejects(control, hint), parts = details,
         horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true).also { p ->
         // 2.2.12 (Bill: a tap on OpenCode's permission said the question changed): the send guard reads the
         // dialog's own rows, the title down to the buttons, not the spinner, the background hint or the footer.
@@ -6455,7 +6456,9 @@ private fun detectPlainPrompt(
     if (agent.equals("hermes", true)) {
         // 2.2.7: the modern layout's rules, session title and footer under a live prompt are chrome,
         // and the "⚠ ❯" input row says Hermes waits whatever herdr reports (HermesComposer.kt).
-        hermesWaitingScreen(text)?.let { return detectPlainPrompt(it, true, agent, version) }
+        hermesWaitingScreen(text)?.let {
+            return hermesClassicClarify(it, verifiedCompactInput = true) ?: detectPlainPrompt(it, true, agent, version)
+        }
         // 2.2.8: the classic CLI's clarify panel (HermesClarify.kt), proven by its hint and input rows.
         hermesClassicClarify(text)?.let { return it }
         if (hermesStaleClassicPanel(text)) return null

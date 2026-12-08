@@ -263,61 +263,21 @@ class SmallPacketFallback(private val windowMs: Long = WINDOW_MS, private val ms
 }
 
 /**
- * 2.2.7 (Bill: failures over cellular plus a VPN to his home router, where the tunnel lowers the
- * path MTU and the "too big" replies that PMTU discovery needs are blocked). When the phone's
- * default network is a VPN at connect time, a direct TCP connection uses small packets without
- * waiting for the 2.2.6 fallback. [enabled] mirrors the global setting "Small packets on VPN
- * (automatic)" (off by default); [networkType] is the seam unit tests replace, so they never need a
- * real ConnectivityManager. The type is a word only ("vpn", "wifi", ...), never a name or address.
- */
-object VpnSmallPackets {
-    /** 2.2.7 (Bill, after testing over cellular plus a VPN): off by default; every connection starts with normal packets. */
-    @Volatile var enabled: Boolean = false
-    @Volatile var networkType: () -> String = { com.billmongan.herdrdroid.diag.NetworkWatch.current() }
-
-    /** 2.2.7: the global "Small packets on cellular (automatic)" setting (off by default). */
-    @Volatile var cellularEnabled: Boolean = false
-    /** 2.2.7: whether the default network runs over cellular now (also under a VPN); a seam for tests. */
-    @Volatile var cellular: () -> Boolean = { com.billmongan.herdrdroid.diag.NetworkWatch.currentCellular() }
-
-    /** 2.2.7 (Bill: "maybe it should be a setting to send small packets [on] Wi-Fi as well"): off by default. */
-    @Volatile var wifiEnabled: Boolean = false
-}
-
-/**
  * The MSS one connection opens with and why ([reason] is one of the constants below), plus the
  * network type seen when it was chosen; for the connect line. Nonsecret: words and numbers only.
  */
 data class MssChoice(val mss: Int?, val reason: String, val net: String) {
     companion object {
         const val SETTING = "setting"
-        const val VPN_AUTO = "vpn-auto"
-        const val CELLULAR_AUTO = "cellular-auto"
-        const val WIFI_AUTO = "wifi-auto"
-        /** The reasons that are the app's automatic choice at connect (the fallback never fires on top of them). */
-        val AUTOMATIC = setOf(VPN_AUTO, CELLULAR_AUTO, WIFI_AUTO)
+        const val LEARNED = "learned"
         const val FALLBACK = "fallback"
         const val NONE = "none"
 
-        /**
-         * The rules, in order: a WebSocket never sets an MSS; the server's own small-packets
-         * setting wins (its value, also on a VPN); then this session's 2.2.6 fallback; then, on a
-         * VPN with the automatic setting on, [SmallPackets.DEFAULT]; then (2.2.7) on cellular, or a
-         * VPN over cellular, with the cellular setting on; otherwise the normal MSS. On a VPN over
-         * cellular the VPN setting is asked first, and either one on means small packets. Last, on
-         * Wi-Fi with the Wi-Fi setting on (2.2.7); a VPN over Wi-Fi reads as "vpn" and follows the
-         * VPN setting only.
-         */
-        fun choose(
-            overWebSocket: Boolean, serverMss: Int?, fallbackMss: Int?, vpnAuto: Boolean, net: String,
-            cellularAuto: Boolean = false, overCellular: Boolean = false, wifiAuto: Boolean = false,
-        ): MssChoice = when {
+        fun choose(overWebSocket: Boolean, serverMss: Int?, fallbackMss: Int?, learnedMss: Int?, net: String): MssChoice = when {
             overWebSocket -> MssChoice(null, NONE, net)
             serverMss != null -> MssChoice(SmallPackets.clamp(serverMss), SETTING, net)
             fallbackMss != null -> MssChoice(SmallPackets.clamp(fallbackMss), FALLBACK, net)
-            vpnAuto && net == "vpn" -> MssChoice(SmallPackets.DEFAULT, VPN_AUTO, net)
-            cellularAuto && (net == "cellular" || (net == "vpn" && overCellular)) -> MssChoice(SmallPackets.DEFAULT, CELLULAR_AUTO, net)
-            wifiAuto && net == "wifi" -> MssChoice(SmallPackets.DEFAULT, WIFI_AUTO, net)
+            learnedMss != null -> MssChoice(SmallPackets.clamp(learnedMss), LEARNED, net)
             else -> MssChoice(null, NONE, net)
         }
     }
