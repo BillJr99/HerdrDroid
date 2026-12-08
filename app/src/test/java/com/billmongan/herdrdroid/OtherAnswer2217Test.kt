@@ -165,7 +165,10 @@ class OtherAnswer2217Test {
     /** Review M2: a plain bar needs the dialog's top rule above it. */
     @Test fun plainBarWithoutTheTopRuleIsNotTheDialog() {
         val raw = cap("multi-q1")
-        val bare = raw.lines().filterNot { it.startsWith("──────") }.joinToString("\n")
+        val ls = raw.lines()
+        val at = ls.indexOfFirst { it.trim().startsWith("Ask  ") }
+        assertTrue(ls[at - 1].startsWith("──────"))
+        val bare = ls.filterIndexed { i, _ -> i != at - 1 }.joinToString("\n")
         assertTrue(raw.lines().any { it.startsWith("──────") })
         val p = detectPrompt(bare, blocked = true, agent = "claude")
         assertTrue("no tabbed Ask card without the rule: ${p?.shownParts()?.tabs}", p == null || p.shownParts().tabs.isEmpty())
