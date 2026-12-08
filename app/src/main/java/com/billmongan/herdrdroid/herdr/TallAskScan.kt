@@ -203,7 +203,7 @@ private fun extractDialogSnapshot(slice: ParsedScanSlice): DialogSnapshot? {
                 hasCheckboxes = true
             } else {
                 val label = m.groupValues[2].trimEnd()
-                if (label != "Chat about this" && label != "Type something." && label != "Type something") {
+                if (label != "Chat about this" && !isClaudeTypeSomethingLabel(label)) {
                     hasCheckboxes = false
                 }
             }

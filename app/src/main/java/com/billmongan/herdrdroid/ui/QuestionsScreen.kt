@@ -158,6 +158,22 @@ fun QuestionsScreen(vm: AppViewModel) {
                 feed.poke()
             },
             onType = { e, p, c -> typing = TypedAnswer(e, p, c) },
+            onStep = { e, i, t ->
+                val target = e.target as? AppViewModel.CardTarget
+                val prompt = e.prompt
+                if (target != null && prompt != null && !vm.answerInFlight(e.source.serverId, e.source.pane.id)) {
+                    vm.moveToQuestion(target, prompt, i, t.title)
+                }
+            },
+            onBack = { e ->
+                val target = e.target as? AppViewModel.CardTarget
+                val prompt = e.prompt
+                if (target != null && prompt != null && !vm.answerInFlight(e.source.serverId, e.source.pane.id)) {
+                    vm.answerCardKey(target, prompt, "left", "Pressed Left",
+                        feedback = { feed.note(e.key, vm.questionsRefusal(target, it)) })
+                    feed.poke()
+                }
+            },
             gateway = vm.additionalGatewayPrompts, gatewaySending = vm.hermesGatewayAnswering != null,
             onGateway = { g, choice, answer, confirmed -> vm.answerHermesGatewayPrompt(g, choice, answer, confirmed) },
             hermes = vm.hermesPromptCards,
@@ -247,6 +263,8 @@ internal fun QuestionsList(
     onChoice: (QuestionEntry, Prompt, Choice) -> Unit,
     onKey: (QuestionEntry, Prompt, String) -> Unit,
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
+    onStep: ((QuestionEntry, Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    onBack: ((QuestionEntry) -> Unit)? = null,
     /**
      * 2.2.12 (Bill: every agent's questions here too): the prompts Hermes's messaging conversations wait
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
@@ -323,7 +341,9 @@ internal fun QuestionsList(
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
-                    onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) })
+                    onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
+                    onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
+                    onBack = onBack?.let { back -> { back(e) } })
             }
         }
     }
@@ -338,6 +358,8 @@ private fun QuestionEntryCard(
     onReconnect: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
+    onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     val pane = e.source.pane
     Surface(
@@ -381,7 +403,8 @@ private fun QuestionEntryCard(
                 }
                 else -> {
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
-                    PromptQuestion(p, pane.agentName)
+                    val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
+                    PromptQuestion(p, pane.agentName, onStep = stepHandler)
                     val why = cannotAnswerWhy(e)
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     if (why != null) {
@@ -397,6 +420,8 @@ private fun QuestionEntryCard(
                         onKey = { k -> onKey(p, k) },
                         onTypeAnswer = { onType(p, null) },
                         onTypedChoice = { c -> onType(p, c) },
+                        onStep = stepHandler,
+                        onBack = if (pane.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) onBack else null,
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )

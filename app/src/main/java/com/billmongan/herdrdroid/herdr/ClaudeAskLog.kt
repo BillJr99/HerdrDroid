@@ -97,7 +97,7 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
         val n = q.labels.size
         // Every logged option shown with its number, then "Type something" right after the last one.
         val last = shown.firstOrNull { it.first == n + 1 } ?: return@filter false
-        if (!last.second.startsWith("Type something")) return@filter false
+        if (!isClaudeTypeSomethingLabel(last.second)) return@filter false
         // Past "Type something" only Claude's own "Chat about this" row (numbered n + 2 below the rule).
         if (shown.any { it.first > n + 2 || it.first == n + 2 && it.second != "Chat about this" }) return@filter false
         if (q.multi != checkbox) return@filter false
@@ -328,7 +328,7 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     val plainLead = if (gutterTail.length >= 12 || isOptionContinuation) "" else squash(leadRows.joinToString(" "))
     val qTail = if (gutterTail.length >= 12) gutterTail else plainLead
     val labelsShown = shownOpts.map { it.third }
-    val nonMetaShown = shownOpts.filterNot { (_, _, label) -> label.startsWith("Type something") || label == "Chat about this" }
+    val nonMetaShown = shownOpts.filterNot { (_, _, label) -> isClaudeTypeSomethingLabel(label) || label == "Chat about this" }
     val matches = ask.questions.withIndex().filter { (_, q) ->
         if (qTail.isNotEmpty() && !squash(q.question).endsWith(qTail)) return@filter false
         (qTail.length >= 12 && squash(q.question).endsWith(qTail)) ||
