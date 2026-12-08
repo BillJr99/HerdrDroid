@@ -442,6 +442,27 @@ class Review1(unittest.TestCase):
         create = next(c for c in e.log() if c[:2] == ["tab", "create"])
         self.assertEqual(create[create.index("--workspace") + 1], "w2")
 
+    def test_h1_close_failure_keeps_the_row(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", FAKE_LIST_FAIL_AFTER_CREATE="1", FAKE_CLOSE_FAIL="1")
+        self.assertEqual((rc, d["ok"]), (5, False))
+        self.assertIn("pi-tmp1", e.labels())  # tab still live
+        self.assertEqual(len(e.rows()), 1, "live tab has no recovery row")
+        self.assertEqual(e.rows()[0].split("\t")[1], "w2:t101")
+        self.assertIn("w2:t101", d["why"])
+
+    def test_m2_trailing_lf_card_refused(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", "--card", "task\n")
+        self.assertEqual((rc, d["ok"]), (2, False))
+        self.assertEqual(e.log(), [])
+
+    def test_l1_bad_timeout_gives_json(self):
+        e = Env()
+        rc, d = e.run("probe", TMP_PANE_SHOW_TIMEOUT="not-a-number")
+        self.assertEqual((rc, d.get("ok")), (5, False))
+        self.assertEqual(d.get("phase"), "config")
+
     def test_l3_one_slow_agent_does_not_abort_probe(self):
         e = Env()
         rc, d = e.run("probe", FAKE_SLOW="omp", TMP_PANE_SHOW_TIMEOUT="1")

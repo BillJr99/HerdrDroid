@@ -7,7 +7,15 @@ Success exits 0. Failure prints {"ok":false,"phase":...,"why":...} and exits non
 
 Registry: ~/agents/tasks/tmp-panes.tsv, tab separated, header `label tab owner card close_when` (five columns).
 Rows other writers appended by hand (any column count) are kept byte for byte. A flock on
-~/agents/tasks/tmp-panes.tsv.lock covers number choice, tab create and the row append.
+~/agents/tasks/tmp-panes.tsv.lock covers number choice, tab create and the row append. Every writer in this
+script (append_row, remove_row) runs under that flock and re-reads the file after taking it, so script writers
+cannot lose each other's rows.
+
+Lock limit: the flock cannot cover a hand edit that does not take it. If someone appends to or edits
+tmp-panes.tsv by hand (an editor, a shell >>) after this script has read it and before remove_row atomically
+replaces it, that hand change can be discarded by the replacement. Operating rule: do not hand-append or
+hand-edit tmp-panes.tsv while tmp_pane.py commands are running; leave row changes to the tool while panes are
+in use.
 """
 import fcntl
 import json
@@ -30,14 +38,14 @@ CLOSE_WHEN = "HerdrDroid: close when its reply is done"
 LABEL_RE = re.compile(r"^[a-z][a-z0-9-]*-tmp[0-9]+$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")
 OWNER_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
-CARD_RE = re.compile(r"^[A-Za-z0-9._#:/-]{1,120}$")
+CARD_RE = re.compile(r"[A-Za-z0-9._#:/-]{1,120}")  # always used with fullmatch, so a trailing LF is refused
 WORKSPACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 NEVER_OPEN = {"copilot", "opencode-private", "hermes"}
 EXTRA_BASE = {"hermes-telegram"}
 MAX_LIVE = 6
 LOCK_WAIT = 30  # seconds; the lock is held for a few herdr calls, normally well under a second
 SHELLS = {"bash", "zsh", "sh", "dash", "fish"}
-SHOW_TIMEOUT = int(os.environ.get("TMP_PANE_SHOW_TIMEOUT", "20"))
+SHOW_TIMEOUT = 20  # replaced by parse_show_timeout() inside main(), so a bad value is a JSON error, not a traceback
 READY_SECONDS = {"kiro": 90, "muse": 150}
 HERDR = os.environ.get("HERDR_BIN_PATH") or "herdr"
 
@@ -46,6 +54,17 @@ class Fail(Exception):
     def __init__(self, phase, why, code=5, **extra):
         super().__init__(why)
         self.phase, self.why, self.code, self.extra = phase, why, code, extra
+
+
+def parse_show_timeout():
+    raw = os.environ.get("TMP_PANE_SHOW_TIMEOUT", "20")
+    try:
+        value = int(raw)
+    except ValueError:
+        raise Fail("config", "invalid TMP_PANE_SHOW_TIMEOUT", 5)
+    if value <= 0:
+        raise Fail("config", "invalid TMP_PANE_SHOW_TIMEOUT", 5)
+    return value
 
 
 def herdr(*args, timeout=15):
@@ -244,17 +263,38 @@ def foreground(pane):
     return {p.get("name") for p in info.get("foreground_processes", [])}
 
 
+def _tab_gone(tab):
+    try:
+        return tab not in {t.get("tab_id") for t in live_tabs()}
+    except Exception:
+        return False
+
+
+def cleanup_created(label, tab, written):
+    """Close the tab this call created (by its exact tab id) and drop its row. The caller must hold the lock.
+    The row is kept unless the close succeeded or the tab is confirmed gone; returns a note naming the tab id
+    when the cleanup failed, else None. The return value goes into the error text so a live tab left behind
+    always has its recovery row and is named."""
+    try:
+        herdr("tab", "close", tab)
+    except Exception as e:
+        if not _tab_gone(tab):
+            return f"cleanup failed: could not close tab {tab} ({str(e)[:120]}); recovery row kept"
+    if written:
+        try:
+            remove_row(label, tab)
+        except Exception as e:
+            return f"cleanup failed: tab {tab} closed but its recovery row could not be removed ({str(e)[:120]})"
+    return None
+
+
 def rollback(label, tab):
-    """Close a tab this call created seconds ago and drop its row."""
+    """Close a tab this call created seconds ago and drop its row, keeping the row if the close fails."""
     try:
         with Lock():
-            try:
-                herdr("tab", "close", tab)
-            except RuntimeError:
-                pass
-            remove_row(label, tab)
+            return cleanup_created(label, tab, True)
     except Fail:
-        pass
+        return f"cleanup failed: could not lock to close tab {tab}; recovery row kept"
 
 
 def op_open(args):
@@ -265,7 +305,7 @@ def op_open(args):
         raise Fail("validate", f"agent {agent[:30]} is not allowed", 2)
     if model is not None and not MODEL_RE.match(model):
         raise Fail("validate", "model name has characters that are not allowed", 2)
-    if not CARD_RE.match(card):
+    if not CARD_RE.fullmatch(card):
         raise Fail("validate", "card has characters that are not allowed", 2)
     if not OWNER_RE.match(owner):
         raise Fail("validate", "owner has characters that are not allowed", 2)
@@ -314,17 +354,8 @@ def op_open(args):
                 written = True
                 label = new
         except Exception as e:  # nothing may leave a tab we created without a row or an agent
-            if tab:
-                try:
-                    herdr("tab", "close", tab)
-                except Exception:
-                    pass
-                if written:
-                    try:
-                        remove_row(label, tab)
-                    except Exception:
-                        pass
-            raise Fail("create", str(e)[:200], 5)
+            note = cleanup_created(label, tab, written) if tab else None
+            raise Fail("create", str(e)[:200] + (f"; {note}" if note else ""), 5)
 
     # lock released: the shell wait and agent start do not need it
     try:
@@ -336,8 +367,8 @@ def op_open(args):
         cmd = ["python3", str(LAUNCHER), "agent", agent, "--fresh"] + (["--model", model] if model else [])
         herdr("pane", "run", pane, shlex.join(cmd))
     except Exception as e:
-        rollback(label, tab)
-        raise Fail("launch", str(e)[:200], 5)
+        note = rollback(label, tab)
+        raise Fail("launch", str(e)[:200] + (f"; {note}" if note else ""), 5)
 
     state = wait_ready(pane, READY_SECONDS.get(agent, 60))
     res = {"ok": state != "failed", "state": state, "label": label, "tab": tab, "pane": pane}
@@ -397,6 +428,8 @@ OPS = {
 
 def main(argv):
     try:
+        global SHOW_TIMEOUT
+        SHOW_TIMEOUT = parse_show_timeout()
         if not argv or argv[0] not in OPS:
             raise Fail("args", "usage: probe|open|close|status", 2)
         fn, allowed = OPS[argv[0]]
