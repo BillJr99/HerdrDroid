@@ -9034,8 +9034,10 @@ class AppViewModel internal constructor(
                     blocked = live.status == Status.NEEDS_YOU
                     val raw = h.readStyledViewport(id, target.connection)
                     val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
+                    val detectedPlain = detectPrompt(plain, blocked, target.pane.agent, versionOf(id))
                     val needsClaudeRecovery = live.agent.equals("claude", true) &&
-                        (shown.recoveredClaudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)
+                        (shown.recoveredClaudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null ||
+                            com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(plain, detectedPlain))
                     val text = if (needsClaudeRecovery) {
                         if (occupant == null || !foreground || h.backend != Backend.TUI) return@read null
                         target.recoverClaudeAsk(h, raw, blocked)
@@ -9049,7 +9051,12 @@ class AppViewModel internal constructor(
                     pillGuard = occupant?.let { CardGuard(it, com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent)) }
                     text.takeUnless { it.isBlank() || !current() }
                 },
-                detect = { detectPrompt(it, blocked, target.pane.agent, versionOf(id)) },
+                detect = { raw ->
+                    val detected = detectPrompt(raw, blocked, target.pane.agent, versionOf(id))
+                    if (target.pane.agent.equals("claude", true)) {
+                        com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, raw, pendingClaudeAsk(target.server, id)) ?: detected
+                    } else detected
+                },
                 stillCurrent = ::current,
                 send = { keys -> sendCheckedCardInput(h, target.server, id, shown, CardInput.Keys(keys), pillGuard, target.connection, remembered = false) },
                 pause = { delay(200) },
@@ -9070,6 +9077,7 @@ class AppViewModel internal constructor(
                 }
             }
             readAfter(target.server, id)
+            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
         }
     }
 
@@ -9284,6 +9292,7 @@ class AppViewModel internal constructor(
                     if (retainedDraft?.text?.trim() == label && label.isNotBlank() &&
                         sendClearedAnswerDraft(h, target, label)) delivered()
                     readAfter(target.server, id)
+            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 } else {
                     if (retainedDraft == null) feedback?.invoke(CURRENT_CARD_NOTE)
                     cardUpdated(target.server, id)
@@ -9300,6 +9309,7 @@ class AppViewModel internal constructor(
             noteAnswer(id, shown, label, serverId = target.server)
             refreshAnsweredModel(target, fresh)
             readAfter(target.server, id)
+            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
         }
     }
 
@@ -9454,7 +9464,8 @@ class AppViewModel internal constructor(
                             row.label.substringAfter("] ") == choice.label.substringAfter("] ") &&
                             row.label.startsWith("[ ]") != choice.label.startsWith("[ ]")) return true
                     } else if (!checkbox && bar.current == current + 1 && bar.tabs[current].done &&
-                        (choice == before.claudeCheckboxAction || !tabs[current].done || verifiedWriteIn != null)) return true
+                        (choice == before.claudeCheckboxAction || !tabs[current].done || verifiedWriteIn != null ||
+                            !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label))) return true
                 }
             }
         }
@@ -9795,7 +9806,10 @@ class AppViewModel internal constructor(
                 (choice == fresh.claudeCheckboxAction || choice.label.equals("Submit answers", true) ||
                     batchTabs.none { it.current && it.submit } &&
                     !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label))
-            if (readClaudeStep && choice.label.equals("Submit answers", true) && batchTabs.any { !it.submit && !it.done }) {
+            if (choice.label.trim().equals("Submit answers", true) &&
+                (batchTabs.any { !it.submit && !it.done } ||
+                    com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(fresh) ||
+                    com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(prompt))) {
                 report("Answer each question before submitting.")
                 return@answerOnce
             }
@@ -10488,7 +10502,7 @@ class AppViewModel internal constructor(
         // Refuse before any key is sent: a value the parser cannot read back (it equals the empty-field
         // placeholder, or is too long for one row in UTF-16 units or terminal columns) would clear the
         // old answer and then fail the final check.
-        if (text in setOf("Type something.", "Type something") || text != text.trim() ||
+        if (com.billmongan.herdrdroid.herdr.isClaudeTypeSomethingLabel(text) || text != text.trim() ||
             (prompt.claudeWriteIn != null && (prompt.claudeWriteInMax <= 0 ||
                 com.billmongan.herdrdroid.herdr.claudeWriteInUnits(text) > prompt.claudeWriteInMax))) {
             val message = "That answer is too long or matches the editor placeholder. Shorten or rephrase it and try again."
