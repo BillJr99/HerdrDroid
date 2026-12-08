@@ -166,7 +166,7 @@ class BackgroundVm228Test {
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(paneOn(remoteTerminal ?: terminal)))
                 if (now != occupant) return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
                 atCheck?.also { atCheck = null }?.invoke()
-                val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: [0-9a-f]{64}){0,2} && """).containsMatchIn(command) }
+                val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """).containsMatchIn(command) }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 // 2.2.13: Claude's check carries the running task's identity (Send now (interrupt): the queued messages) instead of the exact viewport.
                 val task = Regex("""'p1' 'claude(?:-queued)?' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
@@ -181,7 +181,7 @@ class BackgroundVm228Test {
                     if (task.groupValues[2].isNotEmpty() && (region == null || task.groupValues[2] != com.billmongan.herdrdroid.herdr.sha256Hex(region.toByteArray()))) return refuse()
                     // ... and herdr's own status for the pane: only idle or working, as the app requires.
                     if (statusNow != Status.IDLE && statusNow != Status.WORKING) return refuse()
-                } else if (!exactViewportMatches() || (" bottom && echo" in command && remoteScroll != 0)) return changed()
+                } else if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()

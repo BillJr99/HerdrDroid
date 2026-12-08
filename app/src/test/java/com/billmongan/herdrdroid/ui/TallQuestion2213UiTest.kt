@@ -65,7 +65,7 @@ class TallQuestion2213UiTest {
         noTruncationUi()
         // The incomplete card reports the clipped content and keeps explicit navigation available.
         rule.onNodeWithTag("card-review-note").assertIsDisplayed()
-        rule.onNodeWithText("Part of this question is above what the app can read.").assertIsDisplayed()
+        rule.onNodeWithText("Start of the text is not available.").assertIsDisplayed()
         rule.onNodeWithText("Show terminal").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, shown) }
     }
@@ -81,7 +81,7 @@ class TallQuestion2213UiTest {
                     onScanTallAsk = { }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> })
             }
         }
-        rule.onNodeWithText("Part of this question is above what the app can read.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Start of the text is not available.").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun realTallReviewEntryInQuestionsListShowsItsWholeTextInAScrollAreaWithoutButtons() {

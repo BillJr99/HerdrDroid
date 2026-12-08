@@ -236,21 +236,16 @@ class HerdrSsh(
     /** 2.2.6: the app's server id, only to tag diagnostic lines (hashed by [LinkDiag]). */
     private val diagServerId: String? = null,
     private val mssOps: MssOps = AndroidMssOps,
-    /** 2.2.7: the global "Small packets on VPN (automatic)" setting, read at each connect. */
-    private val vpnAuto: () -> Boolean = { VpnSmallPackets.enabled },
     /** 2.2.7: the phone's network type at connect ("vpn", "wifi", ...); a seam for tests. */
-    private val networkType: () -> String = { VpnSmallPackets.networkType() },
+    private val networkType: () -> String = { com.billmongan.herdrdroid.diag.NetworkWatch.current() },
     /**
      * 2.2.7: this server's session already fell back to small packets (the app's per-session
      * choice), so this connection (a reconnect, the watcher, a status check) starts with them too.
      */
     sessionFallbackMss: Int? = null,
-    /** 2.2.7: the global "Small packets on cellular (automatic)" setting, read at each connect. */
-    private val cellularAuto: () -> Boolean = { VpnSmallPackets.cellularEnabled },
     /** 2.2.7: whether the network runs over cellular at connect (also under a VPN); a seam for tests. */
-    private val overCellular: () -> Boolean = { VpnSmallPackets.cellular() },
-    /** 2.2.7: the global "Small packets on Wi-Fi (automatic)" setting, read at each connect. */
-    private val wifiAuto: () -> Boolean = { VpnSmallPackets.wifiEnabled },
+    private val overCellular: () -> Boolean = { com.billmongan.herdrdroid.diag.NetworkWatch.currentCellular() },
+    private val learnedMss: (String) -> Int? = { null },
 ) {
     /** 2.2.6: the server's own small-packets MSS, or null when its setting is off. */
     private val serverMss: Int? = smallPacketsMss?.let { SmallPackets.clamp(it) }
@@ -269,14 +264,15 @@ class HerdrSsh(
      * reconnect, so a VPN coming up or dropping mid-session takes effect on the next connection
      * only (an open socket's MSS is fixed when it connects).
      */
-    fun mssChoice(): MssChoice = MssChoice.choose(
-        wsUrl != null, serverMss, fallbackMss ?: sessionFallback?.let { f -> runCatching { f() }.getOrNull() },
-        runCatching { vpnAuto() }.getOrDefault(false),
-        runCatching { networkType() }.getOrDefault("unknown"),
-        runCatching { cellularAuto() }.getOrDefault(false),
-        runCatching { overCellular() }.getOrDefault(false),
-        runCatching { wifiAuto() }.getOrDefault(false),
-    )
+    fun mssChoice(): MssChoice {
+        val type = runCatching { networkType() }.getOrDefault("unknown")
+        val net = if (type == "vpn" && runCatching { overCellular() }.getOrDefault(false)) "vpn-cellular" else type
+        val sessionMss = fallbackMss ?: sessionFallback?.let { runCatching(it).getOrNull() }
+        val learned = if (wsUrl == null && serverMss == null && sessionMss == null) {
+            runCatching { learnedMss(net) }.getOrNull()
+        } else null
+        return MssChoice.choose(wsUrl != null, serverMss, sessionMss, learned, net)
+    }
 
     /** The MSS a direct TCP connection uses now; always null over a WebSocket. */
     val activeMss: Int? get() = mssChoice().mss

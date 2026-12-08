@@ -97,19 +97,26 @@ class SmallPacketFallbackVm226Test {
 
     private val timedOut = ExecResult(-2, "", "the command did not finish within 30 s")
 
-    @Test fun aDropSoonAfterSignInSwitchesOnceThenKeepSaves() {
-        val ssh = HerdrSsh(a.host, a.port, a.user, Credentials(null, null), null, { null })
+    @Test fun aDropSoonAfterSignInLearnsSilentlyForLaterConnections() {
+        val ssh = HerdrSsh(a.host, a.port, a.user, Credentials(null, null), null, { null }, networkType = { "wifi" })
         signedIn(ssh)
         now += 5_000
         assertTrue(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("stall")), ssh))
         assertEquals(1200, ssh.activeMss)
-        assertEquals(a.id, vm.smallPacketOffer)
+        assertNull(vm.notice)
+        assertEquals(1200, vm.learnedMssFor(a.id, "wifi"))
+        val next = HerdrSsh(a.host, a.port, a.user, Credentials(null, null), null, { null },
+            networkType = { "wifi" }, learnedMss = { vm.learnedMssFor(a.id, it) })
+        assertEquals(1200, next.socketFactoryForNext()!!.mss)
+        assertNull(vm.learnedMssFor(b.id, "wifi"))
+        assertNull(vm.learnedMssFor(a.id, "cellular"))
         now += 1_000
         assertFalse("never a second time", vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("stall")), ssh))
-        vm.keepSmallPacketsOn()
-        assertNull(vm.smallPacketOffer)
-        assertTrue(vm.current!!.smallPackets)
-        assertEquals(1200, vm.servers.single { it.id == a.id }.smallPacketsMss)
+        vm.disconnect()
+        assertNull(vm.sessionMssFor(a.id))
+        assertEquals(1200, next.activeMss)
+        now += 7 * 24 * 60 * 60_000L
+        assertNull(next.activeMss)
     }
 
     @Test fun notForOtherErrorsNorAnotherConnectionButAtAnyTimeOnce() {
@@ -120,13 +127,11 @@ class SmallPacketFallbackVm226Test {
         assertFalse("not the open connection", vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("x")), other))
         assertFalse(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("x")), null))
         assertNull(other.activeMss)
-        assertNull(vm.smallPacketOffer)
         // 2.2.7 (Bill: "kick in anytime we are disconnected"): no window; a drop much later falls back, once.
         now += 10 * 60_000
         assertTrue(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("late")), ssh))
         assertEquals(1200, ssh.activeMss)
         assertNull(other.activeMss)
-        assertEquals(a.id, vm.smallPacketOffer)
         now += 60 * 60_000
         assertFalse("once per session", vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("again")), ssh))
     }
@@ -136,7 +141,6 @@ class SmallPacketFallbackVm226Test {
         val ssh = HerdrSsh("unused", 0, ws.user, Credentials(null, null), null, { null }, ws.wsUrl)
         signedIn(ssh, ws)
         assertFalse(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("drop")), ssh))
-        assertNull(vm.smallPacketOffer)
     }
 
     @Test fun aNetworkChangeOrTheBackgroundSkipsItAndSaysSo() {
@@ -162,15 +166,6 @@ class SmallPacketFallbackVm226Test {
         assertNull(other.activeMss)
     }
 
-    @Test fun theOfferEndsWithItsSession() {
-        val ssh = HerdrSsh(a.host, a.port, a.user, Credentials(null, null), null, { null })
-        signedIn(ssh)
-        assertTrue(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("stall")), ssh))
-        assertEquals(a.id, vm.smallPacketOffer)
-        vm.disconnect()
-        assertNull(vm.smallPacketOffer)
-    }
-
     /** Pre-review H1: a read on server A that fails after switching to B leaves B alone. */
     @Test fun aReadInFlightAcrossAServerSwitchFiresNoFallback() {
         for (failure in listOf<(Endpoint) -> Unit>(
@@ -186,7 +181,6 @@ class SmallPacketFallbackVm226Test {
             open(epB, b)
             failure(epA)
             idle(200)
-            assertNull(vm.smallPacketOffer)
             assertNull(epA.ssh.activeMss)
             assertNull(epB.ssh.activeMss)
             assertEquals(Link.CONNECTED, vm.link)
@@ -288,7 +282,6 @@ class SmallPacketFallbackVm226Test {
         ep.gate.complete(timedOut)
         idle(500)
         assertEquals(1200, ep.ssh.activeMss)
-        assertEquals(a.id, vm.smallPacketOffer)
         assertEquals("no reset while the send runs", Link.CONNECTED, vm.link)
         ep.ssh.endSend()
         idle(300)
@@ -416,17 +409,14 @@ class SmallPacketFallbackVm226Test {
             resumeAfter(away)
             idle()
             assertNull("away ${away}ms", e.ssh.activeMss)
-            assertNull("away ${away}ms", vm.smallPacketOffer)
             assertNull(vm.sessionMssFor(a.id))
             assertFalse(DiagLog.text(), DiagLog.text().contains("fallback="))
             assertTrue("still armed after the resume", vm.smallPacketFallback.wouldFire(a.id, "link-drop", now))
 
             linkLost(LinkDown(java.io.IOException("reset by peer")), null)
             assertEquals(1200, e.ssh.activeMss)
-            assertEquals(a.id, vm.smallPacketOffer)
-            vm.dismissSmallPacketOffer()
             linkLost(LinkDown(java.io.IOException("again")), null)
-            assertNull("once per session", vm.smallPacketOffer)
+            assertEquals(1, DiagLog.text().lines().count { it.contains("fallback=small-packets") })
             vm.disconnect()
             idle()
             field("reconnectJob").set(vm, kotlinx.coroutines.Job())
@@ -443,7 +433,6 @@ class SmallPacketFallbackVm226Test {
         linkLost(null, "resume")
         idle()
         assertNull(e.ssh.activeMss)
-        assertNull(vm.smallPacketOffer)
         assertTrue(vm.smallPacketFallback.wouldFire(a.id, "link-drop", now))
     }
 

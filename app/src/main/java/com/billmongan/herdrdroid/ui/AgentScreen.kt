@@ -386,9 +386,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.1.4 (Bill: "it showed the orange ... waiting on you icon but didn't actually render the
     // question in chat"): while the pane shows as needing you, a card is always there, the parsed
     // one or a card that says the question couldn't be read and offers a fresh read in Chat.
+    val visibleDraft = vm.paneDraft?.takeIf { vm.paneTextPane == paneId && it.target.pane.id == paneId }
+    val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
+        ((visibleDraft != null && !visibleDraft.heldByQuestion) ||
+            com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
     val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
-        suppressed = usageBlocksInput || backgroundDrawer || agentError != null,
-        agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId))
+        suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
+        agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
+        visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     fun send() {
@@ -552,12 +557,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
             // 2.2.2: none for the card that is still reading its question, so no screen text shows in it.
             val cardScreen = screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
-            // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
-            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen,
-                onStep = if (shownTarget != null && openingPreview == null &&
+            val stepHandler: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? =
+                if (shownTarget != null && openingPreview == null &&
                     com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane?.agent, p)) { i, t ->
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
-                } else null)
+                } else null
+            // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
+            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && openingPreview == null
             // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question just do it"):
@@ -598,6 +604,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
                     answerDraft?.text ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
                         p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
+                onStep = stepHandler,
+                onBack = if (shownTarget != null && openingPreview == null &&
+                    pane?.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) ({
+                    if (!vm.answerInFlight(paneId)) vm.stepBackFromClippedSubmit(shownTarget, p)
+                }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
@@ -625,14 +636,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
         // 2.2.15: "!" commands the agent asked you to run, each a card with Run in chat (BangCommandCard).
         PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
-        val questionCoversDraft = prompt != null || status == Status.NEEDS_YOU
+        val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
             backgroundDrawer || usageOverlay != null -> "Close the open panel before sending or clearing the draft."
             vm.paneReadProblem != null -> "The pane couldn't be read. Wait for a fresh view of the draft."
             else -> null
         }
-        val visibleDraft = vm.paneDraft?.takeIf { vm.paneTextPane == paneId && it.target.pane.id == paneId }
         val questionBehindDraft = blockedDraft == null && visibleDraft != null && pane?.agent == "claude" &&
             com.billmongan.herdrdroid.herdr.claudeQuestionBehindDraft(screenText)
         if (showChatDraft && (visibleDraft != null || heldForDraft || queuedForDraft)) {
@@ -1841,6 +1851,57 @@ internal const val AUTO_QUESTION_READS = QuestionAutoRead.BEFORE_REFRESH
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun QuestionBacktrackRow(
+    p: Prompt,
+    sending: Boolean,
+    onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)?,
+    onBack: (() -> Unit)?,
+) {
+    val tabs = p.shownParts().tabs
+    val cur = tabs.indexOfFirst { it.current }
+    if (onStep != null && tabs.size >= 2 && cur >= 0) {
+        val firstUnanswered = tabs.indexOfFirst { !it.submit && !it.done }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (tabs[cur].submit && firstUnanswered >= 0) {
+                Button(
+                    enabled = !sending,
+                    onClick = { onStep(firstUnanswered, tabs[firstUnanswered]) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                    modifier = Modifier.heightIn(min = 44.dp).testTag("card-goto-unanswered"),
+                ) { Text("Go to ${QuestionText.title(tabs[firstUnanswered].title)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            }
+            if (cur > 0) {
+                OutlinedButton(
+                    enabled = !sending,
+                    onClick = { onStep(cur - 1, tabs[cur - 1]) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 44.dp).testTag("card-step-back"),
+                ) { Text("Back", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            }
+            if (!tabs[cur].submit && cur + 1 < tabs.size) {
+                OutlinedButton(
+                    enabled = !sending,
+                    onClick = { onStep(cur + 1, tabs[cur + 1]) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 44.dp).testTag("card-step-next"),
+                ) { Text("Next", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+        return
+    }
+    if (onBack != null && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) {
+        OutlinedButton(
+            enabled = !sending,
+            onClick = onBack,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("card-step-back"),
+        ) { Text("Previous question", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 internal fun PromptCard(
     p: Prompt,
     agent: String,
@@ -1865,6 +1926,9 @@ internal fun PromptCard(
     carried: String? = null,
     /** 2.2.15: the automatic reads made of a card still being read ([QuestionAutoRead]); null when none run. */
     autoReads: Int? = null,
+    /** 2.2.16 ADD10: multi-question step navigation and unanswered Submit backtracking. */
+    onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     Surface(
@@ -1904,10 +1968,29 @@ internal fun PromptCard(
                 Text(when {
                     p.unreadQuestion -> "The app couldn't read this question from the screen."
                     p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
-                    p.topOffScreen -> "Part of this question is above what the app can read."
+                    p.topOffScreen -> com.billmongan.herdrdroid.herdr.CLIPPED_TOP_UNAVAILABLE_NOTE
                     else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
+                val visibleReview = p.region?.filter { it.isNotBlank() }?.takeIf {
+                    p.choices.isEmpty() && p.parts?.blocks.isNullOrEmpty() && it.isNotEmpty() &&
+                        it != listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)
+                }
+                if (visibleReview != null) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            visibleReview.joinToString("\n"),
+                            color = Palette.TerminalInk,
+                            fontFamily = Fonts.Mono,
+                            fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState())
+                                .background(Palette.Terminal, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                                .testTag("card-review-visible-text"),
+                        )
+                    }
+                }
                 autoReads?.let { QuestionAutoRead.note(p, it) }?.let { note ->
                     Text(note, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-auto-read"))
                 }
@@ -2123,6 +2206,7 @@ internal fun PromptCard(
                     }
                 }
             }
+            QuestionBacktrackRow(p = p, sending = sending, onStep = onStep, onBack = onBack)
             if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && !sending && !(p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 KeyButton("Esc") { onKey("esc") }
                 // OpenCode's question dialog takes Esc ("esc dismiss") and its digits, nothing else from here (2.1.2).

@@ -138,6 +138,22 @@ class ClaudeRecoveredAskVm2212Test {
         assertFalse(checkNotNull(submitEntry.prompt).terminalReview)
         assertNotNull(submitEntry.target)
         answer(submitEntry, choiceIndex = 0)
+        assertTrue("unanswered Submit answers must refuse to submit", sent.isEmpty())
+        assertTrue(submitEntry.key.isNotBlank())
+        assertEquals(
+            "Answer each question before submitting.",
+            vm.questionsFeed.entries.single().note,
+        )
+
+        val readySubmit = frame
+            .replace("☐ Storage  ☐ Testing  ☐ Deploy", "✔ Storage  ✔ Testing  ✔ Deploy")
+            .replace("⚠ Some questions are unanswered", "Ready to submit your answers?")
+        frame = readySubmit
+        recent = readySubmit
+        vm.questionsFeed.hide()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val readyEntry = vm.questionsFeed.entries.single()
+        answer(readyEntry, choiceIndex = 0)
         assertEquals(listOf("enter"), sent)
     }
 

@@ -15,6 +15,17 @@ const val LIMIT_NOTICE_REASON = "This is a usage-limit notice. The app only clos
 const val TYPED_BOX_OPEN_REASON =
     "Your typed answer is open in the agent's answer box. Send it from the answer field, or clear it in Terminal to pick this option."
 
+/** 2.2.16 ADD10: multi-question Submit is blocked until every prior question tab has an answer. */
+internal const val UNANSWERED_SUBMIT_REASON = "Answer each question before submitting."
+
+internal fun hasUnansweredSubmitQuestions(p: Prompt): Boolean {
+    val tabs = p.shownParts().tabs
+    if (tabs.any { it.submit && it.current } && tabs.any { !it.submit && !it.done }) return true
+    return p.question.contains("Some questions are unanswered", ignoreCase = true) ||
+        p.shownParts().blocks.any { it.text.contains("Some questions are unanswered", ignoreCase = true) } ||
+        p.region.orEmpty().any { it.contains("Some questions are unanswered", ignoreCase = true) }
+}
+
 /**
  * Why [c] is shown but never sent from the card ([blockedChoiceReason]), or, on a Copilot or Grok ask whose typed box
  * is open, why its other rows wait: no capture shows what the arrows, digits or Enter do there (2.2.15 free-text
@@ -25,6 +36,7 @@ fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason
     // delta2 N1: a row naming Upgrade or Buy is never pressed, whichever parser made it.
     Regex("""(?i)^(upgrade tier|buy more credits)\b""").containsMatchIn(c.label.trim()) -> LIMIT_NOTICE_REASON
     p.limitNotice && c.keys != "X" -> LIMIT_NOTICE_REASON
+    c.label.trim().equals("Submit answers", ignoreCase = true) && hasUnansweredSubmitQuestions(p) -> UNANSWERED_SUBMIT_REASON
     p.copilotAsk && p.copilotOtherInput != null && !isCopilotOtherRow(p, c) -> TYPED_BOX_OPEN_REASON
     p.grokAsk && p.grokWriteIn != null && !isCardTypedRow(p, c) -> TYPED_BOX_OPEN_REASON
     else -> null

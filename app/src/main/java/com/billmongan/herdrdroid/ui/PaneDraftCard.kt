@@ -59,22 +59,25 @@ internal fun <T> PaneDraftCard(
     lastVerified: Boolean = false,
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
+    var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
     val interact = canAct && draft != null && text != null && blockedNote == null && !lastVerified
-    LaunchedEffect(draft, text, interact, canClear) {
+    LaunchedEffect(draft, text, interact, canClear, sendNote) {
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
             confirmClear = null
+        if (!interact || sendNote != null || confirmSend?.let { it.first != draft || it.second != text } == true)
+            confirmSend = null
     }
     Surface(
-        shape = RoundedCornerShape(14.dp), color = Palette.BlueSoft, border = BorderStroke(1.dp, Palette.Blue),
+        shape = RoundedCornerShape(14.dp), color = Palette.DraftPinkSoft, border = BorderStroke(1.dp, Palette.DraftPink),
         modifier = Modifier.fillMaxWidth().testTag("pane-draft-card"),
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Draft in the pane", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Draft in the pane", color = Palette.DraftPinkInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 when {
                     text == null -> "There may be unsent text in $agent's input box at the computer."
                     lastVerified -> "Last verified draft. The open question covers the input box."
-                    else -> "This is typed in $agent's input box at the computer and hasn't been sent. " +
+                    else -> "Unsent text in the input box. This is typed in $agent's input box at the computer and hasn't been sent. " +
                         "Messages from the app wait until it is sent or cleared."
                 },
                 color = Palette.Muted, fontSize = 12.5.sp,
@@ -102,7 +105,7 @@ internal fun <T> PaneDraftCard(
                 Text("Clear draft is unavailable because the app can't verify a safe clear for this draft.",
                     color = Palette.Muted, fontSize = 12.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { if (interact && sendNote == null && draft != null) onSend(draft) },
+                Button(onClick = { if (interact && sendNote == null && draft != null && text != null) confirmSend = draft to text },
                     enabled = interact && sendNote == null && busy == null,
                     modifier = Modifier.testTag("pane-draft-send")) {
                     Text(if (busy == "send") "Sending…" else "Send draft")
@@ -112,7 +115,7 @@ internal fun <T> PaneDraftCard(
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
             }
-            if (reason != null || !canClear) TextButton(onClick = onShowTerminal) { Text("Show terminal") }
+            TextButton(onClick = onShowTerminal, modifier = Modifier.testTag("pane-draft-terminal")) { Text("Show terminal") }
         }
     }
     confirmClear?.takeIf { interact && canClear && it.first == draft && it.second == text }?.let { (captured, capturedText) ->
@@ -132,6 +135,25 @@ internal fun <T> PaneDraftCard(
                 Button(onClick = { confirmClear = null; onClear(captured) }, modifier = Modifier.testTag("pane-draft-confirm-clear")) { Text("Clear draft") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Keep it") } },
+        )
+    }
+    confirmSend?.takeIf { interact && sendNote == null && it.first == draft && it.second == text }?.let { (captured, capturedText) ->
+        AlertDialog(
+            onDismissRequest = { confirmSend = null },
+            title = { Text("Send the draft?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This presses Enter once to send this text from $agent's input box at the computer.")
+                    Text(
+                        capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                        modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("pane-draft-confirm-send-text"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { confirmSend = null; onSend(captured) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
+            },
+            dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
         )
     }
 }
