@@ -20,7 +20,6 @@ import com.billmongan.herdrdroid.herdr.claudeAskFooter
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
-import com.billmongan.herdrdroid.herdr.withSpanOf
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.questions.EntryState
