@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.cogload.cogloadSession
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaItem
@@ -458,13 +458,11 @@ private fun Double.fmt(): String = if (this % 1.0 == 0.0) toInt().toString() els
 private fun Diagnostics() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var text by remember { mutableStateOf(com.billmongan.herdrdroid.diag.DiagLog.text()) }
+    var hasEntries by remember { mutableStateOf(DiagLog.size() > 0) }
     var note by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        var seen = -1L
         while (true) {
-            val v = com.billmongan.herdrdroid.diag.DiagLog.version
-            if (v != seen) { seen = v; text = com.billmongan.herdrdroid.diag.DiagLog.text() }
+            hasEntries = DiagLog.size() > 0
             kotlinx.coroutines.delay(1_000)
         }
     }
@@ -473,44 +471,29 @@ private fun Diagnostics() {
     ) { uri ->
         if (uri != null) {
             note = runCatching {
-                // 2.2.7: the whole log as it is now, not the on-screen copy.
-                context.contentResolver.openOutputStream(uri)?.use { it.write(com.billmongan.herdrdroid.diag.DiagLog.text().toByteArray()) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(DiagLog.text().toByteArray()) }
                 "Saved."
             }.getOrElse { "Couldn't save: ${it.message}" }
         }
     }
-    Text(
-        "What the app did while connecting: the WebSocket bridge's steps and byte counts, and each SSH step. " +
-            "It has no server addresses, keys or passwords, so it's safe to copy and send. Kept in memory only " +
-            "(the last ${com.billmongan.herdrdroid.diag.DiagLog.MAX} lines) until the app closes.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        androidx.compose.material3.OutlinedButton(enabled = text.isNotEmpty(), onClick = {
+        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             // 2.2.7: the newest lines, whole, with a note when the oldest were left out.
-            val copy = com.billmongan.herdrdroid.diag.DiagLog.forClipboard()
+            val copy = DiagLog.forClipboard()
             clipboard.setText(androidx.compose.ui.text.AnnotatedString(copy))
             note = if (copy.startsWith("(trimmed:")) "Copied the newest lines; use Save for the full log." else "Copied."
         }) { Text("Copy") }
-        androidx.compose.material3.OutlinedButton(enabled = text.isNotEmpty(), onClick = {
+        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
             save.launch("herdrdroid-diagnostics-$stamp.txt")
         }) { Text("Save…") }
-        androidx.compose.material3.OutlinedButton(enabled = text.isNotEmpty(), onClick = {
-            com.billmongan.herdrdroid.diag.DiagLog.clear(); note = null
+        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
+            DiagLog.clear()
+            hasEntries = false
+            note = null
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-    androidx.compose.foundation.text.selection.SelectionContainer {
-        Text(
-            text.ifEmpty { "Nothing yet. Connect to a server, then come back here." }.lines().takeLast(200).joinToString("\n"),
-            fontFamily = Fonts.Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Palette.Ink,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
-                .background(Palette.Gray, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .padding(10.dp),
-        )
-    }
 }
 
 /**
