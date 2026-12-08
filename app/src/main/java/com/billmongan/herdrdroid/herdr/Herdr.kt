@@ -2183,7 +2183,9 @@ internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
     val checkbox = claudeCheckboxAction != null
     return copy(
         claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
-        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it } else choices,
+        // 2.2.17: the empty field reads "Type something else" in Claude Code 2.1.339, a typed one "Type something.".
+        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it }
+            else choices.map { if (it.keys == key && isClaudeTypeSomethingLabel(it.label)) it.copy(label = "Type something.") else it },
         parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
             else parts,
     )
