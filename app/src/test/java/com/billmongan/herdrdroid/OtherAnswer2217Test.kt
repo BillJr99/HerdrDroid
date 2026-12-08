@@ -38,6 +38,10 @@ class OtherAnswer2217Test {
 
     private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2217/claude/$n.txt") ?: javaClass.getResource("/captures/hd2217/claude/$n.ansi")).readText()
 
+    /** The whole first screen with the highlight moved to the Type row, as Claude Code 2.1.339 draws it. */
+    private fun onTypeRow() = cap("multi-q1").replace("  ❯ 1. Red", "    1. Red").replace("    3. Type something else", "  ❯ 3. Type something else")
+        .replace("Enter to select · Esc", "Enter to submit · ctrl+g to edit in Vim · Esc").replace("↑/↓ to navigate · ←/→ to switch · Enter", "↑/↓ to navigate · Enter")
+
     private fun dump(n: String): String {
         val p = detectPrompt(cap(n), blocked = true, agent = "claude") ?: return "$n: null"
         return "$n: review=${p.terminalReview} ask=${p.claudeAsk} sel=${p.selected} focused=${p.claudeWriteInFocused} " +
@@ -74,11 +78,11 @@ class OtherAnswer2217Test {
         frame = cap("multi-q1"); recent = frame
         onSendKeys = {
             when (sent.lastOrNull()) {
-                "down down" -> { frame = cap("multi-q1-on-type-row"); recent = frame }
+                "down down" -> { frame = onTypeRow(); recent = frame }
                 "enter" -> { frame = cap("tabbar-q2"); recent = frame }
             }
         }
-        onSendText = { if (it == "hello there") { frame = cap("multi-q1-typed"); recent = frame } }
+        onSendText = { if (it == "hello there") { frame = onTypeRow().replace("3. Type something else", "3. hello there"); recent = frame } }
         vm.questionsFeed.hide()
         vm.screen = Screen.Agent("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
