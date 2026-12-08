@@ -5,7 +5,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The app's diagnostic log: the last [MAX] lines, in memory only, shown under Settings with Copy,
+ * The app's diagnostic log: the last [MAX] lines, in memory only, available under Settings with Copy,
  * Save and Clear. Nothing secret goes in: no addresses of WebSocket servers, no keys, no
  * passwords, no file contents. Byte previews are limited to the protocol's opening lines (an SSH
  * identification string), and everything after that is counted, not shown.
@@ -17,15 +17,11 @@ object DiagLog {
         override fun initialValue() = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     }
 
-    @Volatile var version = 0L
-        private set
-
     fun log(tag: String, message: String) {
         val line = "${clock.get()!!.format(Date())} [$tag] $message"
         synchronized(lines) {
             lines.addLast(line)
             while (lines.size > MAX) lines.removeFirst()
-            version++
         }
     }
 
@@ -65,7 +61,7 @@ object DiagLog {
 
     fun size(): Int = synchronized(lines) { lines.size }
 
-    fun clear() = synchronized(lines) { lines.clear(); version++ }
+    fun clear() = synchronized(lines) { lines.clear() }
 
     /** A WebSocket address as it may appear in the log: the scheme only. */
     fun hideUrl(url: String): String = url.substringBefore("://", "?") + "://<address hidden>"
