@@ -53,6 +53,57 @@ private val WS = Regex("""\s+""")
 
 private fun squash(s: String) = s.replace(WS, " ").trim()
 
+private data class ShownLogOpt(
+    val mark: String,
+    val num: Int,
+    val label: String,
+    val truncatedByEllipsis: Boolean,
+    val rowLength: Int,
+)
+
+private fun parseLiveTruncatedLabel(raw: String): Pair<String, Boolean> {
+    val s = squash(raw)
+    val byEllipsis = s.endsWith("…") || s.endsWith("...")
+    return s.removeSuffix("…").removeSuffix("...").trimEnd() to byEllipsis
+}
+
+private fun withoutLogPreviewBox(rows: List<String>, from: Int, to: Int): Pair<List<String>, Int?> {
+    val start = (from until to).firstOrNull { i ->
+        val col = rows[i].indexOf('┌')
+        col >= 15 && rows[i].take(col).let { it.isNotBlank() && !it.trimStart().startsWith("│") } &&
+            rows[i].substring(col).trimEnd().matches(Regex("""┌─+┐"""))
+    } ?: return rows to null
+    val col = rows[start].indexOf('┌')
+    val end = (start + 1 until to).firstOrNull { i ->
+        rows[i].length > col && rows[i].substring(col).trimEnd().matches(Regex("""└─+┘"""))
+    } ?: return rows to null
+    return rows.mapIndexed { i, r -> if (i in start..end && r.length >= col) r.take(col).trimEnd() else r } to col
+}
+
+private fun logLabelMatchesLive(
+    loggedRaw: String,
+    liveLabel: String,
+    truncatedByEllipsis: Boolean,
+    rowLength: Int = 0,
+    wrapWidth: Int = 0,
+): Boolean {
+    val logged = squash(loggedRaw)
+    if (liveLabel.isEmpty()) return false
+    if (logged == liveLabel) return true
+    if (!logged.startsWith(liveLabel)) return false
+    if (truncatedByEllipsis) return true
+    if (wrapWidth >= 20 && rowLength > 0 && logged.length > liveLabel.length) {
+        val remainder = logged.substring(liveLabel.length)
+        if (remainder.startsWith(" ")) {
+            val nextWord = remainder.trimStart().substringBefore(' ')
+            if (nextWord.isNotEmpty() && rowLength + 1 + nextWord.length >= wrapWidth) return true
+        } else if (rowLength >= wrapWidth - 1) {
+            return true
+        }
+    }
+    return false
+}
+
 /**
  * The rows Claude draws above [screen] for the logged question it shows, followed by [screen] itself
  * (styled), as a history read would give them; null when the screen is not provably the bottom of exactly
@@ -81,13 +132,15 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
     val shownTail = if (continuation) "" else squash(lead.joinToString(" ") { it.trimStart().removePrefix("│").trim() })
     val leadText = if (continuation) squash(lead.joinToString(" ")) else ""
     // Numbered option rows (with their wrapped label rows and descriptions under them) up to "Type something".
-    val shown = mutableListOf<Pair<Int, String>>()
+    val wrapWidth = claudeAskWrapWidth(rows)
+    val shown = mutableListOf<ShownLogOpt>()
     for (i in firstOption until footer) {
         val m = LOG_OPTION_ROW.matchEntire(rows[i]) ?: continue
-        shown += m.groupValues[2].toInt() to squash(m.groupValues[3])
+        val (clean, byEllipsis) = parseLiveTruncatedLabel(m.groupValues[3])
+        shown += ShownLogOpt("", m.groupValues[2].toInt(), clean, byEllipsis, rows[i].trimEnd().length)
     }
     if (shown.isEmpty()) return null
-    val numbers = shown.map { it.first }
+    val numbers = shown.map { it.num }
     if (numbers != (numbers.first()..numbers.last()).toList()) return null
     val firstShown = numbers.first()
     // The question's tail sits right above option 1; an option's continuation right above a later one.
@@ -96,15 +149,13 @@ internal fun claudeAskLogHistory(screen: String, ask: LoggedAsk): String? {
     val candidates = ask.questions.withIndex().filter { (_, q) ->
         val n = q.labels.size
         // Every logged option shown with its number, then "Type something" right after the last one.
-        val last = shown.firstOrNull { it.first == n + 1 } ?: return@filter false
-        if (!isClaudeTypeSomethingLabel(last.second)) return@filter false
+        val last = shown.firstOrNull { it.num == n + 1 } ?: return@filter false
+        if (!isClaudeTypeSomethingLabel(last.label)) return@filter false
         // Past "Type something" only Claude's own "Chat about this" row (numbered n + 2 below the rule).
-        if (shown.any { it.first > n + 2 || it.first == n + 2 && it.second != "Chat about this" }) return@filter false
+        if (shown.any { it.num > n + 2 || it.num == n + 2 && it.label != "Chat about this" }) return@filter false
         if (q.multi != checkbox) return@filter false
-        shown.filter { it.first <= n }.all { (k, rawText) ->
-            val label = squash(q.labels[k - 1])
-            val text = rawText.removeSuffix("…").removeSuffix("...").trimEnd()
-            label == rawText || text.isNotEmpty() && label.startsWith(text) && label.length >= text.length
+        shown.filter { it.num <= n }.all { opt ->
+            logLabelMatchesLive(q.labels[opt.num - 1], opt.label, opt.truncatedByEllipsis, opt.rowLength, wrapWidth)
         } && (shownTail.isEmpty() || squash(q.question).endsWith(shownTail)) &&
             (!continuation || squash(optionText(q, firstShown - 2)).let { it.endsWith(leadText) && it.length > leadText.length })
     }
@@ -314,28 +365,64 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     val footer = claudeAskFooterStart(rows)
     if (footer <= 0 || (0 until footer).any { claudeAskFooterAt(rows, it) }) return null
     val firstOpt = firstOptionRow(rows, footer)
-    val gutterTail = squash(rows.take(firstOpt)
+    val (cleanRows, previewCol) = if (firstOpt < footer) {
+        withoutLogPreviewBox(rows, maxOf(0, firstOpt - 4), footer)
+    } else rows to null
+    val effectiveWrapWidth = previewCol?.let { (it - 2).coerceAtLeast(20) } ?: claudeAskWrapWidth(cleanRows)
+    val styledClean = alignStyledWindow(screen, rows)?.let { sRows ->
+        if (previewCol != null) withoutLogPreviewBox(sRows, maxOf(0, firstOpt - 4), footer).first else sRows
+    }
+    val hasGreyAnsi = hasClaudeGreyAnsi(styledClean)
+    val gutterTail = squash(cleanRows.take(firstOpt)
         .takeWhile { it.trimStart().startsWith("│") || it.isBlank() }
         .joinToString(" ") { it.trimStart().removePrefix("│").trim() })
-    val shownOpts = (0 until footer).mapNotNull { i ->
-        LOG_OPTION_ROW.matchEntire(rows[i])?.let { m ->
-            Triple(m.groupValues[1].trim(), m.groupValues[2].toInt(), squash(m.groupValues[3]).removeSuffix("…").removeSuffix("...").trimEnd())
+    val shownOpts = buildList {
+        var i = 0
+        while (i < footer) {
+            val m = LOG_OPTION_ROW.matchEntire(cleanRows[i])
+            if (m == null) { i++; continue }
+            var currentLabel = squash(m.groupValues[3])
+            var lastRowLen = cleanRows[i].trimEnd().length
+            var j = i + 1
+            while (j < footer && LOG_OPTION_ROW.matchEntire(cleanRows[j]) == null) {
+                val r = cleanRows[j]
+                val t = r.trim()
+                if (t.isEmpty() || !r.startsWith("   ") || CLAUDE_DIALOG_TOP_RULE.matches(r) ||
+                    CLAUDE_CLIPPED_ACTION.matches(t) || CLAUDE_SINGLE_CLIP_COUNT.matches(t) ||
+                    claudeAskFooterAt(cleanRows, j) || t.startsWith("ctrl+g ") || t.startsWith("Notes:")) break
+                if (!isClaudeLabelContinuation(
+                        plainRow = r,
+                        styledRow = styledClean?.getOrNull(j),
+                        hasAnsi = hasGreyAnsi,
+                        currentLabel = currentLabel,
+                        inDescription = false,
+                        prevRowLen = lastRowLen,
+                        wrapWidth = effectiveWrapWidth,
+                    )) break
+                currentLabel = "$currentLabel $t"
+                lastRowLen = r.trimEnd().length
+                j++
+            }
+            val (clean, byEllipsis) = parseLiveTruncatedLabel(currentLabel)
+            add(ShownLogOpt(m.groupValues[1].trim(), m.groupValues[2].toInt(), clean, byEllipsis, lastRowLen))
+            i = j
         }
     }
-    val leadRows = rows.take(firstOpt).filter { !CLAUDE_DIALOG_TOP_RULE.matches(it) && !claudeAskTab(it) }
-    val isOptionContinuation = gutterTail.isEmpty() && shownOpts.firstOrNull()?.second?.let { it > 1 } == true &&
+    val wrapWidth = effectiveWrapWidth
+    val leadRows = cleanRows.take(firstOpt).filter { !CLAUDE_DIALOG_TOP_RULE.matches(it) && !claudeAskTab(it) }
+    val isOptionContinuation = gutterTail.isEmpty() && shownOpts.firstOrNull()?.num?.let { it > 1 } == true &&
         leadRows.all { it.isBlank() || it.startsWith("   ") }
     val plainLead = if (gutterTail.length >= 12 || isOptionContinuation) "" else squash(leadRows.joinToString(" "))
     val qTail = if (gutterTail.length >= 12) gutterTail else plainLead
-    val labelsShown = shownOpts.map { it.third }
-    val nonMetaShown = shownOpts.filterNot { (_, _, label) -> isClaudeTypeSomethingLabel(label) || label == "Chat about this" }
+    val nonMetaShown = shownOpts.filterNot { opt -> isClaudeTypeSomethingLabel(opt.label) || opt.label == "Chat about this" }
     val matches = ask.questions.withIndex().filter { (_, q) ->
         if (qTail.isNotEmpty() && !squash(q.question).endsWith(qTail)) return@filter false
-        (qTail.length >= 12 && squash(q.question).endsWith(qTail)) ||
-            (labelsShown.size >= 2 && nonMetaShown.isNotEmpty() && nonMetaShown.all { (_, num, label) ->
-                val logged = q.labels.getOrNull(num - 1)?.let(::squash) ?: return@all false
-                logged == label || (label.isNotEmpty() && logged.startsWith(label))
-            })
+        if (nonMetaShown.isNotEmpty() && !nonMetaShown.all { opt ->
+                val logged = q.labels.getOrNull(opt.num - 1) ?: return@all false
+                logLabelMatchesLive(logged, opt.label, opt.truncatedByEllipsis, opt.rowLength, wrapWidth)
+            }) return@filter false
+        qTail.length >= 12 && squash(q.question).endsWith(qTail) ||
+            (shownOpts.size >= 2 && nonMetaShown.isNotEmpty())
     }
     val (index, q) = matches.singleOrNull() ?: return null
     val heading = listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) }
@@ -344,11 +431,11 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
             QTab(it.header?.take(25)?.trim()?.takeIf(String::isNotEmpty) ?: "Q${i + 1}", done = false, current = i == index)
         } + QTab("Submit", done = false, current = false, submit = true)
     } else emptyList()
-    val nums = shownOpts.map { it.second }
-    val focusList = shownOpts.filter { it.first == "❯" || it.first == "›" }.map { it.second.toString() }
+    val nums = shownOpts.map { it.num }
+    val focusList = shownOpts.filter { it.mark == "❯" || it.mark == "›" }.map { it.num.toString() }
     val completeOrderedOptions = nonMetaShown.size == q.labels.size && nonMetaShown.indices.all { i ->
-        val (_, num, label) = nonMetaShown[i]
-        num == i + 1 && label.isNotEmpty() && squash(q.labels[i]).startsWith(label)
+        val opt = nonMetaShown[i]
+        opt.num == i + 1 && logLabelMatchesLive(q.labels[i], opt.label, opt.truncatedByEllipsis, opt.rowLength, wrapWidth)
     }
     val allSequentialFromOne = !q.multi && qTail.length >= 12 && squash(q.question).endsWith(qTail) &&
         completeOrderedOptions &&
@@ -391,11 +478,10 @@ private fun loggedQuestionMatchesLiveTail(tail: Prompt, q: LoggedQuestion): Bool
     val checkboxPrefix = Regex("""^\[[ xX✓✔]]\s+""")
     val liveLabels = tail.choices
         .filterNot { isTypedAnswerChoice(it.label) || it.label.equals("Chat about this", ignoreCase = true) }
-        .map { squash(it.label.replace(checkboxPrefix, "")).removeSuffix("…").removeSuffix("...").trimEnd() }
+        .map { parseLiveTruncatedLabel(it.label.replace(checkboxPrefix, "")) }
     return liveLabels.size == q.labels.size && liveLabels.indices.all { i ->
-        val logged = squash(q.labels[i])
-        val live = liveLabels[i]
-        live.isNotEmpty() && (logged == live || logged.startsWith(live))
+        val (live, truncated) = liveLabels[i]
+        logLabelMatchesLive(q.labels[i], live, truncated)
     }
 }
 
@@ -445,8 +531,8 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
                 if (q != null) {
                     val checkboxPrefix = Regex("""^\[[ xX✓✔]]\s+""")
                     val updatedChoices = tail.choices.map { c ->
-                        val stripped = c.label.replace(checkboxPrefix, "")
-                        val matchIdx = q.labels.indices.firstOrNull { squash(q.labels[it]) == squash(stripped) }
+                        val (stripped, truncated) = parseLiveTruncatedLabel(c.label.replace(checkboxPrefix, ""))
+                        val matchIdx = q.labels.indices.firstOrNull { logLabelMatchesLive(q.labels[it], stripped, truncated) }
                         val desc = matchIdx?.let { q.descriptions.getOrNull(it)?.takeIf(String::isNotBlank) }
                         if (desc != null && c.description.isNullOrBlank()) c.copy(description = desc) else c
                     }

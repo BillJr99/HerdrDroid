@@ -403,4 +403,133 @@ class TallAskScrollback2216Test {
         assertTrue(reorderedCard.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
         assertNull(reorderedCard.choices[0].description)
     }
+
+    @Test
+    fun completeLiveLabelsKeepDeleteDoNotMatchExpandedLoggedLabels() {
+        val clippedSingle = listOf(
+            "│ Which backup policy should run on the staging node?",
+            "❯ 1. Keep",
+            "  2. Delete",
+            "  3. Type something.",
+            "─".repeat(60),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val staleSingle = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Backup",
+                    question = "Backup cleanup? Which backup policy should run on the staging node?",
+                    multi = false,
+                    labels = listOf("Keep the old backup", "Delete the old backup"),
+                    descriptions = listOf("Retain prior snapshot", "Remove prior snapshot"),
+                ),
+            ),
+        )
+        assertNull(
+            "complete unmarked labels Keep/Delete must not match Keep/Delete the old backup",
+            claudeAskLogReview(clippedSingle, staleSingle),
+        )
+        val singleCard = checkNotNull(withLoggedAskReview(detectPrompt(clippedSingle, blocked = true, agent = "claude"), clippedSingle, staleSingle)).forCard()
+        assertFalse(singleCard.terminalReview)
+        assertEquals(listOf("Keep", "Delete", "Type something.", "Chat about this"), singleCard.choices.map { it.label })
+        assertFalse(singleCard.question.contains("Backup cleanup?"))
+        assertNull(singleCard.choices[0].description)
+        assertNull(singleCard.choices[1].description)
+
+        val clippedCheckbox = listOf(
+            "│ Which backup policy should run on the staging node?",
+            "  1. [ ] Keep",
+            "  2. [x] Delete",
+            "  3. Type something.",
+            "❯ Next",
+            "─".repeat(60),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val staleMulti = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Backup",
+                    question = "Backup cleanup? Which backup policy should run on the staging node?",
+                    multi = true,
+                    labels = listOf("Keep the old backup", "Delete the old backup"),
+                    descriptions = listOf("Retain prior snapshot", "Remove prior snapshot"),
+                ),
+            ),
+        )
+        assertNull(
+            "complete unmarked checkbox labels Keep/Delete must not corroborate Keep/Delete the old backup",
+            claudeAskLogReview(clippedCheckbox, staleMulti),
+        )
+        val multiCard = checkNotNull(withLoggedAskReview(detectPrompt(clippedCheckbox, blocked = true, agent = "claude"), clippedCheckbox, staleMulti)).forCard()
+        assertFalse(multiCard.terminalReview)
+        assertFalse("stale logged title must never replace live checkbox title", multiCard.question.contains("Backup cleanup?"))
+        assertTrue(multiCard.question.contains("Which backup policy should run on the staging node?"))
+        assertTrue(multiCard.shownParts().blocks.any { it.text == QUESTION_CONTINUES_ABOVE_NOTE })
+        assertNull(multiCard.choices[0].description)
+        assertNull(multiCard.choices[1].description)
+    }
+
+    @Test
+    fun visiblyTruncatedLabelsWithEllipsisOrWrapWidthStillMatchLog() {
+        val ellipsizedSingle = listOf(
+            "│ Which backup policy should run on the staging node?",
+            "❯ 1. Keep the old…",
+            "  2. Delete the old...",
+            "  3. Type something.",
+            "─".repeat(60),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val singleAsk = LoggedAsk(
+            listOf(
+                LoggedQuestion(
+                    header = "Backup",
+                    question = "Backup cleanup? Which backup policy should run on the staging node?",
+                    multi = false,
+                    labels = listOf("Keep the old backup", "Delete the old backup"),
+                    descriptions = listOf("Retain prior snapshot", "Remove prior snapshot"),
+                ),
+            ),
+        )
+        val recoveredSingle = checkNotNull(withLoggedAskReview(detectPrompt(ellipsizedSingle, blocked = true, agent = "claude"), ellipsizedSingle, singleAsk)).forCard()
+        assertFalse(recoveredSingle.terminalReview)
+        assertEquals(listOf("Keep the old backup", "Delete the old backup", "Type something.", "Chat about this"), recoveredSingle.choices.map { it.label })
+        assertEquals("Retain prior snapshot", recoveredSingle.choices[0].description)
+        assertEquals("Remove prior snapshot", recoveredSingle.choices[1].description)
+
+        val ellipsizedCheckbox = listOf(
+            "│ Which backup policy should run on the staging node?",
+            "  1. [ ] Keep the old…",
+            "  2. [x] Delete the old...",
+            "  3. Type something.",
+            "❯ Next",
+            "─".repeat(60),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val multiAsk = singleAsk.copy(questions = singleAsk.questions.map { it.copy(multi = true) })
+        val recoveredMulti = checkNotNull(withLoggedAskReview(detectPrompt(ellipsizedCheckbox, blocked = true, agent = "claude"), ellipsizedCheckbox, multiAsk)).forCard()
+        assertFalse(recoveredMulti.terminalReview)
+        assertTrue(recoveredMulti.question.contains("Backup cleanup?"))
+        assertEquals("Retain prior snapshot", recoveredMulti.choices[0].description)
+
+        // Exact wrap-width clipping without ellipsis also corroborates.
+        val row1 = "❯ 1. Keep the old"
+        val row2 = "  2. Delete the old"
+        val ruleWidth = maxOf(row1.length, row2.length) + 2
+        val widthClipped = listOf(
+            "│ Which backup policy should run on the staging node?",
+            row1,
+            row2,
+            "  3. Type something.",
+            "─".repeat(ruleWidth),
+            "  4. Chat about this",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ).joinToString("\n")
+        val widthRecovered = checkNotNull(claudeAskLogReview(widthClipped, singleAsk))
+        assertFalse(widthRecovered.terminalReview)
+        assertEquals("Keep the old backup", widthRecovered.choices[0].label)
+    }
 }

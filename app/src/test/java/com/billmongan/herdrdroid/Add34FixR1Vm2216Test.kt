@@ -611,4 +611,41 @@ class Add34FixR1Vm2216Test {
             assertEquals(listOf("enter"), sent)
         }
     }
+
+    @Test
+    fun r4CompleteLiveLabelsNeverShowStaleLoggedExpansions() {
+        val clippedSingle = """
+            │ Which backup policy should run on the staging node?
+            ❯ 1. Keep
+              2. Delete
+              3. Type something.
+            ────────────────────────────────────────────────────────────
+              4. Chat about this
+            Enter to select · ↑/↓ to navigate · Esc to cancel
+        """.trimIndent()
+        val staleSingleJson = """{"questions":[{"question":"Backup cleanup? Which backup policy should run on the staging node?","header":"Backup","multiSelect":false,"options":[{"label":"Keep the old backup","description":"Retain prior snapshot"},{"label":"Delete the old backup","description":"Remove prior snapshot"}]}]}"""
+        fixture("claude", clippedSingle) {
+            recentResult = ExecResult(0, clippedSingle, "")
+            setVmField("transcriptPane", "p1")
+            setVmState(
+                "transcriptItems",
+                listOf(ToolItem("t1", "c1", "AskUserQuestion", "AskUserQuestion", "other", staleSingleJson, null, null, null, ToolState.RUNNING)),
+            )
+            readSelectedPane()
+            readSelectedPane()
+            val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude"))
+            assertFalse("live tail options must stay answerable", card.terminalReview)
+            assertEquals(listOf("Keep", "Delete", "Type something.", "Chat about this"), card.choices.map { it.label })
+            assertFalse("stale logged title must never appear", card.question.contains("Backup cleanup?"))
+            assertEquals(null, card.choices[0].description)
+
+            sent.clear()
+            afterSend = "● Answered Claude's questions:\n\n──────────\n❯ \n──────────"
+            var delivered = false
+            vm.answerChoice("p1", card, card.choices[1], target = vm.paneTextTarget, onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue("live option answer must deliver: ${vm.notice}", delivered)
+            assertEquals(listOf("down enter"), sent)
+        }
+    }
 }
