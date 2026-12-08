@@ -1253,6 +1253,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
                     add(SEND_SECRET_ITEM to { showSecret = true })
+                    // 2.2.17: the typed message wrapped for one subagent, through the same send as the Send button.
+                    if (!typingAnswer) add(SEND_AS_SUBAGENT_ITEM to {
+                        val why = com.billmongan.herdrdroid.herdr.SubagentTemplates.blockedReason(message)
+                        if (why != null) vm.flashNote(why) else {
+                            editMessage(com.billmongan.herdrdroid.herdr.SubagentTemplates.wrap(pane?.agent, message.trim()))
+                            send()
+                        }
+                    })
                 },
                 insert = vm.secretInsertFor(paneId)?.first,
                 takeInsert = { id -> vm.takeSecretInsert(paneId, id) },
