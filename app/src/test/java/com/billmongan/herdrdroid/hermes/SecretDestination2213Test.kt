@@ -146,9 +146,7 @@ class SecretDestination2213Test {
         val sentTexts = mutableListOf<Pair<String?, String>>()
         override fun present(t: SecretTarget) = false
         override fun bind(serverId: String) = SecretSender.Bound(computer, { null }, {}, {}, null)
-        override fun isOpen(t: SecretTarget) = false
-        override fun insertLive(t: SecretTarget, path: String) = error("a Hermes conversation has no message box")
-        override fun appendDraft(t: SecretTarget, path: String) = error("a Hermes conversation has no draft")
+        override fun sendPath(t: SecretTarget, path: String): Boolean = error("a Hermes conversation is not a pane")
         override fun hermesPresent(t: SecretTarget) = t.hermesId in listed
         override suspend fun sendHermes(t: SecretTarget, text: String): HermesSent { sentTexts += t.hermesId to text; return reply }
     }
@@ -385,9 +383,7 @@ class SecretDestination2213Test {
             val sent = mutableListOf<String>()
             override fun present(t: SecretTarget) = false
             override fun bind(serverId: String) = SecretSender.Bound(computer, { null }, {}, {}, null)
-            override fun isOpen(t: SecretTarget) = false
-            override fun insertLive(t: SecretTarget, path: String) = error("no message box")
-            override fun appendDraft(t: SecretTarget, path: String) = error("no draft")
+            override fun sendPath(t: SecretTarget, path: String): Boolean = error("not a pane")
             override fun hermesPresent(t: SecretTarget) = ++calls <= 2   // before, then inside the bound section; gone after the upload
             override suspend fun sendHermes(t: SecretTarget, text: String): HermesSent { sent += text; return HermesSent(true, "sent") }
         }

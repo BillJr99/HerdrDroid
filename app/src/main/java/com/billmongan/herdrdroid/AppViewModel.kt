@@ -4895,44 +4895,10 @@ class AppViewModel internal constructor(
     // ---- 2.2.7: Send a secret ([com.billmongan.herdrdroid.herdr.SecretDrop]) -------------------
     // A separate path from the attach above (Bill: "I still like the regular file upload"). The
     // secret lives only in the dialog and the one send; never queued for a lost link, never in a
-    // draft, a log or the clipboard. Only its path goes into the chosen pane's message box.
+    // draft, a log or the clipboard. 2.2.17: only its path is sent to the chosen pane, as one message.
 
-    /**
-     * The open pane's path to insert at the caret, once ([secretInsertTaken]). 2.2.7 (Codex's
-     * review): with the connection and the pane's occupant the save was checked on, so the message
-     * box takes it only while both are still the ones on screen ([secretInsertFor]).
-     */
-    data class SecretInsert(val serverId: String, val paneId: String, val path: String, val id: Long,
-        val connection: Any? = null, val pane: Pane? = null)
-    var secretInsert by mutableStateOf<SecretInsert?>(null)
-        private set
-    fun secretInsertTaken(id: Long) { if (secretInsert?.id == id) secretInsert = null }
-
-    /**
-     * The path waiting for [paneId]'s message box, taken: only when it is still [id], on the same
-     * server, connection and occupant at this moment (the composer asks as it inserts it).
-     */
-    fun takeSecretInsert(paneId: String, id: Long): String? {
-        val (waiting, path) = secretInsertFor(paneId) ?: return null
-        if (waiting != id) return null
-        secretInsert = null
-        return path
-    }
-
-    /** The path for [paneId]'s message box (its id to [secretInsertTaken]), only on the same server, connection and occupant. */
-    fun secretInsertFor(paneId: String): Pair<Long, String>? {
-        val s = secretInsert ?: return null
-        if (s.serverId != current?.id || s.paneId != paneId) return null
-        if (s.connection != null && herdr?.connectionIdentity !== s.connection) return null
-        val now = pane(paneId) ?: return null
-        if (s.pane != null && !com.billmongan.herdrdroid.herdr.sameOccupant(s.pane, now)) return null
-        return s.id to s.path
-    }
     var secretBusy by mutableStateOf(false)
         private set
-    /** A secret saved for another pane: the notice offers to open it. */
-    data class SecretSavedElsewhere(val serverId: String, val paneId: String, val text: String)
-    var secretElsewhere by mutableStateOf<SecretSavedElsewhere?>(null)
 
     private fun secretPanes(serverId: String): List<Pane>? = when {
         serverId == current?.id -> panes
@@ -5013,10 +4979,15 @@ class AppViewModel internal constructor(
                 h.secretRunOn(connection), { id -> h.relayPane(id, connection) }, h::beginSecretSend, h::endSecretSend, connection,
             )
         }
-        override fun isOpen(t: SecretTarget) =
-            t.serverId == current?.id && (screen as? Screen.Agent)?.paneId == t.paneId
-        override fun insertLive(t: SecretTarget, path: String) {
-            secretInsert = SecretInsert(t.serverId, t.paneId, path, System.nanoTime(), t.connection, t.pane)
+        override fun sendPath(t: SecretTarget, path: String): Boolean {
+            // 2.2.17: the app's own guarded send (screen read, held while the box is busy, typed with Enter, the lost-Enter
+            // watch), only to the same occupant on the open server and connection. Never into a message box.
+            if (t.serverId != current?.id || link != Link.CONNECTED) return false
+            if (t.connection != null && herdr?.connectionIdentity !== t.connection) return false
+            val p = pane(t.paneId)?.takeIf { t.matches(it) } ?: return false
+            if (hermesUnconfirmed(p.id)) return false
+            sendMessage(p, path)
+            return true
         }
         override fun hermesPresent(t: SecretTarget) = hermesStillTheChoice(t) != null
         override suspend fun sendHermes(t: SecretTarget, text: String): com.billmongan.herdrdroid.herdr.HermesSent {
@@ -5026,17 +4997,11 @@ class AppViewModel internal constructor(
             val r = chat.deliverTo(t.hermesId!!, t.hermesGateway ?: return com.billmongan.herdrdroid.herdr.HermesSent(false, "Hermes is not connected"), text)
             return com.billmongan.herdrdroid.herdr.HermesSent(r.delivered, r.why ?: r.state.name.lowercase())
         }
-        override fun appendDraft(t: SecretTarget, path: String) {
-            val key = draftKey(t.serverId, t.paneId)
-            composerDrafts[key] = com.billmongan.herdrdroid.herdr.SecretDrop.appendTo(composerDrafts[key].orEmpty(), path)
-            saveDrafts()
-        }
     })
 
     private fun finishSecret(o: com.billmongan.herdrdroid.herdr.SecretOutcome) {
         val text = com.billmongan.herdrdroid.herdr.secretNotice(o)
-        if (o is com.billmongan.herdrdroid.herdr.SecretOutcome.Saved && o.draft) secretElsewhere = SecretSavedElsewhere(o.target.serverId, o.target.paneId, text)
-        else notice = text
+        notice = text
     }
 
     /**
@@ -13792,7 +13757,8 @@ class AppViewModel internal constructor(
 
     /** Put [text] back in the message box. A refused send must not stay queued to go out later. */
     private fun keepUnconfirmedDraft(paneId: String, text: String) {
-        if (text.isBlank()) return
+        // 2.2.17: a Send a secret path is never put into a message box; it was saved, and the notice says where.
+        if (text.isBlank() || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(text)) return
         val key = draftKey(current?.id.orEmpty(), paneId)
         if (draftsInFlight[key] == text) draftsInFlight.remove(key)
         val draft = composerDraft(paneId)

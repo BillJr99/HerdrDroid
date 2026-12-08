@@ -1,6 +1,14 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -109,5 +117,24 @@ class SendSecretOpenPane2217Test {
         rule.onNode(hasContentDescription("Secret text") and hasSetTextAction()).performTextInput("value")
         rule.onNodeWithText("Save on server").performClick()
         rule.runOnIdle { assertEquals(claudeHere, sent) }
+    }
+
+    /** 2.2.17 (Bill, 2026-12-08): with the dialog open he wants to scroll the screen behind to see the latest output. */
+    @Test fun hidingTheDialogLetsTheScreenBehindScrollAndKeepsTheSecret() {
+        var sent: String? = null
+        rule.setContent {
+            Box {
+                LazyColumn(Modifier.testTag("behind")) { items(100) { Text("output line $it") } }
+                SendSecretDialog(listOf(hermesHere), hermesHere, { _, _, b -> sent = String(b); true }, { _, _, _ -> true }, {}, openPane = open)
+            }
+        }
+        rule.onNode(hasContentDescription("Secret text") and hasSetTextAction()).performTextInput("value")
+        rule.onNodeWithText("Hide to scroll").performClick()
+        rule.onNodeWithText(SECRET_HIDDEN_TEXT).assertExists()
+        rule.onNodeWithTag("behind").performScrollToIndex(90)
+        rule.onNodeWithText("output line 90").assertIsDisplayed()
+        rule.onNodeWithText("Show").performClick()
+        rule.onNodeWithText("Save on server").performClick()
+        rule.runOnIdle { assertEquals("what was entered before Hide is kept", "value", sent) }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -148,6 +149,28 @@ fun SendSecretDialog(
         }
     }
     val close = { secret = ""; onDismiss() }
+    // 2.2.17 (Bill, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
+    // bar that does not take touches outside it, so the chat or terminal behind scrolls; Show brings the dialog back
+    // with everything entered kept. The screen stays FLAG_SECURE while hidden; the bar shows nothing entered.
+    var hidden by remember { mutableStateOf(false) }
+    if (hidden) {
+        androidx.compose.ui.window.Popup(
+            alignment = androidx.compose.ui.Alignment.BottomCenter,
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+        ) {
+            androidx.compose.material3.Surface(
+                tonalElevation = 6.dp, shadowElevation = 6.dp, shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.semantics { contentDescription = "Send a secret, hidden" },
+            ) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text(SECRET_HIDDEN_TEXT, fontSize = 13.sp)
+                    TextButton(onClick = { hidden = false }) { Text("Show") }
+                    TextButton(onClick = close) { Text("Cancel") }
+                }
+            }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = close,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -162,7 +185,7 @@ fun SendSecretDialog(
                 onDispose { view.importantForAutofill = before }
             }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path goes into the message box (or, for Hermes, is sent as a reply).",
+                Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path is sent, as one message to the pane (or, for Hermes (Telegram), as a reply).",
                     color = Palette.Muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !asFile, onClick = { asFile = false }, label = { Text("Text") })
@@ -247,7 +270,12 @@ fun SendSecretDialog(
                 },
             ) { Text(if (busy) SECRET_BUSY_BUTTON else "Save on server") }
         },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { hidden = true }) { Text("Hide to scroll") }
+                TextButton(onClick = close) { Text("Cancel") }
+            }
+        },
     )
 }
 
@@ -261,6 +289,9 @@ internal fun secretSessionMenuEnabled(picks: SecretPicks): Boolean =
 
 /** 2.2.13: shown when no agent session is open anywhere, so there is nowhere to send the path. */
 const val NO_SECRET_DESTINATION_TEXT = "No agent session is open to send the path to."
+
+/** 2.2.17: the bar shown while the dialog is hidden so the screen behind can scroll. */
+const val SECRET_HIDDEN_TEXT = "Send a secret is hidden; what you entered is kept."
 
 /** 2.2.17: opened from a pane that is not listed yet (a reconnect): it is never swapped for another pane. */
 const val SECRET_OPEN_PANE_WAIT_TEXT = "This pane is not listed yet (it may be reconnecting). Wait for it, or choose a destination above."
