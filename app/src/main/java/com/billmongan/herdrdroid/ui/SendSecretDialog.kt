@@ -53,10 +53,16 @@ const val SEND_SECRET_ITEM = "Send a secret…"
 /** 2.2.7 Send a secret, wired to the view model: the open pane is the default target. */
 @Composable
 fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
+    // 2.2.17 (Bill, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
+    // the dialog belongs to the pane and server it was opened on; a different pane or server starts a fresh dialog.
+    val serverId = vm.current?.id
+    androidx.compose.runtime.key(serverId, paneId) {
     // 2.2.13: the list is read again while the dialog is open, so Hermes's conversations appear once they load.
     var targets by remember { mutableStateOf(vm.secretTargets()) }
     var hermesNote by remember { mutableStateOf(vm.secretHermesNote()) }
-    val initial = remember { targets.firstOrNull { it.serverId == vm.current?.id && it.paneId == paneId } ?: targets.firstOrNull() }
+    // 2.2.17: only the open pane is preselected. When it is not listed yet (a reconnect in progress), nothing is,
+    // never another server's or agent's first pane; it is pinned once it appears, or the user picks one.
+    val initial = remember { secretOpenTarget(targets, serverId, paneId) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_500)
@@ -72,8 +78,14 @@ fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
         onSendText = { t, label, bytes -> vm.sendSecret(t, label, bytes) },
         onSendFile = { t, label, uri -> vm.sendSecretFile(t, label, uri) },
         onDismiss = onDismiss,
+        openPane = { secretOpenTarget(it, serverId, paneId) },
     )
+    }
 }
+
+/** 2.2.17: the target for the pane the dialog was opened on ([paneId] on [serverId]), or null; never another pane. */
+internal fun secretOpenTarget(targets: List<SecretTarget>, serverId: String?, paneId: String): SecretTarget? =
+    if (serverId == null) null else targets.firstOrNull { it.serverId == serverId && it.paneId == paneId && it.hermesId == null }
 
 /**
  * 2.2.7 Send a secret: a masked text box (no suggestions, no autocorrect, no autofill) or a
@@ -93,6 +105,11 @@ fun SendSecretDialog(
     busy: Boolean = false,
     /** 2.2.13: why "Hermes (Telegram)" is not an Agent choice, shown under the drop-downs; null when it is or needs no note. */
     hermesNote: String? = null,
+    /**
+     * 2.2.17: the open pane's target in a listing, when the dialog was opened from a pane. Then nothing is chosen for
+     * the user but that pane: until it is listed (or the user picks a destination), Save stays off.
+     */
+    openPane: ((List<SecretTarget>) -> SecretTarget?)? = null,
 ) {
     var asFile by remember { mutableStateOf(false) }
     var secret by remember { mutableStateOf("") }
@@ -105,9 +122,14 @@ fun SendSecretDialog(
     var agentChoice by remember { mutableStateOf(initial?.agentLabel) }
     var chosen by remember { mutableStateOf(initial) }
     val picks = secretPicks(targets, agentChoice, chosen)
-    val target = picks.target
-    // The first listing with nothing chosen yet pins its first destination, once.
-    LaunchedEffect(picks.target) { if (chosen == null && picks.target != null) chosen = picks.target }
+    // 2.2.17: opened from a pane, nothing but that pane (or the user's own pick) is ever the destination.
+    val target = picks.target.takeIf { chosen != null || openPane == null }
+    // The first listing with nothing chosen yet pins its destination, once: the open pane when opened from one.
+    LaunchedEffect(targets, picks.target) {
+        if (chosen != null) return@LaunchedEffect
+        val pin = if (openPane != null) openPane(targets) else picks.target
+        if (pin != null) { chosen = pin; agentChoice = pin.agentLabel }
+    }
     var choosingAgent by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
     var noPicker by remember { mutableStateOf(false) }
@@ -206,6 +228,7 @@ fun SendSecretDialog(
                         Text(secretSessionLine(t), modifier = Modifier.fillMaxWidth())
                     }
                 }
+                if (openPane != null && chosen == null && picks.agents.isNotEmpty()) Text(SECRET_OPEN_PANE_WAIT_TEXT, color = Palette.Muted, fontSize = 13.sp)
                 if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 hermesNote?.let { Text(it, color = Palette.Muted, fontSize = 13.sp) }
@@ -238,6 +261,9 @@ internal fun secretSessionMenuEnabled(picks: SecretPicks): Boolean =
 
 /** 2.2.13: shown when no agent session is open anywhere, so there is nowhere to send the path. */
 const val NO_SECRET_DESTINATION_TEXT = "No agent session is open to send the path to."
+
+/** 2.2.17: opened from a pane that is not listed yet (a reconnect): it is never swapped for another pane. */
+const val SECRET_OPEN_PANE_WAIT_TEXT = "This pane is not listed yet (it may be reconnecting). Wait for it, or choose a destination above."
 
 /** 2.2.13: shown when the destination the user chose went away or changed (it is never swapped for another). */
 const val SECRET_DESTINATION_LOST_TEXT = "The session you chose is no longer available, or it reconnected. Choose it again; nothing was saved."

@@ -358,3 +358,20 @@ fun secretNotice(o: SecretOutcome): String = when (o) {
         else -> " ${o.target.paneLabel} closed or changed, so it went into no message."
     }
 }
+
+/**
+ * 2.2.17 (Bill, 2026-12-08: "2.2.16 said a secret delivery could not be confirmed even though it was delivered"):
+ * Hermes's terminal turns a message that starts with an existing file's path (a Send a secret path) into
+ * "[User attached file: <path>]", then a new line and the rest (hermes_cli cli_tui_runtime_mixin.py,
+ * `_detect_file_drop`), and logs that. This gives back the text that was typed, so the phone can tell its own
+ * message in the log; any other text is returned as it is.
+ */
+internal fun hermesTypedTextOf(logged: String): String {
+    val prefix = "[User attached file: "
+    if (!logged.startsWith(prefix)) return logged
+    val first = logged.substringBefore('\n')
+    if (!first.endsWith("]") || first.length <= prefix.length + 1) return logged
+    val path = first.substring(prefix.length, first.length - 1)
+    val rest = if ('\n' in logged) logged.substringAfter('\n') else ""
+    return if (rest.isEmpty()) path else "$path $rest"
+}

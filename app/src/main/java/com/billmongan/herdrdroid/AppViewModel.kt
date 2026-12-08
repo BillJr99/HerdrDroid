@@ -4624,7 +4624,7 @@ class AppViewModel internal constructor(
         }
         lastSent?.let { (pid, text) ->
             val want = text.filterNot { it.isWhitespace() }.take(60)
-            if (pid == paneId && transcriptItems.takeLast(16).any { it is UserItem && it.text.filterNot { c -> c.isWhitespace() }.take(60) == want }) {
+            if (pid == paneId && transcriptItems.takeLast(16).any { it is UserItem && com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text).filterNot { c -> c.isWhitespace() }.take(60) == want }) {
                 lastSentMark = null
             }
         }
@@ -4770,7 +4770,8 @@ class AppViewModel internal constructor(
     /** How many of your messages in the open conversation match [text]. */
     private fun sameTextCount(text: String): Int {
         val want = norm(text)
-        return transcriptItems.count { it is UserItem && norm(it.text) == want }
+        // 2.2.17: Hermes logs a typed file path (a Send a secret path) as "[User attached file: <path>]".
+        return transcriptItems.count { it is UserItem && norm(com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text)) == want }
     }
 
     /**
