@@ -8999,14 +8999,18 @@ class AppViewModel internal constructor(
      * connection and occupant like an answer. Never Enter, Esc or a digit; nothing is answered or
      * submitted. Refused while the pane shows a draft, a usage screen or another dialog.
      */
-    internal fun moveToQuestion(target: CardTarget?, shown: Prompt, index: Int, title: String) {
+    internal fun moveToQuestion(target: CardTarget?, shown: Prompt, index: Int, title: String,
+        feedback: ((String) -> Unit)? = null) {
         val pills = com.billmongan.herdrdroid.herdr.QuestionPills
         fun refuse(why: String) {
+            val message = "Not moved: $why. Refresh the question or open the terminal."
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${target?.pane?.id}: question pill ${index + 1} not moved: $why")
-            flash("Not moved: $why. Refresh the question or open the terminal.")
+            flash(message)
+            feedback?.invoke(message)
         }
         if (target != null && target.server == current?.id && hermesUnconfirmed(target.pane.id, keysOnly = true)) {
             flash(hermesUnconfirmedNote)
+            feedback?.invoke(hermesUnconfirmedNote)
             return
         }
         if (target == null || !pills.tappable(target.pane.agent, shown)) { refuse("the question can't be moved from here"); return }
@@ -9020,7 +9024,7 @@ class AppViewModel internal constructor(
         while (pillHeadings.size > 16) pillHeadings.remove(pillHeadings.keys.first())
         val agentName = paneOn(target.server, id)?.agentName ?: "the agent"
         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: tapped question pill ${index + 1} \"${title.take(40)}\"")
-        answerOnce(id, serverId = target.server) { h ->
+        answerOnce(id, feedback, serverId = target.server) { h ->
             tallAskScans.remove("${target.server}|$id")
             var blocked = false
             var pillGuard: CardGuard? = null
@@ -9071,10 +9075,87 @@ class AppViewModel internal constructor(
                     cardUpdated(target.server, id)
                 }
                 is com.billmongan.herdrdroid.herdr.QuestionPills.Outcome.Missed -> {
+                    val message = "$agentName did not show \"${title.take(30)}\". The card shows what is on screen now."
                     com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: sent ${outcome.keys.joinToString(" ") { keyName(it) }} " +
                         "for question pill ${index + 1}, but the screen did not show it; no more keys sent")
-                    flash("$agentName did not show \"${title.take(30)}\". The card shows what is on screen now.")
+                    flash(message)
+                    feedback?.invoke(message)
                 }
+            }
+            readAfter(target.server, id)
+            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
+        }
+    }
+
+    /** 2.2.16: step back from a clipped unanswered Submit card and verify the dialog left Submit, re-reading like [moveToQuestion]. */
+    internal fun stepBackFromClippedSubmit(target: CardTarget?, shown: Prompt, feedback: ((String) -> Unit)? = null) {
+        fun refuse(why: String) {
+            val message = "Not moved: $why. Refresh the question or open the terminal."
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${target?.pane?.id}: submit backtrack not moved: $why")
+            flash(message)
+            feedback?.invoke(message)
+        }
+        if (target != null && target.server == current?.id && hermesUnconfirmed(target.pane.id, keysOnly = true)) {
+            flash(hermesUnconfirmedNote)
+            feedback?.invoke(hermesUnconfirmedNote)
+            return
+        }
+        if (target == null || !com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(shown)) {
+            refuse("the question can't be moved from here")
+            return
+        }
+        val id = target.pane.id
+        val onOpen = target.server == current?.id
+        if (onOpen && paneDraft?.target?.pane?.id == id) { refuse("the pane has a draft"); return }
+        if (onOpen && usageOverlayFor(id) != null) { refuse("a usage screen is open"); return }
+        val agentName = paneOn(target.server, id)?.agentName ?: "the agent"
+        answerOnce(id, feedback, serverId = target.server) { h ->
+            tallAskScans.remove("${target.server}|$id")
+            var gone = false
+            val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true })
+            val fresh = checked?.first
+            val guard = checked?.second
+            if (fresh == null || guard == null || !com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(fresh)) {
+                if (!gone) { feedback?.invoke(CURRENT_CARD_NOTE); cardUpdated(target.server, id) }
+                readAfter(target.server, id)
+                if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
+                return@answerOnce
+            }
+            sendCheckedCardInput(h, target.server, id, fresh, CardInput.Keys(listOf("left")), guard, target.connection, remembered = false)
+            var landed = false
+            repeat(4) {
+                delay(200)
+                if (!target.isCurrent(h) || (onOpen && (paneDraft?.target?.pane?.id == id || usageOverlayFor(id) != null))) return@repeat
+                val (live, occupant) = h.cardPaneGuarded(id, target.connection) ?: return@repeat
+                if (!target.pane.sameCardOccupant(live) || live.scrollOffset != 0) return@repeat
+                val blockedNow = live.status == Status.NEEDS_YOU
+                val raw = h.readStyledViewport(id, target.connection)
+                val plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
+                val detectedPlain = detectPrompt(plain, blockedNow, target.pane.agent, versionOf(id))
+                val needsRecovery = live.agent.equals("claude", true) &&
+                    (com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null ||
+                        com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(plain, detectedPlain))
+                val text = if (needsRecovery && occupant != null && foreground && h.backend == Backend.TUI) {
+                    target.recoverClaudeAsk(h, raw, blockedNow)
+                        ?: plain.takeUnless { com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(it) }
+                        ?: ""
+                } else plain
+                if (text.isBlank()) return@repeat
+                val after = detectPrompt(text, blockedNow, target.pane.agent, versionOf(id))?.let { p ->
+                    if (target.pane.agent.equals("claude", true)) {
+                        com.billmongan.herdrdroid.herdr.withLoggedAskReview(p, text, pendingClaudeAsk(target.server, id)) ?: p
+                    } else p
+                }
+                if (after != null && !after.terminalReview && !com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(after)) {
+                    landed = true
+                    return@repeat
+                }
+            }
+            if (!landed) {
+                val message = "$agentName did not move to the previous question. The card shows what is on screen now."
+                com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: sent Left from clipped Submit, but stayed on unanswered Submit")
+                flash(message)
+                feedback?.invoke(message)
             }
             readAfter(target.server, id)
             if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
@@ -9292,7 +9373,7 @@ class AppViewModel internal constructor(
                     if (retainedDraft?.text?.trim() == label && label.isNotBlank() &&
                         sendClearedAnswerDraft(h, target, label)) delivered()
                     readAfter(target.server, id)
-            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
+                    if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 } else {
                     if (retainedDraft == null) feedback?.invoke(CURRENT_CARD_NOTE)
                     cardUpdated(target.server, id)

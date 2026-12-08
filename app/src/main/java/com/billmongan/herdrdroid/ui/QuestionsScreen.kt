@@ -162,16 +162,16 @@ fun QuestionsScreen(vm: AppViewModel) {
                 val target = e.target as? AppViewModel.CardTarget
                 val prompt = e.prompt
                 if (target != null && prompt != null && !vm.answerInFlight(e.source.serverId, e.source.pane.id)) {
-                    vm.moveToQuestion(target, prompt, i, t.title)
+                    vm.moveToQuestion(target, prompt, i, t.title,
+                        feedback = { feed.note(e.key, vm.questionsRefusal(target, it)) })
                 }
             },
             onBack = { e ->
                 val target = e.target as? AppViewModel.CardTarget
                 val prompt = e.prompt
                 if (target != null && prompt != null && !vm.answerInFlight(e.source.serverId, e.source.pane.id)) {
-                    vm.answerCardKey(target, prompt, "left", "Pressed Left",
+                    vm.stepBackFromClippedSubmit(target, prompt,
                         feedback = { feed.note(e.key, vm.questionsRefusal(target, it)) })
-                    feed.poke()
                 }
             },
             gateway = vm.additionalGatewayPrompts, gatewaySending = vm.hermesGatewayAnswering != null,

@@ -607,7 +607,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onStep = stepHandler,
                 onBack = if (shownTarget != null && openingPreview == null &&
                     pane?.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) ({
-                    if (!vm.answerInFlight(paneId)) vm.answerCardKey(shownTarget, p, "left", "Pressed Left")
+                    if (!vm.answerInFlight(paneId)) vm.stepBackFromClippedSubmit(shownTarget, p)
                 }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
