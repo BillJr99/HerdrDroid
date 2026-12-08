@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.ssh.SmallPackets
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 import org.json.JSONArray
@@ -51,17 +52,14 @@ data class Server(
     val wsUrl: String? = null,
     /** "tui" (herdr), "core" (herdr-core), or null to use whichever is running. */
     val backend: String? = null,
-    /**
-     * 2.2.6: "Small packets (for lossy Wi-Fi)": the phone advertises [mss] as its TCP maximum
-     * segment size, so the server's replies come in smaller packets. Direct TCP only.
-     */
+    /** Legacy direct TCP setting, retained for the one-time learned MSS migration. */
     val smallPackets: Boolean = false,
     /** The MSS for [smallPackets], kept within [com.billmongan.herdrdroid.ssh.SmallPackets.MIN]..MAX. */
     val mss: Int = com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT,
     val paneQuotaCommand: String? = null,
 ) {
     val overWebSocket: Boolean get() = !wsUrl.isNullOrBlank()
-    /** The MSS a connection to this server asks for, or null: off, or a WebSocket server (where it can't apply). */
+    /** Legacy explicit MSS for migration. WebSocket connections have no TCP MSS choice here. */
     val smallPacketsMss: Int? get() = if (smallPackets && !overWebSocket) com.billmongan.herdrdroid.ssh.SmallPackets.clamp(mss) else null
     /** For the phone user only: falls back to the account and host. Text agents receive uses [agentServerLabel]. */
     val label: String get() = name.ifBlank { "$user@$host" }
@@ -178,23 +176,67 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("agentMessagingEnabled", false)
         set(v) = prefs.edit().putBoolean("agentMessagingEnabled", v).apply()
 
-    /**
-     * 2.2.7: small packets automatically when the phone is on a VPN. Off unless turned on (Bill:
-     * "start with normal size packets and fall back per session to small"); Android may report a
-     * VPN as cellular, so the automatic fallback is what covers it.
-     */
-    var smallPacketsOnVpn: Boolean
-        get() = prefs.getBoolean("smallPacketsOnVpn", false)
-        set(v) = prefs.edit().putBoolean("smallPacketsOnVpn", v).apply()
+    private companion object {
+        const val SMALL_PACKETS_MIGRATED = "learnedSmallPacketsMigrated"
+        const val ALL_NETWORKS = "*"
+        // Retry normal packets seven days after a failure or legacy seed, even if every interim
+        // connection on this path succeeded with smaller packets.
+        const val SMALL_PACKETS_TTL_MS = 7 * 24 * 60 * 60 * 1000L
+    }
 
-    /** 2.2.7: small packets automatically when the phone is on cellular (also under a VPN). Off unless turned on. */
-    var smallPacketsOnCellular: Boolean
-        get() = prefs.getBoolean("smallPacketsOnCellular", false)
-        set(v) = prefs.edit().putBoolean("smallPacketsOnCellular", v).apply()
-    /** 2.2.7: "Small packets on Wi-Fi (automatic)", off by default. */
-    var smallPacketsOnWifi: Boolean
-        get() = prefs.getBoolean("smallPacketsOnWifi", false)
-        set(v) = prefs.edit().putBoolean("smallPacketsOnWifi", v).apply()
+    /** Seed once, with the migration marker and all entries written in the same preferences edit. */
+    fun migrateSmallPackets(servers: List<Server>, now: Long) {
+        synchronized(prefs) {
+            if (prefs.getBoolean(SMALL_PACKETS_MIGRATED, false)) return
+            val vpn = prefs.getBoolean("smallPacketsOnVpn", false)
+            val cellular = prefs.getBoolean("smallPacketsOnCellular", false)
+            val wifi = prefs.getBoolean("smallPacketsOnWifi", false)
+            val networks = buildList {
+                if (vpn) add("vpn")
+                if (cellular) add("cellular")
+                if (vpn || cellular) add("vpn-cellular")
+                if (wifi) add("wifi")
+            }
+            val edit = prefs.edit()
+            for (server in servers) {
+                if (server.overWebSocket) continue
+                val explicit = server.smallPacketsMss
+                if (explicit != null) {
+                    edit.putString(smallPacketKey(server.id, ALL_NETWORKS), "$explicit:$now")
+                } else {
+                    for (network in networks) {
+                        edit.putString(smallPacketKey(server.id, network), "${SmallPackets.DEFAULT}:$now")
+                    }
+                }
+            }
+            edit.putBoolean(SMALL_PACKETS_MIGRATED, true).apply()
+        }
+    }
+
+    fun rememberSmallPackets(serverId: String, network: String, mss: Int, now: Long) {
+        synchronized(prefs) {
+            prefs.edit().putString(smallPacketKey(serverId, network), "${SmallPackets.clamp(mss)}:$now").apply()
+        }
+    }
+
+    fun learnedSmallPacketMss(serverId: String, network: String, now: Long): Int? =
+        synchronized(prefs) {
+            readSmallPacketMss(smallPacketKey(serverId, network), now)
+                ?: readSmallPacketMss(smallPacketKey(serverId, ALL_NETWORKS), now)
+        }
+
+    private fun readSmallPacketMss(key: String, now: Long): Int? {
+        val entry = prefs.getString(key, null) ?: return null
+        val learnedAt = entry.substringAfter(':', "").toLongOrNull()
+        val mss = entry.substringBefore(':').toIntOrNull()
+        if (mss != null && learnedAt != null && learnedAt <= now && now - learnedAt < SMALL_PACKETS_TTL_MS) {
+            return SmallPackets.clamp(mss)
+        }
+        prefs.edit().remove(key).apply()
+        return null
+    }
+
+    private fun smallPacketKey(serverId: String, network: String) = "learnedSmallPackets:$network:$serverId"
 
     /** 2.1.4: tell agents about cross-server messaging. On by default with the feature; the user can turn it off. */
     var crossServerNotice: Boolean

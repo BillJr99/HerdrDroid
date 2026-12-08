@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.cogload.cogloadSession
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaItem
@@ -129,10 +129,9 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
             }
             Section("Coordinator") {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                var coordinator by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.coordinator(context)) }
                 var quiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quiet(context)) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Quiet while I type", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text("Hold automatic messages for 15 minutes", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Switch(checked = quiet, onCheckedChange = {
                         quiet = it
                         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, it)
@@ -141,24 +140,15 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     })
                 }
                 Text(
-                    "Nudges and kickoffs wait while this is on, and for a few seconds after you type anywhere in the app.",
+                    "Server nudges and automatic kickoffs wait 15 minutes from switch-on; typing anywhere also holds them about 20 s after the last key.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
-                OutlinedTextField(
-                    value = coordinator,
-                    onValueChange = {
-                        com.billmongan.herdrdroid.cogload.TypingHold.pulse()
-                        coordinator = it
-                        if (com.billmongan.herdrdroid.cogload.CogloadPrefs.valid(it)) {
-                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setCoordinator(context, it)
-                        }
-                    },
-                    label = { Text("Coordinator pane") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    "Each server chooses its own coordinator pane and installs or updates the coordinator plugin from the Coordinator screen.",
+                    color = Palette.Muted, fontSize = 13.sp,
                 )
-                if (!com.billmongan.herdrdroid.cogload.CogloadPrefs.valid(coordinator)) {
-                    Text("Use a pane name such as claude. Copilot is not a coordinator.", color = Palette.Muted, fontSize = 13.sp)
+                OutlinedButton(onClick = { vm.screen = Screen.Cogload }) {
+                    Text("Open Coordinator")
                 }
             }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
@@ -233,32 +223,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
-            Section("Connection") {
-                Row(Modifier.fillMaxWidth().clickable { vm.changeSmallPacketsOnVpn(!vm.smallPacketsOnVpn) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Small packets on VPN (automatic)", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.smallPacketsOnVpn, onCheckedChange = { vm.changeSmallPacketsOnVpn(it) })
-                }
-                Text(
-                    "Off by default: connections start with normal packets and fall back to small ones for the session if large replies stall. On: a direct connection made on a VPN starts with small packets.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                Row(Modifier.fillMaxWidth().clickable { vm.changeSmallPacketsOnCellular(!vm.smallPacketsOnCellular) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Small packets on cellular (automatic)", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.smallPacketsOnCellular, onCheckedChange = { vm.changeSmallPacketsOnCellular(it) })
-                }
-                Text(
-                    "Off by default. On: a direct connection made on cellular (also a VPN over cellular) starts with small packets. Takes effect on the next connect.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                Row(Modifier.fillMaxWidth().clickable { vm.changeSmallPacketsOnWifi(!vm.smallPacketsOnWifi) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Small packets on Wi-Fi (automatic)", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.smallPacketsOnWifi, onCheckedChange = { vm.changeSmallPacketsOnWifi(it) })
-                }
-                Text(
-                    "Off by default. On: a direct connection made on Wi-Fi starts with small packets (a VPN over Wi-Fi follows the VPN setting). Takes effect on the next connect.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
             Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->
@@ -278,15 +242,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 }
                 Text(
                     "Used for the agent's replies. Tables, code and the full terminal always use the monospace font.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
-            Section("Usage limits") {
-                Text(
-                    "Every card shows its agent's limits, always. The app keeps them up to date by itself only where it can " +
-                        "read them without typing into a pane: Oh My Pi's and Muse Code's own usage reports and Mistral Vibe's " +
-                        "footer. None of these uses a model call. For the other agents, a reading comes from their usage " +
-                        "command (such as /usage) when you run it; the app never types one for you.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
@@ -395,15 +350,6 @@ fun ServerBanners(vm: AppViewModel) {
         ) { vm.retryNow() }
     }
     vm.error?.let { ErrorBanner(it) { vm.error = null } }
-    // 2.2.6: the session fell back to small packets. 2.2.7: a notice, not a question (Bill: "fall back
-    // to small packets automatically without asking and just tell me when it does this").
-    if (vm.smallPacketOffer != null && vm.smallPacketOffer == vm.current?.id) {
-        ErrorBanner(
-            smallPacketNotice(vm.current?.label ?: "this server"),
-            actionLabel = "Keep for this server",
-            secondLabel = "Dismiss", onSecond = { vm.dismissSmallPacketOffer() },
-        ) { vm.keepSmallPacketsOn() }
-    }
     // 2.2.7: an attachment that didn't arrive whole; the message box doesn't point at it.
     vm.attachFailure?.let { f ->
         ErrorBanner("Couldn't attach ${f.name}: ${f.why}", actionLabel = "Retry",
@@ -477,13 +423,11 @@ private fun Double.fmt(): String = if (this % 1.0 == 0.0) toInt().toString() els
 private fun Diagnostics() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var text by remember { mutableStateOf(com.billmongan.herdrdroid.diag.DiagLog.text()) }
+    var hasEntries by remember { mutableStateOf(DiagLog.size() > 0) }
     var note by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        var seen = -1L
         while (true) {
-            val v = com.billmongan.herdrdroid.diag.DiagLog.version
-            if (v != seen) { seen = v; text = com.billmongan.herdrdroid.diag.DiagLog.text() }
+            hasEntries = DiagLog.size() > 0
             kotlinx.coroutines.delay(1_000)
         }
     }
@@ -492,44 +436,29 @@ private fun Diagnostics() {
     ) { uri ->
         if (uri != null) {
             note = runCatching {
-                // 2.2.7: the whole log as it is now, not the on-screen copy.
-                context.contentResolver.openOutputStream(uri)?.use { it.write(com.billmongan.herdrdroid.diag.DiagLog.text().toByteArray()) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(DiagLog.text().toByteArray()) }
                 "Saved."
             }.getOrElse { "Couldn't save: ${it.message}" }
         }
     }
-    Text(
-        "What the app did while connecting: the WebSocket bridge's steps and byte counts, and each SSH step. " +
-            "It has no server addresses, keys or passwords, so it's safe to copy and send. Kept in memory only " +
-            "(the last ${com.billmongan.herdrdroid.diag.DiagLog.MAX} lines) until the app closes.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        androidx.compose.material3.OutlinedButton(enabled = text.isNotEmpty(), onClick = {
+        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             // 2.2.7: the newest lines, whole, with a note when the oldest were left out.
-            val copy = com.billmongan.herdrdroid.diag.DiagLog.forClipboard()
+            val copy = DiagLog.forClipboard()
             clipboard.setText(androidx.compose.ui.text.AnnotatedString(copy))
             note = if (copy.startsWith("(trimmed:")) "Copied the newest lines; use Save for the full log." else "Copied."
         }) { Text("Copy") }
-        androidx.compose.material3.OutlinedButton(enabled = text.isNotEmpty(), onClick = {
+        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
             save.launch("herdrdroid-diagnostics-$stamp.txt")
         }) { Text("Save…") }
-        androidx.compose.material3.OutlinedButton(enabled = text.isNotEmpty(), onClick = {
-            com.billmongan.herdrdroid.diag.DiagLog.clear(); note = null
+        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
+            DiagLog.clear()
+            hasEntries = false
+            note = null
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-    androidx.compose.foundation.text.selection.SelectionContainer {
-        Text(
-            text.ifEmpty { "Nothing yet. Connect to a server, then come back here." }.lines().takeLast(200).joinToString("\n"),
-            fontFamily = Fonts.Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Palette.Ink,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
-                .background(Palette.Gray, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .padding(10.dp),
-        )
-    }
 }
 
 /**
@@ -684,7 +613,3 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
         color = Palette.Muted, fontSize = 13.sp,
     )
 }
-
-/** 2.2.7: the notice the automatic small-packets fallback shows (it has already switched). */
-internal fun smallPacketNotice(server: String) =
-    "Switched to small packets for $server for this session: large replies were stalling."

@@ -971,11 +971,10 @@ class Herdr internal constructor(
             BackgroundStep.CLAUDE_QUEUED -> claudeQueuedIdentity(viewport) ?: return false
             else -> null
         }
-        val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)}" +
-            (task?.let { " " + sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "") +
+        val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)} " +
+            (task?.let { sha256Hex(it.toByteArray(Charsets.UTF_8)) } ?: "-") +
             (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")
         val full = occupantCheckCommand(paneId, occupant) + " && " + check + " && " +
-            (if (task == null) exactViewportCheck(paneId, viewport, requireBottom = true) + " && " else "") +
             "echo $OCCUPANT_PASSED_MARK && " +
             cmd("pane", "send-keys", paneId, key)
         val r = runWriteResult(full, connection, permit)
@@ -2102,7 +2101,7 @@ data class Prompt(
     internal val freeTextMax: Int = 0,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
-    internal val historyReviewOnly: Boolean get() = topOffScreen || rebuiltTallDialog
+    internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
 
     /**
      * 2.2.8 (Grok's review 4; Codex's review 4B): the exact rows the parser read the dialog from, from
@@ -2121,10 +2120,6 @@ data class Prompt(
      * screen region or, when the screen couldn't be read, a note saying so, with the generic keys.
      */
     fun forCard(): Prompt = when {
-        historyReviewOnly && !terminalReview -> copy(
-            choices = emptyList(), selected = null, terminalReview = true,
-            region = region ?: listOf(UNREAD_SCREEN),
-        )
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
         else -> copy(region = listOf(UNREAD_SCREEN))
     }
@@ -2151,10 +2146,9 @@ const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
  * background drawer, an agent error banner).
  */
 internal fun withNeedsYouCard(
-    status: Status, prompt: Prompt?, suppressed: Boolean, agent: String, codexActivityViewport: String? = null,
-): Prompt? = prompt ?: if (
-    status == Status.NEEDS_YOU && !suppressed && codexActivityViewport?.let { hasCodexInputActivity(it) || codexHooksBrowserPassive(it) } != true
-) unreadQuestionCard(agent) else null
+    status: Status, prompt: Prompt?, suppressed: Boolean, agent: String,
+    codexActivityViewport: String? = null, visibleScreen: String? = null, agentId: String? = null,
+): Prompt? = needsYouFallbackCard(status, prompt, suppressed, agent, codexActivityViewport, visibleScreen, agentId)
 
 /** [withNeedsYouCard]'s card: no options and no keys, only the way to the terminal. */
 internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
@@ -2164,9 +2158,9 @@ internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
 
 /** Dispatch identity, unlike history deduplication, must not discard punctuation or command text. */
 internal fun Prompt.isClaudeWriteInChoice(choice: Choice?): Boolean = claudeAsk && choice != null &&
-    (choice.label == "Type something." ||
+    (isClaudeTypeSomethingLabel(choice.label) ||
         (claudeCheckboxAction != null && claudeWriteInMax > 0 && isCheckbox(choice.label) &&
-            choice.label.drop(3).trimStart() == "Type something"))
+            isClaudeTypeSomethingLabel(choice.label.drop(3).trimStart())))
 
 internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
     val checkbox = claudeCheckboxAction != null
@@ -2217,8 +2211,12 @@ internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     val s = shown.forCard()
     val f = fresh.forCard()
     if (s.region == listOf(UNREAD_SCREEN)) return false
-    if (s.copy(selected = null) != f.copy(selected = null)) return false
     if ((s.preview != null || f.preview != null) && s.selected != f.selected) return false
+    if (!s.topOffScreen && f.topOffScreen) {
+        if (tallDialogFits(s, f)) return true
+        return clippedTailMatches(s, f)
+    }
+    if (normalizedForFit(s) != normalizedForFit(f)) return false
     return true
 }
 
@@ -2373,10 +2371,10 @@ private val CLAUDE_GUTTER_ROW = Regex("""^ {0,2}│(?: (.*))?$""")
  * What the card says when a tall dialog's top has scrolled off the screen (2.2.4) and, since 2.2.7,
  * the pane's history read back to [TALL_DIALOG_MAX_LINES] lines still does not reach it ([completeTallDialog]).
  */
-internal const val CLAUDE_TOP_OFF_NOTE = "Part of this command is above what the app can read; Show terminal to see it."
-/** 2.2.13: what a Claude question card says when part of the question is above what the app can read. */
-/** The same, when the whole command shows but the dialog's title and description scrolled off. */
-internal const val CLAUDE_TITLE_OFF_NOTE = "Part of this dialog is above what the app can read; Show terminal to see it."
+/** Note shown when neither the session log nor scrollback held the top of a tall/clipped prompt. */
+internal const val CLIPPED_TOP_UNAVAILABLE_NOTE = "Start of the text is not available."
+internal const val CLAUDE_TOP_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
+internal const val CLAUDE_TITLE_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
 
 /** A Claude permission dialog read by its frame: its lines for [questionParts], and whether its top scrolled off. */
 internal class ClaudeFramed(val lines: List<QLine>, val topOffScreen: Boolean, /** 2.2.7: the top rule's row, or -1 when off the read. */ val top: Int = -1)
@@ -2460,7 +2458,7 @@ internal fun claudeFramedDialog(raw: List<String>, at: Int, rebuilt: Boolean = f
     }
     val out = mutableListOf<QLine>()
     if (topOff) out += QLine(if (j < 0) CLAUDE_TOP_OFF_NOTE else CLAUDE_TITLE_OFF_NOTE)
-    titleRows.forEach { out += QLine(it) }
+    titleRows.forEachIndexed { n, row -> out += QLine(row, gapBefore = topOff && n == 0) }
     command.filter { it.isNotBlank() }.forEach { out += QLine(it, cmd = true, row = true) }
     // The explanation as text, without the gutter, its paragraphs split at blank rows (questionParts lays it out as before).
     var gap = true
@@ -3469,7 +3467,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something\.?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something(?:\.| else)?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3986,7 +3984,8 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
 internal fun markHermesScreen(p: Pane, tail: String): Pane {
     val composer = hermesComposer(tail)
     if (composer == null) {
-        return if (hermesClassicClarify(stripAnsi(tail)) != null)
+        val plain = stripAnsi(tail)
+        return if (hermesClassicClarify(plain) != null || hermesClarifyFrame(plain)?.card?.terminalReview == false)
             p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
     }
     return when {
@@ -4955,7 +4954,7 @@ private fun joinOpenCodePermissionCommand(lines: List<String>): String = buildSt
     }
 }
 
-private fun detectOpenCodePermission(styled: String, text: String): Prompt? {
+internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     fun clean(row: String) = row.replaceFirst(OPENCODE_PERMISSION_GUTTER, "").trim()
     val rows = text.lines()
     var footer = rows.indexOfLast { clean(it).isNotEmpty() }
@@ -5009,7 +5008,8 @@ private fun detectOpenCodePermission(styled: String, text: String): Prompt? {
         return if (right >= 0 && edge + right >= column && edge + right - left.length >= 4) left else row
     }
     fun cleanBody(i: Int) = clean(bodyRow(i))
-    val hint = OPENCODE_PERMISSION_HINT.find(clean(rows[footer]))
+    val control = clean(rows[footer])
+    val hint = OPENCODE_PERMISSION_HINT.find(control) ?: openCodeClippedPermissionHint(rows, footer, control)
     val title = (footer downTo maxOf(0, footer - 60)).firstOrNull { OPENCODE_PERMISSION_TITLE.matches(clean(rows[it])) }
     if (hint == null && (title == null || openCodePermissionRan(text))) return null
     // A shell command wrapped inside the dialog can start a row with ">" (">/dev/null 2>&1"): it is
@@ -5064,10 +5064,9 @@ private fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     // against two matching unselected buttons; plain or ambiguous frames cannot approve.
     val focused = if (fills.size == 3 && fills.none { it == null } && fills.distinct().size == 2)
         fills.indexOfFirst { fill -> fills.count { it == fill } == 1 }.takeIf { it >= 0 }?.let { (it + 1).toString() }
-        else null
-    // Every button the dialog shows, Always allow included (2.1.2, Bill: "The alert should offer
-    // whatever options the question does").
-    return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused, escRejects = true, parts = details,
+        else openCodePermissionTwoButtonFocus(chars, fills)
+    return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused,
+        escRejects = openCodePermissionEscRejects(control, hint), parts = details,
         horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true).also { p ->
         // 2.2.12 (Bill: a tap on OpenCode's permission said the question changed): the send guard reads the
         // dialog's own rows, the title down to the buttons, not the spinner, the background hint or the footer.
@@ -5235,7 +5234,7 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
  * frame (no tabs, review, or custom editor) has that digit-to-submit contract; the others are
  * shown as a card answered in Terminal.
  */
-private fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt? {
+internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt? {
     val frame = openCodeFrame(text) ?: return null
     val rows = frame.rows
     val footer = frame.footer
@@ -5651,7 +5650,7 @@ private val HERMES_CONFIRM_HINT =
  * the modern layout's rules and footer). The generic parser reads the box as it reads the panel
  * alone (screens/hermes/derived-1.4.9), so the tool rows above and the hint below change nothing.
  */
-private fun hermesLiveApprovalBox(text: String): String? {
+internal fun hermesLiveApprovalBox(text: String): String? {
     val lines = text.lines().takeLast(80)
     val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) || HERMES_CONFIRM_HINT.matches(it.trim()) }
     if (footer < 0) return null
@@ -5724,7 +5723,10 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * The card for [text]. 2.2.15 (Bill: "It still doesn't render all questions"): a Claude card answered in Terminal
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
-fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
+fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
+    suppressPromptForStuckDraft(text, agent, detectPromptCore(text, blocked, agent, version))
+
+private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.
     if (agent.isNullOrBlank()) HermesTelegramPrompt.detect(text)?.let { return it }
     // 2.2.15: Upgrade/Buy rows: Dismiss card or none.
@@ -5875,8 +5877,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         val askRows = withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)
         val askFooter = claudeAskFooterStart(askRows)
         val ask = askFooter >= 0
-        val clippedTop = askFooter > 0 && CLAUDE_SINGLE_CLIP_COUNT.matches(askRows[askFooter - 1].trim()) &&
-            askRows.take(askFooter).none(::claudeAskTab)
+        val clippedTop = claudeAskTopClipped(askRows, askFooter)
         if (ask) return if (clippedTop || (p.selected == null && !claudeAskHasFocusedAction(askRows)))
             (if (clippedTop) p.copy(choices = emptyList(), claudeCheckboxAction = null, terminalReview = true) else p.reviewKeepingOptions(askRows.take(askFooter)))
                 .copy(topOffScreen = clippedTop || p.topOffScreen, region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
@@ -6455,7 +6456,9 @@ private fun detectPlainPrompt(
     if (agent.equals("hermes", true)) {
         // 2.2.7: the modern layout's rules, session title and footer under a live prompt are chrome,
         // and the "⚠ ❯" input row says Hermes waits whatever herdr reports (HermesComposer.kt).
-        hermesWaitingScreen(text)?.let { return detectPlainPrompt(it, true, agent, version) }
+        hermesWaitingScreen(text)?.let {
+            return hermesClassicClarify(it, verifiedCompactInput = true) ?: detectPlainPrompt(it, true, agent, version)
+        }
         // 2.2.8: the classic CLI's clarify panel (HermesClarify.kt), proven by its hint and input rows.
         hermesClassicClarify(text)?.let { return it }
         if (hermesStaleClassicPanel(text)) return null

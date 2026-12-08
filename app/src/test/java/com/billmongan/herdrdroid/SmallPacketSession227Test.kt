@@ -20,7 +20,6 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.LinkDown
 import com.billmongan.herdrdroid.ssh.MssChoice
 import com.billmongan.herdrdroid.store.Server
-import com.billmongan.herdrdroid.ui.smallPacketNotice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -81,17 +80,16 @@ class SmallPacketSession227Test {
     @Test fun aListReadWithNoFirstByteFallsBackOnceAndTheSessionKeepsSmallPackets() {
         DiagLog.clear()
         val ssh = signedIn()
-        assertEquals(MssChoice(null, MssChoice.NONE, "vpn"), ssh.mssChoice())
+        assertEquals(MssChoice(null, MssChoice.NONE, "vpn-cellular"), ssh.mssChoice())
         // The list read waits past the threshold with no byte: the stall falls back at once.
         now += 5_000 + com.billmongan.herdrdroid.ssh.SmallPacketFallback.FIRST_BYTE_STALL_MS
         vm.onFirstByteStall(ssh)
-        assertEquals(MssChoice(1200, MssChoice.FALLBACK, "vpn"), ssh.mssChoice())
+        assertEquals(MssChoice(1200, MssChoice.FALLBACK, "vpn-cellular"), ssh.mssChoice())
         assertEquals("the reconnect opens with MSS 1200", 1200, ssh.socketFactoryForNext()!!.mss)
         assertTrue(DiagLog.text().contains("fallback=small-packets reason=no-first-byte mss=1200"))
         assertEquals(1200, vm.sessionMssFor(server.id))
-        // Told, not asked.
-        assertEquals(server.id, vm.smallPacketOffer)
-        assertEquals("Switched to small packets for MiniFixture for this session: large replies were stalling.", smallPacketNotice("MiniFixture"))
+        assertNull(vm.notice)
+        assertEquals(1200, vm.learnedMssFor(server.id, "vpn-cellular"))
         // Once only: a second stall, or the link drop that follows, does nothing more.
         val lines = DiagLog.text().lines().count { it.contains("fallback=small-packets") }
         vm.onFirstByteStall(ssh)

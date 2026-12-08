@@ -11,6 +11,7 @@ internal fun hasUnsentDraft(styled: String, agent: String?): Boolean {
     if (agent.isNullOrBlank() || styled.isBlank()) return false
     // Without styles a faint suggestion can't be told from typed text: no Draft rather than a false one.
     if ('\u001B' !in styled) return false
+    if (hasRealDialogSignal(styled, agent)) return false
     if (detectPrompt(forPhone(styled), false, agent) != null) return false
     return paneDraftOf(styled, agent)?.text?.isNotBlank() == true
 }

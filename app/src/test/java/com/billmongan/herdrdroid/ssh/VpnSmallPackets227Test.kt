@@ -10,7 +10,7 @@ import java.net.Socket
 import java.util.Collections
 import kotlin.concurrent.thread
 
-/** 2.2.7: small packets chosen automatically when the phone's network is a VPN at connect time. */
+/** Learned MSS is chosen on each connection. */
 class VpnSmallPackets227Test {
     private class FakeOps : MssOps {
         val sets = Collections.synchronizedList(mutableListOf<Int>())
@@ -18,113 +18,31 @@ class VpnSmallPackets227Test {
         override fun get(socket: Socket): Int? = 1188
     }
 
-    private fun ssh(net: () -> String, auto: Boolean = true, serverMss: Int? = null, ws: String? = null, ops: MssOps = FakeOps(), port: Int = 22) =
-        HerdrSsh("127.0.0.1", port, "u", Credentials(null, null), null, { null }, ws, serverMss, "fixture", ops, { auto }, net)
+    private fun ssh(net: () -> String, ws: String? = null, ops: MssOps = FakeOps(), port: Int = 22) =
+        HerdrSsh("127.0.0.1", port, "u", Credentials(null, null), null, { null }, ws, null, "fixture", ops,
+            networkType = net, overCellular = { false }, learnedMss = { if (it == "vpn") 1200 else null })
 
-    @Test fun aVpnAtConnectGivesMss1200ForTheReasonVpnAuto() {
+    @Test fun aLearnedVpnUsesThatMssAndOtherNetworksStartNormal() {
         val s = ssh({ "vpn" })
-        assertEquals(MssChoice(1200, MssChoice.VPN_AUTO, "vpn"), s.mssChoice())
-        assertEquals(1200, s.activeMss)
+        assertEquals(MssChoice(1200, MssChoice.LEARNED, "vpn"), s.mssChoice())
         assertEquals(1200, s.socketFactoryForNext()!!.mss)
-    }
-
-    @Test fun onAVpnTheServersOwnSettingWins() {
-        val s = ssh({ "vpn" }, serverMss = 900)
-        assertEquals(MssChoice(900, MssChoice.SETTING, "vpn"), s.mssChoice())
-        assertEquals(900, s.socketFactoryForNext()!!.mss)
-    }
-
-    @Test fun theGlobalToggleOffGivesThe226Behaviour() {
-        val off = ssh({ "vpn" }, auto = false)
-        assertEquals(MssChoice(null, MssChoice.NONE, "vpn"), off.mssChoice())
-        assertNull(off.socketFactoryForNext()!!.mss)
-        // As in 2.2.6, the per-server setting and the fallback still apply.
-        assertEquals(1000, ssh({ "vpn" }, auto = false, serverMss = 1000).activeMss)
-        off.useSmallPackets(1200)
-        assertEquals(MssChoice(1200, MssChoice.FALLBACK, "vpn"), off.mssChoice())
-    }
-
-    @Test fun offAVpnNothingChanges() {
         for (net in listOf("wifi", "cellular", "ethernet", "other", "none", "unknown")) {
-            val s = ssh({ net })
-            assertEquals(net, MssChoice(null, MssChoice.NONE, net), s.mssChoice())
-            assertNull(s.socketFactoryForNext()!!.mss)
-            assertEquals(MssChoice(1100, MssChoice.SETTING, net), ssh({ net }, serverMss = 1100).mssChoice())
+            assertEquals(MssChoice(null, MssChoice.NONE, net), ssh({ net }).mssChoice())
         }
-        val fb = ssh({ "wifi" })
-        fb.useSmallPackets(1200)
-        assertEquals(MssChoice(1200, MssChoice.FALLBACK, "wifi"), fb.mssChoice())
     }
 
-    private fun cell(net: String, cellular: Boolean, vpnOn: Boolean, cellOn: Boolean, serverMss: Int? = null, ws: String? = null) =
-        HerdrSsh("127.0.0.1", 22, "u", Credentials(null, null), null, { null }, ws, serverMss, "fixture", FakeOps(),
-            { vpnOn }, { net }, cellularAuto = { cellOn }, overCellular = { cellular })
-
-    @Test fun cellularAtConnectFollowsTheCellularSetting() {
-        assertEquals(MssChoice(1200, MssChoice.CELLULAR_AUTO, "cellular"), cell("cellular", true, vpnOn = false, cellOn = true).mssChoice())
-        assertEquals(1200, cell("cellular", true, vpnOn = false, cellOn = true).socketFactoryForNext()!!.mss)
-        assertEquals(MssChoice(null, MssChoice.NONE, "cellular"), cell("cellular", true, vpnOn = false, cellOn = false).mssChoice())
-        // The VPN setting alone does nothing on plain cellular.
-        assertEquals(MssChoice.NONE, cell("cellular", true, vpnOn = true, cellOn = false).mssChoice().reason)
-        // The server's own setting still wins, with its value.
-        assertEquals(MssChoice(900, MssChoice.SETTING, "cellular"), cell("cellular", true, vpnOn = false, cellOn = true, serverMss = 900).mssChoice())
-        // Wi-Fi is never cellular.
-        assertEquals(MssChoice.NONE, cell("wifi", false, vpnOn = true, cellOn = true).mssChoice().reason)
-    }
-
-    @Test fun aVpnOverCellularAsksTheVpnSettingFirstAndEitherOneMeansSmallPackets() {
-        assertEquals(MssChoice.VPN_AUTO, cell("vpn", true, vpnOn = true, cellOn = true).mssChoice().reason)
-        assertEquals(MssChoice.VPN_AUTO, cell("vpn", true, vpnOn = true, cellOn = false).mssChoice().reason)
-        assertEquals(MssChoice(1200, MssChoice.CELLULAR_AUTO, "vpn"), cell("vpn", true, vpnOn = false, cellOn = true).mssChoice())
-        assertEquals(MssChoice.NONE, cell("vpn", true, vpnOn = false, cellOn = false).mssChoice().reason)
-        // A VPN over Wi-Fi is not cellular.
-        assertEquals(MssChoice.NONE, cell("vpn", false, vpnOn = false, cellOn = true).mssChoice().reason)
-    }
-
-    private fun wifi(net: String, vpnOn: Boolean, wifiOn: Boolean, serverMss: Int? = null, ws: String? = null) =
-        HerdrSsh("127.0.0.1", 22, "u", Credentials(null, null), null, { null }, ws, serverMss, "fixture", FakeOps(),
-            { vpnOn }, { net }, cellularAuto = { false }, overCellular = { false }, wifiAuto = { wifiOn })
-
-    /** 2.2.7 (Bill: "maybe it should be a setting to send small packets [on] Wi-Fi as well"). */
-    @Test fun wifiAtConnectFollowsTheWifiSetting() {
-        assertEquals(MssChoice(1200, MssChoice.WIFI_AUTO, "wifi"), wifi("wifi", vpnOn = false, wifiOn = true).mssChoice())
-        assertEquals(1200, wifi("wifi", vpnOn = false, wifiOn = true).socketFactoryForNext()!!.mss)
-        assertEquals(MssChoice(null, MssChoice.NONE, "wifi"), wifi("wifi", vpnOn = false, wifiOn = false).mssChoice())
-        assertTrue(MssChoice.WIFI_AUTO in MssChoice.AUTOMATIC)
-        // The server's own setting still wins, with its value; the session fallback is unchanged.
-        assertEquals(MssChoice(900, MssChoice.SETTING, "wifi"), wifi("wifi", vpnOn = false, wifiOn = true, serverMss = 900).mssChoice())
-        val fb = wifi("wifi", vpnOn = false, wifiOn = false).also { it.useSmallPackets(1100) }
-        assertEquals(MssChoice(1100, MssChoice.FALLBACK, "wifi"), fb.mssChoice())
-        // Other networks are not Wi-Fi.
-        for (net in listOf("cellular", "ethernet", "other", "none", "unknown")) assertEquals(net, MssChoice.NONE, wifi(net, vpnOn = false, wifiOn = true).mssChoice().reason)
-    }
-
-    @Test fun aVpnOverWifiFollowsTheVpnSettingOnly() {
-        // A VPN over Wi-Fi reads as "vpn" (the VPN transport comes first), so the Wi-Fi setting never applies to it.
-        assertEquals(MssChoice.NONE, wifi("vpn", vpnOn = false, wifiOn = true).mssChoice().reason)
-        assertEquals(MssChoice(1200, MssChoice.VPN_AUTO, "vpn"), wifi("vpn", vpnOn = true, wifiOn = false).mssChoice())
-        assertEquals(MssChoice.VPN_AUTO, wifi("vpn", vpnOn = true, wifiOn = true).mssChoice().reason)
-        assertEquals("vpn", com.billmongan.herdrdroid.diag.NetworkWatch.typeOf(vpn = true, wifi = true, cellular = false, ethernet = false))
-    }
-
-    @Test fun wifiLeavesAWebSocketAlone() {
-        val ws = wifi("wifi", vpnOn = true, wifiOn = true, ws = "ws://127.0.0.1:1/ssh")
-        assertEquals(MssChoice(null, MssChoice.NONE, "wifi"), ws.mssChoice())
-        assertNull(ws.socketFactoryForNext())
-    }
-
-    @Test fun cellularLeavesAWebSocketAlone() {
-        val ws = cell("cellular", true, vpnOn = true, cellOn = true, ws = "ws://127.0.0.1:1/ssh")
-        assertNull(ws.activeMss)
-        assertNull(ws.socketFactoryForNext())
+    @Test fun vpnOverCellularLooksUpItsOwnLearning() {
+        val s = HerdrSsh("127.0.0.1", 22, "u", Credentials(null, null), null, { null },
+            networkType = { "vpn" }, overCellular = { true }, learnedMss = { if (it == "vpn-cellular") 1100 else null })
+        assertEquals(MssChoice(1100, MssChoice.LEARNED, "vpn-cellular"), s.mssChoice())
     }
 
     @Test fun aSessionFallbackCarriesIntoANewConnectionUntilCleared() {
-        val s = HerdrSsh("127.0.0.1", 22, "u", Credentials(null, null), null, { null }, null, null, "fixture", FakeOps(),
-            { false }, { "vpn" }, sessionFallbackMss = 1200)
+        val s = HerdrSsh("127.0.0.1", 22, "u", Credentials(null, null), null, { null },
+            networkType = { "vpn" }, overCellular = { false }, sessionFallbackMss = 1200, learnedMss = { 1000 })
         assertEquals(MssChoice(1200, MssChoice.FALLBACK, "vpn"), s.mssChoice())
         s.clearSmallPackets()
-        assertEquals(MssChoice.NONE, s.mssChoice().reason)
+        assertEquals(MssChoice(1000, MssChoice.LEARNED, "vpn"), s.mssChoice())
     }
 
     @Test fun aReadWithNoFirstByteIsReportedOnceAfterTheThreshold() {
@@ -153,7 +71,7 @@ class VpnSmallPackets227Test {
 
     @Test fun aBrokenProviderNeverBreaksTheConnect() {
         val s = HerdrSsh("127.0.0.1", 22, "u", Credentials(null, null), null, { null }, null, null, "fixture", FakeOps(),
-            { error("prefs") }, { error("no manager") })
+            networkType = { error("no manager") }, learnedMss = { error("prefs") })
         assertEquals(MssChoice(null, MssChoice.NONE, "unknown"), s.mssChoice())
     }
 
@@ -177,7 +95,7 @@ class VpnSmallPackets227Test {
             runCatching { runBlocking { s.exec("read") } }
             assertTrue(ops.sets.isNotEmpty())
             assertTrue(ops.sets.all { it == 1200 })
-            assertEquals(MssChoice(1200, MssChoice.VPN_AUTO, "vpn"), s.lastMssChoice)
+            assertEquals(MssChoice(1200, MssChoice.LEARNED, "vpn"), s.lastMssChoice)
 
             net = "wifi"
             val before = ops.sets.size
@@ -192,8 +110,8 @@ class VpnSmallPackets227Test {
 
     @Test fun theConnectLineRecordsTheReasonNetworkAndSetsockopt() {
         val t = LinkStats.ConnectTimes(5, 6, 7, 8, 9)
-        val auto = LinkStats.connectLine("fixture", "tcp", t, null, "vpn", 2, 15, MssChoice.VPN_AUTO, 1200, true)
-        assertTrue(auto, auto.endsWith(" net=vpn net_changes=2 mss=1200 mss_reason=vpn-auto mss_set=yes"))
+        val auto = LinkStats.connectLine("fixture", "tcp", t, null, "vpn", 2, 15, MssChoice.LEARNED, 1200, true)
+        assertTrue(auto, auto.endsWith(" net=vpn net_changes=2 mss=1200 mss_reason=learned mss_set=yes"))
         val failed = LinkStats.connectLine("fixture", "tcp", t, null, "vpn", 2, 15, MssChoice.SETTING, 900, false)
         assertTrue(failed, failed.endsWith(" mss=900 mss_reason=setting mss_set=no"))
         val none = LinkStats.connectLine("fixture", "tcp", t, null, "wifi", 0, 15, MssChoice.NONE, null, null)

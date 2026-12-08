@@ -1,0 +1,33 @@
+{
+ "tool_use": {
+  "type": "tool_use",
+  "id": "toolu_01XmjqC8brBHjf2iuNyGooea",
+  "name": "AskUserQuestion",
+  "input": {
+   "questions": [
+    {
+     "question": "opencode asked to download and run the Rust installer (curl from sh.rustup.rs piped into sh) on devbox2 itself. The policy asks for any downloaded script that runs. This machine has no Rust on purpose: builds are supposed to run in the build container on devbox1 through host-dockrun, which already has the toolchain. How should this kind of command be handled for all agents?",
+     "header": "curl | sh",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep ask; redirect (Rec.)",
+       "description": "Keep asking for any piped downloaded script. I tell opencode to build through host-dockrun instead, and add a line to the rules saying never install toolchains on devbox2."
+      },
+      {
+       "label": "Allow official installers only",
+       "description": "Allow just an exact list of official HTTPS installers (rustup, uv, nvm and the like) for all agents; anything else piped to sh still asks. Vault update, push, X pull."
+      },
+      {
+       "label": "Allow all curl | sh",
+       "description": "Allow any downloaded script piped to a shell, for all agents. Not recommended: it runs whatever the server sends."
+      }
+     ]
+    }
+   ]
+  },
+  "caller": {
+   "type": "direct"
+  }
+ }
+}

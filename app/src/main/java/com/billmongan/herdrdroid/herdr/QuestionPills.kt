@@ -110,6 +110,9 @@ internal object QuestionPills {
 
     private val CHAT_ROW = Regex("""^chat about this\.?$""", RegexOption.IGNORE_CASE)
 
+    private fun stepPromptText(p: Prompt): String =
+        p.shownParts().heading?.trim().orEmpty().ifEmpty { p.question.trim() }
+
     /**
      * Whether the read after the keys shows tab [to] of the same dialog: the same tab titles, the
      * styled mark on [to], and its question. A question's text is [known] when the app saw that
@@ -121,11 +124,11 @@ internal object QuestionPills {
         if (after.openCodeForm) {
             val tabs = after.shownParts().tabs
             return tabs.map { it.title } == titles && tabs.withIndex().singleOrNull { it.value.current }?.index == to &&
-                (known == null || tabs[to].submit || after.shownParts().heading?.trim() == known)
+                (known == null || tabs[to].submit || stepPromptText(after) == known)
         }
         val bar = bar(text) ?: return false
         if (bar.titles != titles || !bar.marked || bar.current != to) return false
-        val heading = after.shownParts().heading?.trim().orEmpty()
+        val heading = stepPromptText(after)
         if (bar.tabs[to].submit) return after.choices.any { it.label.trim().equals("Submit answers", true) }
         if (heading.isEmpty()) return false
         return if (known != null) heading == known else heading != origin?.trim()
@@ -165,7 +168,7 @@ internal object QuestionPills {
             Plan.Changed -> return Outcome.Changed
             Plan.Already -> return Outcome.Already
             is Plan.Send -> {
-                val origin = checkNotNull(fresh).shownParts().heading?.trim()
+                val origin = stepPromptText(checkNotNull(fresh)).ifEmpty { null }
                 if (origin != null && !shown.shownParts().tabs[p.from].submit) headings.putIfAbsent(p.from, origin)
                 if (!stillCurrent()) return Outcome.Refused("the pane changed")
                 send(p.keys)
@@ -176,7 +179,7 @@ internal object QuestionPills {
                     val after = read()
                     val card = after?.let(detect)
                     if (landed(titles, to, after, card, origin, headings[to])) {
-                        card?.shownParts()?.heading?.trim()?.takeIf { it.isNotEmpty() && !shown.shownParts().tabs[to].submit }
+                        card?.let(::stepPromptText)?.takeIf { it.isNotEmpty() && !shown.shownParts().tabs[to].submit }
                             ?.let { headings[to] = it }
                         return Outcome.Moved(to, p.keys)
                     }

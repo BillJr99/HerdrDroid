@@ -5,21 +5,31 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -43,27 +53,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.cogload.COGLOAD_INSTALL_DIR
 import com.billmongan.herdrdroid.cogload.CogloadAction
 import com.billmongan.herdrdroid.cogload.CogloadCommand
+import com.billmongan.herdrdroid.cogload.CogloadInstallResult
+import com.billmongan.herdrdroid.cogload.CogloadPluginInfo
+import com.billmongan.herdrdroid.cogload.CogloadPluginStatus
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
-import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.cardsForSummary
+import com.billmongan.herdrdroid.cogload.classifyCogloadPlugin
+import com.billmongan.herdrdroid.cogload.cogloadAccepts
+import com.billmongan.herdrdroid.cogload.cogloadFailure
+import com.billmongan.herdrdroid.cogload.cogloadInstallConfirmation
+import com.billmongan.herdrdroid.cogload.cogloadSession
+import com.billmongan.herdrdroid.cogload.coordinatorCandidates
+import com.billmongan.herdrdroid.cogload.coordinatorChoiceValue
+import com.billmongan.herdrdroid.cogload.coordinatorOptionLabel
+import com.billmongan.herdrdroid.cogload.coordinatorOutcome
 import com.billmongan.herdrdroid.cogload.coordinatorSend
+import com.billmongan.herdrdroid.cogload.coordinatorTarget
+import com.billmongan.herdrdroid.cogload.parseBundledCogloadVersion
 import com.billmongan.herdrdroid.cogload.parseCards
 import com.billmongan.herdrdroid.cogload.parseDecisions
 import com.billmongan.herdrdroid.cogload.parseHealth
 import com.billmongan.herdrdroid.cogload.parseQueue
 import com.billmongan.herdrdroid.cogload.queueActions
 import com.billmongan.herdrdroid.cogload.summarizeBoard
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Pane
 import org.json.JSONObject
 
 internal val cogloadSections = listOf("Status", "Needs you", "Health", "Queue", "Decisions", "To coordinator")
 
+internal fun cogloadSectionSubtitle(section: String): String = when (section) {
+    "Status" -> "Counts board cards cached on this phone; no model call and no plugin needed."
+    "Needs you" -> "Cards waiting on you plus work finished since your last Mark seen."
+    "Health" -> "Pane model, context use, quota, active skills and queued message counts."
+    "Queue" -> "Messages waiting for panes (bodies hidden). Cancel drops one; Merge combines a tab's queue."
+    "Decisions" -> "Recent rules and quotes recorded in this server's decisions log."
+    "To coordinator" -> "Type or dictate a message to send to this server's chosen coordinator pane."
+    else -> ""
+}
+
 @Composable
 internal fun CogloadScreen(vm: AppViewModel) {
     val context = LocalContext.current
-    var coordinator by remember { mutableStateOf(CogloadPrefs.coordinator(context)) }
+    val server = vm.current
+    val serverId = server?.id
+    val serverLabel = server?.label.orEmpty()
+    val serverIds = vm.servers.map { it.id }
+
+    LaunchedEffect(serverIds) {
+        CogloadPrefs.migratePerServer(context, serverIds)
+    }
+
+    var coordinator by remember(serverId) { mutableStateOf(CogloadPrefs.coordinator(context, serverId)) }
     var quiet by remember { mutableStateOf(CogloadPrefs.quiet(context)) }
     var section by remember { mutableStateOf("Status") }
     var draft by remember { mutableStateOf("") }
@@ -72,8 +118,27 @@ internal fun CogloadScreen(vm: AppViewModel) {
     var lines by remember { mutableStateOf<List<String>>(emptyList()) }
     var actions by remember { mutableStateOf<List<CogloadAction>>(emptyList()) }
     var sinceMarker by remember { mutableStateOf("") }
+    var pluginInfo by remember(serverId) { mutableStateOf<CogloadPluginInfo?>(null) }
+    var installing by remember(serverId) { mutableStateOf(false) }
+    var installProgress by remember(serverId) { mutableStateOf<String?>(null) }
+    var installError by remember(serverId) { mutableStateOf<String?>(null) }
+    var confirmInstall by remember(serverId) { mutableStateOf(false) }
+    var showHelp by remember { mutableStateOf(false) }
+
+    val bundledVersion = remember(context) {
+        runCatching {
+            context.assets.open("cogload-plugin/herdr-plugin.toml").bufferedReader().use {
+                parseBundledCogloadVersion(it.readText())
+            }
+        }.getOrNull()
+    }
+
+    val herdr = vm.cogloadHerdr()
+    val connected = vm.link == Link.CONNECTED && herdr != null
+    val isCore = herdr?.backend == Backend.CORE
+    val pluginStatus = classifyCogloadPlugin(pluginInfo, bundledVersion, connected, isCore)
+
     val board by vm.boardStore.state.collectAsState()
-    val serverId = vm.current?.id
     val summary = summarizeBoard(cardsForSummary(board, serverId))
     val generation = remember { intArrayOf(0) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -118,8 +183,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
     }
 
     fun accept(ticket: Int, askedServer: String?, which: String, reply: JSONObject?, error: String?) {
-        if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
-                ticket, generation[0], askedServer, vm.current?.id, viewOf(which), section)) return
+        if (!cogloadAccepts(ticket, generation[0], askedServer, vm.current?.id, viewOf(which), section)) return
         show(reply, error, which)
     }
 
@@ -134,8 +198,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
             "Queue" -> vm.cogloadSession.cogload(CogloadCommand.Queue) { reply, error -> accept(ticket, asked, "Queue", reply, error) }
             "Decisions" -> vm.cogloadSession.cogload(CogloadCommand.Decisions) { reply, error -> accept(ticket, asked, "Decisions", reply, error) }
             "Needs you" -> vm.cogloadSession.cogload(CogloadCommand.Needs) { reply, error ->
-                if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
-                        ticket, generation[0], asked, vm.current?.id, "Needs you", section)) return@cogload
+                if (!cogloadAccepts(ticket, generation[0], asked, vm.current?.id, "Needs you", section)) return@cogload
                 lines = emptyList()
                 actions = emptyList()
                 show(reply, error, "Needs")
@@ -144,18 +207,94 @@ internal fun CogloadScreen(vm: AppViewModel) {
         }
     }
 
+    fun checkPlugin() {
+        val askedServer = vm.current?.id
+        if (!connected || isCore) return
+        vm.cogloadSession.inspectPlugin { info, error ->
+            if (askedServer != vm.current?.id) return@inspectPlugin
+            if (info != null) {
+                pluginInfo = info
+                if (!info.installed || !info.enabled) {
+                    pluginNote = if (!info.installed) "The coordinator plugin is not installed on this server."
+                    else "The coordinator plugin is disabled on this server."
+                } else {
+                    pluginNote = null
+                }
+            } else if (error != null) {
+                pluginNote = error
+            }
+        }
+    }
+
+    fun runInstall() {
+        val askedServer = vm.current?.id
+        confirmInstall = false
+        installing = true
+        installError = null
+        installProgress = "Preparing coordinator plugin bundle..."
+        vm.cogloadSession.installPlugin(
+            onProgress = { step -> if (askedServer == vm.current?.id) installProgress = step },
+            done = { result ->
+                if (askedServer != vm.current?.id) return@installPlugin
+                installing = false
+                installProgress = null
+                when (result) {
+                    is CogloadInstallResult.Success -> {
+                        pluginInfo = result.info
+                        pluginNote = null
+                        installError = null
+                        val ver = result.info.version?.let { "v$it" } ?: "ready"
+                        val msg = if (result.initialized) {
+                            "Coordinator plugin installed, initialized, and verified ($ver)."
+                        } else {
+                            "Coordinator plugin enabled and verified ($ver)."
+                        }
+                        notice = msg
+                        vm.cogloadSession.syncTypingHold()
+                        if (section != "Status" && section != "To coordinator") load(section, keepNotice = msg)
+                    }
+                    is CogloadInstallResult.Failure -> {
+                        installError = "${result.step}: ${result.message}"
+                    }
+                }
+            },
+        )
+    }
+
     fun keepQueueError(ticket: Int, asked: String?, reply: JSONObject?, error: String?) {
-        if (!com.billmongan.herdrdroid.cogload.cogloadAccepts(
-                ticket, generation[0], asked, vm.current?.id, "Queue", section)) return
-        load("Queue", keepNotice = com.billmongan.herdrdroid.cogload.cogloadFailure(reply, error))
+        if (!cogloadAccepts(ticket, generation[0], asked, vm.current?.id, "Queue", section)) return
+        load("Queue", keepNotice = cogloadFailure(reply, error))
+    }
+
+    LaunchedEffect(serverId, vm.link) {
+        coordinator = CogloadPrefs.coordinator(context, serverId)
+        checkPlugin()
     }
 
     LaunchedEffect(section, serverId) {
         if (section != "Status" && section != "To coordinator") load(section)
     }
 
+    if (confirmInstall) {
+        CogloadInstallConfirmDialog(
+            isUpdate = pluginStatus == CogloadPluginStatus.UPDATE_AVAILABLE,
+            serverLabel = serverLabel,
+            user = server?.user.orEmpty(),
+            installedVersion = pluginInfo?.version,
+            bundledVersion = bundledVersion,
+            onConfirm = ::runInstall,
+            onDismiss = { confirmInstall = false },
+        )
+    }
+
+    if (showHelp) {
+        CogloadHelpDialog(onDismiss = { showHelp = false })
+    }
+
     CogloadBody(
         coordinator = coordinator,
+        candidates = coordinatorCandidates(vm.panes),
+        serverLabel = serverLabel,
         quiet = quiet,
         section = section,
         summary = summary,
@@ -165,6 +304,12 @@ internal fun CogloadScreen(vm: AppViewModel) {
         notice = notice,
         pluginNote = pluginNote,
         sendEnabled = coordinatorSend(vm.panes, coordinator, draft) != null,
+        pluginStatus = pluginStatus,
+        installedVersion = pluginInfo?.version,
+        bundledVersion = bundledVersion,
+        installing = installing,
+        installProgress = installProgress,
+        installError = installError,
         onSection = { section = it },
         onQuiet = {
             quiet = it
@@ -174,28 +319,28 @@ internal fun CogloadScreen(vm: AppViewModel) {
         onCoordinator = {
             TypingHold.pulse()
             coordinator = it
-            if (CogloadPrefs.valid(it)) CogloadPrefs.setCoordinator(context, it)
+            if (CogloadPrefs.valid(it)) CogloadPrefs.setCoordinator(context, serverId, it)
         },
         onDraft = { TypingHold.pulse(); draft = it },
         onSend = {
             val ready = coordinatorSend(vm.panes, coordinator, draft)
             if (ready == null) {
-                notice = if (draft.isBlank()) "Type a message first." else "No single agent pane is named $coordinator."
+                notice = if (draft.isBlank()) "Type a message first." else "No single agent pane matches $coordinator."
             } else {
                 val name = ready.first.agentName
                 var settled = false
                 vm.sendMessage(ready.first, ready.second, failed = { why, _ ->
                     settled = true
-                    val view = com.billmongan.herdrdroid.cogload.coordinatorOutcome(draft, name, why, false)
+                    val view = coordinatorOutcome(draft, name, why, false)
                     draft = view.draft
                     notice = view.notice
                 }, delivered = {
                     settled = true
-                    val view = com.billmongan.herdrdroid.cogload.coordinatorOutcome(draft, name, null, true)
+                    val view = coordinatorOutcome(draft, name, null, true)
                     draft = view.draft
                     notice = view.notice
                 })
-                if (!settled) notice = com.billmongan.herdrdroid.cogload.coordinatorOutcome(draft, name, null, false).notice
+                if (!settled) notice = coordinatorOutcome(draft, name, null, false).notice
             }
         },
         onDictate = {
@@ -206,6 +351,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
         },
         onRefresh = {
             vm.cogloadSession.forgetRoot()
+            checkPlugin()
             if (section == "Status") notice = null else load(section)
         },
         onMark = {
@@ -229,6 +375,9 @@ internal fun CogloadScreen(vm: AppViewModel) {
                 keepQueueError(ticket, asked, reply, error)
             }
         },
+        onInstallPlugin = { confirmInstall = true },
+        onRetryInstall = ::runInstall,
+        onHelp = { showHelp = true },
         onMenu = { vm.drawerOpen = true },
         onBack = vm::goHome,
     )
@@ -246,6 +395,14 @@ internal fun CogloadBody(
     notice: String?,
     pluginNote: String?,
     sendEnabled: Boolean,
+    candidates: List<Pane> = emptyList(),
+    serverLabel: String = "",
+    pluginStatus: CogloadPluginStatus = CogloadPluginStatus.READY,
+    installedVersion: String? = null,
+    bundledVersion: String? = null,
+    installing: Boolean = false,
+    installProgress: String? = null,
+    installError: String? = null,
     onSection: (String) -> Unit,
     onQuiet: (Boolean) -> Unit,
     onCoordinator: (String) -> Unit,
@@ -256,6 +413,9 @@ internal fun CogloadBody(
     onMark: () -> Unit,
     onCancel: (String) -> Unit,
     onMerge: (String) -> Unit,
+    onInstallPlugin: () -> Unit = {},
+    onRetryInstall: () -> Unit = {},
+    onHelp: () -> Unit = {},
     onMenu: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -264,6 +424,9 @@ internal fun CogloadBody(
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = Palette.Ink) }
                 Text("Coordinator", color = Palette.Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onHelp, modifier = Modifier.testTag("cogload-help-button")) {
+                    Icon(Icons.Filled.Info, contentDescription = "Coordinator help", tint = Palette.Ink)
+                }
                 TextButton(onClick = onRefresh) { Text("Refresh") }
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
@@ -275,29 +438,40 @@ internal fun CogloadBody(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("cogload-quiet")) {
-                Text("Quiet while I type", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text("Hold automatic messages for 15 minutes", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Switch(checked = quiet, onCheckedChange = onQuiet, modifier = Modifier.testTag("cogload-quiet-switch"))
             }
             Text(
-                "Nudges and kickoffs wait while this is on, and for a few seconds after you type anywhere in the app.",
+                "Server nudges and automatic kickoffs wait 15 minutes from switch-on; typing anywhere also holds them about 20 s after the last key.",
                 color = Palette.Muted, fontSize = 13.sp,
             )
-            OutlinedTextField(
-                value = coordinator,
-                onValueChange = onCoordinator,
-                label = { Text("Coordinator pane") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("cogload-coordinator"),
+            CoordinatorPanePicker(
+                coordinator = coordinator,
+                candidates = candidates,
+                serverLabel = serverLabel,
+                onSelect = onCoordinator,
             )
-            if (!CogloadPrefs.valid(coordinator)) {
-                Text("Use a pane name such as claude. Copilot is not a coordinator.", color = Palette.Muted, fontSize = 13.sp)
-            }
+            CogloadPluginCard(
+                status = pluginStatus,
+                installedVersion = installedVersion,
+                bundledVersion = bundledVersion,
+                installing = installing,
+                progress = installProgress,
+                error = installError,
+                onInstall = onInstallPlugin,
+                onRetry = onRetryInstall,
+            )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 cogloadSections.forEach { name ->
                     if (name == section) Button(onClick = { onSection(name) }) { Text(name) }
                     else OutlinedButton(onClick = { onSection(name) }) { Text(name) }
                 }
             }
+            Text(
+                cogloadSectionSubtitle(section),
+                color = Palette.Muted, fontSize = 12.5.sp,
+                modifier = Modifier.testTag("cogload-section-help"),
+            )
             pluginNote?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("cogload-plugin")) }
             notice?.let { Text(it, color = Palette.Muted, fontSize = 14.sp, modifier = Modifier.testTag("cogload-notice")) }
             when (section) {
@@ -316,17 +490,243 @@ internal fun CogloadBody(
                             Text("Send")
                         }
                     }
+                    Text(
+                        "Dictate captures voice into the draft; Send runs chat delivery checks and keeps the draft until delivered.",
+                        color = Palette.Muted, fontSize = 12.5.sp,
+                    )
                 }
                 else -> {
                     lines.forEach { Text(it, color = Palette.Ink, fontSize = 15.sp) }
-                    if (section == "Needs you") TextButton(onClick = onMark) { Text("Mark seen") }
-                    if (section == "Queue") actions.forEach { action ->
-                        OutlinedButton(onClick = {
-                            if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab)
-                        }) { Text(action.label) }
+                    if (section == "Needs you") {
+                        TextButton(onClick = onMark) { Text("Mark seen") }
+                        Text(
+                            "Moves your last-look mark to now so finished items clear.",
+                            color = Palette.Muted, fontSize = 12.5.sp,
+                        )
+                    }
+                    if (section == "Queue" && actions.isNotEmpty()) {
+                        actions.forEach { action ->
+                            OutlinedButton(onClick = {
+                                if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab)
+                            }) { Text(action.label) }
+                        }
+                        Text(
+                            "Cancel drops one waiting message; Merge combines everything queued for a tab into one send.",
+                            color = Palette.Muted, fontSize = 12.5.sp,
+                        )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CoordinatorPanePicker(
+    coordinator: String,
+    candidates: List<Pane>,
+    serverLabel: String,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val matched = coordinatorTarget(candidates, coordinator)
+    val selectedText = when {
+        matched != null -> coordinatorOptionLabel(matched)
+        coordinator.isNotBlank() -> "$coordinator (not open)"
+        else -> "Choose an agent pane"
+    }
+    val heading = if (serverLabel.isNotBlank()) "Coordinator pane ($serverLabel)" else "Coordinator pane"
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(heading, color = Palette.Muted, fontSize = 12.5.sp)
+        Box(Modifier.fillMaxWidth()) {
+            Surface(
+                color = Palette.Card,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, Palette.Line),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = true }
+                    .testTag("cogload-coordinator-dropdown"),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(selectedText, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Choose coordinator pane", tint = Palette.Muted)
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                if (candidates.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("No open agent panes on this server") },
+                        onClick = { expanded = false },
+                        enabled = false,
+                    )
+                } else {
+                    candidates.forEach { pane ->
+                        val value = coordinatorChoiceValue(pane, candidates)
+                        DropdownMenuItem(
+                            text = { Text(coordinatorOptionLabel(pane)) },
+                            onClick = {
+                                expanded = false
+                                onSelect(value)
+                            },
+                            modifier = Modifier.testTag("cogload-coordinator-option-${pane.id}"),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            "Open agent pane on this server that receives To coordinator messages. Saved per server.",
+            color = Palette.Muted, fontSize = 12.5.sp,
+        )
+        if (!CogloadPrefs.valid(coordinator)) {
+            Text("Use an agent pane such as claude. Copilot cannot be the coordinator.", color = Palette.Muted, fontSize = 12.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun CogloadPluginCard(
+    status: CogloadPluginStatus,
+    installedVersion: String?,
+    bundledVersion: String?,
+    installing: Boolean,
+    progress: String?,
+    error: String?,
+    onInstall: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val showCard = installing || error != null ||
+        status == CogloadPluginStatus.NOT_INSTALLED ||
+        status == CogloadPluginStatus.DISABLED ||
+        status == CogloadPluginStatus.UPDATE_AVAILABLE ||
+        status == CogloadPluginStatus.UNSUPPORTED_CORE
+    if (!showCard) return
+
+    Surface(
+        color = Palette.Card,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, Palette.Line),
+        modifier = Modifier.fillMaxWidth().testTag("cogload-plugin-card"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (status) {
+                CogloadPluginStatus.UNSUPPORTED_CORE -> Text(
+                    "herdr-core cannot run Herdr plugins. Switch this server to the herdr backend in server settings to install the coordinator plugin.",
+                    color = Palette.Ink, fontSize = 13.5.sp,
+                )
+                CogloadPluginStatus.NOT_INSTALLED, CogloadPluginStatus.DISABLED -> {
+                    val stateLabel = if (status == CogloadPluginStatus.DISABLED) {
+                        "The coordinator plugin is installed on this server but disabled."
+                    } else {
+                        "The coordinator plugin is not installed on this server yet."
+                    }
+                    Text(stateLabel, color = Palette.Ink, fontSize = 14.sp)
+                    Button(
+                        onClick = onInstall,
+                        enabled = !installing,
+                        modifier = Modifier.testTag("cogload-install-plugin"),
+                    ) {
+                        Text("Install coordinator plugin")
+                    }
+                    Text(
+                        "Copies the bundled plugin to $COGLOAD_INSTALL_DIR, enables it in Herdr, and verifies with plugin list.",
+                        color = Palette.Muted, fontSize = 12.5.sp,
+                    )
+                }
+                CogloadPluginStatus.UPDATE_AVAILABLE -> {
+                    Text(
+                        "Coordinator plugin update available (installed v${installedVersion ?: "?"}, bundled v${bundledVersion ?: "?"}).",
+                        color = Palette.Ink, fontSize = 14.sp,
+                    )
+                    OutlinedButton(
+                        onClick = onInstall,
+                        enabled = !installing,
+                        modifier = Modifier.testTag("cogload-update-plugin"),
+                    ) {
+                        Text("Update plugin")
+                    }
+                    Text(
+                        "Overwrites only $COGLOAD_INSTALL_DIR with the bundled plugin files and verifies the version.",
+                        color = Palette.Muted, fontSize = 12.5.sp,
+                    )
+                }
+                else -> {}
+            }
+            progress?.let {
+                Text(it, color = Palette.Blue, fontSize = 13.5.sp, modifier = Modifier.testTag("cogload-install-progress"))
+            }
+            error?.let {
+                Text(it, color = Palette.Red, fontSize = 13.5.sp, modifier = Modifier.testTag("cogload-install-error"))
+                OutlinedButton(
+                    onClick = onRetry,
+                    enabled = !installing,
+                    modifier = Modifier.testTag("cogload-install-retry"),
+                ) {
+                    Text("Retry")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CogloadInstallConfirmDialog(
+    isUpdate: Boolean,
+    serverLabel: String,
+    user: String,
+    installedVersion: String?,
+    bundledVersion: String?,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isUpdate) "Update coordinator plugin" else "Install coordinator plugin") },
+        text = {
+            Text(
+                cogloadInstallConfirmation(isUpdate, serverLabel, user, installedVersion, bundledVersion),
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("cogload-install-confirm"),
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(if (isUpdate) "Update" else "Install") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+internal fun CogloadHelpDialog(onDismiss: () -> Unit) {
+    val entries = listOf(
+        "Coordinator pane" to "Chooses an open agent pane on the current server (agent name and tab shown; shells, probe tabs and Copilot excluded). Saved per server.",
+        "Install / Update plugin" to "Uploads the bundled coordinator plugin to $COGLOAD_INSTALL_DIR over SSH, links and enables it in Herdr, and verifies with plugin list. Requires confirmation first; never uses sudo or deletes files.",
+        "Hold automatic messages for 15 minutes" to "When switched on, server nudges and automatic kickoffs pause for 15 minutes from switch-on. Typing anywhere in the app also pauses them for about 20 seconds after your last keypress.",
+        "Refresh" to "Re-checks whether the coordinator plugin is installed and reloads the open section.",
+        "Status" to "Summarizes board card counts cached on this phone (Needs you, Doing, Blocked, Waiting, Review, Done) without calling a model.",
+        "Needs you & Mark seen" to "Lists cards waiting on you and items finished since you last looked. Mark seen moves that mark to now so finished items clear.",
+        "Health" to "Shows pane model, reasoning, context use, quota, skills, queued messages and quota holds from the server's health tool.",
+        "Queue, Cancel & Merge" to "Lists pending inter-pane messages without their text. Cancel removes one queued entry; Merge folds everything queued for a tab into one send.",
+        "Decisions" to "Shows recent entries from the server's decisions log (time, quoted words, rule, section and card).",
+        "To coordinator, Dictate & Send" to "Draft a message or use speech recognition (Dictate) to send to the selected coordinator pane using normal chat delivery checks.",
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Coordinator help") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("cogload-help-dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                entries.forEach { (term, explanation) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(term, fontWeight = FontWeight.Bold, color = Palette.Ink, fontSize = 14.sp)
+                        Text(explanation, color = Palette.Muted, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

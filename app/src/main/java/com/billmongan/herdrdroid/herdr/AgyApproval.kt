@@ -308,10 +308,20 @@ internal fun agyClippedQuestion(screen: String): Prompt? {
     val hint = rows.takeLast(3).indexOfLast { it.trim() == QUESTION_PICKER_HINT }.takeIf { it >= 0 } ?: return null
     val footer = rows.size - 3.coerceAtMost(rows.size) + hint
     if (rows.take(footer).any { AGY_QUESTION_HEAD.containsMatchIn(it.trim()) }) return null
-    val options = rows.take(footer).count { QUESTION_PICKER_ROW.matches(it.trim()) }
-    if (options < 2) return null
-    val title = "The start of this question is above the screen and not in the pane's history yet. The app keeps reading it."
+    val optionMatches = rows.take(footer).mapNotNull { QUESTION_PICKER_ROW.matchEntire(it.trim()) }
+    if (optionMatches.size < 2) return null
+    val sequential = optionMatches.map { it.groupValues[2].toIntOrNull() } == (1..optionMatches.size).toList()
+    val choices = if (sequential) optionMatches.map { Choice(it.groupValues[3].trim(), it.groupValues[2], true) } else emptyList()
+    val selected = if (sequential) optionMatches.singleOrNull { it.groupValues[1].isNotEmpty() }?.groupValues?.get(2) else null
+    val title = CLIPPED_TOP_UNAVAILABLE_NOTE
     val shown = rows.subList((footer - 30).coerceAtLeast(0), footer)
-    return Prompt(title, emptyList(), region = shown + rows[footer], terminalReview = true, topOffScreen = true,
-        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title)) + shown.map { QBlock(QKind.TEXT, it.trim()) }))
+    return Prompt(
+        title,
+        choices,
+        selected = selected,
+        region = shown + rows[footer],
+        terminalReview = choices.isEmpty(),
+        topOffScreen = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, title)) + shown.map { QBlock(QKind.TEXT, it.trim()) }),
+    )
 }

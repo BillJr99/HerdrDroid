@@ -13,7 +13,17 @@ val bundleBoardPlugin by tasks.registering(Sync::class) {
     }
     into(boardAssets.map { it.dir("board-plugin") })
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(bundleBoardPlugin) }
+val cogloadAssets = layout.buildDirectory.dir("generated/cogloadAssets")
+val bundleCogloadPlugin by tasks.registering(Sync::class) {
+    from(rootProject.file("herdr-plugin/cogload")) {
+        include("cogload.py", "herdr-plugin.toml", "README.md")
+    }
+    into(cogloadAssets.map { it.dir("cogload-plugin") })
+}
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(bundleBoardPlugin)
+    dependsOn(bundleCogloadPlugin)
+}
 
 android {
     namespace = "com.billmongan.herdrdroid"
@@ -23,8 +33,8 @@ android {
         applicationId = "com.billmongan.herdrdroid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 134
-        versionName = "2.2.15"
+        versionCode = 135
+        versionName = "2.2.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -32,6 +42,7 @@ android {
     // emulator runs the same file as instrumented tests in CI.
     sourceSets {
         getByName("main").assets.srcDir(boardAssets)
+        getByName("main").assets.srcDir(cogloadAssets)
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
     }

@@ -138,8 +138,11 @@ internal fun CardCode(b: CardBlock.Code) {
                     }
                 }
             }
+            val vScroll = if (b.lines.size > 16) {
+                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+            } else Modifier
             Text(text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Ink, softWrap = false,
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
+                modifier = Modifier.fillMaxWidth().then(vScroll).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
         }
     }
 }

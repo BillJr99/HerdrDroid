@@ -98,8 +98,11 @@ internal object QuestionCaptures {
             else -> plain
         }
         var parsed = if (plain.isBlank()) null else detectPrompt(parseText, blocked, agent, version)
-        if (parsed?.topOffScreen == true && claude && (parsed.choices.isNotEmpty() || claudeClippedAskReview(plain) != null)) {
-            val completed = completeTallDialogStyled(raw, blocked, version, ask, read)
+        if (parsed != null && claude && (
+                (parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || claudeClippedAskReview(plain) != null)) ||
+                (parsed.claudeAsk && claudeAskMissingHeader(plain))
+            )) {
+            val completed = completeTallDialogStyled(raw, blocked, version, ask = ask, read = read)
             if (completed != null && isVerifiedTallAsk(completed.plain)) {
                 plain = completed.plain
                 parseText = completed.styled ?: completed.plain
@@ -109,7 +112,7 @@ internal object QuestionCaptures {
             (parsed == null || parsed.terminalReview || parsed.topOffScreen)) {
             val rebuilt = completeClippedDialog(raw, blocked, agent, version, read)
             val recovered = if (rebuilt != raw) detectPrompt(rebuilt, blocked, agent, version)?.takeIf {
-                it.historyReviewOnly && it.terminalReview || it.recoveredClippedApproval
+                (it.choices.isNotEmpty() && !it.terminalReview) || it.historyReviewOnly && it.terminalReview || it.recoveredClippedApproval
             } else clippedDialogReview(raw, agent)
             if (recovered != null) return recovered.forCard()
         }

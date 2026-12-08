@@ -113,7 +113,7 @@ class ClaudeAsk224Test {
             assertTrue("${c.path} complete", r.complete)
             assertFalse(r.refused)
             val gate = QuestionConfirm()
-            val first = if (c.topOff) CardShows.CARD else CardShows.READING
+            val first = CardShows.READING
             assertEquals(first, gate.decide("k", r).shows)
             assertEquals("${c.path}: two identical reads show the card", CardShows.CARD, gate.decide("k", r).shows)
             assertEquals(p, shownCard(p, CardDecision(p, Verdict(CardShows.CARD)), "Claude"))
@@ -193,9 +193,9 @@ class ClaudeAsk224Test {
             // A tall command: its first lines and how many more, then the hook's reason.
             assertTrue("${c.path}: $body", body.contains("more lines in the app") && body.contains("Hook PreToolUse:Bash requires confirmation"))
             val buttons = alertPlan(alert).buttons
-            val labels = if (c.topOff) emptyList() else listOf("Yes", "No")
+            val labels = listOf("Yes", "No")
             assertEquals("${c.path}: $buttons", labels, buttons.filter { it.choice != null }.map { it.title })
-            assertEquals(if (c.topOff) emptyList() else listOf("1", "2"), buttons.mapNotNull { it.choice?.keys })
+            assertEquals(listOf("1", "2"), buttons.mapNotNull { it.choice?.keys })
         }
     }
 
@@ -203,14 +203,7 @@ class ClaudeAsk224Test {
         for (c in cases) for (blocked in listOf(true, false)) {
             val p = parsed(c, blocked)
             val (yes, no) = p.choices
-            if (c.topOff) {
-                assertTrue(p.forCard().terminalReview)
-                for (c in listOf(yes, no)) {
-                    assertNull(menuKeys(p, c))
-                    assertNull(voiceCardKeys(p, c))
-                }
-                continue
-            }
+            assertFalse(p.forCard().terminalReview)
             assertEquals(c.path, listOf("enter"), menuKeys(p, yes))
             assertEquals(c.path, listOf("down", "enter"), menuKeys(p, no))
             assertEquals(c.path, listOf("enter"), voiceCardKeys(p, yes))
