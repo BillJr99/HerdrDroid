@@ -38,7 +38,7 @@ class MultiQuestionBacktrack2216UiTest {
         fun pill(title: String, done: Boolean, active: Boolean, submit: Boolean = false): String {
             val mark = when {
                 submit -> "✔"
-                done -> "✔"
+                done -> "☒"
                 else -> "☐"
             }
             val label = "$mark $title"
@@ -202,23 +202,8 @@ class MultiQuestionBacktrack2216UiTest {
     }
 
     @Test fun singleQuestionPassage2RendersAsAnswerableCardWithDescriptionsAndTypedOption() {
-        val raw = listOf(
-            "─".repeat(96),
-            "\u001B[0m \u001B[38;2;0;0;0m\u001B[48;2;177;185;249m Passage 2 \u001B[0m",
-            "",
-            "Which translation note should the second reader keep at the end of Passage 2",
-            "before checking the remaining annotations?",
-            "",
-            "❯ 1. Keep literal gloss",
-            "     Preserves word order from the source clause for direct comparison.",
-            "  2. Smooth English phrasing",
-            "     Rewrites the clause into idiomatic English and moves the source note below.",
-            "  3. Type something…",
-            "─".repeat(96),
-            "  4. Chat about this",
-            "",
-            "Enter to select · ↑/↓ to navigate · Esc to cancel",
-        ).joinToString("\n")
+        val raw = checkNotNull(javaClass.getResource("/captures/hd2216/claude/passage2-single-question-capture-1207.txt"))
+            .readText()
         val prompt = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude"))
         assertFalse(prompt.terminalReview)
 
@@ -236,9 +221,10 @@ class MultiQuestionBacktrack2216UiTest {
         }
 
         rule.onNodeWithText("Passage 2").assertIsDisplayed()
-        rule.onNodeWithText("Keep literal gloss").assertIsDisplayed()
-        rule.onNodeWithText("Preserves word order from the source clause for direct comparison.").assertIsDisplayed()
-        rule.onNodeWithText("Smooth English phrasing").assertIsDisplayed()
-        rule.onNodeWithText("Type your answer").assertIsDisplayed()
+        rule.onNodeWithText("Keep it, marked unverified").assertIsDisplayed()
+        rule.onNodeWithText("Leave the sentence on the handout with the 'Reader locator not verified' mark.").assertIsDisplayed()
+        rule.onNodeWithText("Cut it").assertIsDisplayed()
+        rule.onNodeWithText("End Passage 2 one sentence earlier on the handout and in the brief's appendix.").assertIsDisplayed()
+        rule.onNodeWithText("Type something else").assertIsDisplayed()
     }
 }

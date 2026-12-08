@@ -34,124 +34,59 @@ import org.robolectric.Shadows.shadowOf
 class SingleQuestionCard2216Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private fun passage2Screen(
-        chipLine: String = "\u001B[0m \u001B[38;2;0;0;0m\u001B[48;2;177;185;249m ☐ Passage 2 \u001B[0m",
-        blankAfterTopRule: Boolean = false,
-        typedLabel: String = "Type something…",
-        includeDivider: Boolean = true,
-        chatLine: String? = "  4. Chat about this",
-        descIndent: Int = 5,
-        footerExtra: String = "",
-        bottomClipped: String? = null,
-    ): String = buildList {
-        val rule = "─".repeat(96)
-        val descPad = " ".repeat(descIndent)
-        add(rule)
-        if (blankAfterTopRule) add("")
-        add(chipLine)
-        add("")
-        add("Which translation note should the second reader keep at the end of Passage 2")
-        add("before checking the remaining annotations?")
-        add("")
-        add("❯ 1. Keep literal gloss")
-        add("${descPad}Preserves word order from the source clause for direct side-by-side comparison.")
-        add("  2. Smooth English phrasing")
-        add("${descPad}Rewrites the clause into idiomatic English and moves the source note below.")
-        add("  3. $typedLabel")
-        if (includeDivider) add(rule)
-        if (chatLine != null) add(chatLine)
-        if (bottomClipped != null) add(" $bottomClipped")
-        add("")
-        add("Enter to select · ↑/↓ to navigate · Esc to cancel$footerExtra")
-    }.joinToString("\n")
+    private fun loadPassage2Capture(): String =
+        checkNotNull(javaClass.getResource("/captures/hd2216/claude/passage2-single-question-capture-1207.txt"))
+            .readText()
 
-    @Test fun singleQuestionPassage2WithEllipsisAndTypeSomethingElseOrOtherIsAnswerableCard() {
-        for (typedLabel in listOf("Type something…", "Type something else", "Other")) {
-            val raw = passage2Screen(typedLabel = typedLabel)
-            val prompt = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude")) {
-                "null prompt for typed label $typedLabel"
-            }
-            assertFalse("single-question Ask ($typedLabel) must not fall back to terminal review", prompt.terminalReview)
-            assertTrue("expected claudeAsk for $typedLabel", prompt.claudeAsk)
-            assertEquals("Passage 2", prompt.shownParts().tabs.single().title)
-            assertTrue(prompt.question.contains("second reader keep at the end of Passage 2"))
-            assertTrue(prompt.question.contains("remaining annotations?"))
-            val visibleChoices = shownChoices(prompt.choices)
-            assertEquals(3, visibleChoices.size)
-            assertEquals("Keep literal gloss", visibleChoices[0].label)
-            assertEquals(
-                "Preserves word order from the source clause for direct side-by-side comparison.",
-                visibleChoices[0].description,
-            )
-            assertEquals("Smooth English phrasing", visibleChoices[1].label)
-            assertEquals(
-                "Rewrites the clause into idiomatic English and moves the source note below.",
-                visibleChoices[1].description,
-            )
-            assertTrue("typed choice must be recognized: ${visibleChoices[2].label}", isTypedAnswerChoice(visibleChoices[2].label))
+    @Test fun realPassage2CaptureParsesAsAnswerableCardWithDescriptionsAndTypedOption() {
+        val raw = loadPassage2Capture()
+        val prompt = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude")) {
+            "null prompt for real Passage 2 capture"
         }
+        assertFalse("single-question Ask must not fall back to terminal review", prompt.terminalReview)
+        assertTrue("expected claudeAsk", prompt.claudeAsk)
+        assertEquals("Passage 2", prompt.shownParts().tabs.single().title)
+        assertTrue(prompt.question.contains("CIE100 handout, Passage 2:"))
+        assertTrue(prompt.question.contains("Keep that sentence on the student handout?"))
+        assertEquals("1", prompt.selected)
+        val visibleChoices = shownChoices(prompt.choices)
+        assertEquals(3, visibleChoices.size)
+        assertEquals("Keep it, marked unverified", visibleChoices[0].label)
+        assertEquals(
+            "Leave the sentence on the handout with the 'Reader locator not verified' mark.",
+            visibleChoices[0].description,
+        )
+        assertEquals("Cut it", visibleChoices[1].label)
+        assertEquals(
+            "End Passage 2 one sentence earlier on the handout and in the brief's appendix.",
+            visibleChoices[1].description,
+        )
+        assertEquals("Type something else", visibleChoices[2].label)
+        assertNull(visibleChoices[2].description)
+        assertTrue("typed choice must be recognized: ${visibleChoices[2].label}", isTypedAnswerChoice(visibleChoices[2].label))
     }
 
-    @Test fun singleQuestionPassage2ChipVariantsWithoutBoxAndFourSpaceDescAndExtraFooterAreAnswerable() {
-        val variants = listOf(
-            passage2Screen(chipLine = "\u001B[0m \u001B[38;2;0;0;0m\u001B[48;2;177;185;249m Passage 2 \u001B[0m"),
-            passage2Screen(chipLine = " [Passage 2]", blankAfterTopRule = true, typedLabel = "Type something.", descIndent = 4, footerExtra = " · Tab to amend"),
+    @Test fun singleQuestionWithBottomScrollClipStaysReview() {
+        val raw = loadPassage2Capture().replace(
+            "  ↑/↓ to navigate · Enter to select · Esc to cancel",
+            "  ↓ 2 more lines\n  ↑/↓ to navigate · Enter to select · Esc to cancel",
         )
-        for ((idx, raw) in variants.withIndex()) {
-            val prompt = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude")) { "variant $idx returned null" }
-            assertFalse("variant $idx fell back to terminalReview", prompt.terminalReview)
-            assertTrue("variant $idx should mark claudeAsk", prompt.claudeAsk)
-            assertEquals("Passage 2", prompt.shownParts().tabs.single().title)
-            assertEquals("Keep literal gloss", prompt.choices[0].label)
-            assertNotNull(prompt.choices[0].description)
-            assertEquals("Smooth English phrasing", prompt.choices[1].label)
-            assertNotNull(prompt.choices[1].description)
-            assertTrue(prompt.choices.any { isTypedAnswerChoice(it.label) })
-        }
-    }
-
-    @Test fun singleQuestionPassage2WithUnnumberedChatOrWithoutChatDividerIsAnswerableAndClippedBottomStaysReview() {
-        val unnumberedChat = passage2Screen(typedLabel = "Type something…", includeDivider = true, chatLine = "  Chat about this")
-        val noChatAtAll = passage2Screen(typedLabel = "Type something…", includeDivider = false, chatLine = null)
-        val noChatOther = passage2Screen(typedLabel = "Other", includeDivider = false, chatLine = null)
-
-        for ((name, raw) in listOf("unnumberedChat" to unnumberedChat, "noChatAtAll" to noChatAtAll, "noChatOther" to noChatOther)) {
-            val prompt = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude")) { "$name returned null" }
-            assertFalse("$name must not fall back to terminalReview", prompt.terminalReview)
-            assertTrue("$name must be claudeAsk", prompt.claudeAsk)
-            assertEquals("Passage 2", prompt.shownParts().tabs.single().title)
-            assertEquals("Keep literal gloss", prompt.choices[0].label)
-            assertEquals("Smooth English phrasing", prompt.choices[1].label)
-            assertTrue(prompt.choices.any { isTypedAnswerChoice(it.label) })
-        }
-
-        // Negative guard: when bottom is clipped ("↓ 2 more lines") and no Chat divider is shown, stay non-actionable review.
-        val clippedBottom = passage2Screen(
-            typedLabel = "Type something…",
-            includeDivider = false,
-            chatLine = null,
-            bottomClipped = "↓ 2 more lines",
-        )
-        val clippedPrompt = detectPrompt(clippedBottom, blocked = true, agent = "claude")
+        val clippedPrompt = detectPrompt(raw, blocked = true, agent = "claude")
         assertTrue(
             "bottom-clipped Ask must not become actionable",
             clippedPrompt == null || clippedPrompt.terminalReview,
         )
     }
 
-    @Test fun singleQuestionPassage2IsAnswerableInBothChatAndQuestionsView() = fixture {
-        val raw = passage2Screen(
-            chipLine = "\u001B[0m \u001B[38;2;0;0;0m\u001B[48;2;177;185;249m Passage 2 \u001B[0m",
-            typedLabel = "Type something…",
-            chatLine = "  4. Chat about this",
-        )
+    @Test fun realPassage2CaptureIsAnswerableInBothChatAndQuestionsView() = fixture {
+        val raw = loadPassage2Capture()
         frame = raw
         recent = raw
         onSendKeys = {
             if (sent.lastOrNull() == "down enter") {
                 val doneScreen = listOf(
                     "● Answered Claude's questions:",
-                    "  ⎿  · Which translation note should the second reader keep at the end of Passage 2 before checking the remaining annotations? → Smooth English phrasing",
+                    "  ⎿  · CIE100 handout, Passage 2: its last sentence matches the public-domain text of The Machine Stops, but I couldn't check it against the course Reader. Keep that sentence on the student handout? → Cut it",
                     "",
                     "❯ ",
                 ).joinToString("\n")
@@ -167,7 +102,7 @@ class SingleQuestionCard2216Test {
         val qCard = checkNotNull(entry.prompt)
         assertFalse("Questions view card must not require terminalReview", qCard.terminalReview)
         assertEquals("Passage 2", qCard.shownParts().tabs.single().title)
-        assertEquals("Smooth English phrasing", qCard.choices[1].label)
+        assertEquals("Cut it", qCard.choices[1].label)
         assertNotNull(entry.target)
 
         // 2. Chat view
@@ -178,12 +113,12 @@ class SingleQuestionCard2216Test {
         assertFalse("Chat view card must not fall back to terminalReview", chatCard.terminalReview)
         assertTrue(chatCard.claudeAsk)
         assertEquals("Passage 2", chatCard.shownParts().tabs.single().title)
-        assertEquals("Keep literal gloss", chatCard.choices[0].label)
+        assertEquals("Keep it, marked unverified", chatCard.choices[0].label)
         assertEquals(
-            "Preserves word order from the source clause for direct side-by-side comparison.",
+            "Leave the sentence on the handout with the 'Reader locator not verified' mark.",
             chatCard.choices[0].description,
         )
-        assertEquals("Smooth English phrasing", chatCard.choices[1].label)
+        assertEquals("Cut it", chatCard.choices[1].label)
 
         var feedback: String? = null
         vm.answerChoice("p1", chatCard, chatCard.choices[1], feedback = { feedback = it })

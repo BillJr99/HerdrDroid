@@ -54,7 +54,7 @@ class MultiQuestionBacktrack2216Test {
         fun pill(title: String, done: Boolean, active: Boolean, submit: Boolean = false): String {
             val mark = when {
                 submit -> "✔"
-                done -> "✔"
+                done -> "☒"
                 else -> "☐"
             }
             val label = "$mark $title"
@@ -401,6 +401,97 @@ class MultiQuestionBacktrack2216Test {
         }
         assertEquals(QuestionPills.Outcome.Moved(1, listOf("left")), outcome)
         assertEquals(listOf("left"), sentKeys)
+    }
+
+    @Test fun moveToQuestionRefusesWhenFocusIsOnTypeSomethingOrHighlightIsUnknown() = fixture {
+        // 1. Focus on "Type something." on live screen (shown card still highlights option 1 so user taps Back/Next).
+        val shownQ1 = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = 1)
+        val typedFocusQ1 = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = 4)
+        frame = shownQ1
+        recent = shownQ1
+        vm.questionsFeed.hide()
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val cardQ1 = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+
+        frame = typedFocusQ1
+        recent = typedFocusQ1
+        var feedback: String? = null
+        vm.notice = null
+        vm.moveToQuestion(vm.cardTarget("p1"), cardQ1, 1, "Rollout", feedback = { feedback = it })
+        settle()
+        assertTrue("must not send navigation keys when live focus is on Type something.", sent.isEmpty())
+        val expectedTypedRefusal = "Not moved: the highlight is on the typed-answer row. Refresh the question or open the terminal."
+        assertEquals(expectedTypedRefusal, vm.notice)
+        assertEquals(expectedTypedRefusal, feedback)
+
+        // 2. Highlight unknown on tab bar (live screen stripped of ANSI active pill mark).
+        frame = stripAnsi(shownQ1)
+        recent = frame
+        feedback = null
+        vm.notice = null
+        vm.moveToQuestion(vm.cardTarget("p1"), cardQ1, 1, "Rollout", feedback = { feedback = it })
+        settle()
+        assertTrue("must not send keys when live tab highlight is unknown", sent.isEmpty())
+        val expectedUnknownTabRefusal = "Not moved: the app couldn't see which question is shown. Refresh the question or open the terminal."
+        assertEquals(expectedUnknownTabRefusal, vm.notice)
+        assertEquals(expectedUnknownTabRefusal, feedback)
+
+        // 3. Unknown option highlight (`selected == null`): QuestionPills refuses with the typed/unknown highlight message,
+        //    and unmarked live option focus (`q1Selection = 0`) never dispatches navigation keys in ViewModel.
+        assertEquals(
+            QuestionPills.Plan.Refuse("the highlight is on the typed-answer row"),
+            QuestionPills.plan("claude", cardQ1, 1, "Rollout", stripAnsi(shownQ1), cardQ1.copy(selected = null)),
+        )
+        frame = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = 0)
+        recent = frame
+        vm.moveToQuestion(vm.cardTarget("p1"), cardQ1, 1, "Rollout")
+        settle()
+        assertTrue("must not send keys when live option highlight is missing", sent.isEmpty())
+    }
+
+    @Test fun stepBackFromClippedSubmitVerifiesMoveAndReportsWhenItDidNotLand() = fixture {
+        val clippedSubmit = twoQuestionScreen(tabIndex = 2, q1Done = true, q2Done = false, clippedSubmit = true)
+        val q2Screen = twoQuestionScreen(tabIndex = 1, q1Done = true, q2Done = false)
+        var moveShouldLand = true
+        frame = clippedSubmit
+        recent = clippedSubmit
+        onSendKeys = {
+            if (sent.lastOrNull() == "left" && moveShouldLand) {
+                frame = q2Screen
+                recent = q2Screen
+            }
+        }
+
+        // 1. Landing case: Questions view + Chat view transitions to Q2 and clears refusal notice.
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = vm.questionsFeed.entries.single()
+        val prompt = checkNotNull(entry.prompt)
+        val target = entry.target as AppViewModel.CardTarget
+        var feedback: String? = null
+        vm.notice = null
+        vm.stepBackFromClippedSubmit(target, prompt, feedback = { feedback = it })
+        settle()
+        assertEquals(listOf("left"), sent)
+        assertNull("landing on Q2 must not report a missed move: $feedback / ${vm.notice}", feedback ?: vm.notice)
+
+        // 2. Non-landing case: Claude stays on clipped unanswered Submit after Left -> report missed move cleanly.
+        sent.clear()
+        moveShouldLand = false
+        frame = clippedSubmit
+        recent = clippedSubmit
+        vm.questionsFeed.hide()
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val chatClipped = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        feedback = null
+        vm.notice = null
+        vm.stepBackFromClippedSubmit(vm.cardTarget("p1"), chatClipped, feedback = { feedback = it })
+        settle()
+        assertEquals(listOf("left"), sent)
+        val expectedMissed = "Claude did not move to the previous question. The card shows what is on screen now."
+        assertEquals(expectedMissed, vm.notice)
+        assertEquals(expectedMissed, feedback)
     }
 
     private fun fixture(test: Fixture.() -> Unit) {
