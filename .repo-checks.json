@@ -251,18 +251,6 @@
         "aa17f087231f901a"
       ],
       "reason": "the never-open deny list names the reserved agent labels by design; the entries refuse those agents before any tab is created"
-    },
-    {
-      "paths": [
-        "app/src/test/java/com/billmongan/herdrdroid/herdr/TmpPaneTest.kt"
-      ],
-      "rules": [
-        "private-pattern"
-      ],
-      "lines": [
-        "b90bd9ed6e3483f4"
-      ],
-      "reason": "asserts the exact label format accepts a long reserved-name prefix; the literal names a reserved agent label by design"
     }
   ]
 }
