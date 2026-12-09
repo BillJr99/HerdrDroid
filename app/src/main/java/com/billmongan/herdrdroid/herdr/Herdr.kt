@@ -1595,7 +1595,6 @@ class Herdr internal constructor(
         runWrite(cmd("tab", "close", tabId), expectedConnection = connection)
     }
 
-    /** The live panes over [connection] only; labels from the same tab-list round trip. */
     private fun paneTabListCommand(): String =
         cmd("pane", "list") + "; s=\$?; echo \"$TABS_MARK \$s\"; " + cmd("tab", "list") + " 2>/dev/null || true"
 
