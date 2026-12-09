@@ -14131,7 +14131,7 @@ class AppViewModel internal constructor(
             pasteTerminalText(paneId, f, typed, finished = { finished.complete(Unit) }, delivered = { delivered.complete(Unit) })
         else
             sendTerminalKeys(paneId, f, key ?: return StepOutcome.Refused, delivered = { delivered.complete(Unit) }, finished = { finished.complete(Unit) })
-        if (withTimeoutOrNull(modelStepTimeoutMs) { finished.await() } == null)
+        if (kotlinx.coroutines.withTimeoutOrNull(modelStepTimeoutMs) { finished.await() } == null)
             return if (delivered.isCompleted) StepOutcome.DeliveredUnconfirmed else StepOutcome.Unconfirmed
         return if (delivered.isCompleted) StepOutcome.Delivered else StepOutcome.Refused
     }
