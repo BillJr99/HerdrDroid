@@ -432,6 +432,23 @@ class FreeText2215Test {
         assertFalse(grokAskAnswered(stripAnsi(screen("grok", "22-after-2"))))
     }
 
+    @Test fun grokWrappedOptionsRemainAnswerableWhenAllRowsAreVisible() {
+        val plain = stripAnsi(screen("grok", "21-narrow-multi-q1"))
+        val rows = plain.lines().toMutableList()
+        val green = rows.indexOfFirst { "2 (○) green" in it }
+        val wrapped = "  ┃            with a longer description"
+        rows.add(green + 1, wrapped)
+        val full = rows.joinToString("\n")
+        val prompt = checkNotNull(detectPrompt(full, blocked = true, agent = "grok"))
+        assertFalse(prompt.terminalReview)
+        assertEquals("Question 1/2: Which color do you want?", prompt.question)
+        assertEquals("Green with a longer description", prompt.choice("green").description)
+        assertEquals(listOf("2"), menuKeys(prompt, prompt.choice("green")))
+        assertNotNull(cardRegion(full, prompt))
+        rows.removeAt(green)
+        assertNull(grokAskQuestion(rows.joinToString("\n")))
+    }
+
     @Test fun grokTwoQuestionsDigitOnTheFirst() = fixture("grok", "21-narrow-multi-q1") {
         readSelectedPane()
         val prompt = shown()

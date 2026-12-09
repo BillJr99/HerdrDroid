@@ -225,11 +225,17 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     if (step != null && (step.second < 2 || step.first > step.second)) return null
     val writeAt = texts[texts.size - 2]
     val write = GROK_ASK_WRITE_IN.matchEntire(inner(writeAt)) ?: return null
-    // The options: the rows right above the write-in row, numbered 1..n in order, with no gap.
+    // A narrow pane can wrap an option onto indented rows above the write-in.
+    // Accept the wrap only when every numbered row is present in order.
+    fun continuation(i: Int): Boolean {
+        val body = rows[i].trimStart().removePrefix("┃")
+        return body.takeWhile(Char::isWhitespace).length >= 8 &&
+            inner(i).isNotEmpty() && !GROK_ASK_RADIO.containsMatchIn(inner(i))
+    }
     var first = writeAt
-    while (first - 1 >= top && GROK_ASK_OPTION.matches(inner(first - 1))) first--
-    val optionRows = (first until writeAt).toList()
-    if (optionRows.isEmpty()) return null
+    while (first > top && (GROK_ASK_OPTION.matches(inner(first - 1)) || continuation(first - 1))) first--
+    val optionRows = (first until writeAt).filter { GROK_ASK_OPTION.matches(inner(it)) }
+    if (optionRows.firstOrNull() != first) return null
     val options = optionRows.map { GROK_ASK_OPTION.matchEntire(inner(it))!! }
     if (options.map { it.groupValues[1] } != (1..options.size).map(Int::toString)) return null
     val question = texts.filter { it < first }
@@ -248,9 +254,14 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     }
     val focused = options.filter { it.groupValues[2] == "●" }.map { it.groupValues[1] } + listOfNotNull(GROK_WRITE_IN.takeIf { writeFocused })
     if (focused.size > 1) return null
-    val choices = options.map { m ->
+    val choices = options.mapIndexed { index, m ->
         val parts = m.groupValues[3].split(Regex("""\s{2,}"""), limit = 2)
-        Choice(parts[0].trim(), m.groupValues[1], false, description = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() })
+        val wrapEnd = optionRows.getOrElse(index + 1) { writeAt }
+        val wrapped = (optionRows[index] + 1 until wrapEnd).map(::inner)
+        val detail = parts.getOrNull(1)?.trim()
+        val label = if (detail == null) (listOf(parts[0].trim()) + wrapped).joinToString(" ") else parts[0].trim()
+        val description = detail?.let { (listOf(it) + wrapped).joinToString(" ") }
+        Choice(label, m.groupValues[1], false, description = description)
     } + Choice(GROK_WRITE_IN_CARD_LABEL, GROK_WRITE_IN, false)
     val zCol = rows[writeAt].indexOf("z (")
     val max = if (zCol < 0) 0 else maxOf(0, rows[footer].length - (zCol + "z (●) ❯ ".length) - 1)

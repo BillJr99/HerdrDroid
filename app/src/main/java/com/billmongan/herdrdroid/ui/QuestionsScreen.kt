@@ -413,6 +413,7 @@ private fun QuestionEntryCard(
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
                         p, agent = pane.agentName, sending = sending,
+                        autoExpand = !p.terminalReview,
                         carried = carried,
                         scanningTallAsk = scanningTallAsk,
                         onScanTallAsk = if (canRescan) onScanTallAsk else null,

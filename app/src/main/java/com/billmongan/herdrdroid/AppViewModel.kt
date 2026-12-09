@@ -8924,9 +8924,12 @@ class AppViewModel internal constructor(
         if (prompt.guardedShortcutApproval || prompt.hermesClarify && key != "ctrl+c") return
         // OpenCode's question dialog (2.1.2): Esc dismisses it; no other key goes in from the card.
         if (prompt.openCodeQuestionFrame != null && key != "esc") { flash("The current answer field could not be verified. Wait for the card to refresh and try again."); feedback?.invoke("The current answer field could not be verified. Wait for the card to refresh and try again."); return }
+        val expandOnly = prompt.clipped && key == "ctrl+f"
         var guard: CardGuard? = null
-        answerCardInput(target, prompt, label, guarded = prompt.openCodeQuestionFrame != null, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+        answerCardInput(target, prompt, label, guarded = prompt.openCodeQuestionFrame != null,
+            onGuard = { guard = it }, feedback = feedback, recordAnswer = !expandOnly) { h, t, fresh ->
             if (fresh.hermesTypedClarify && guard == null) return@answerCardInput false
+            if (expandOnly && (!fresh.clipped || !t.pane.agent.equals("grok", true))) return@answerCardInput false
             sendCheckedCardInput(h, t.server, t.pane.id, fresh, CardInput.Keys(listOf(key)), guard, t.connection,
                 remembered = false)
             true
@@ -9371,13 +9374,16 @@ class AppViewModel internal constructor(
         refusal: (() -> String?)? = null,
         /** 2.2.15: whether a fresh read is still the card's question, when a field's text may differ from the card's read. */
         fits: ((Prompt, Prompt) -> Boolean)? = null,
+        recordAnswer: Boolean = true,
         send: suspend (Herdr, CardTarget, Prompt) -> Boolean,
     ) {
         val refused0 = "The current answer field could not be verified. Wait for the card to refresh and try again."
         if (target == null || shown.terminalReview || shown.hermesClarify && !shown.hermesTypedClarify ||
             (shown.openCodeQuestionFrame != null && !guarded)) { flash(refused0); feedback?.invoke(refused0); return }
         val id = target.pane.id
-        val retainedDraft = chatAnswerDraft(target.server, id)?.takeIf { sameChatAnswerDestination(it.target, target) }
+        val retainedDraft = if (recordAnswer) {
+            chatAnswerDraft(target.server, id)?.takeIf { sameChatAnswerDestination(it.target, target) }
+        } else null
         answerOnce(id, feedback, serverId = target.server) { h ->
             var gone = false
             val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true },
@@ -9408,8 +9414,10 @@ class AppViewModel internal constructor(
             }
             tallAskScans.remove("${target.server}|$id")
             delivered()
-            noteAnswer(id, shown, label, serverId = target.server)
-            refreshAnsweredModel(target, fresh)
+            if (recordAnswer) {
+                noteAnswer(id, shown, label, serverId = target.server)
+                refreshAnsweredModel(target, fresh)
+            }
             readAfter(target.server, id)
             if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
         }

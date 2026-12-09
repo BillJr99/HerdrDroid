@@ -49,7 +49,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. Text is already typed in the destination's input box at the computer. Open that agent's chat to send or clear the draft, then try again.` | B-open | Cross-pane relay into a pane with a draft; guard 1 needs two reads and Send anyway. Follow-up on hd2215-refusal-audit. |
 | `Not sent. The Hermes question or its connection is no longer current.` | B-open | Hermes gateway prompt no longer current; owned by hd2215-hermes-approval. |
 | `Not sent. The SSH connection changed.` | B-soft | Voice on a changed connection: now queued; fallback text for another server only. |
-| `Not sent. The agent shows only part of this command: tap Show the whole command first.` | A-guard | Guard 3: the command is shown only in part, so the approval could be for another command; Show the whole command is offered. |
+| `Not sent. The agent shows only part of this command: wait for the full command or open Terminal.` | A-guard | Guard 3: the command is shown only in part, so the approval could be for another command; Show the whole command is offered. |
 | `Not sent. The answer field already holds text: clear it in the terminal first.` | A-guard | Guard 1: the answer field already holds text typed at the computer. |
 | `Not sent. The answer field may have changed; check the current card before answering.` | B-open | Typed-answer field may have changed (read mismatch); owned by hd2215-cards-all. |
 | `Not sent. The check on the computer failed.` | B-open | Card check on the computer failed (B); owned by hd2215-cards-all. |
