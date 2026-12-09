@@ -422,11 +422,11 @@ class SuccessiveCardAnswerTest {
             drainUntil { !vm.answerInFlight("p1") }
             assertTrue(sent.isEmpty())
             foreground(true)
-            vm.locked = true
+            locked(true)
             vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
             drainUntil { !vm.answerInFlight("p1") }
             assertTrue(sent.isEmpty())
-            vm.locked = false
+            locked(false)
             liveScrollOffset = 1
             status(Status.NEEDS_YOU, scrollOffset = 1)
             vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
@@ -3780,6 +3780,7 @@ class SuccessiveCardAnswerTest {
         var agentlessTitle: String? = null
         private var sessionNow: String? = null
         fun foreground(on: Boolean) = state("foreground", on)
+        fun locked(on: Boolean) = state("locked", on)
 
         fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
             statusNow = status
