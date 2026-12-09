@@ -175,6 +175,23 @@ class OtherAnswer2217Test {
         assertNull("without the rule", claudeGutteredTabAsk(bare))
     }
 
+    /** Delta M2: a prose line shaped like a plain bar, later in the output than the real dialog, must not displace it. */
+    @Test fun proseLookAlikeDoesNotDisplaceTheRealDialog() {
+        val raw = cap("tabbar-q1") + "\n  Earlier plan: Ask  Before edits  Submit\n"
+        val p = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude"))
+        assertFalse(p.terminalReview)
+        assertEquals("Pick a colour?", p.question)
+        assertEquals(listOf("Colour", "Shape", "Submit"), p.shownParts().tabs.map { it.title })
+    }
+
+    /** Delta M2: the pills still see the real marked bar when a prose look-alike sits below it. */
+    @Test fun pillsIgnoreAProseLookAlike() {
+        val raw = cap("tabbar-q1") + "\nAsk  Before edits  Submit\n"
+        val bar = checkNotNull(com.billmongan.herdrdroid.herdr.QuestionPills.bar(raw))
+        assertEquals(listOf("Colour", "Shape", "Submit"), bar.tabs.map { it.title })
+        assertTrue("marked", bar.marked)
+    }
+
     /** Review M3: an "Enter to submit" line that is not the Ask footer is not one. */
     @Test fun enterToSubmitAloneIsNotTheAskFooter() {
         assertFalse(claudeAskFooter("Press Enter to submit · to navigate · Esc to cancel"))
