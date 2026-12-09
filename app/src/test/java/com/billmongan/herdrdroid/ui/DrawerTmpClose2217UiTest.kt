@@ -71,17 +71,18 @@ class DrawerTmpClose2217UiTest {
             commands += command
             immediatePinned += expectedConnection
             return when {
-                // The combined pane+tab reply panesOn and the refresh both read through run().
-                "'pane' 'list'" in command && "tab" in command -> {
+                // The combined pane+tab reply panesOn reads through its pinned immediate lane.
+                // shq() quotes every word, so the combined command carries "'pane' 'list'" and
+                // "'tab' 'list'"; a bare 'tab' substring would also match 'tab_id' elsewhere.
+                "@@herdrdroid-tabs@@" in command && "'pane' 'list'" in command -> {
                     val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
                     ExecResult(0, """{"result":{"panes":[$paneJson]}}
                     |@@herdrdroid-tabs@@ 0
                     |{"result":{"tabs":$tabs}}
                     """.trimMargin(), "")
                 }
-                // A bare pane list (no tab list in the same command): the same panes, labels resolved
-                // through the bulk round trip above when present.
-                "'pane' 'list'" in command -> ExecResult(
+                // A bare pane list: the same panes, labels resolved through panes0Cache when present.
+                command.endsWith("'pane' 'list'") -> ExecResult(
                     0,
                     """{"result":{"panes":[$paneJson]}}""",
                     "",
@@ -142,7 +143,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText("Close session").performClick()
         rule.waitForIdle()
         rule.runOnIdle {
-            assertTrue("the guarded close script went out", wire.commands.any { " close " in it })
+            assertTrue("the guarded close script went out", wire.closedPm != null && " - close " in wire.closedPm!!)
             assertTrue(
                 "the pinned revalidation read stayed on the confirmed connection",
                 wire.immediatePinned.isNotEmpty() && wire.immediatePinned.all { it === wire.connection },
