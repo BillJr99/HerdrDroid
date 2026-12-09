@@ -107,15 +107,17 @@ internal object ModelSwitch {
 
     /**
      * Whether the model the pane now shows ([after], from [footerModel]) is [requested]. CONFIRMED when [after]
-     * contains the requested name; UNCHANGED when it still equals [before]; UNKNOWN when the agent shows no model
-     * line (never reported as changed).
+     * contains the requested name; UNCHANGED when it still equals [before] or shows anything else; UNKNOWN when
+     * the agent shows no model line (never reported as changed). The model the pane already showed is never a
+     * confirmation, even when its name sits inside the requested one (review M1).
      */
     fun readBack(requested: String, before: String?, after: String?): ReadBack {
         if (after.isNullOrBlank()) return ReadBack.UNKNOWN
         fun norm(s: String) = s.lowercase().replace(Regex("""[^a-z0-9]+"""), "")
         val want = norm(requested)
+        if (before != null && norm(before) == norm(after)) return ReadBack.UNCHANGED
         if (want.isNotEmpty() && (norm(after).contains(want) || want.contains(norm(after)) && norm(after).length >= 4)) return ReadBack.CONFIRMED
-        return if (before != null && norm(before) == norm(after)) ReadBack.UNCHANGED else ReadBack.UNCHANGED
+        return ReadBack.UNCHANGED
     }
 
     fun readBackNote(agentName: String, requested: String, r: ReadBack, shown: String?): String = when (r) {

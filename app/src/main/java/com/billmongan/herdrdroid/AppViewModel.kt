@@ -14050,50 +14050,80 @@ class AppViewModel internal constructor(
     /**
      * 2.2.17: picks [label] in OpenCode's open model list: it types [label] into the search, checks that the first
      * row listed is exactly it, presses Enter, and reads the footer back. Nothing is pressed Enter on a mismatch
-     * (Esc closes the list); never reported changed unless the footer shows it.
+     * (Esc closes the list); never reported changed unless the footer shows it. Every failed path Escs the list
+     * closed itself and says so honestly (review H1), so the pane is never left behind a stuck modal.
      */
     fun chooseOpenCodeModel(paneId: String, label: String) {
         val pane = pane(paneId) ?: return
         val query = com.billmongan.herdrdroid.herdr.ModelSwitch.guidedQuery(label)
         modelChoices = modelChoices - paneId
-        if (query == null) { modelResult(paneId, "Not sent: that isn't a model name."); return }
+        if (query == null) {
+            viewModelScope.launch { modelResult(paneId, "Not sent: that isn't a model name." + openCodeListNote(paneId)) }
+            return
+        }
         val before = models[paneId]
         viewModelScope.launch {
             suspend fun frame(): TerminalFrame? { readTerminalPane(paneId); return terminalFrame(paneId) }
-            suspend fun step(f: TerminalFrame?, typed: String?, key: String?): Boolean {
-                val done = kotlinx.coroutines.CompletableDeferred<Unit>()
-                if (typed != null) pasteTerminalText(paneId, f, typed, finished = { done.complete(Unit) })
-                else { sendTerminalKeys(paneId, f, key ?: return false); delay(400); done.complete(Unit) }
-                kotlinx.coroutines.withTimeoutOrNull(10_000) { done.await() } ?: return false
-                return error == null
-            }
             val open = frame()
             if (open == null || com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(open.text) == null) {
                 modelResult(paneId, "Not sent: OpenCode's model list isn't open any more."); return@launch
             }
-            if (!step(open, query, null)) { modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected."); return@launch }
+            if (!modelStep(paneId, open, query, null)) {
+                modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected." + openCodeListNote(paneId)); return@launch
+            }
             val typedText = screenWhen(paneId, 8) { com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(it, label) }
             val f2 = frame()
             if (typedText == null || f2 == null || !com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(f2.text, label)) {
                 val first = f2?.let { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it.text)?.firstOrNull() }
-                step(f2, null, "esc")
-                modelResult(paneId, "Not changed: the first match for \"$label\" was ${first?.let { "\"$it\"" } ?: "not found"}, so Enter was not pressed. The list was closed.")
+                val closed = openCodeListNote(paneId).isEmpty()
+                modelResult(paneId, "Not changed: the first match for \"$label\" was ${first?.let { "\"$it\"" } ?: "not found"}, so Enter was not pressed." +
+                    (if (closed) " The list was closed." else " OpenCode's list is still shown after Esc; close it in Terminal."))
                 return@launch
             }
-            if (!step(f2, null, "enter")) { modelResult(paneId, "Couldn't press Enter in OpenCode. Check Terminal."); return@launch }
+            if (!modelStep(paneId, f2, null, "enter")) {
+                modelResult(paneId, "Couldn't press Enter in OpenCode." + openCodeListNote(paneId)); return@launch
+            }
             confirmModel(paneId, label, before)
         }
     }
 
-    /** 2.2.17: closes OpenCode's model list with Esc when the dialog is dismissed. */
+    /** 2.2.17: one step of a model pick: paste [typed], or send [key]; true when it went (no new error, review M2). */
+    private suspend fun modelStep(paneId: String, f: TerminalFrame?, typed: String?, key: String?): Boolean {
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val errBefore = error
+        if (typed != null) pasteTerminalText(paneId, f, typed, finished = { done.complete(Unit) })
+        else { sendTerminalKeys(paneId, f, key ?: return false); delay(400); done.complete(Unit) }
+        kotlinx.coroutines.withTimeoutOrNull(10_000) { done.await() } ?: return false
+        return error == errBefore
+    }
+
+    /**
+     * 2.2.17: close OpenCode's model list with Esc; null when it is (now) not open, else why it may still be
+     * ("esc": the key could not be sent, "shown": the list is still on screen after it).
+     */
+    private suspend fun escOpenCodeList(paneId: String): String? {
+        readTerminalPane(paneId)
+        val f = terminalFrame(paneId) ?: return null
+        if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(f.text) == null) return null
+        if (!modelStep(paneId, f, null, "esc")) return "esc"
+        readTerminalPane(paneId)
+        val after = terminalFrame(paneId)
+        return if (after != null && com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(after.text) != null) "shown" else null
+    }
+
+    /** 2.2.17: what a failed pick's note says about OpenCode's list: "" when it is closed, else the honest state. */
+    private suspend fun openCodeListNote(paneId: String): String = when (escOpenCodeList(paneId)) {
+        null -> ""
+        "esc" -> " Esc could not be sent, so OpenCode's list is still open; close it in Terminal."
+        else -> " OpenCode's list is still shown after Esc; close it in Terminal."
+    }
+
+    /** 2.2.17: closes OpenCode's model list with Esc when the dialog is dismissed, also after a failed pick (review H1). */
     fun closeOpenCodeModels(paneId: String) {
-        if (modelChoices[paneId] == null) return
         modelChoices = modelChoices - paneId
-        viewModelScope.launch {
-            readTerminalPane(paneId)
-            val f = terminalFrame(paneId) ?: return@launch
-            if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(f.text) != null) sendTerminalKeys(paneId, f, "esc")
-        }
+        val pane = pane(paneId) ?: return
+        if (com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)?.kind != com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED) return
+        viewModelScope.launch { escOpenCodeList(paneId) }
     }
 
     // -- Forwarding -------------------------------------------------------------------------------
