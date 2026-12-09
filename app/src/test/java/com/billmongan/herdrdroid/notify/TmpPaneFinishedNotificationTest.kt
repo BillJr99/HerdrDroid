@@ -44,13 +44,13 @@ class TmpPaneFinishedNotificationTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Notify.channels(app)
-        val nm = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val mgr = app.getSystemService(NotificationManager::class.java)
 
         Notify.tmpPaneFinished(app, "srv-a", "Fixture", "p1", "w2:t101", "pi-tmp1")
         // A normal done alert for the same pane is a different notification, not overwritten.
         Notify.done(app, "srv-a", "Fixture", "p1", "pi", "preview")
 
-        val posted = nm.allNotifications
+        val posted = mgr.activeNotifications
         assertEquals("offer and done coexist", 2, posted.size)
         val offer = posted.single { it.tag == "${Notify.TMP_OFFER_TAG}|srv-a|w2:t101" }
         val done = posted.single { it.tag == null }
@@ -71,15 +71,15 @@ class TmpPaneFinishedNotificationTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Notify.channels(app)
-        val nm = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val mgr = app.getSystemService(NotificationManager::class.java)
         Notify.tmpPaneFinished(app, "srv-a", "Fixture A", "p1", "w2:t101", "pi-tmp1")
         Notify.tmpPaneFinished(app, "srv-b", "Fixture B", "p9", "w2:t101", "pi-tmp1")
-        assertEquals(2, nm.allNotifications.size)
+        assertEquals(2, mgr.activeNotifications.size)
         assertEquals(
             setOf("${Notify.TMP_OFFER_TAG}|srv-a|w2:t101", "${Notify.TMP_OFFER_TAG}|srv-b|w2:t101"),
-            nm.allNotifications.map { it.tag }.toSet(),
+            mgr.activeNotifications.map { it.tag }.toSet(),
         )
-        val b = nm.allNotifications.single { it.tag == "${Notify.TMP_OFFER_TAG}|srv-b|w2:t101" }
+        val b = mgr.activeNotifications.single { it.tag == "${Notify.TMP_OFFER_TAG}|srv-b|w2:t101" }
         val intent = shadowOf(b.notification.contentIntent).savedIntent
         assertEquals("srv-b", intent.getStringExtra(Notify.EXTRA_SERVER))
         assertEquals("p9", intent.getStringExtra(Notify.EXTRA_PANE))
