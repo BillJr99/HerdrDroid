@@ -287,6 +287,13 @@ You can also follow the plugin's manual installation instructions. Version 2.2.1
 the Board agent setting and the phone-only board. Cards from the previous phone-only board
 are not imported.
 
+- **Dependency chart (2.2.17).** **Chart** opens the board as a left-to-right graph. Each card is a box in a
+  column set by its dependency depth, so a card sits to the right of the cards it waits on. Arrows run from
+  the card that is waited on to the card that waits. A wait that is not a card on this board is written in
+  the box. Boxes are as wide as their text, so the id and the title are not cut off. The chart scrolls
+  sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
+  a dashed arrow.
+
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
   Each row shows the card's title, owner and state.
@@ -823,6 +830,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.17
+
+- **Board dependency chart is a left-to-right graph.** **Chart** lays cards out in columns by dependency depth, with arrows from the card that is waited on to the card that waits. Each box is sized from its text, so ids and titles stay whole. The chart scrolls sideways. Tap a box to open the card.
 
 ### 2.2.16
 

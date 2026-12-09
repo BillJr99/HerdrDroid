@@ -3,6 +3,12 @@ package com.billmongan.herdrdroid.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import com.billmongan.herdrdroid.board.BoardGraphConfig
+import com.billmongan.herdrdroid.board.BoardTextMetrics
+import com.billmongan.herdrdroid.board.layoutBoardGraph
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
@@ -67,10 +73,6 @@ import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
-import com.billmongan.herdrdroid.board.boardGantt
-import com.billmongan.herdrdroid.board.BoardGantt
-import com.billmongan.herdrdroid.board.BoardGanttBar
-import com.billmongan.herdrdroid.board.BoardGanttLane
 import com.billmongan.herdrdroid.board.boardStatuses
 import com.billmongan.herdrdroid.board.dependencyIds
 import com.billmongan.herdrdroid.board.waitingChipText
@@ -673,75 +675,133 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
     }
 }
 
-/** 2.2.16: the dependency chart: lanes of cards (by owner or status) with a time bar and the links
- * each card waits on. Rows open the card. */
+/** 2.2.17: the dependency chart as a left-to-right layered graph (like a Mermaid flowchart LR). Boxes
+ * are sized from their measured text, so nothing is cut off; the canvas scrolls both ways and a tap
+ * on a box opens the card. */
 @Composable
-private fun BoardDependencyChart(
+internal fun BoardDependencyChart(
     loaded: List<Pair<BoardSource, BoardServer>>,
     onOpen: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var byOwner by remember { mutableStateOf(true) }
-    val now = System.currentTimeMillis()
-    val charts = loaded.map { (source, board) -> source to boardGantt(board.cards.values.toList(), now, byOwner) }
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Dependency chart") },
-        text = {
-            Column(Modifier.fillMaxHeight(0.8f)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { byOwner = true }) { Text(if (byOwner) "By owner (on)" else "By owner") }
-                    TextButton(onClick = { byOwner = false }) { Text(if (!byOwner) "By status (on)" else "By status") }
-                }
-                LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    charts.forEach { (source, chart) ->
-                        if (charts.size > 1) item(key = source.id + ":heading") { BoardText(source.label, bold = true) }
-                        if (chart.lanes.isEmpty()) item(key = source.id + ":empty") { BoardText("No cards.", color = Palette.Muted) }
-                        items(chart.lanes, key = { source.id + ":lane:" + it.label }) { lane ->
-                            BoardChartLane(source, lane, chart, onOpen)
-                        }
-                    }
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().padding(12.dp).testTag("board-graph")) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Dependency chart", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).testTag("board-graph-scroll"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                loaded.forEach { (source, board) ->
+                    if (loaded.size > 1) BoardText(source.label, bold = true)
+                    if (board.cards.isEmpty()) BoardText("No cards.", color = Palette.Muted)
+                    else BoardGraphCanvas(source, board.cards.values.toList(), onOpen)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun BoardChartLane(source: BoardSource, lane: BoardGanttLane, chart: BoardGantt, onOpen: (String, String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(lane.label, color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        lane.bars.forEach { bar ->
-            BoardChartRow(source, bar, chart, onOpen)
         }
     }
 }
 
 @Composable
-private fun BoardChartRow(source: BoardSource, bar: BoardGanttBar, chart: BoardGantt, onOpen: (String, String) -> Unit) {
-    val color = statusColor(bar.status)
-    val start = chart.startFraction(bar)
-    val end = chart.endFraction(bar)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onOpen(source.id, bar.id) }) { Text(bar.title, fontWeight = FontWeight.Medium) }
-            BoardChip(statusLabel(bar.status), color)
+internal fun BoardGraphCanvas(source: BoardSource, cards: List<BoardCard>, onOpen: (String, String) -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    // Same style the Text below draws, including the theme font. A bare font size would ignore the theme line height.
+    val style = androidx.compose.material3.LocalTextStyle.current.merge(
+        androidx.compose.ui.text.TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal),
+    )
+    val bold = style.copy(fontWeight = FontWeight.Bold)
+    // The id line is drawn bold, and the border sits inside the box, so both belong in the measured size.
+    val border = 1.5.dp
+    val textPadX = 10.dp
+    val textPadY = 8.dp
+    val ids = cards.map { it.id }.toSet()
+    val graph = remember(cards, density, style) {
+        with(density) {
+            val metrics = BoardTextMetrics { text ->
+                measurer.measure(text, if (text in ids) bold else style, softWrap = false).size.width.toFloat()
+            }
+            val lineHeight = maxOf(
+                measurer.measure("Ag", style).size.height,
+                measurer.measure("Ag", bold).size.height,
+            ).toFloat()
+            layoutBoardGraph(
+                cards, metrics,
+                BoardGraphConfig(padX = (textPadX + border).toPx(), padY = (textPadY + border).toPx(), lineHeight = lineHeight,
+                    maxTextWidth = 200.dp.toPx(), layerGap = 56.dp.toPx(), rowGap = 14.dp.toPx(), margin = 16.dp.toPx()),
+                ::boardStatusLabel,
+            )
         }
-        Row(Modifier.fillMaxWidth().height(8.dp)) {
-            Spacer(Modifier.weight(start.coerceAtLeast(0.001f)))
-            Box(Modifier.weight((end - start).coerceAtLeast(0.02f)).fillMaxHeight().background(color, RoundedCornerShape(3.dp)))
-            Spacer(Modifier.weight((1f - end).coerceAtLeast(0.001f)))
-        }
-        chart.edgesFrom(bar).forEach { edge ->
-            val text = if (edge.toId != null) "-> waits on ${edge.label}" else "-> job: ${edge.label}"
-            val target = edge.toId
-            if (target != null) {
-                TextButton(onClick = { onOpen(source.id, target) }, modifier = Modifier.padding(start = 8.dp)) {
-                    Text(text, color = Palette.Muted, fontSize = 12.sp)
+    }
+    fun px(n: Float) = with(density) { kotlin.math.ceil(n).toDp() }
+    val edgeColor = Palette.Muted
+    val cycleColor = Palette.Red
+    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("board-graph-canvas")) {
+        Box(Modifier.size(px(graph.width), px(graph.height))) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val strokeWidth = 1.5.dp.toPx()
+                val a = 6.dp.toPx()
+                graph.routes.forEach { route ->
+                    val pts = route.points
+                    if (pts.size < 2) return@forEach
+                    val color = if (route.edge.cyclic) cycleColor else edgeColor
+                    val dash = if (route.edge.cyclic) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null
+                    val path = androidx.compose.ui.graphics.Path()
+                    if (route.curved) {
+                        val start = pts.first()
+                        val end = pts.last()
+                        val (c1, c2) = route.curveControls()
+                        path.moveTo(start.x, start.y)
+                        path.cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
+                    } else {
+                        path.moveTo(pts.first().x, pts.first().y)
+                        for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
+                    }
+                    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth, pathEffect = dash))
+                    val tangent = route.endTangent()
+                    val p1 = pts.last()
+                    val head = androidx.compose.ui.graphics.Path()
+                    if (kotlin.math.abs(tangent.y) > kotlin.math.abs(tangent.x)) {
+                        val dir = if (tangent.y >= 0f) 1f else -1f
+                        head.moveTo(p1.x, p1.y)
+                        head.lineTo(p1.x - a, p1.y - dir * a * 1.6f)
+                        head.lineTo(p1.x + a, p1.y - dir * a * 1.6f)
+                        head.close()
+                    } else {
+                        val dir = if (tangent.x >= 0f) 1f else -1f
+                        head.moveTo(p1.x, p1.y)
+                        head.lineTo(p1.x - dir * a * 1.6f, p1.y - a)
+                        head.lineTo(p1.x - dir * a * 1.6f, p1.y + a)
+                        head.close()
+                    }
+                    drawPath(head, color)
                 }
-            } else {
-                Text(text, color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 24.dp))
+            }
+            graph.nodes.forEach { node ->
+                val color = statusColor(node.status)
+                Column(
+                    Modifier
+                        .offset { androidx.compose.ui.unit.IntOffset(node.x.toInt(), node.y.toInt()) }
+                        .size(px(node.width), px(node.height))
+                        .background(Palette.Card, RoundedCornerShape(4.dp))
+                        .border(border, color, RoundedCornerShape(4.dp))
+                        .clickable { onOpen(source.id, node.id) }
+                        .testTag("board-graph-node-${node.id}")
+                        .padding(horizontal = textPadX, vertical = textPadY),
+                ) {
+                    node.lines.forEachIndexed { i, line ->
+                        Text(
+                            line,
+                            color = if (i == 0) color else Palette.Ink,
+                            style = if (i == 0) bold else style,
+                            softWrap = false,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                }
             }
         }
     }
