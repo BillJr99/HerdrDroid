@@ -13793,7 +13793,10 @@ class AppViewModel internal constructor(
     private fun keepUnconfirmedDraft(paneId: String, text: String) {
         if (text.isBlank()) return
         val key = draftKey(current?.id.orEmpty(), paneId)
-        if (draftsInFlight[key] == text) draftsInFlight.remove(key)
+        if (draftsInFlight[key] == text || draftsInFlightWire[key] == text) {
+            draftsInFlight.remove(key)
+            draftsInFlightWire.remove(key)
+        }
         val draft = composerDraft(paneId)
         if (draft == text || draft.lineSequence().any { it == text }) return
         setComposerDraft(paneId, if (draft.isBlank()) text else draft.trimEnd() + "\n" + text)
@@ -14012,6 +14015,8 @@ class AppViewModel internal constructor(
     internal val composerDrafts = mutableStateMapOf<String, String>()
     /** Text handed to a send and not yet delivered, by the same key (see [composerDraft]). */
     internal val draftsInFlight = mutableStateMapOf<String, String>()
+    /** Exact wire text of an in-flight wrapped send when different from its [draftsInFlight] recovery text. */
+    internal val draftsInFlightWire = mutableStateMapOf<String, String>()
     private fun draftKey(serverId: String, paneId: String) = "$serverId|$paneId"
     private val draftStore = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
     private var draftSave: Job? = null
@@ -14026,26 +14031,38 @@ class AppViewModel internal constructor(
         val key = draftKey(sid, paneId)
         composerDrafts[key]?.let { return it }
         val back = draftsInFlight[key] ?: return ""
-        return if (pendingSends.any { it.isFor(sid, paneId) && it.text == back }) "" else back
+        val wire = draftsInFlightWire[key] ?: back
+        return if (pendingSends.any { it.isFor(sid, paneId) && it.text == wire }) "" else back
     }
 
     fun setComposerDraft(paneId: String, text: String) {
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, paneId)
         if (text.isEmpty()) composerDrafts.remove(key) else composerDrafts[key] = text
-        if (text.isNotEmpty()) draftsInFlight.remove(key)
+        if (text.isNotEmpty()) {
+            draftsInFlight.remove(key)
+            draftsInFlightWire.remove(key)
+        }
         saveDrafts()
     }
 
     /** The message box sends [text]: it leaves the box now, and its draft ends once delivered. */
-    fun sendFromComposer(pane: Pane, text: String) {
-        if (refuseUnconfirmedSend(pane.id, text)) return
+    fun sendFromComposer(pane: Pane, text: String) = sendFromComposer(pane, text, recoveryText = text)
+
+    private fun sendFromComposer(pane: Pane, text: String, recoveryText: String) {
+        if (refuseUnconfirmedSend(pane.id, recoveryText)) return
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, pane.id)
         composerDrafts.remove(key)
-        draftsInFlight[key] = text
+        draftsInFlight[key] = recoveryText
+        if (text != recoveryText) draftsInFlightWire[key] = text else draftsInFlightWire.remove(key)
         saveDrafts()
-        sendMessage(pane, text) { if (draftsInFlight[key] == text) draftsInFlight.remove(key) }
+        sendMessage(pane, text) {
+            if (draftsInFlight[key] == recoveryText && (draftsInFlightWire[key] ?: recoveryText) == text) {
+                draftsInFlight.remove(key)
+                draftsInFlightWire.remove(key)
+            }
+        }
     }
 
     /** 2.2.15 (Codex's review 3): the text each pane's message box is answering a question with, while in flight. */
@@ -14210,7 +14227,7 @@ class AppViewModel internal constructor(
             }
             return ComposerRoute.NONE
         }
-        if (!terminalView && pane.agent == "claude" && question == null && (preview || hasPendingQuestion(pane))) {
+        if (!terminalView && pane.agent == "claude" && (preview || hasPendingQuestion(pane))) {
             val snapshot = rawText
             sendToFreshClaudeComposer(cardTarget(pane.id), wrapped) {
                 if (displayedServer == current?.id && composerDraft(pane.id) == snapshot) clearComposerDraft(pane.id)
@@ -14222,7 +14239,7 @@ class AppViewModel internal constructor(
             clearTerminalDraft?.invoke()
             return ComposerRoute.SENT
         }
-        sendFromComposer(pane, wrapped)
+        sendFromComposer(pane, wrapped, recoveryText = rawText)
         return ComposerRoute.SENT
     }
 
@@ -14277,7 +14294,9 @@ class AppViewModel internal constructor(
     /** An explicit clear (or the text moved to the idle queue): gone from the box and the phone. */
     fun clearComposerDraft(paneId: String) {
         val sid = current?.id.orEmpty()
-        composerDrafts.remove(draftKey(sid, paneId)); draftsInFlight.remove(draftKey(sid, paneId))
+        composerDrafts.remove(draftKey(sid, paneId))
+        draftsInFlight.remove(draftKey(sid, paneId))
+        draftsInFlightWire.remove(draftKey(sid, paneId))
         saveDrafts()
     }
 

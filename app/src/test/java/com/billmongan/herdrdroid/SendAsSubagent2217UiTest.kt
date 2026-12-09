@@ -40,7 +40,11 @@ class SendAsSubagent2217UiTest {
         DraftSeal.open = { it }
     }
 
-    private class Computer(val agent: String?, val paneStatus: Status = Status.IDLE) : Herdr.Commands {
+    private class Computer(
+        val agent: String?,
+        val paneStatus: Status = Status.IDLE,
+        @Volatile var blockInputLine: Boolean = false,
+    ) : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = mutableListOf<String>()
         private val agentJson = if (agent == null) "null" else "\"$agent\""
@@ -53,7 +57,7 @@ class SendAsSubagent2217UiTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (command.contains("send-") || command.contains("'agent' 'prompt'")) writes += command
             if (command.endsWith("'pane' 'get' 'p1'")) return ExecResult(0, """{"result":{"pane":$p}}""", "")
-            if (command.contains("'pane' 'read'")) return ExecResult(0, "──\n❯ \n──", "")
+            if (command.contains("'pane' 'read'")) return ExecResult(0, if (blockInputLine) "──\n❯ typed at the computer\n──" else "──\n❯ \n──", "")
             return ExecResult(0, "", "")
         }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, "", "")
@@ -382,6 +386,49 @@ class SendAsSubagent2217UiTest {
                 val sent = pc.writes.first { "'agent' 'prompt' 'p1'" in it || "send-text" in it }
                 assertTrue(sent, sent.contains("Plain hello"))
                 assertFalse(sent, sent.contains("TASK BEGINS"))
+                assertEquals("", vm.composerDraft("p1"))
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun pendingRowRemovalRecoversRawDraftAndRetryWrapsOnlyOnce() {
+        val pc = Computer("claude", blockInputLine = true)
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("Summarize the README")
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnUiThread { relink(vm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+
+            waitFor { vm.removableSendsFor("p1").any { it.waiting } }
+            rule.runOnIdle {
+                assertTrue("held send must not write yet", pc.writes.isEmpty())
+                assertEquals("while pending row is up, composer draft stays suppressed", "", vm.composerDraft("p1"))
+            }
+
+            rule.runOnUiThread {
+                vm.removableSendsFor("p1").forEach { vm.dismissPending(it.id) }
+            }
+            rule.runOnIdle {
+                assertEquals("Summarize the README", vm.composerDraft("p1"))
+                assertFalse(vm.composerDraft("p1").contains("TASK BEGINS"))
+            }
+
+            pc.blockInputLine = false
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnUiThread { relink(vm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+
+            waitFor { pc.writes.any { "'agent' 'prompt' 'p1'" in it || "send-text" in it } }
+            rule.runOnIdle {
+                val sent = pc.writes.single { "'agent' 'prompt' 'p1'" in it || "send-text" in it }
+                assertTrue(sent, sent.contains("Summarize the README"))
+                assertEquals(1, Regex("TASK BEGINS \\(id ").findAll(sent).count())
+                assertEquals(1, Regex("TASK ENDS \\(id ").findAll(sent).count())
+                vm.removableSendsFor("p1").forEach { vm.dismissPending(it.id) }
                 assertEquals("", vm.composerDraft("p1"))
             }
         } finally {
