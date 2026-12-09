@@ -124,7 +124,7 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
         } catch (e: TmpCloseAmbiguous) {
             // The guarded write went out but its outcome is unknown: query the pinned status
             // exactly once. Report closed only if that confirms the exact tab is gone;
-            // otherwise unknown (FAILED) — never fall back to the generic close, never retry.
+            // otherwise unknown (FAILED): never fall back to the generic close, never retry.
             val gone = try {
                 port.tmpStatusGone(pending.selected.tabLabel, pending.selected.tabId, pending.connection)
             } catch (c: CancellationException) {
