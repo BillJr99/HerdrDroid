@@ -707,7 +707,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
     }
     // 2.2.7 (pre-review L3): a queued message that may already have reached the agent is sent again only after this.
-    vm.resendConfirm?.takeIf { it.paneId == paneId && it.serverId == vm.current?.id }?.let {
+    if (vm.resendConfirm?.let { it.paneId == paneId && it.serverId == vm.current?.id } == true ||
+        vm.pendingResend?.isFor(vm.current?.id, paneId) == true) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.cancelResend() },
             modifier = Modifier.semantics { contentDescription = "Send the message again" },
@@ -1155,13 +1156,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 note = p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                                 onRemove = { vm.dismissPending(p.id) },
                                 sendLabel = when {
-                                    !canForcePending -> null
-                                    p.waiting -> "Force send immediately"
-                                    p.undelivered -> "Resend"
+                                    p.canResend -> "Resend"
+                                    p.waiting && canForcePending -> "Force send immediately"
                                     else -> null
                                 },
-                                onSend = if (canForcePending) ({ vm.forceSendPending(p.id) }) else null,
-                                sendEnabled = vm.canForceSendPending && !usageBlocksInput && !waitingForHermes && prompt == null && !typingAnswer && status != Status.NEEDS_YOU,
+                                onSend = when {
+                                    p.canResend -> ({ vm.askPendingResend(p.id) })
+                                    p.waiting && canForcePending -> ({ vm.forceSendPending(p.id) })
+                                    else -> null
+                                },
+                                menuSendLabel = if (p.canResend) "Resend" else "Force send immediately",
+                                sendEnabled = canForcePending && vm.canForceSendPending && !usageBlocksInput && !waitingForHermes && prompt == null && !typingAnswer && status != Status.NEEDS_YOU,
                                 forceSendMenu = true,
                             )
                         }
