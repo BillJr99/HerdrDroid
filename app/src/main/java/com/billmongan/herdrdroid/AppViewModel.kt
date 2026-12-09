@@ -11942,13 +11942,20 @@ class AppViewModel internal constructor(
     private fun mainWorkspace(): String? = panes.groupingBy { it.workspaceId }.eachCount().maxByOrNull { it.value }?.key
 
     /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
-    fun closeSession(serverId: String, pane: Pane) {
+    /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
+    fun closeSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = false)
+
+    /** The temporary-pane close: the guarded route only, never the generic one. */
+    fun closeTmpSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = true)
+
+    private fun closeTabFlow(serverId: String, pane: Pane, guarded: Boolean) {
         // Pinned at the confirm tap: this client, its connection, and the tab's panes refuse new
         // sends from now on (2.0.1 finding 2).
         val h = clientFor(serverId) ?: return
         val connection = h.connectionIdentity ?: run { error = "Couldn't close it: not connected."; return }
         val known = if (serverId == current?.id) panes else fleetStates[serverId]?.panes.orEmpty()
-        val pending = paneClose.confirm(serverId, pane, connection, known)
+        val pending = if (guarded) paneClose.confirmTmp(serverId, pane, connection, known)
+            else paneClose.confirm(serverId, pane, connection, known)
         viewModelScope.launch {
             val port = object : PaneClose.Port {
                 override suspend fun panes(connection: Any) = h.panesOn(connection)
@@ -11962,7 +11969,7 @@ class AppViewModel internal constructor(
                 override suspend fun tmpStatusGone(label: String, tabId: String, connection: Any) =
                     h.tmpStatusGone(label, tabId, connection, tmpScriptBytes())
             }
-            val result = paneClose.run(pending, port)
+            val result = if (guarded) paneClose.runGuarded(pending, port) else paneClose.run(pending, port)
             when (result.outcome) {
                 PaneClose.Outcome.CLOSED -> {
                     com.billmongan.herdrdroid.ui.clearClosedDrafts(this@AppViewModel, pending.marked)

@@ -30,7 +30,8 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
 
         /**
          * The one pinned status read used to reconcile an ambiguous guarded close: reports
-         * closed only when the exact (label, tab) is gone from the registry or no longer live.
+         * closed only when the live panes prove the exact tab id is gone. Losing the registry
+         * row alone proves nothing, so this re-reads the live panes itself.
          */
         suspend fun tmpStatusGone(label: String, tabId: String, connection: Any): Boolean
     }
@@ -64,6 +65,17 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
     fun confirmTmp(server: String, selected: Pane, connection: Any, known: Collection<Pane>) =
         Pending(server, selected, connection, known, Intent.Guarded)
 
+    /**
+     * The guarded close, end to end, for the [Intent.Guarded] path only. This is the one entry
+     * the view model calls for a temporary-pane close; [run] stays the shared ordering path.
+     * A post-write transport exception (never [CancellationException] or [ConnectionChanged])
+     * is ambiguous and is reconciled by one pinned status read inside [run].
+     */
+    suspend fun runGuarded(pending: Pending, port: Port): Result {
+        require(pending.intent == Intent.Guarded) { "runGuarded is for a guarded close only" }
+        return run(pending, port)
+    }
+
     suspend fun run(pending: Pending, port: Port): Result {
         val held = mutableListOf<() -> Unit>()
         val marked = pending.marked.toMutableSet()
@@ -90,7 +102,19 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
                 val label = now.tabLabel
                 val entries = port.tmpEntries(pending.connection) ?: return Result(Outcome.CHANGED)
                 if (!TmpPane.canCloseTmpPane(entries, label, now.tabId)) return Result(Outcome.CHANGED)
-                port.closeTmp(now.tabId, label, pending.connection)
+                // Everything but the transport's own typed failures marks the write as sent:
+                // a thrown exception from here on is an ambiguous post-write loss.
+                try {
+                    port.closeTmp(now.tabId, label, pending.connection)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: ConnectionChanged) {
+                    throw e
+                } catch (e: TmpCloseAmbiguous) {
+                    throw e
+                } catch (e: Exception) {
+                    throw TmpCloseAmbiguous(e)
+                }
                 return Result(Outcome.CLOSED)
             }
             port.closeTab(now.tabId, pending.connection)
@@ -101,8 +125,13 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
             // The guarded write went out but its outcome is unknown: query the pinned status
             // exactly once. Report closed only if that confirms the exact tab is gone;
             // otherwise unknown (FAILED) — never fall back to the generic close, never retry.
-            val gone = runCatching { port.tmpStatusGone(pending.selected.tabLabel, pending.selected.tabId, pending.connection) }
-                .getOrDefault(false)
+            val gone = try {
+                port.tmpStatusGone(pending.selected.tabLabel, pending.selected.tabId, pending.connection)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                false
+            }
             return if (gone) Result(Outcome.CLOSED) else Result(Outcome.FAILED, e)
         } catch (e: ConnectionChanged) {
             return Result(Outcome.CHANGED, e)
