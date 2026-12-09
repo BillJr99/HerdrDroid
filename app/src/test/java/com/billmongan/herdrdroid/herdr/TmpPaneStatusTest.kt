@@ -215,7 +215,6 @@ class TmpPaneStatusTest {
     private class TmpCloseHarness(
         var panes: List<Pane>,
         val entries: List<TmpPaneEntry>?,
-        val goneAfterAmbiguous: Boolean? = null,
         val throwOnClose: Boolean = false,
     ) : PaneClose.Port {
         var connection: Any = Any()
@@ -241,13 +240,17 @@ class TmpPaneStatusTest {
         override suspend fun closeTmp(tabId: String, label: String, connection: Any) {
             tmpCloses += 1
             if (connection !== this.connection) throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
-            if (throwOnClose) throw TmpCloseAmbiguous(Exception("ambiguous"))
+            if (throwOnClose) {
+                // The write went out (and closed the tab on the server); the reply was then lost.
+                panes = panes.filter { it.tabId != tabId }
+                throw RuntimeException("post-write loss")
+            }
             panes = panes.filter { it.tabId != tabId }
         }
         override suspend fun tmpStatusGone(label: String, tabId: String, connection: Any): Boolean {
             statusGoneReads += 1
             if (connection !== this.connection) throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
-            return goneAfterAmbiguous == true
+            return panes.none { it.tabId == tabId }
         }
     }
 
@@ -261,7 +264,7 @@ class TmpPaneStatusTest {
 
         val ok = TmpCloseHarness(listOf(pane), entries)
         val pending = closer.confirmTmp("remote", pane, ok.connection, ok.panes)
-        assertEquals(PaneClose.Outcome.CLOSED, closer.run(pending, ok).outcome)
+        assertEquals(PaneClose.Outcome.CLOSED, closer.runGuarded(pending, ok).outcome)
         assertEquals(1, ok.tmpCloses)
         assertEquals(0, ok.genericCloses)
         assertEquals(0, ok.statusGoneReads)
@@ -287,23 +290,50 @@ class TmpPaneStatusTest {
         val pane = tmpPane("p1", "w2:t101", "pi-tmp1")
         val entries = listOf(TmpPaneEntry("pi-tmp1", "w2:t101", "claude", "-", true))
 
-        // The write went out and its outcome is lost; status proves the tab is gone: closed,
-        // with exactly one guarded write and zero generic closes.
-        val gone = TmpCloseHarness(listOf(pane), entries, goneAfterAmbiguous = true, throwOnClose = true)
+        // The guarded write went out, closed the tab on the server, and its reply was then lost
+        // (a plain transport exception, not TmpCloseAmbiguous): one pinned status read proves
+        // the exact tab id is gone from the live panes, so the close is reported closed.
+        // Exactly one guarded write, zero generic closes, no retry.
+        val gone = TmpCloseHarness(listOf(pane), entries, throwOnClose = true)
         val pending = closer.confirmTmp("remote", pane, gone.connection, gone.panes)
-        assertEquals("status proved the exact tab gone", PaneClose.Outcome.CLOSED, closer.run(pending, gone).outcome)
+        assertEquals("status proved the exact tab gone", PaneClose.Outcome.CLOSED, closer.runGuarded(pending, gone).outcome)
         assertEquals(1, gone.tmpCloses)
         assertEquals(0, gone.genericCloses)
         assertEquals(1, gone.statusGoneReads)
 
-        // Status cannot prove it gone (still live, or unreadable): unknown, never retried.
-        val stillLive = TmpCloseHarness(listOf(pane), entries, goneAfterAmbiguous = false, throwOnClose = true)
-        val p2 = closer.confirmTmp("remote", pane, stillLive.connection, stillLive.panes)
-        assertEquals(PaneClose.Outcome.FAILED, closer.run(p2, stillLive).outcome)
-        assertEquals(1, stillLive.tmpCloses)
-        assertEquals(0, stillLive.genericCloses)
-        assertEquals(1, stillLive.statusGoneReads)
+        // The write was lost before it landed: the tab is still live, so the outcome stays
+        // unknown (FAILED) and is never retried or closed generically.
+        val stillLiveBase = TmpCloseHarness(listOf(pane), entries)
+        val stillLive = object : PaneClose.Port by stillLiveBase {
+            override suspend fun tmpStatusGone(label: String, tabId: String, connection: Any): Boolean {
+                stillLiveBase.statusGoneReads += 1
+                return false
+            }
+            override suspend fun closeTmp(tabId: String, label: String, connection: Any) {
+                stillLiveBase.tmpCloses += 1
+                throw RuntimeException("lost before landing")
+            }
+        }
+        val p2 = closer.confirmTmp("remote", pane, stillLiveBase.connection, listOf(pane))
+        assertEquals(PaneClose.Outcome.FAILED, closer.runGuarded(p2, stillLive).outcome)
+        assertEquals(1, stillLiveBase.tmpCloses)
+        assertEquals(0, stillLiveBase.genericCloses)
+        assertEquals(1, stillLiveBase.statusGoneReads)
         assertFalse("the gate reopens for a deliberate, status-led try again", gate.isClosing("remote" to "p1"))
+    }
+
+    @Test fun guardedReconciliationNeedsTheTabGoneNotJustItsRow() = runBlocking {
+        // The registry row alone proves nothing: a tab that is still live in the panes read is
+        // not gone, even when its row has vanished from the registry.
+        val closer = PaneClose(PaneDispatch(), WriteGate())
+        val pane = tmpPane("p1", "w2:t101", "pi-tmp1")
+        val stuck = TmpCloseHarness(listOf(pane), emptyList(), throwOnClose = true)
+        val pending = closer.confirmTmp("remote", pane, stuck.connection, stuck.panes)
+        // The registry has no row for pi-tmp1, so the guarded close refuses first and sends nothing.
+        assertEquals(PaneClose.Outcome.CHANGED, closer.runGuarded(pending, stuck).outcome)
+        assertEquals(0, stuck.tmpCloses)
+        assertEquals(0, stuck.genericCloses)
+        assertEquals(0, stuck.statusGoneReads)
     }
 
     @Test fun genericIntentOnATempLookingTabStaysGeneric() = runBlocking {

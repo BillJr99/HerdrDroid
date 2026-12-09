@@ -170,11 +170,13 @@ internal suspend fun Herdr.closeTmp(
 }
 
 /**
- * Status reconciliation for an ambiguous guarded close: true only when a pinned status read
- * proves the exact (label, tab) is gone: absent from the registry, or present with `live:false`.
- * An unknown registry (null) proves nothing and reads as unknown, never as gone.
+ * Status reconciliation for an ambiguous guarded close: true only when the live panes prove the
+ * exact tab id is gone. Losing the registry row alone proves nothing (the row is removed only
+ * after a confirmed close, and the status list is registry-derived), so the live tab list, read
+ * over the pinned [connection], is the evidence: no live pane may still carry [tabId].
  */
 internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connection: Any, script: ByteArray): Boolean {
-    val entries = tmpStatus(connection, script, label) ?: return false
-    return entries.none { it.label == label && it.tabId == tabId && it.live }
+    checkNotNull(connectionIdentity)
+    val live = panesOn(connection)
+    return live.none { it.tabId == tabId }
 }
