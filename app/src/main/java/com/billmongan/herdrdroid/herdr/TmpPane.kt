@@ -107,7 +107,7 @@ internal fun parseTmpClose(text: String, exit: Int, label: String, tab: String):
         null
     } ?: return TmpCloseResult.FAILED
     if (exit != 0) {
-        return if (doc.opt("ok") != true && doc.opt("phase") == "refused") TmpCloseResult.REFUSED else TmpCloseResult.FAILED
+        return if (exit == 5 && doc.opt("ok") == false && doc.opt("phase") == "refused") TmpCloseResult.REFUSED else TmpCloseResult.FAILED
     }
     if (doc.opt("ok") != true) return TmpCloseResult.FAILED
     val echoedLabel = doc.opt("label") as? String ?: return TmpCloseResult.FAILED
@@ -127,6 +127,8 @@ internal fun parseTmpClose(text: String, exit: Int, label: String, tab: String):
  * a label alone never suffices. The outcome is reported, never retried automatically: a lost reply
  * is FAILED, and the caller resolves it with `tmpStatus`, never by closing again. Cancellation is
  * not swallowed: it propagates, and a cancelled close is likewise reconciled by status, not retried.
+ * Transport exceptions likewise propagate: a cancelled or failed close is ambiguous, so the caller
+ * reconciles with `tmpStatus` and never retries the close from here.
  */
 internal suspend fun Herdr.tmpClose(
     entries: List<TmpPaneEntry>,
