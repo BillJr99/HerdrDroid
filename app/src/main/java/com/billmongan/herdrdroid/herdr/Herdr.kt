@@ -6514,7 +6514,7 @@ private fun detectPlainPrompt(
     // End each old dialog at its footer, then inspect any newer UI below it.
     val claudeFooterPattern = Regex(QUESTION_FOOTER.pattern + "|\\bEsc to (cancel|reject)\\s*[│┃|]*\\s*$", RegexOption.IGNORE_CASE)
     while (raw.isNotEmpty()) {
-        val tab = raw.indexOfLast { parseTabBar(clean(it)) != null }
+        val tab = raw.indexOfLast { liveTabBarAt(raw, it, clean) }
         if (tab >= 0) raw = raw.drop(tab)
         if (tab < 0 && agent?.lowercase() != "claude") break
         val footer = raw.indices.firstOrNull { claudeFooterPattern.containsMatchIn(raw[it]) || claudeAskFooterAt(raw, it) } ?: break
@@ -6539,7 +6539,7 @@ private fun detectPlainPrompt(
     val styledRaw = if (claudeAskScreen) alignStyledWindow(styled, raw) else null
     val hasClaudeGreyAnsi = styledRaw != null && styledRaw.any { '\u001B' in it && isClaudeGreyStyledRow(it) }
     val activeText = raw.joinToString("\n")
-    val dialogAt = raw.indexOfLast { parseTabBar(clean(it)) != null }
+    val dialogAt = raw.indexOfLast { liveTabBarAt(raw, it, clean) }
     // "❯ 1. Yes", "  2. Yes, and don't ask again for …" (labels can be long; up to 200 characters).
     // Grok draws radio buttons instead: "1 (○) Yes, and don't ask again", "2 (●) Yes, proceed", with
     // (●) on the highlighted option, which ↑/↓ move and Enter picks (checked in Grok 4.7, 2026-11-13).

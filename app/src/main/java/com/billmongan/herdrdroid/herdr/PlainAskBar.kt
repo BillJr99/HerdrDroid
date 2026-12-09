@@ -14,6 +14,18 @@ internal val SGR_REVERSE = Regex("\u001B\\[(?:[0-9]+;)*7(?:;[0-9]+)*m")
 internal fun plainAskBar(row: String): Boolean = parsePlainAskBar(row.replace(TAB_CURRENT_MARK.toString(), "")) != null
 
 /**
+ * A row the generic consumers may treat as the dialog's tab bar: any box-glyph bar, or a plain
+ * 2.2.17 bar with the Ask dialog's top rule on the row above it. A prose line such as
+ * "Ask  Before edits  Submit" parses as a plain bar but has no rule, so it must not displace a
+ * genuine bar or stand in for one (delta review of the first review's M2).
+ */
+internal fun liveTabBarAt(rows: List<String>, at: Int, cleanRow: (String) -> String): Boolean {
+    val bar = cleanRow(rows[at])
+    if (parseTabBar(bar) == null) return false
+    return !plainAskBar(bar) || (at > 0 && CLAUDE_DIALOG_TOP_RULE.matches(rows[at - 1]))
+}
+
+/**
  * The tabs of a plain bar, each with its start in the trimmed row; null when it is no such bar: it starts "Ask  ",
  * ends in an exact "Submit", has one to five questions, and no title is long or reads as a sentence.
  */
