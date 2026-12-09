@@ -61,14 +61,23 @@ class DrawerTmpClose2217UiTest {
             commands += command
             val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
             return ExecResult(0, """{"result":{"panes":[$paneJson]}}
-                |@@herdrdroid-tabs@@
+                |@@herdrdroid-tabs@@ 0
                 |{"result":{"tabs":$tabs}}
             """.trimMargin(), "")
         }
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
             return when {
-                // panesOn: the live pane list PaneClose.run revalidates against.
+                // The combined pane+tab reply panesOn and the refresh both read through run().
+                "'pane' 'list'" in command && "tab" in command -> {
+                    val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
+                    ExecResult(0, """{"result":{"panes":[$paneJson]}}
+                    |@@herdrdroid-tabs@@ 0
+                    |{"result":{"tabs":$tabs}}
+                    """.trimMargin(), "")
+                }
+                // A bare pane list (no tab list in the same command): the same panes, labels resolved
+                // through the bulk round trip above when present.
                 "'pane' 'list'" in command -> ExecResult(
                     0,
                     """{"result":{"panes":[$paneJson]}}""",

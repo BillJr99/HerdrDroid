@@ -1596,11 +1596,9 @@ class Herdr internal constructor(
         runWrite(cmd("tab", "close", tabId), expectedConnection = connection)
     }
 
-    /** The live panes over [connection] only. */
+    /** The live panes over [connection] only; labels from the same tab-list round trip. */
     internal suspend fun panesOn(connection: Any): List<Pane> =
-        if (core) corePanes(runNow(hcCmd("ls", "--json"), 5, connection))
-        else JSONObject(runNow(cmd("pane", "list"), 10, connection)).getJSONObject("result").getJSONArray("panes")
-            .let { a -> (0 until a.length()).map { tuiPane(a.getJSONObject(it)) } }
+        if (core) corePanes(runNow(hcCmd("ls", "--json"), 5, connection)) else tuiPaneList().panes
 
     suspend fun closeTab(tabId: String) {
         if (core) {
