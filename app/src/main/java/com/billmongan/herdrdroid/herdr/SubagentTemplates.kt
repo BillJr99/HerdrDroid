@@ -28,17 +28,31 @@ object SubagentTemplates {
     /** True when [agent] has its own sentence (otherwise [FALLBACK] is used). */
     fun hasMechanism(agent: String?): Boolean = agent != null && agent in first
 
-    /** Why [message] cannot be sent as a subagent task, or null. A slash or bang command cannot be delegated. */
-    fun blockedReason(message: String): String? {
+    /** True when [message] names an attached file path from the inbox upload flow. */
+    fun hasAttachmentText(message: String): Boolean {
+        val t = message.trim()
+        return t.startsWith("Attached file:") || t.contains(".herdrdroid/inbox/")
+    }
+
+    /** Why [message] cannot be sent as a subagent task, or null. Commands, attachments, and plain shells cannot delegate. */
+    fun blockedReason(
+        message: String,
+        hasPendingAttachment: Boolean = false,
+        isAgentPane: Boolean = true,
+    ): String? {
+        if (!isAgentPane) return "Send as subagent is only for agent panes, not plain shell tabs."
         val t = message.trim()
         return when {
             t.isEmpty() -> "Type the task first, then choose Send as subagent."
             t.startsWith("/") || t.startsWith("!") -> "A command that starts with / or ! cannot be sent as a subagent task."
+            hasPendingAttachment || hasAttachmentText(t) ->
+                "Attachments cannot be sent as a subagent task; wait for uploads and send attached files with normal Send."
             else -> null
         }
     }
 
     private const val ALPHABET = "ABCDEFGHIJKLMNPQRSTUVWXYZ23456789"
+    private val rng = java.security.SecureRandom()
 
     /** An 8-character id that does not occur in [message]. [draw] is replaceable for tests. */
     fun token(message: String, draw: () -> String = ::randomToken): String {
@@ -48,10 +62,7 @@ object SubagentTemplates {
         return t
     }
 
-    private fun randomToken(): String {
-        val r = java.security.SecureRandom()
-        return String(CharArray(8) { ALPHABET[r.nextInt(ALPHABET.length)] })
-    }
+    private fun randomToken(): String = String(CharArray(8) { ALPHABET[rng.nextInt(ALPHABET.length)] })
 
     /** The text to send for [agent]: the instruction, then [message] verbatim between the two marker lines. */
     fun wrap(agent: String?, message: String, id: String = token(message)): String {

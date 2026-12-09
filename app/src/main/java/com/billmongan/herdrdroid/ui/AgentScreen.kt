@@ -1253,13 +1253,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
                     add(SEND_SECRET_ITEM to { showSecret = true })
-                    // 2.2.17: the typed message wrapped for one subagent, through the same send as the Send button.
-                    if (!typingAnswer) add(SEND_AS_SUBAGENT_ITEM to {
-                        val why = com.billmongan.herdrdroid.herdr.SubagentTemplates.blockedReason(message)
-                        if (why != null) vm.flashNote(why) else {
-                            editMessage(com.billmongan.herdrdroid.herdr.SubagentTemplates.wrap(pane?.agent, message.trim()))
-                            send()
-                        }
+                    // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
+                    if (!typingAnswer && pane?.agent != null) add(SEND_AS_SUBAGENT_ITEM to {
+                        val route = vm.sendAsSubagent(
+                            pane = pane,
+                            rawText = message,
+                            liveQuestion = questionCard,
+                            terminalView = fullTerminal,
+                            holdForAgent = waitingForHermes,
+                            displayedServer = draftServer,
+                            preview = openingPreview != null,
+                            overlayBlocking = usageBlocksInput || backgroundDrawer || (fullTerminal && pastingTerminal),
+                            clearTerminalDraft = if (fullTerminal) ({ if (terminalDraft == message) terminalDraft = "" }) else null,
+                        )
+                        if (fullTerminal && route != AppViewModel.ComposerRoute.NONE) follow.reopen()
                     })
                 },
                 insert = vm.secretInsertFor(paneId)?.first,

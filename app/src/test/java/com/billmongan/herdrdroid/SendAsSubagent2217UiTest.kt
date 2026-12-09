@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -39,10 +40,12 @@ class SendAsSubagent2217UiTest {
         DraftSeal.open = { it }
     }
 
-    private class Computer(val agent: String) : Herdr.Commands {
+    private class Computer(val agent: String?, val paneStatus: Status = Status.IDLE) : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = mutableListOf<String>()
-        private val p = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab-p1","agent":"$agent","agent_status":"idle","cwd":"/fixture","terminal_id":"t-p1","scroll":{"offset_from_bottom":0}}"""
+        private val agentJson = if (agent == null) "null" else "\"$agent\""
+        private val statusJson = if (paneStatus == Status.NEEDS_YOU) "needs_you" else "idle"
+        private val p = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab-p1","agent":$agentJson,"agent_status":"$statusJson","cwd":"/fixture","terminal_id":"t-p1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$p]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
@@ -66,7 +69,7 @@ class SendAsSubagent2217UiTest {
             field("herdr").set(vm, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, pc))
             state<Server?>("current").value = server
             state<Link>("link").value = Link.CONNECTED
-            state<List<Pane>>("panes").value = listOf(Pane("p1", "tab-p1", "w1", pc.agent, Status.IDLE, "", "/fixture", tabLabel = pc.agent, terminalId = "t-p1"))
+            state<List<Pane>>("panes").value = listOf(Pane("p1", "tab-p1", "w1", pc.agent, pc.paneStatus, "", "/fixture", tabLabel = pc.agent ?: "shell", terminalId = "t-p1"))
             field("lastWorkAt").setLong(vm, Long.MAX_VALUE)
             field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
             field("readers").set(vm, emptySet<String>())
@@ -86,9 +89,12 @@ class SendAsSubagent2217UiTest {
         fail("timed out")
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> vmState(vm: AppViewModel, name: String): MutableState<T> =
+        AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<T>
+
     private fun relink(vm: AppViewModel) {
-        @Suppress("UNCHECKED_CAST")
-        (AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>).value = Link.CONNECTED
+        vmState<Link>(vm, "link").value = Link.CONNECTED
     }
 
     private fun itemOn(agent: String) {
@@ -166,6 +172,217 @@ class SendAsSubagent2217UiTest {
             rule.runOnIdle {
                 assertTrue(pc.writes.isEmpty())
                 assertEquals("/model", vm.composerDraft("p1"))
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun h1_refusedSendPreservesOriginalDraftWithoutWrapping() {
+        val pc = Computer("hermes")
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("Check build status")
+            rule.runOnUiThread {
+                val rearm = AppViewModel::class.java.getDeclaredMethod(
+                    "rearmHermesRebindHold", String::class.java, String::class.java, Pane::class.java
+                ).apply { isAccessible = true }
+                rearm.invoke(vm, "sub-fixture|p1", "p1", vm.pane("p1"))
+                assertTrue(vm.hermesUnconfirmed("p1"))
+            }
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue(pc.writes.isEmpty())
+                assertEquals("Check build status", vm.composerDraft("p1"))
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun h1_backgroundDrawerOverlayPreservesDraftAndNeverPastes() {
+        val pc = Computer("opencode")
+        val vm = setUp(pc)
+        try {
+            val drawerScreen = "Subagents  Shell  Terminals\nesc  show inactive  ctrl+a  tabs"
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.runOnUiThread {
+                vmState<String>(vm, "paneTextPane").value = "p1"
+                vmState<String?>(vm, "paneReadProblem").value = null
+                vmState<String>(vm, "paneText").value = drawerScreen
+            }
+            rule.onNode(hasSetTextAction()).performTextInput("Investigate logs")
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue(pc.writes.isEmpty())
+                assertEquals("Investigate logs", vm.composerDraft("p1"))
+            }
+            rule.onNodeWithText("Show terminal").performClick()
+            rule.onNode(hasSetTextAction()).performTextInput("Terminal note")
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnUiThread { relink(vm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue("Background drawer must block terminal paste from Send as subagent", pc.writes.isEmpty())
+                rule.onNodeWithText("Terminal note").assertExists()
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun h1_openWriteInQuestionDoesNotHijackAnswerOrMutateDraft() {
+        val pc = Computer("claude", paneStatus = Status.NEEDS_YOU)
+        val vm = setUp(pc)
+        try {
+            val askScreen = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.runOnUiThread {
+                vmState<String>(vm, "paneTextPane").value = "p1"
+                vmState<String?>(vm, "paneReadProblem").value = null
+                vmState<String>(vm, "paneText").value = askScreen
+                vmState<AppViewModel.CardTarget?>(vm, "paneTextTarget").value = vm.cardTarget("p1")
+            }
+            rule.onNode(hasSetTextAction()).performTextInput("Audit the parser")
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnUiThread { relink(vm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertNull("Open write-in question must not be answered via Send as subagent", vm.chatAnswerDraft("sub-fixture", "p1"))
+                assertEquals("Audit the parser", vm.composerDraft("p1"))
+                assertTrue(pc.writes.isEmpty())
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun m1_pendingUploadOrAttachedFileBlocksSubagentAndKeepsDraft() {
+        val pc = Computer("claude")
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("Check report")
+            rule.runOnUiThread { vmState<Boolean>(vm, "uploading").value = true }
+            rule.onNodeWithText("…").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue(pc.writes.isEmpty())
+                assertEquals("Check report", vm.composerDraft("p1"))
+                assertEquals(SubagentTemplates.blockedReason("Check report", hasPendingAttachment = true), vm.notice)
+            }
+
+            rule.runOnUiThread {
+                vmState<Boolean>(vm, "uploading").value = false
+                vmState<AppViewModel.AttachedPath?>(vm, "attachedPath").value =
+                    AppViewModel.AttachedPath("sub-fixture", "p1", "/home/fixture/.herdrdroid/inbox/doc.txt")
+                val directRoute = vm.sendAsSubagent(
+                    pane = vm.pane("p1"),
+                    rawText = "Check report",
+                    liveQuestion = null,
+                    terminalView = false,
+                    displayedServer = "sub-fixture",
+                )
+                assertEquals(AppViewModel.ComposerRoute.NONE, directRoute)
+                assertTrue(pc.writes.isEmpty())
+                assertEquals("Check report", vm.composerDraft("p1"))
+            }
+
+            // Composition transfers attachedPath into the message box via withAttachment; Send as subagent must still block.
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue(pc.writes.isEmpty())
+                assertTrue(vm.composerDraft("p1").contains("/home/fixture/.herdrdroid/inbox/doc.txt"))
+                assertTrue(vm.notice.orEmpty().contains("Attachments cannot be sent as a subagent task"))
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun m2_plainShellPaneHidesItemAndRefusesDirectSubagentSend() {
+        val pc = Computer(null)
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("echo hi")
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).assertDoesNotExist()
+            rule.runOnUiThread {
+                val route = vm.sendAsSubagent(
+                    pane = vm.pane("p1"),
+                    rawText = "echo hi",
+                    liveQuestion = null,
+                    terminalView = false,
+                    displayedServer = "sub-fixture",
+                )
+                assertEquals(AppViewModel.ComposerRoute.NONE, route)
+                assertTrue(pc.writes.isEmpty())
+                assertEquals("echo hi", vm.composerDraft("p1"))
+                assertEquals(SubagentTemplates.blockedReason("echo hi", isAgentPane = false), vm.notice)
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun bangCommandIsNotWrapped() {
+        val bangPc = Computer("claude")
+        val bangVm = setUp(bangPc)
+        try {
+            rule.setContent { AgentScreen(bangVm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("!git status")
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue(bangPc.writes.isEmpty())
+                assertEquals("!git status", bangVm.composerDraft("p1"))
+                assertEquals(SubagentTemplates.blockedReason("!git status"), bangVm.notice)
+            }
+        } finally {
+            rule.runOnUiThread { bangVm.clearForTest() }
+        }
+    }
+
+    @Test fun fallbackAgentWrapsCleanly() {
+        val piPc = Computer("pi")
+        val piVm = setUp(piPc)
+        try {
+            rule.setContent { AgentScreen(piVm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("Inspect tests")
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnUiThread { relink(piVm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            waitFor { piPc.writes.any { "send-text" in it || "'agent' 'prompt' 'p1'" in it } }
+            rule.runOnIdle {
+                val sent = piPc.writes.first { "send-text" in it || "'agent' 'prompt' 'p1'" in it }
+                assertTrue(sent, sent.contains("fresh subagent"))
+                assertTrue(sent, sent.contains("Inspect tests"))
+                assertEquals("", piVm.composerDraft("p1"))
+            }
+        } finally {
+            rule.runOnUiThread { piVm.clearForTest() }
+        }
+    }
+
+    @Test fun normalSendRemainsUnchanged() {
+        val pc = Computer("claude")
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("Plain hello")
+            rule.runOnUiThread { relink(vm) }
+            rule.onNodeWithContentDescription("Send").performClick()
+            waitFor { pc.writes.any { "'agent' 'prompt' 'p1'" in it || "send-text" in it } }
+            rule.runOnIdle {
+                val sent = pc.writes.first { "'agent' 'prompt' 'p1'" in it || "send-text" in it }
+                assertTrue(sent, sent.contains("Plain hello"))
+                assertFalse(sent, sent.contains("TASK BEGINS"))
+                assertEquals("", vm.composerDraft("p1"))
             }
         } finally {
             rule.runOnUiThread { vm.clearForTest() }

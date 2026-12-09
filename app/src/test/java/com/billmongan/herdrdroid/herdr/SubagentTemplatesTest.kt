@@ -6,7 +6,7 @@ import org.junit.Test
 /** 2.2.17: the per-agent "Send as subagent" wrapper. */
 class SubagentTemplatesTest {
     private val withMechanism = listOf("claude", "codex", "grok", "muse", "vibe", "omp")
-    private val fallback = listOf("pi", "opencode", "agy", "kiro", "hermes", "copilot", "opencode-private", "unknown", null)
+    private val fallback = listOf("pi", "opencode", "agy", "kiro", "hermes", "copilot", "opencode-academic", "unknown", null)
 
     private fun lines(s: String) = s.split("\n")
 
@@ -57,5 +57,19 @@ class SubagentTemplatesTest {
         assertNotNull(SubagentTemplates.blockedReason("/model"))
         assertNotNull(SubagentTemplates.blockedReason("  !ls"))
         assertNull(SubagentTemplates.blockedReason("do a thing / with slash"))
+    }
+
+    @Test fun pendingOrInsertedAttachmentCannotBeSent() {
+        assertNotNull(SubagentTemplates.blockedReason("summarize it", hasPendingAttachment = true))
+        val attached = "Attached file: /home/fixture/.herdrdroid/inbox/a.txt "
+        assertTrue(SubagentTemplates.hasAttachmentText(attached))
+        assertNotNull(SubagentTemplates.blockedReason(attached))
+        val withText = "see /home/fixture/.herdrdroid/inbox/a.txt"
+        assertTrue(SubagentTemplates.hasAttachmentText(withText))
+        assertNotNull(SubagentTemplates.blockedReason(withText))
+    }
+
+    @Test fun plainShellPaneCannotSendAsSubagent() {
+        assertNotNull(SubagentTemplates.blockedReason("echo hi", isAgentPane = false))
     }
 }

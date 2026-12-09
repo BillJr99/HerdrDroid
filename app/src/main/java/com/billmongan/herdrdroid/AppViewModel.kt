@@ -14163,6 +14163,69 @@ class AppViewModel internal constructor(
         return ComposerRoute.SENT
     }
 
+    /** 2.2.17: wrap and dispatch [rawText] as a one-subagent task without mutating the draft when blocked or refused. */
+    internal fun sendAsSubagent(
+        pane: Pane?,
+        rawText: String,
+        liveQuestion: Prompt?,
+        terminalView: Boolean,
+        holdForAgent: Boolean = false,
+        displayedServer: String? = current?.id,
+        preview: Boolean = false,
+        overlayBlocking: Boolean = false,
+        clearTerminalDraft: (() -> Unit)? = null,
+    ): ComposerRoute {
+        if (pane == null) {
+            flashNote("Wait for the pane to load before using Send as subagent.")
+            return ComposerRoute.NONE
+        }
+        if (overlayBlocking) {
+            flashNote("Close the open panel before using Send as subagent.")
+            return ComposerRoute.NONE
+        }
+        val pendingAttach = uploading || attachedPath?.let { it.serverId == displayedServer && it.paneId == pane.id } == true
+        val why = com.billmongan.herdrdroid.herdr.SubagentTemplates.blockedReason(
+            rawText,
+            hasPendingAttachment = pendingAttach,
+            isAgentPane = !pane.agent.isNullOrBlank(),
+        )
+        if (why != null) {
+            flashNote(why)
+            return ComposerRoute.NONE
+        }
+        val question = confirmedComposerQuestion(liveQuestion, preview)
+        if (question != null && !holdForAgent &&
+            (composerClaudeWriteIn(question, preview) != null || (!question.ompApproval && composerTypedRow(question)))
+        ) {
+            flashNote("Answer or dismiss the open question first before using Send as subagent.")
+            return ComposerRoute.NONE
+        }
+        val wrapped = com.billmongan.herdrdroid.herdr.SubagentTemplates.wrap(pane.agent, rawText.trim())
+        if (refuseUnconfirmedSend(pane.id, if (terminalView) null else rawText)) return ComposerRoute.NONE
+        if (question != null || holdForAgent) {
+            if (enqueue(pane.id, wrapped, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
+                if (terminalView) clearTerminalDraft?.invoke() else clearComposerDraft(pane.id)
+                flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
+                return ComposerRoute.QUEUED
+            }
+            return ComposerRoute.NONE
+        }
+        if (!terminalView && pane.agent == "claude" && question == null && (preview || hasPendingQuestion(pane))) {
+            val snapshot = rawText
+            sendToFreshClaudeComposer(cardTarget(pane.id), wrapped) {
+                if (displayedServer == current?.id && composerDraft(pane.id) == snapshot) clearComposerDraft(pane.id)
+            }
+            return ComposerRoute.SENT
+        }
+        if (terminalView) {
+            sendMessage(pane, wrapped)
+            clearTerminalDraft?.invoke()
+            return ComposerRoute.SENT
+        }
+        sendFromComposer(pane, wrapped)
+        return ComposerRoute.SENT
+    }
+
     /** The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one. */
     private fun composerTypedChoice(question: Prompt): Choice? =
         if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk || question.codexQueued)?.first
