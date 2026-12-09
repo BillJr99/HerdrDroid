@@ -46,7 +46,8 @@ internal fun codexWarningPage(viewport: String): CodexWarningPage? {
     val details = body.dropLastWhile(String::isBlank).dropWhile(String::isBlank)
         .joinToString("\n") { it.removePrefix("  ").trimEnd() }
     if (details.isBlank()) return null
-    val clipped = body.lastOrNull()?.isNotBlank() != false || footer.endsWith(" scroll")
+    // A complete diagnostic can fill every body row. Codex marks scrolling in its controls.
+    val clipped = footer.endsWith(" scroll")
     return CodexWarningPage(number, count, details, clipped)
 }
 

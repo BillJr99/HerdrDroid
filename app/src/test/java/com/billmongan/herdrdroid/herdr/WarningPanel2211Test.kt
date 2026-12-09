@@ -42,6 +42,23 @@ class WarningPanel2211Test {
         assertEquals(listOf("f2", "k"), transport.keys)
     }
 
+    @Test fun readsDiagnosticWhenTextFillsTheWarningPanel() = runBlocking {
+        // Simulated diagnostic using the v0.174.0 viewer snapshot shape, with no padding above the controls.
+        val details = "Codex couldn't save diagnostic logs to its local database."
+        val view = """
+            Earlier transcript
+
+              Warnings · 1 of 1 · Warning
+
+              $details
+              Run `codex doctor` for diagnostics.
+              k keep & next · esc dismiss & close · ⌃o copy
+        """.trimIndent()
+        val transport = Transport(frame(), frame(view), frame())
+        assertEquals(PaneWarningResult.Ready(listOf("$details\nRun `codex doctor` for diagnostics.")), transport.fetch(pane))
+        assertEquals(listOf("f2", "k"), transport.keys)
+    }
+
     @Test fun multiPageViewerKeepsEveryWarningAndClosesAtTheEnd() = runBlocking {
         val transport = Transport(frame(initial.replace("1 warning", "2 warnings")),
             frame(panel(1, 2, "First diagnostic")), frame(panel(2, 2, "Second diagnostic")),
@@ -83,7 +100,7 @@ class WarningPanel2211Test {
     }
 
     @Test fun clippedBodyClosesButDoesNotReturnPartialWarningAsComplete() = runBlocking {
-        val clipped = panel(1, 1, "Truncated diagnostic", padding = "\n")
+        val clipped = panel(1, 1, "Truncated diagnostic", padding = "\n") + " · ↓ scroll"
         val transport = Transport(frame(), frame(clipped), frame())
         assertTrue(transport.fetch(pane) is PaneWarningResult.Unavailable)
         assertEquals(listOf("f2", "k"), transport.keys)
