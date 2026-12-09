@@ -6521,10 +6521,11 @@ private fun detectPlainPrompt(
         val span = claudeAskFooterSpan(raw, footer)
         val footerEnd = if (span > 1) footer + span - 1 else footer
         val tail = raw.drop(footerEnd + 1)
-        val newer = tail.any { l ->
+        val newer = tail.withIndex().any { (i, l) ->
             val input = INPUT_ROW_UNDER.containsMatchIn(l)
             val typedAnswer = input && TYPED_ANSWER_HINT.containsMatchIn(clean(l))
-            !typedAnswer && (input || (clean(l).any(Char::isLetterOrDigit) &&
+            // A prose row shaped like a plain bar (no dialog evidence) is not new UI (delta review M2).
+            !typedAnswer && !proseBarAt(tail, i, clean) && (input || (clean(l).any(Char::isLetterOrDigit) &&
                 !isChrome(l) && !(if (agent.equals("claude", true)) CLAUDE_STANDALONE_CARD_HINT else STANDALONE_CARD_HINT).matches(clean(l))))
         }
         if (!newer) { raw = raw.take(footerEnd + 1); break }

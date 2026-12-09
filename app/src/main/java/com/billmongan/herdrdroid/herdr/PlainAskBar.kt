@@ -25,6 +25,10 @@ internal fun liveTabBarAt(rows: List<String>, at: Int, cleanRow: (String) -> Str
     return !plainAskBar(bar) || (at > 0 && CLAUDE_DIALOG_TOP_RULE.matches(rows[at - 1]))
 }
 
+/** A row that parses as a tab bar but is no live bar: prose shaped like a plain 2.2.17 bar. */
+internal fun proseBarAt(rows: List<String>, at: Int, cleanRow: (String) -> String): Boolean =
+    parseTabBar(cleanRow(rows[at])) != null && !liveTabBarAt(rows, at, cleanRow)
+
 /**
  * The tabs of a plain bar, each with its start in the trimmed row; null when it is no such bar: it starts "Ask  ",
  * ends in an exact "Submit", has one to five questions, and no title is long or reads as a sentence.

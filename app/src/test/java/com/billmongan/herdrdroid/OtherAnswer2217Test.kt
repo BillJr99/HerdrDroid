@@ -177,7 +177,7 @@ class OtherAnswer2217Test {
 
     /** Delta M2: a prose line shaped like a plain bar, later in the output than the real dialog, must not displace it. */
     @Test fun proseLookAlikeDoesNotDisplaceTheRealDialog() {
-        val raw = cap("tabbar-q1") + "\n  Earlier plan: Ask  Before edits  Submit\n"
+        val raw = cap("tabbar-q1") + "\n  Ask  Before edits  Submit\n"
         val p = checkNotNull(detectPrompt(raw, blocked = true, agent = "claude"))
         assertFalse(p.terminalReview)
         assertEquals("Pick a colour?", p.question)
