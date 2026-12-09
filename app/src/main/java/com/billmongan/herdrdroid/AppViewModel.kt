@@ -29,6 +29,9 @@ import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
 import com.billmongan.herdrdroid.herdr.PromptRelay
+import com.billmongan.herdrdroid.herdr.tmpEntries
+import com.billmongan.herdrdroid.herdr.closeTmp
+import com.billmongan.herdrdroid.herdr.tmpStatusGone
 import com.billmongan.herdrdroid.board.BoardDetail
 
 import com.billmongan.herdrdroid.transcript.CachedChat
