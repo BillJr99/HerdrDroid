@@ -13985,6 +13985,117 @@ class AppViewModel internal constructor(
         }
     }
 
+    // -- Change model (2.2.17) -----------------------------------------------------------------------
+
+    /** 2.2.17: the models OpenCode's list showed after "Load the list", by pane; empty once it is closed or used. */
+    var modelChoices by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
+
+    /** 2.2.17: the last result of a model change, by pane, for the model dialog (never "changed" unless read back). */
+    var modelResult by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    private fun modelResult(paneId: String, text: String) { modelResult = modelResult + (paneId to text); flashNote(text) }
+
+    /** The screen of [paneId] read until [ok] holds, up to [tries] reads half a second apart; null when it never did. */
+    private suspend fun screenWhen(paneId: String, tries: Int, ok: (String) -> Boolean): String? {
+        repeat(tries) {
+            delay(modelPollMs)
+            guardScreenRead(paneId) { readPane(paneId) }
+            if (paneTextPane == paneId && ok(paneText)) return paneText
+        }
+        return null
+    }
+    @Volatile internal var modelPollMs = 500L
+
+    /** Whether [paneId] now shows [requested] as its model, read back from the screen, and the result noted. */
+    private suspend fun confirmModel(paneId: String, requested: String, before: String?, closeList: Boolean = false) {
+        val pane = pane(paneId) ?: return
+        var shown: String? = null
+        val text = screenWhen(paneId, 10) { t ->
+            shown = com.billmongan.herdrdroid.herdr.footerModel(pane.agent, t)
+            shown != null && com.billmongan.herdrdroid.herdr.ModelSwitch.readBack(requested, before, shown) ==
+                com.billmongan.herdrdroid.herdr.ModelSwitch.ReadBack.CONFIRMED
+        }
+        val after = if (text != null) shown else com.billmongan.herdrdroid.herdr.footerModel(pane.agent, paneText)
+        val r = com.billmongan.herdrdroid.herdr.ModelSwitch.readBack(requested, before, after)
+        modelResult(paneId, com.billmongan.herdrdroid.herdr.ModelSwitch.readBackNote(pane.agentName, requested, r, after))
+    }
+
+    /** 2.2.17: a typed model name for an agent whose /model takes one: sent, then read back. */
+    fun changeModelByName(paneId: String, name: String) {
+        val pane = pane(paneId) ?: return
+        val cmd = com.billmongan.herdrdroid.herdr.ModelSwitch.freeTextCommand(pane.agent, name)
+        if (cmd == null) { modelResult(paneId, "Not sent: ${pane.agentName}'s model command takes no typed name, or that isn't a model name."); return }
+        val before = models[paneId]
+        modelResult = modelResult - paneId
+        runCommand(paneId, cmd) { viewModelScope.launch { confirmModel(paneId, name.trim(), before) } }
+    }
+
+    /** 2.2.17: opens OpenCode's /models and lists what it shows (kept in [modelChoices] until used or closed). */
+    fun loadOpenCodeModels(paneId: String) {
+        val pane = pane(paneId) ?: return
+        if (com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)?.kind != com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED) return
+        modelResult = modelResult - paneId
+        runCommand(paneId, "/models") {
+            viewModelScope.launch {
+                val text = screenWhen(paneId, 12) { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it) != null }
+                val rows = text?.let { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it) }
+                if (rows.isNullOrEmpty()) modelResult(paneId, "OpenCode's model list didn't open, or couldn't be read. Check Terminal.")
+                else modelChoices = modelChoices + (paneId to rows)
+            }
+        }
+    }
+
+    /**
+     * 2.2.17: picks [label] in OpenCode's open model list: it types [label] into the search, checks that the first
+     * row listed is exactly it, presses Enter, and reads the footer back. Nothing is pressed Enter on a mismatch
+     * (Esc closes the list); never reported changed unless the footer shows it.
+     */
+    fun chooseOpenCodeModel(paneId: String, label: String) {
+        val pane = pane(paneId) ?: return
+        val query = com.billmongan.herdrdroid.herdr.ModelSwitch.guidedQuery(label)
+        modelChoices = modelChoices - paneId
+        if (query == null) { modelResult(paneId, "Not sent: that isn't a model name."); return }
+        val before = models[paneId]
+        viewModelScope.launch {
+            suspend fun frame(): TerminalFrame? { readTerminalPane(paneId); return terminalFrame(paneId) }
+            suspend fun step(f: TerminalFrame?, typed: String?, key: String?): Boolean {
+                val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                if (typed != null) pasteTerminalText(paneId, f, typed, finished = { done.complete(Unit) })
+                else { sendTerminalKeys(paneId, f, key ?: return false); delay(400); done.complete(Unit) }
+                kotlinx.coroutines.withTimeoutOrNull(10_000) { done.await() } ?: return false
+                return error == null
+            }
+            val open = frame()
+            if (open == null || com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(open.text) == null) {
+                modelResult(paneId, "Not sent: OpenCode's model list isn't open any more."); return@launch
+            }
+            if (!step(open, query, null)) { modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected."); return@launch }
+            val typedText = screenWhen(paneId, 8) { com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(it, label) }
+            val f2 = frame()
+            if (typedText == null || f2 == null || !com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(f2.text, label)) {
+                val first = f2?.let { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it.text)?.firstOrNull() }
+                step(f2, null, "esc")
+                modelResult(paneId, "Not changed: the first match for \"$label\" was ${first?.let { "\"$it\"" } ?: "not found"}, so Enter was not pressed. The list was closed.")
+                return@launch
+            }
+            if (!step(f2, null, "enter")) { modelResult(paneId, "Couldn't press Enter in OpenCode. Check Terminal."); return@launch }
+            confirmModel(paneId, label, before)
+        }
+    }
+
+    /** 2.2.17: closes OpenCode's model list with Esc when the dialog is dismissed. */
+    fun closeOpenCodeModels(paneId: String) {
+        if (modelChoices[paneId] == null) return
+        modelChoices = modelChoices - paneId
+        viewModelScope.launch {
+            readTerminalPane(paneId)
+            val f = terminalFrame(paneId) ?: return@launch
+            if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(f.text) != null) sendTerminalKeys(paneId, f, "esc")
+        }
+    }
+
     // -- Forwarding -------------------------------------------------------------------------------
 
     /** Text waiting to be put in a pane's message box, per (server, pane) (2.1.1: pane ids repeat across servers). */

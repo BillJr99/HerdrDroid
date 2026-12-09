@@ -4760,7 +4760,7 @@ private fun openCodeSlashMenu(rows: List<String>, mode: Int, bar: Int, width: In
 
 /** The normal OpenCode composer draws model/mode above its commands footer, not modal controls. */
 private fun openCodeComposerMode(rows: List<String>): Int {
-    val footer = rows.indexOfLast { it.isNotBlank() }
+    val footer = openCodeFooterRow(rows)
     if (footer < 1 || !OPENCODE_COMMANDS.containsMatchIn(rows[footer])) return -1
     return (footer - 1 downTo maxOf(0, footer - 3)).firstOrNull { i ->
         OPENCODE_MODE.matches(rows[i].trim()) && rows.subList(i + 1, footer).all {
@@ -4826,7 +4826,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
  * empty only when it is drawn wholly in grey or faint, on a read with styles.
  */
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(20)
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     val mode = openCodeComposerMode(rows)
     if (mode < 3) return false

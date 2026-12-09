@@ -12,7 +12,7 @@ import androidx.compose.ui.platform.testTag
  * 2.2.15 (Bill, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
  * Terminal views' top-right menu, short and in three groups with a divider between them, most used first:
  *  1. this chat: switch view, find, history, files;
- *  2. the agent's settings: model (only when the header shows no model to tap), sessions, thinking, modes;
+ *  2. the agent's settings: change model (every agent pane, also with a model in the header), sessions, thinking, modes;
  *  3. the rest: export as Markdown, warning details, usage history.
  * Moved out: the debug bundle (copy and share), Export pane screen and Pane reads are in Settings, Diagnostics;
  * Background and Ctrl+Enter are in the running pill's view (sh / sub); Close session is on the session's
@@ -49,6 +49,8 @@ internal data class ChatMenuState(
     val modeInfo: String?,
     val modeMenus: List<Pair<String, String>>,
     val warningDetails: Boolean,
+    /** The agent's name when it has no model change in [com.billmongan.herdrdroid.herdr.ModelSwitch]; null when it has one. */
+    val noModelChange: String? = null,
 )
 
 internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
@@ -58,7 +60,11 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
-    if (!s.live && s.hasAgent && !s.headerShowsModel) add(ChatMenuItem(ChatMenuKeys.MODEL, "Model…", 2))
+    // 2.2.17 (Bill: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
+    // when the header shows the model; where the agent has no model change it says so, greyed, never nothing.
+    if (!s.live && s.hasAgent) add(
+        if (s.noModelChange == null) ChatMenuItem(ChatMenuKeys.MODEL, "Change model…", 2)
+        else ChatMenuItem(ChatMenuKeys.MODEL, com.billmongan.herdrdroid.herdr.ModelSwitch.unavailableReason(s.noModelChange), 2, enabled = false))
     if (!s.live && s.sessions) add(ChatMenuItem(ChatMenuKeys.SESSIONS, "Sessions…", 2))
     if (!s.live && s.thinking) add(ChatMenuItem(ChatMenuKeys.THINKING, "Thinking…", 2))
     if (!s.live && s.modeMenus.isEmpty()) s.modeInfo?.let { add(ChatMenuItem(ChatMenuKeys.MODE_INFO, "Mode: $it", 2, enabled = false)) }

@@ -1,0 +1,167 @@
+package com.billmongan.herdrdroid
+
+import android.os.Looper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.2.17 (Bill, 2026-12-08: "It won't let me do models and model picker isn't in the three dot menu"): "/models" typed in
+ * the chat reaches OpenCode, its list is read into the model dialog, and a pick is typed, checked, entered and read back.
+ * Screens are the live OpenCode 2.4.3 captures (idle and the model list).
+ */
+@RunWith(AndroidJUnit4::class)
+class ModelPicker2217VmTest {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private fun res(n: String) = stripAnsi(checkNotNull(javaClass.getResource("/screens/opencode/live-2026-12-04-2215/$n.ansi")).readText())
+    private val idleAnsi = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-12-04-2215/opencode-idle.ansi")).readText()
+    private val idle = res("opencode-idle")
+    private val picker = res("opencode-model-picker.visible")
+
+    /** The list with [query] in its search row and only [rows] listed (a filtered list), laid out as OpenCode draws it. */
+    private fun filtered(query: String, rows: List<String>): String {
+        val lines = picker.lines()
+        val head = lines.indexOfFirst { it.trimEnd().endsWith("esc") && it.contains("Search") }
+        val foot = lines.indexOfFirst { it.contains("ctrl+a") }
+        val pad = " ".repeat(41)
+        val search = (pad + query).padEnd(100) + "esc"
+        val body = rows.map { pad + it } + List(foot - head - 1 - rows.size) { "" }
+        return (lines.take(head) + search + body + lines.drop(foot)).joinToString("\n")
+    }
+
+    private fun fixture(test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("opencode", idle)
+        try {
+            f.vm.modelPollMs = 5
+            f.status(Status.IDLE)
+            f.recordPrompts = true
+            f.test()
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    // The slash command from the chat's message box reaches OpenCode (herdr's prompt: text, then Enter), once.
+    @Test fun slashModelsFromTheChatReachesOpenCode() = fixture {
+        afterSend = picker
+        readSelectedPane()
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "/models", null, null, terminalView = false)
+        assertEquals(ComposerRoute.SENT, route)
+        drainWithTime { sent.any { it.startsWith("prompt:") } || vm.pendingSends.any { it.held != null } || vm.error != null }
+        assertNull(vm.error, vm.error)
+        assertEquals(sent.toString(), listOf("prompt:/models"), sent)
+        assertTrue("not held: ${vm.pendingSends.map { it.held }}", vm.pendingSends.none { it.held != null })
+    }
+
+    // The model dialog's "Load the list": /models (herdr's prompt), then the rows the list shows.
+    @Test fun theListIsLoadedFromOpenCode() {
+        val fake = Fake(idleAnsi) { picker }
+        val vm = AppViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+        try {
+            vm.modelPollMs = 5
+            fake.open(vm)
+            vm.loadOpenCodeModels("w1:p1")
+            repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(5); if (vm.modelChoices["w1:p1"] != null || vm.modelResult["w1:p1"] != null) return@repeat }
+            assertEquals("${vm.modelResult} err=${vm.error} notice=${vm.notice} waiting=${vm.menuActionWaiting("w1:p1")} cmds=${fake.commands.map { it.take(90) }}", "Big Pickle OpenCode", vm.modelChoices["w1:p1"]?.firstOrNull())
+            assertTrue(fake.writes().toString(), fake.writes().any { "'agent' 'prompt' 'w1:p1' '/models'" in it })
+        } finally { vm.clearForTest(); shadowOf(Looper.getMainLooper()).idle() }
+    }
+
+    // Pick: type the name, the first row is exactly it, Enter, and the footer shows it.
+    @Test fun aPickIsTypedCheckedEnteredAndReadBack() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        afterKeys = { k -> if (k == "enter") idle else null }
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertEquals(sent.toString(), listOf("text:$pick", "enter"), sent)
+        assertEquals(vm.modelResult.toString(), "OpenCode is now on Big Pickle OpenCode.", vm.modelResult["p1"])
+    }
+
+    // A first row that is not the pick: Enter is never pressed; the list is closed and the note says so.
+    @Test fun aWrongFirstMatchIsNeverEntered() = fixture {
+        frame = picker
+        afterText = filtered("deep", listOf("[llmproxy] Deep", "[llmproxy] Deep - Free"))
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", "[llmproxy] Deep - Free")
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertFalse(sent.toString(), "enter" in sent)
+        assertTrue(sent.toString(), "esc" in sent)
+        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Not changed"))
+    }
+
+    // Enter went but the footer still shows the old model: reported as not changed, never "changed".
+    @Test fun aFooterThatDidNotChangeIsReportedHonestly() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        val other = idle.replace("Big Pickle OpenCode", "Other Model")
+        afterKeys = { k -> if (k == "enter") other else null }
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Not changed"))
+        assertFalse(vm.modelResult["p1"]!!.contains("is now on"))
+    }
+
+    // Root cause of "it won't let me do models" (2.2.17): the list /models opens is a modal the app can't answer by
+    // typing. herdr marks the pane blocked, so a search typed into the message box is held or queued, never typed
+    // into the list. That is why the choice is made from the model dialog, which types, checks and presses Enter itself.
+    @Test fun textTypedIntoTheOpenListFromTheMessageBoxIsNeverTypedIntoIt() = fixture {
+        frame = picker
+        status(Status.NEEDS_YOU)
+        readSelectedPane()
+        vm.sendComposerText(checkNotNull(vm.pane("p1")), "big pickle", null, null, terminalView = false)
+        drainWithTime { sent.isNotEmpty() || vm.pendingSends.any { it.held != null } || vm.queued.isNotEmpty() || vm.error != null }
+        assertTrue("held, not typed into the list: $sent", sent.isEmpty())
+        assertTrue(vm.pendingSends.any { it.held != null } || vm.queued.isNotEmpty())
+    }
+
+    private class Fake(@Volatile var screen: String, val afterPrompt: () -> String) : com.billmongan.herdrdroid.herdr.Herdr.Commands {
+        private val ssh = com.billmongan.herdrdroid.ssh.HerdrSsh("127.0.0.1", 2, "fake", com.billmongan.herdrdroid.ssh.Credentials(null, null), null, { null })
+        val client = com.billmongan.herdrdroid.herdr.Herdr(ssh, "/fixture/herdr", com.billmongan.herdrdroid.herdr.Backend.TUI, null, this)
+        override var connection: Any? = Any()
+        private val paneJson = """{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","agent":"opencode","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        val commands = java.util.Collections.synchronizedList(mutableListOf<String>())
+        fun writes() = commands.filter { "'agent' 'prompt'" in it || "'send-text'" in it || "'send-keys'" in it || "'pane' 'run'" in it }
+        private val server = com.billmongan.herdrdroid.store.Server(id = "fixture-o", name = "FixtureO", host = "127.0.0.1", port = 1, user = "fixo", herdrPath = "/fixture/herdr")
+        private fun field(owner: Any, name: String) = owner.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        private fun state(owner: Any, name: String, value: Any?) { (field(owner, "$name\$delegate").get(owner) as androidx.compose.runtime.MutableState<Any?>).value = value }
+        fun open(vm: AppViewModel) {
+            field(vm, "herdr").set(vm, client)
+            state(vm, "servers", listOf(server)); state(vm, "current", server); state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(com.billmongan.herdrdroid.herdr.Pane("w1:p1", "w1:t1", "w1", "opencode", Status.IDLE, "", "/fixture", terminalId = "t1")))
+            vm.screen = Screen.Agent("w1:p1")
+            repeat(8) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        }
+        override suspend fun bulk(command: String) = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
+        private fun lines(command: String) = Regex("""'--lines' '(\d+)'""").find(command)?.groupValues?.get(1)?.toInt() ?: 200
+        private fun answer(command: String): com.billmongan.herdrdroid.ssh.ExecResult {
+            commands += command
+            return when {
+                "'agent' 'prompt'" in command -> { screen = afterPrompt(); ok("") }
+                "'pane' 'run'" in command || "'send-text'" in command || "'send-keys'" in command -> ok("")
+                "'pane' 'list'" in command -> ok("""{"result":{"panes":[$paneJson]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"agent"}]}}""")
+                "'pane' 'get' 'w1:p1'" in command -> ok("""{"result":{"pane":$paneJson}}""")
+                "'--source' 'recent'" in command -> ok(screen.lines().takeLast(lines(command)).joinToString("\n"))
+                "'--source' 'visible'" in command -> ok(screen)
+                else -> com.billmongan.herdrdroid.ssh.ExecResult(1, "", "not in the fake: $command")
+            }
+        }
+        private fun ok(out: String) = com.billmongan.herdrdroid.ssh.ExecResult(0, out, "")
+    }
+}
