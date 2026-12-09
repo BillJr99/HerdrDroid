@@ -4984,8 +4984,12 @@ class AppViewModel internal constructor(
             // write, typed with Enter, lost-Enter watch), only to the same occupant on the open server and
             // pinned connection. Never put back into a message box.
             if (t.serverId != current?.id || link != Link.CONNECTED) return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
-            val conn = t.connection ?: herdr?.connectionIdentity
-            if (t.connection != null && herdr?.connectionIdentity !== t.connection) {
+            val client = herdr ?: return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
+            if (client.backend == Backend.CORE) {
+                return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused("herdr-core cannot verify the pane occupant before sending")
+            }
+            val conn = t.connection ?: client.connectionIdentity
+            if (t.connection != null && client.connectionIdentity !== t.connection) {
                 return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
             }
             val p = pane(t.paneId)?.takeIf { t.matches(it) } ?: return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
@@ -5001,6 +5005,11 @@ class AppViewModel internal constructor(
                 onDropped = { why ->
                     if (!outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Refused(why))) {
                         finishSecret(com.billmongan.herdrdroid.herdr.SecretOutcome.Saved(t, path, sent = false, detail = why))
+                    }
+                },
+                onUncertain = {
+                    if (!outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Uncertain)) {
+                        finishSecret(com.billmongan.herdrdroid.herdr.SecretOutcome.Saved(t, path, sent = false, uncertain = true))
                     }
                 },
             )
@@ -5670,6 +5679,8 @@ class AppViewModel internal constructor(
         val connection: Any? = null,
         /** 2.2.17: notified when a non-draft bound send (a secret path) is dropped or refused. */
         val onDropped: ((String?) -> Unit)? = null,
+        /** 2.2.17: notified when a post-check write failure leaves delivery uncertain. */
+        val onUncertain: (() -> Unit)? = null,
     )
 
     /** A bound message found another occupant in its pane: back into the message box (unless non-draft), with the note; never sent. */
@@ -5875,6 +5886,12 @@ class AppViewModel internal constructor(
                         occupantMovedDuringSend(bound)
                         return@act
                     }
+                } else if (bound != null && !bound.restoreDraft) {
+                    // Non-TUI backends (herdr-core) lack an atomic occupant guard: fail closed for secret paths.
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
+                    if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
+                    bound.onDropped?.invoke("herdr-core cannot verify the pane occupant before sending")
+                    return@act
                 } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection)
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})")
                 if (opensUsage && serverId != null) usageWaitSince.remove("$serverId|${pane.id}|$text")
@@ -5885,9 +5902,17 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: failed: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
                 if (usageRecord != null) followOpened(usageRecord)
+                val uncertain = e is DeliveryUncertain || (
+                    e !is com.billmongan.herdrdroid.herdr.CardCheckFailed &&
+                        e !is com.billmongan.herdrdroid.ssh.ConnectionChanged &&
+                        kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started == true
+                    )
                 if (bound != null && !bound.restoreDraft && e !is CancellationException) {
-                    if (e !is DeliveryUncertain) pendingSends = pendingSends.filterNot { it.id == pendingId }
-                    bound.onDropped?.invoke(if (e is DeliveryUncertain) "delivery could not be confirmed" else "the send was refused")
+                    if (uncertain) bound.onUncertain?.invoke()
+                    else {
+                        pendingSends = pendingSends.filterNot { it.id == pendingId }
+                        bound.onDropped?.invoke("the send was refused")
+                    }
                 }
                 if (failed != null && e !is CancellationException) {
                     // Removed first, so a replay of this action after a reconnect finds nothing to send.
@@ -6104,6 +6129,8 @@ class AppViewModel internal constructor(
                 val writeConnection = p.bound?.connection ?: checked?.connection
                 if (p.bound != null && h.backend == Backend.TUI) {
                     if (!sendBound(h, p.bound, checked?.pane ?: pn, p.text, writeConnection)) throw BoundOccupantChanged()
+                } else if (p.bound != null && !p.bound.restoreDraft) {
+                    throw BoundOccupantChanged()
                 } else h.sendMessage(checked?.pane ?: pn, p.text, expectedConnection = writeConnection)
                 log("delivered to herdr (${h.lastSendRoute})")
             },
@@ -6161,7 +6188,7 @@ class AppViewModel internal constructor(
                 // 2.2.8 (Codex's re-review 3): the write began, then failed: maybe sent, never resent by itself.
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = MAY_HAVE_SENT) else it }
                 noteSendProblem(server, p.paneId, "Not confirmed: the message to $agentName may have gone in (${outcome.error.message}). Check the agent before sending it again.")
-                if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("delivery could not be confirmed")
+                if (p.bound?.restoreDraft == false) p.bound.onUncertain?.invoke()
                 // 2.2.15: if it went in without its Enter, the read proves it and Enter goes once; else it stays as is.
                 watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
             } else {

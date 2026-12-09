@@ -211,6 +211,7 @@ data class HermesSent(val ok: Boolean, val detail: String)
 sealed class SecretPathResult {
     object Sent : SecretPathResult()
     object Held : SecretPathResult()
+    object Uncertain : SecretPathResult()
     data class Refused(val detail: String? = null) : SecretPathResult()
 }
 
@@ -218,7 +219,8 @@ sealed class SecretPathResult {
 sealed class SecretOutcome {
     /**
      * [sent]: its path went to the pane as one message, through the app's own guarded send (typed and submitted);
-     * [held]: the send is waiting for the pane's busy input box to clear; otherwise the pane went away or changed
+     * [held]: the send is waiting for the pane's busy input box to clear; [uncertain]: the write began on the
+     * computer before failing, so the path may have reached the pane; otherwise the pane went away or changed
      * or refused the send, and the path went nowhere.
      */
     data class Saved(
@@ -227,6 +229,7 @@ sealed class SecretOutcome {
         val sent: Boolean,
         val held: Boolean = false,
         val detail: String? = null,
+        val uncertain: Boolean = false,
     ) : SecretOutcome()
     data class Refused(val why: String) : SecretOutcome()
     /** 2.2.13: saved, and its path sent as a reply to a Hermes conversation ([ok]), or not ([detail] says why). */
@@ -345,6 +348,7 @@ class SecretSender(private val port: Port) {
                 return when (result) {
                     is SecretPathResult.Sent -> SecretOutcome.Saved(t, receipt.path, sent = true)
                     is SecretPathResult.Held -> SecretOutcome.Saved(t, receipt.path, sent = false, held = true)
+                    is SecretPathResult.Uncertain -> SecretOutcome.Saved(t, receipt.path, sent = false, uncertain = true)
                     is SecretPathResult.Refused -> SecretOutcome.Saved(t, receipt.path, sent = false, detail = result.detail)
                 }
             } finally {
@@ -364,6 +368,7 @@ fun secretNotice(o: SecretOutcome): String = when (o) {
     is SecretOutcome.Saved -> when {
         o.sent -> "Saved on ${o.target.serverLabel} as ${o.path} and sent to ${o.target.paneLabel}. Only the path went in the message."
         o.held -> "Saved on ${o.target.serverLabel} as ${o.path}. Waiting to send the path to ${o.target.paneLabel} until its input box is clear."
+        o.uncertain -> "Saved on ${o.target.serverLabel} as ${o.path}. The path may have reached ${o.target.paneLabel}, but delivery could not be confirmed. Check ${o.target.paneLabel} before sending it again."
         o.detail != null -> "Saved on ${o.target.serverLabel} as ${o.path}, but it was not sent to ${o.target.paneLabel} (${o.detail}). Nothing went into any message."
         else -> "Saved on ${o.target.serverLabel} as ${o.path}. ${o.target.paneLabel} closed or changed, or is not on the open server, so it went into no message."
     }

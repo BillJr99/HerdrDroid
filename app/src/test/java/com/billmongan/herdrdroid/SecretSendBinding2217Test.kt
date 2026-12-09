@@ -68,9 +68,11 @@ class SecretSendBinding2217Test {
         var remotePane: String,
         var checkPane: String? = null,
         var screenText: String,
+        var coreListJson: String = "",
     ) : Herdr.Commands {
         override val connection: Any = Any()
         val promptWrites = mutableListOf<String>()
+        val hcWrites = mutableListOf<String>()
         var occupantChecks = 0
         var occupantRefused = 0
         var failWrites = false
@@ -117,6 +119,18 @@ class SecretSendBinding2217Test {
 
         private fun direct(command: String): ExecResult = when {
             command.endsWith("'pane' 'get' '$paneId'") -> ExecResult(0, """{"result":{"pane":$remotePane}}""", "")
+            command.contains("'/fixture/hc' 'ls' '--json'") -> ExecResult(0, coreListJson, "")
+            command.contains("'/fixture/hc' 'read' '$paneId'") -> {
+                duringRead?.also { duringRead = null }?.invoke()
+                ExecResult(0, screenText, "")
+            }
+            command.contains("'/fixture/hc' 'send'") -> {
+                if (failWrites) ExecResult(1, "", "fixture refused hc write")
+                else {
+                    hcWrites += command
+                    ExecResult(0, "", "")
+                }
+            }
             command.contains("'pane' 'read' '$paneId'") -> {
                 duringRead?.also { duringRead = null }?.invoke()
                 ExecResult(0, screenText, "")
@@ -144,13 +158,18 @@ class SecretSendBinding2217Test {
         }
     }
 
-    private fun setUp(pc: FakeComputer, listedPane: Pane): AppViewModel {
+    private fun setUp(
+        pc: FakeComputer,
+        listedPane: Pane,
+        backend: Backend = Backend.TUI,
+        hcPath: String? = null,
+    ): AppViewModel {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val server = Server(id = "fixture-srv", name = "Fixture", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
         fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun <T> state(name: String) = field("$name\$delegate").get(vm) as MutableState<T>
-        field("herdr").set(vm, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, pc))
+        field("herdr").set(vm, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", backend, hcPath, pc))
         state<Server?>("current").value = server
         state<Link>("link").value = Link.CONNECTED
         state<List<Pane>>("panes").value = listOf(listedPane)
@@ -312,6 +331,7 @@ class SecretSendBinding2217Test {
             val saved = result() as SecretOutcome.Saved
             val text = secretNotice(saved)
             assertFalse("refused write must report sent=false", saved.sent)
+            assertFalse("pre-write refusal must not claim uncertain", saved.uncertain)
             assertFalse("notice must not claim sent: $text", text.contains("and sent to"))
             assertTrue("expected refusal detail: $text", text.contains("the send was refused"))
             assertTrue(pc.promptWrites.isEmpty())
@@ -335,11 +355,82 @@ class SecretSendBinding2217Test {
             val saved = result() as SecretOutcome.Saved
             val text = secretNotice(saved)
             assertFalse("uncertain write must report sent=false", saved.sent)
+            assertTrue("uncertain write must set uncertain=true", saved.uncertain)
             assertFalse("notice must not claim sent: $text", text.contains("and sent to"))
-            assertTrue("expected uncertainty detail: $text", text.contains("delivery could not be confirmed"))
+            assertFalse("uncertain write must not claim nothing was sent: $text", text.contains("Nothing went into any message"))
+            assertFalse("uncertain write must not say was not sent: $text", text.contains("was not sent"))
+            assertTrue("expected may have reached notice: $text", text.contains("may have reached"))
+            assertTrue("expected uncertainty wording: $text", text.contains("could not be confirmed"))
             assertTrue(pc.promptWrites.isEmpty())
             assertEquals("", vm.composerDraft("p1"))
             assertTrue(vm.pendingSends.single().undelivered)
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    @Test fun m1_heldRetryDeliveryUncertainUpdatesNoticeWithoutClaimingNotSent() {
+        val claude = Pane("p1", "tab-p1", "w1", "claude", Status.IDLE, "", "/fixture", tabLabel = "claude", terminalId = "t-A", sessionId = "sess-A")
+        val pc = FakeComputer("p1", paneJson("p1", "claude", "t-A", "sess-A"), screenText = busyScreen)
+        val vm = setUp(pc, claude)
+        try {
+            val target = SecretTarget("fixture-srv", "p1", "Fixture", "Claude", claude, pc.connection)
+            relink(vm)
+            assertTrue(vm.sendSecret(target, "fixture", fakeSecret.copyOf()))
+            drainUntil { !vm.secretBusy }
+            assertTrue(vm.notice.orEmpty().contains("Waiting to send"))
+
+            pc.failWrites = true
+            pc.screenText = emptyScreen
+            drainUntil(timeoutMs = 5_000L) { vm.pendingSends.singleOrNull()?.undelivered == true }
+            val text = vm.notice.orEmpty()
+            assertFalse("uncertain held retry must not say sent: $text", text.contains("and sent to"))
+            assertFalse("uncertain held retry must not claim nothing sent: $text", text.contains("Nothing went into any message"))
+            assertFalse("uncertain held retry must not say was not sent: $text", text.contains("was not sent"))
+            assertTrue("expected may have reached notice: $text", text.contains("may have reached"))
+            assertTrue("expected uncertainty wording: $text", text.contains("could not be confirmed"))
+            assertEquals("", vm.composerDraft("p1"))
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    private fun coreListJson(paneId: String, agent: String) =
+        """{"terminals":[{"address":"$paneId","agent":"$agent","status":"idle","cwd":"/fixture","name":"$agent","title":""}]}"""
+
+    @Test fun h1_coreSecretSendFailsClosedWhenOccupantCanChange() {
+        val coreClaude = Pane("p1", "p1", "core", "claude", Status.IDLE, "", "/fixture", tabLabel = "claude")
+        val pc = FakeComputer("p1", "", screenText = emptyScreen, coreListJson = coreListJson("p1", "claude"))
+        val vm = setUp(pc, coreClaude, backend = Backend.CORE, hcPath = "/fixture/hc")
+        try {
+            val target = SecretTarget("fixture-srv", "p1", "Fixture", "Claude", coreClaude, pc.connection)
+            pc.duringRead = {
+                pc.coreListJson = coreListJson("p1", "codex")
+            }
+            val result = launchSecretSend(vm, target)
+            drainUntil { result() != null }
+            val saved = result() as SecretOutcome.Saved
+            val text = secretNotice(saved)
+            assertFalse("CORE secret send must fail closed with sent=false", saved.sent)
+            assertFalse("CORE fail-closed refusal must not claim uncertain", saved.uncertain)
+            assertTrue("CORE refusal should not execute hc send: ${pc.hcWrites}", pc.hcWrites.isEmpty())
+            assertFalse("notice must not claim sent: $text", text.contains("and sent to"))
+            assertEquals("", vm.composerDraft("p1"))
+            assertTrue("no ghost pending send row left behind", vm.pendingSends.isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    @Test fun ordinaryCoreSendRemainsUnchanged() {
+        val coreClaude = Pane("p1", "p1", "core", "claude", Status.IDLE, "", "/fixture", tabLabel = "claude")
+        val pc = FakeComputer("p1", "", screenText = emptyScreen, coreListJson = coreListJson("p1", "claude"))
+        val vm = setUp(pc, coreClaude, backend = Backend.CORE, hcPath = "/fixture/hc")
+        try {
+            relink(vm)
+            vm.sendMessage(coreClaude, "ordinary core fixture message")
+            drainUntil { pc.hcWrites.size == 1 }
+            assertTrue(pc.hcWrites[0], pc.hcWrites[0].contains("'/fixture/hc' 'send' 'p1' 'ordinary core fixture message'"))
         } finally {
             vm.clearForTest()
         }

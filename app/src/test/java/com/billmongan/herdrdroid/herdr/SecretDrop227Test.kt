@@ -158,8 +158,22 @@ class SecretDrop227Test {
         assertFalse(refused.sent)
         assertFalse(refused.held)
         assertEquals("the send was refused", refused.detail)
+        assertFalse(refused.uncertain)
         assertTrue(secretNotice(refused).contains("was not sent"))
         assertTrue(secretNotice(refused).contains("the send was refused"))
+
+        val uncertainPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply {
+            sendResult = { SecretPathResult.Uncertain }
+        }
+        val uncertain = SecretSender(uncertainPort).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Saved
+        assertFalse(uncertain.sent)
+        assertFalse(uncertain.held)
+        assertTrue(uncertain.uncertain)
+        val uncertainNotice = secretNotice(uncertain)
+        assertTrue(uncertainNotice, uncertainNotice.contains("may have reached"))
+        assertTrue(uncertainNotice, uncertainNotice.contains("could not be confirmed"))
+        assertFalse(uncertainNotice, uncertainNotice.contains("was not sent"))
+        assertFalse(uncertainNotice, uncertainNotice.contains("Nothing went into any message"))
     }
 
     @Test fun anotherPaneOnThisServerIsSentItToo() = runBlocking {
