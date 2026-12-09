@@ -93,11 +93,12 @@ internal suspend fun Herdr.tmpStatus(connection: Any, script: ByteArray, label: 
 internal enum class TmpCloseResult { CLOSED, ALREADY_CLOSED, REFUSED, FAILED }
 
 /**
- * Parses one `tmp_pane.py close` reply. Only a clean `{"ok":true,"state":"closed"|"already closed",...}`
- * with the exact label and tab echoes counts as closed; anything else (nonzero exit handled by the
- * caller, `ok:false`, a mismatch, malformed JSON) is FAILED or REFUSED, never a claim that the pane closed.
+ * Parses one `tmp_pane.py close` reply against its process exit. The server exits 0 only on
+ * `{"ok":true,...}`; a refusal is exit 5 with `{"ok":false,"phase":"refused",...}`, so a genuine
+ * refusal maps to REFUSED while any success-shaped reply on a nonzero exit is FAILED, never closed.
+ * Only a clean ok:true echoing the exact label and tab counts as closed.
  */
-internal fun parseTmpClose(text: String, label: String, tab: String): TmpCloseResult {
+internal fun parseTmpClose(text: String, exit: Int, label: String, tab: String): TmpCloseResult {
     if (text.length > TMP_STATUS_OUTPUT_LIMIT) return TmpCloseResult.FAILED
     val doc = try {
         val tokens = JSONTokener(text)
@@ -105,9 +106,10 @@ internal fun parseTmpClose(text: String, label: String, tab: String): TmpCloseRe
     } catch (_: JSONException) {
         null
     } ?: return TmpCloseResult.FAILED
-    if (doc.opt("ok") != true) {
-        return if (doc.opt("phase") == "refused") TmpCloseResult.REFUSED else TmpCloseResult.FAILED
+    if (exit != 0) {
+        return if (doc.opt("ok") != true && doc.opt("phase") == "refused") TmpCloseResult.REFUSED else TmpCloseResult.FAILED
     }
+    if (doc.opt("ok") != true) return TmpCloseResult.FAILED
     val echoedLabel = doc.opt("label") as? String ?: return TmpCloseResult.FAILED
     val echoedTab = doc.opt("tab") as? String ?: return TmpCloseResult.FAILED
     if (echoedLabel != label || echoedTab != tab) return TmpCloseResult.FAILED
@@ -123,7 +125,8 @@ internal fun parseTmpClose(text: String, label: String, tab: String): TmpCloseRe
  * bytes on stdin over the pinned [connection], marked as a write on the send lane exactly like other
  * writes. Refuses before sending unless ([entries]) holds this exact registered label and tab;
  * a label alone never suffices. The outcome is reported, never retried automatically: a lost reply
- * is FAILED, and the caller resolves it with `tmpStatus`, never by closing again.
+ * is FAILED, and the caller resolves it with `tmpStatus`, never by closing again. Cancellation is
+ * not swallowed: it propagates, and a cancelled close is likewise reconciled by status, not retried.
  */
 internal suspend fun Herdr.tmpClose(
     entries: List<TmpPaneEntry>,
@@ -138,5 +141,5 @@ internal suspend fun Herdr.tmpClose(
     val result = kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
         commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 30, connection)
     }
-    return if (result.exit != 0) TmpCloseResult.FAILED else parseTmpClose(result.out, label, tab)
+    return parseTmpClose(result.out, result.exit, label, tab)
 }
