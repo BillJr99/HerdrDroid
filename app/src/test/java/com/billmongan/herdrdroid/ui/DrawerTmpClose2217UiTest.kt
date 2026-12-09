@@ -52,27 +52,37 @@ class DrawerTmpClose2217UiTest {
     @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
 
     /** A fake wire answering the status and close scripts; anything else stays quiet. */
-    private class TmpWire(var statusOut: String) : Herdr.Commands {
+    private class TmpWire(var statusOut: String, var paneJson: String = "", var tabId: String = "", var tabLabel: String = "") : Herdr.Commands {
         override val connection: Any? = Any()
         val commands = mutableListOf<String>()
         var closedPm: String? = null
 
         override suspend fun bulk(command: String): ExecResult {
             commands += command
-            return ExecResult(0, """{"result":{"panes":[]}}
+            val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
+            return ExecResult(0, """{"result":{"panes":[$paneJson]}}
                 |@@herdrdroid-tabs@@
-                |{"result":{"tabs":[]}}
+                |{"result":{"tabs":$tabs}}
             """.trimMargin(), "")
         }
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
-            return ExecResult(0, "", "")
+            return when {
+                // panesOn: the live pane list PaneClose.run revalidates against.
+                "'pane' 'list'" in command -> ExecResult(
+                    0,
+                    """{"result":{"panes":[$paneJson]}}""",
+                    "",
+                )
+                "close" in command && "tmp_pane" !in command -> ExecResult(0, "", "")
+                else -> ExecResult(0, "", "")
+            }
         }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             commands += command
             return when {
-                "status" in command -> ExecResult(0, statusOut, "")
-                "close" in command -> {
+                command.contains(" - status") || command.endsWith(" status") || " status " in command -> ExecResult(0, statusOut, "")
+                " close " in command -> {
                     closedPm = command
                     ExecResult(0, """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}""", "")
                 }
@@ -85,16 +95,24 @@ class DrawerTmpClose2217UiTest {
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
-    private fun vmWith(wire: TmpWire, tabLabel: String, tabId: String): AppViewModel = rule.runOnUiThread {
-        AppViewModel(app).also { v ->
-            field(v, "herdr").set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
-            state(v, "current", server)
-            state(v, "link", Link.CONNECTED)
-            v.holdReconnectForTest()
-            state(v, "panes", listOf(Pane("p1", tabId, "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = tabLabel, terminalId = "t1")))
-            v.openPane("p1")
-        }
-    }.also { vm = it }
+    private fun vmWith(wire: TmpWire, tabLabel: String, tabId: String): AppViewModel {
+        wire.paneJson = livePaneJson(tabId, tabLabel)
+        wire.tabId = tabId
+        wire.tabLabel = tabLabel
+        return rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "panes", listOf(Pane("p1", tabId, "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = tabLabel, terminalId = "t1")))
+                v.openPane("p1")
+            }
+        }.also { vm = it }
+    }
+
+    private fun livePaneJson(tabId: String, tabLabel: String): String =
+        """{"pane_id":"p1","workspace_id":"w2","tab_id":"$tabId","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","terminal_title_stripped":"pi","scroll":{"offset_from_bottom":0}}"""
 
     @Test fun registeredTemporaryPaneOffersGuardedCloseAndRetainsGeneric() {
         val wire = TmpWire("""{"ok":true,"tmp":[{"label":"pi-tmp1","tab":"w2:t101","owner":"claude","card":"-","live":true}]}""")
@@ -110,6 +128,7 @@ class DrawerTmpClose2217UiTest {
         // The generic confirm button closes through the existing route; the guarded route is
         // exercised in TmpPaneStatusTest. Here we only prove the menu routes to the dialog.
         rule.onNodeWithText("Close session").performClick()
+        rule.waitForIdle()
         rule.runOnIdle {
             assertTrue("the guarded close script went out", wire.commands.any { " close " in it })
         }
