@@ -3,6 +3,10 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 /**
@@ -88,5 +92,56 @@ class TmpPaneStatusTest {
     @Test fun unknownFieldsAreIgnored() {
         val reply = """{"ok":true,"extra":1,"tmp":[{"label":"pi-tmp9","tab":"w2:t9","owner":"bill","card":"-","live":true,"nope":1}]}"""
         assertEquals(listOf(TmpPaneEntry("pi-tmp9", "w2:t9", "bill", "-", true)), parseTmpStatus(reply))
+    }
+
+    // ---- transport (fake wire only; no real pane operations) -------------------------------------
+
+    private class FakeWire(var reply: ExecResult) : Herdr.Commands {
+        override var connection: Any? = Any()
+        var command: String? = null
+        var stdin: ByteArray? = null
+        var pinned: Any? = null
+
+        override suspend fun bulk(command: String): ExecResult = error("bulk not used by tmpStatus")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
+            error("immediate not used by tmpStatus")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            this.command = command
+            stdin = input
+            pinned = expectedConnection
+            return reply
+        }
+    }
+
+    private fun fakeHerdr(wire: FakeWire): Herdr {
+        val ssh = HerdrSsh("[IP_ADDRESS]", 1, "fake", Credentials(null, null), null, { null })
+        return Herdr(ssh, "/fixture/herdr", Backend.TUI, null, wire)
+    }
+
+    @Test fun tmpStatusSendsPinnedStatusCommandWithScriptOnStdin() = runBlocking {
+        val wire = FakeWire(ExecResult(0, two, ""))
+        val herdr = fakeHerdr(wire)
+        val script = "print('tmp_pane status')".toByteArray()
+        val entries = herdr.tmpStatus(wire.connection!!, script, label = "pi-tmp1")
+        assertEquals("HERDR_BIN_PATH='/fixture/herdr' \"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\" -I -B - status --label 'pi-tmp1'", wire.command)
+        assertTrue(script.contentEquals(wire.stdin!!))
+        assertTrue(wire.pinned === wire.connection)
+        assertEquals(
+            listOf(
+                TmpPaneEntry("pi-tmp1", "w2:t101", "claude", "-", true),
+                TmpPaneEntry("omp-tmp2", "w2:t102", "bill", "c1", false),
+            ),
+            entries,
+        )
+    }
+
+    @Test fun tmpStatusDistinguishesUnknownFromEmpty() = runBlocking {
+        val conn = Any()
+        // Nonzero exit: unknown registry (null), never an empty list.
+        assertNull(fakeHerdr(FakeWire(ExecResult(5, "", "boom"))).tmpStatus(conn, ByteArray(0)))
+        // Clean but malformed reply: also unknown.
+        assertNull(fakeHerdr(FakeWire(ExecResult(0, "not json", ""))).tmpStatus(conn, ByteArray(0)))
+        // Clean empty registry: an empty list.
+        assertEquals(emptyList<TmpPaneEntry>(), fakeHerdr(FakeWire(ExecResult(0, status(""), ""))).tmpStatus(conn, ByteArray(0)))
     }
 }
