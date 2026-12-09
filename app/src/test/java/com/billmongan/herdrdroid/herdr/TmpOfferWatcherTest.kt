@@ -54,7 +54,7 @@ class TmpOfferWatcherTest {
         assertTrue(w.observe(Status.DONE, 16_000))
     }
 
-    @Test fun unverifiedSamplesNeverQualifyAndNeverRewind() {
+    @Test fun unverifiedSamplesNeverQualify() {
         val w = TmpOfferWatcher(0)
         assertFalse(w.observe(Status.WORKING, 0))
         assertFalse(w.observe(null, 1_000)) // vanished or unreadable
@@ -63,6 +63,26 @@ class TmpOfferWatcherTest {
         assertFalse(w.observe(Status.DONE, 4_000))
         assertFalse(w.observe(Status.DONE, 13_999))
         assertTrue(w.observe(Status.DONE, 14_000))
+    }
+
+    @Test fun anUnverifiedSampleBreaksTheContinuousDwell() {
+        // DONE/IDLE must sit continuously: an interruption restarts the 10 s clock, and a stale
+        // sample (older than the last sighting) is ignored rather than breaking anything.
+        val w = TmpOfferWatcher(0)
+        assertFalse(w.observe(Status.WORKING, 0))
+        assertFalse(w.observe(Status.DONE, 1_000))
+        assertFalse(w.observe(Status.UNKNOWN, 5_000)) // breaks the run
+        assertFalse(w.observe(Status.DONE, 6_000))
+        assertFalse(w.observe(Status.DONE, 15_999))
+        assertTrue(w.observe(Status.DONE, 16_000))
+
+        val n = TmpOfferWatcher(0)
+        assertFalse(n.observe(Status.WORKING, 0))
+        assertFalse(n.observe(Status.DONE, 1_000))
+        assertFalse(n.observe(null, 2_000)) // a vanished pane breaks it too
+        assertFalse(n.observe(Status.IDLE, 3_000))
+        assertFalse(n.observe(Status.IDLE, 12_999))
+        assertTrue(n.observe(Status.IDLE, 13_000))
     }
 
     @Test fun staleOrOutOfOrderSamplesAreIgnoredWholesale() {

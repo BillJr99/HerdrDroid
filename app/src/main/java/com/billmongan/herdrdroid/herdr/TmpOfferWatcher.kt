@@ -8,11 +8,13 @@ package com.billmongan.herdrdroid.herdr
  *
  * Eligibility, exactly as planned: the pane has been seen WORKING at least once, or 20 s have
  * passed since watching started (so a pane that never reports working still qualifies), and it
- * has then sat DONE or IDLE continuously for 10 s. Anything else is ineligible: unverified
- * samples (NEEDS_YOU, UNKNOWN, a null status, or a vanished pane), a sample older than the
- * previous sighting (a stale or out-of-order read), and a working sample after eligibility was
- * reached (busy again, so the dwell restarts). Once eligible the verdict sticks until [dismiss]
- * or a fresh [start]; a duplicate sample never re-emits.
+ * has then sat DONE or IDLE continuously for 10 s. The dwell clock starts only once that
+ * precondition already holds, so idle time before it never counts. Anything else breaks the
+ * dwell: WORKING again (busy again), and any unverified sample (NEEDS_YOU, UNKNOWN, a null
+ * status, or a vanished pane, which must break the run rather than ride it through). A sample
+ * older than the previous sighting (a stale or out-of-order read) is ignored wholesale and
+ * starts nothing. Once eligible the verdict sticks until [dismiss]; a duplicate sample never
+ * re-emits.
  */
 internal class TmpOfferWatcher internal constructor(
     internal val startedAtMs: Long,
@@ -31,8 +33,9 @@ internal class TmpOfferWatcher internal constructor(
 
     /**
      * One status sample at [nowMs] (monotonic). [status] is the shown status of the watched pane,
-     * or null when it is unverified or vanished; null never qualifies and never resets the dwell
-     * clock backwards. Returns true exactly once, on the sample that first makes the pane eligible.
+     * or null when it is unverified or vanished. A stale sample (older than the previous sighting)
+     * is ignored wholesale; any other non-DONE/IDLE status breaks the dwell. Returns true exactly
+     * once, on the sample that first makes the pane eligible.
      */
     fun observe(status: Status?, nowMs: Long): Boolean {
         if (dismissed || offered) return false
@@ -44,10 +47,16 @@ internal class TmpOfferWatcher internal constructor(
             doneSinceMs = null
             return false
         }
-        if (status != Status.DONE && status != Status.IDLE) return false
-        val since = doneSinceMs ?: nowMs.also { doneSinceMs = it }
+        if (status != Status.DONE && status != Status.IDLE) {
+            doneSinceMs = null // unverified breaks the continuous-done run
+            return false
+        }
+        // The dwell clock starts only once the precondition (seen WORKING, or aged 20 s) already
+        // holds; idle time before that never counts toward the 10 s.
         val aged = nowMs - startedAtMs >= NEVER_WORKING_MS
-        if ((seenWorking || aged) && nowMs - since >= DONE_DWELL_MS) {
+        if (!seenWorking && !aged) return false
+        val since = doneSinceMs ?: nowMs.also { doneSinceMs = it }
+        if (nowMs - since >= DONE_DWELL_MS) {
             offered = true
             return true
         }
@@ -59,6 +68,6 @@ internal class TmpOfferWatcher internal constructor(
         dismissed = true
     }
 
-    /** Whether the offer has already fired (or was dismissed): a duplicate sample re-emits nothing. */
+    /** Whether the offer has already fired. A duplicate sample re-emits nothing. */
     fun get(): Boolean = offered
 }
