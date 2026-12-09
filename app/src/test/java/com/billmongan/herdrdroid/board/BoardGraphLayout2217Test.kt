@@ -154,6 +154,48 @@ class BoardGraphLayout2217Test {
         }
     }
 
+    @Test fun steepCurvedEdgeArrivesHorizontallyWhilePolylineKeepsLastSegmentDirection() {
+        val fanOut = listOf(card("r")) + (1..6).map { card("c$it", deps = listOf("r")) }
+        val fanGraph = layout(fanOut)
+        val steep = fanGraph.routes.filter {
+            it.edge.fromId == "r" &&
+                kotlin.math.abs(it.points.last().y - it.points.first().y) > kotlin.math.abs(it.points.last().x - it.points.first().x)
+        }
+        assertTrue("Expected at least one steep curved edge in fan-out", steep.isNotEmpty())
+        steep.forEach { r ->
+            assertTrue("${r.edge} should be curved", r.curved)
+            val c2 = r.curveControls().second
+            assertEquals(r.points.last().y, c2.y, 0.001f)
+            assertTrue(c2.x < r.points.last().x)
+            val t = r.endTangent()
+            assertTrue("${r.edge} tangent x should point right: $t", t.x > 0f)
+            assertEquals(0f, t.y, 0.001f)
+        }
+
+        val selfLoop = layout(listOf(card("self", deps = listOf("self")))).routes.single()
+        assertFalse(selfLoop.curved)
+        val loopT = selfLoop.endTangent()
+        assertEquals(0f, loopT.x, 0.001f)
+        assertTrue("Self-loop should enter downward: $loopT", loopT.y > 0f)
+
+        val cycle = layout(listOf(card("a", deps = listOf("c")), card("b", deps = listOf("a")), card("c", deps = listOf("b"))))
+        val back = cycle.routes.single { it.edge.fromId == "c" && it.edge.toId == "a" }
+        assertFalse(back.curved)
+        val backT = back.endTangent()
+        assertTrue("Back-edge should enter rightward: $backT", backT.x > 0f)
+        assertEquals(0f, backT.y, 0.001f)
+
+        val edge = BoardGraphEdge("x", "y", cyclic = false)
+        assertEquals(
+            BoardGraphPoint(0f, -20f),
+            BoardGraphRoute(edge, listOf(BoardGraphPoint(0f, 30f), BoardGraphPoint(10f, 30f), BoardGraphPoint(10f, 10f)), curved = false).endTangent(),
+        )
+        assertEquals(
+            BoardGraphPoint(-20f, 0f),
+            BoardGraphRoute(edge, listOf(BoardGraphPoint(30f, 30f), BoardGraphPoint(30f, 10f), BoardGraphPoint(10f, 10f)), curved = false).endTangent(),
+        )
+    }
+
     /** About 25 cards shaped like `bill-kanban.py list --mine`: long ids, long titles, mixed statuses, fan-in, fan-out, a job label. */
     private fun realisticBoard(): List<BoardCard> {
         val s = listOf(

@@ -47,7 +47,23 @@ internal data class BoardGraphEdge(val fromId: String, val toId: String, val cyc
 internal data class BoardGraphPoint(val x: Float, val y: Float)
 
 /** Routed geometry for one [edge]: either a smooth adjacent curve ([curved] = true) or an orthogonal detour around boxes. */
-internal data class BoardGraphRoute(val edge: BoardGraphEdge, val points: List<BoardGraphPoint>, val curved: Boolean)
+internal data class BoardGraphRoute(val edge: BoardGraphEdge, val points: List<BoardGraphPoint>, val curved: Boolean) {
+    /** Control points (c1, c2) for a curved route's cubic Bezier from `points.first()` to `points.last()`. */
+    fun curveControls(): Pair<BoardGraphPoint, BoardGraphPoint> {
+        val start = points.first()
+        val end = points.last()
+        val dx = kotlin.math.abs(end.x - start.x).coerceAtLeast(40f) / 2f
+        return BoardGraphPoint(start.x + dx, start.y) to BoardGraphPoint(end.x - dx, end.y)
+    }
+
+    /** Arrival direction vector at `points.last()`: cubic end tangent (`end - c2`) when curved, last segment when orthogonal. */
+    fun endTangent(): BoardGraphPoint {
+        if (points.size < 2) return BoardGraphPoint(0f, 0f)
+        val end = points.last()
+        val ref = if (curved) curveControls().second else points[points.size - 2]
+        return BoardGraphPoint(end.x - ref.x, end.y - ref.y)
+    }
+}
 
 internal data class BoardGraph(
     val nodes: List<BoardGraphNode>,

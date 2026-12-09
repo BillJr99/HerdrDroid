@@ -750,27 +750,27 @@ internal fun BoardGraphCanvas(source: BoardSource, cards: List<BoardCard>, onOpe
                     val dash = if (route.edge.cyclic) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null
                     val path = androidx.compose.ui.graphics.Path()
                     if (route.curved) {
-                        val sx = pts.first().x; val sy = pts.first().y
-                        val ex = pts.last().x; val ey = pts.last().y
-                        path.moveTo(sx, sy)
-                        val dx = kotlin.math.abs(ex - sx).coerceAtLeast(40f) / 2f
-                        path.cubicTo(sx + dx, sy, ex - dx, ey, ex, ey)
+                        val start = pts.first()
+                        val end = pts.last()
+                        val (c1, c2) = route.curveControls()
+                        path.moveTo(start.x, start.y)
+                        path.cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
                     } else {
                         path.moveTo(pts.first().x, pts.first().y)
                         for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
                     }
                     drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth, pathEffect = dash))
-                    val p0 = pts[pts.size - 2]
+                    val tangent = route.endTangent()
                     val p1 = pts.last()
                     val head = androidx.compose.ui.graphics.Path()
-                    if (kotlin.math.abs(p1.y - p0.y) > kotlin.math.abs(p1.x - p0.x)) {
-                        val dir = if (p1.y >= p0.y) 1f else -1f
+                    if (kotlin.math.abs(tangent.y) > kotlin.math.abs(tangent.x)) {
+                        val dir = if (tangent.y >= 0f) 1f else -1f
                         head.moveTo(p1.x, p1.y)
                         head.lineTo(p1.x - a, p1.y - dir * a * 1.6f)
                         head.lineTo(p1.x + a, p1.y - dir * a * 1.6f)
                         head.close()
                     } else {
-                        val dir = if (p1.x >= p0.x) 1f else -1f
+                        val dir = if (tangent.x >= 0f) 1f else -1f
                         head.moveTo(p1.x, p1.y)
                         head.lineTo(p1.x - dir * a * 1.6f, p1.y - a)
                         head.lineTo(p1.x - dir * a * 1.6f, p1.y + a)
