@@ -541,4 +541,65 @@ class SendNowVm227Test {
         drainUntil { vm.queued.isEmpty() }
         assertEquals(listOf("prompt:maybe sent"), writes)
     }
+
+    @Test fun unconfirmedPendingResendNeedsConfirmationAndUsesSameRecipient() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        val original = checkNotNull(vm.pane("p1"))
+        val row = AppViewModel.PendingSend(1, "p1", "maybe delivered", System.currentTimeMillis(), 0,
+            undelivered = true, serverId = "fixture", recipient = original)
+        vm.pendingSends = listOf(row)
+        vm.setComposerDraft("p1", "different draft")
+
+        vm.askPendingResend(row.id)
+        assertEquals(row, vm.pendingResend)
+        assertTrue(writes.isEmpty())
+        vm.cancelResend()
+        vm.confirmResend()
+        assertTrue(writes.isEmpty())
+        assertEquals(listOf(row), vm.pendingSends)
+
+        vm.askPendingResend(row.id)
+        terminal = "replacement"
+        status(Status.IDLE)
+        vm.confirmResend()
+        assertTrue(writes.isEmpty())
+        assertEquals(listOf(row), vm.pendingSends)
+
+        terminal = "t1"
+        status(Status.IDLE)
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        vm.confirmResend()
+        drainUntil { writes.isNotEmpty() }
+        assertEquals(listOf("prompt:maybe delivered"), writes)
+        assertTrue(occupantChecks > 0)
+        assertEquals("different draft", vm.composerDraft("p1"))
+    }
+
+    @Test fun aRefusedResendKeepsTheOriginalRowAndDoesNotQueue() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        val row = AppViewModel.PendingSend(1, "p1", "maybe delivered", System.currentTimeMillis(), 0,
+            undelivered = true, serverId = "fixture", recipient = vm.pane("p1"))
+        vm.pendingSends = listOf(row)
+        vm.askPendingResend(row.id)
+        checkTerminal = "replacement on the host"
+        vm.confirmResend()
+        drainUntil { vm.pendingSends.singleOrNull()?.held != null }
+        assertEquals(row.id, vm.pendingSends.single().id)
+        assertTrue(vm.pendingSends.single().canResend)
+        assertEquals(0, vm.queuedCount)
+        assertTrue(writes.isEmpty())
+        assertEquals(1, occupantRefused)
+    }
+
+    @Test fun reconnectPendingCannotBeResent() = fixture("claude", withHint) {
+        val row = AppViewModel.PendingSend(1, "p1", "waiting", 0L, 0, undelivered = true,
+            awaitingLink = true, serverId = "fixture", recipient = vm.pane("p1"))
+        vm.pendingSends = listOf(row)
+        vm.askPendingResend(row.id)
+        assertNull(vm.pendingResend)
+        assertEquals(listOf(row), vm.pendingSends)
+        assertTrue(writes.isEmpty())
+    }
+
 }
