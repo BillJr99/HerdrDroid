@@ -1026,14 +1026,14 @@ class Herdr internal constructor(
     internal suspend fun pasteTerminalText(pane: Pane, text: String, connection: Any, stillCurrent: () -> Boolean) =
         sendTerminalInput(pane, connection, stillCurrent, emptyList(), text)
 
-    private suspend fun sendTerminalInput(
-        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null,
+    internal suspend fun sendTerminalInput(
+        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null, step: StepPermit? = null,
     ) {
         fun checkTarget() {
             if (connectionIdentity !== connection || !stillCurrent())
                 throw HerdrError("the computer, connection, or open terminal changed. Open the terminal and try again.", 1)
         }
-        fun permit() = WritePermit { connectionIdentity === connection && stillCurrent() }
+        fun permit() = step.attempt { connectionIdentity === connection && stillCurrent() }
         checkTarget()
         if (core) {
             val input = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys

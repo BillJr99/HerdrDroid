@@ -153,30 +153,31 @@ class ModelPicker2217VmTest {
         assertTrue(vm.pendingSends.any { it.held != null } || vm.queued.isNotEmpty())
     }
 
-    // Review M2 follow-up: a slow Enter whose acknowledgement never arrives in time is not confirmed, and
-    // the note says so, including that the send runs in its own job and may still land late. Advancing past
-    // the delayed writes reproduces exactly that: Enter and Esc both arrive after the failure.
+    // A slow Enter whose acknowledgement never arrives in time is explicitly uncertain: it had started,
+    // so it may still have gone through; no Esc is queued after the uncertainty, and the write itself
+    // (already in flight, never replayed) still lands late in its own job.
     @Test fun aSlowEnterThatIsNotDeliveredInTimeIsReportedHonestly() = fixture {
         frame = picker
         val pick = "Big Pickle OpenCode"
         afterText = filtered("big pickle", listOf(pick))
+        afterKeys = { k -> if (k == "enter") idle else null }
         delayKeysMs = 5_000
         vm.modelStepTimeoutMs = 500
         readSelectedPane()
         vm.chooseOpenCodeModel("p1", pick)
         drainWithTime { vm.modelResult["p1"] != null }
         val note = checkNotNull(vm.modelResult["p1"])
-        assertTrue(note, note.startsWith("Enter was not confirmed"))
-        assertTrue(note, "may still be sent late" in note)
+        assertEquals(note, "Enter was not confirmed; it may still have gone through. Check the model in Terminal.", note)
+        assertFalse(note, "Esc" in note)
+        assertFalse(sent.toString(), "esc" in sent)
         assertFalse(sent.toString(), "enter" in sent)
-        assertTrue(note, "Esc was not confirmed" in note)
-        repeat(300) {
+        repeat(120) {
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
-            if ("enter" in sent && "esc" in sent) return@repeat
+            if ("enter" in sent) return@repeat
             Thread.sleep(1)
         }
         assertTrue(sent.toString(), "enter" in sent)
-        assertTrue(sent.toString(), "esc" in sent)
+        assertFalse(sent.toString(), "esc" in sent)
     }
 
     // Review M2 follow-up: an Enter that was delivered but whose follow-up read is slow is not an input
@@ -194,9 +195,9 @@ class ModelPicker2217VmTest {
         assertTrue(sent.toString(), "enter" in sent)
     }
 
-    // Review M2 follow-up: a refused paste (the write's acknowledgement is lost) is reported as not
-    // typed, Enter is never pressed, and the note says the list is still shown, not closed.
-    @Test fun aRefusedPasteIsReportedAndStillClosesTheList() = fixture {
+    // A paste whose acknowledgement is lost after the write reached the pane is uncertain, not refused:
+    // Enter is never pressed, no Esc is queued, and the note does not claim any close state.
+    @Test fun anUncertainPasteIsReportedWithoutQueueingEsc() = fixture {
         frame = picker
         afterText = filtered("big pickle", listOf("Big Pickle OpenCode"))
         failNextText = true
@@ -204,8 +205,114 @@ class ModelPicker2217VmTest {
         vm.chooseOpenCodeModel("p1", "Big Pickle OpenCode")
         drainWithTime { vm.modelResult["p1"] != null }
         assertFalse(sent.toString(), "enter" in sent)
-        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Couldn't type the search"))
-        assertTrue(vm.modelResult.toString(), "still shown after Esc" in vm.modelResult["p1"]!!)
+        assertFalse(sent.toString(), "esc" in sent)
+        assertEquals(vm.modelResult.toString(),
+            "The search into OpenCode was not confirmed; it may still have been typed. Check the pane in Terminal.",
+            vm.modelResult["p1"])
+        assertTrue(sent.toString(), "text:Big Pickle OpenCode" in sent)
+    }
+
+    // A host occupant-check refusal happens before any input reaches the pane, so Enter is refused
+    // (not uncertain) and OpenCode's list can still be closed with Esc.
+    @Test fun aHostOccupantRefusalBeforeInputStillClosesTheList() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterTextFn = { filtered("big pickle", listOf(pick)).also { refuseNextOccupantCheck = true } }
+        afterKeys = { k -> if (k == "esc") idle else null }
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertFalse(sent.toString(), "enter" in sent)
+        assertTrue(sent.toString(), "esc" in sent)
+        assertEquals(vm.modelResult.toString(), "Couldn't press Enter in OpenCode. Nothing was selected.", vm.modelResult["p1"])
+    }
+
+    // A step whose pre-write check outlives its timeout revokes the write before it is admitted:
+    // the transport refuses it, so Enter provably never goes out, however long the test waits.
+    @Test fun aTimeoutRevokesAnEnterThatHasNotStarted() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterTextFn = { filtered("big pickle", listOf(pick)).also { slowSendGets = 1; delayGetMs = 500 } }
+        afterKeys = { k -> if (k == "esc") idle else null }
+        vm.modelStepTimeoutMs = 100
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Couldn't press Enter"))
+        repeat(120) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            Thread.sleep(1)
+        }
+        assertFalse(sent.toString(), "enter" in sent)
+        assertTrue(sent.toString(), "esc" in sent)
+    }
+
+    // A model step's send is ephemeral: when the link drops before the write, it is dropped, not
+    // queued, so a reconnect never replays a late Enter (or Esc) into the pane.
+    @Test fun aModelSendIsNeverReplayedAfterALinkDrop() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        dropLinkOnKeys = "enter"
+        dropLinkAfterStart = false
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        val note = checkNotNull(vm.modelResult["p1"])
+        assertTrue(note, note.startsWith("Couldn't press Enter"))
+        assertTrue(note, "Esc could not be sent" in note)
+        reconnected()
+        repeat(60) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            Thread.sleep(1)
+        }
+        assertFalse(sent.toString(), "enter" in sent)
+        assertFalse(sent.toString(), "esc" in sent)
+        assertTrue("not replayed: ${vm.queued}", vm.queued.isEmpty())
+    }
+
+    // A link drop after the write started is uncertain (never replayed and no Esc queued behind it).
+    @Test fun aPostStartLinkDropOnEnterIsUncertainWithoutQueueingEsc() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        dropLinkOnKeys = "enter"
+        dropLinkAfterStart = true
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        val note = checkNotNull(vm.modelResult["p1"])
+        assertEquals(note, "Enter was not confirmed; it may still have gone through. Check the model in Terminal.", note)
+        assertFalse(sent.toString(), "esc" in sent)
+        reconnected()
+        repeat(40) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            Thread.sleep(1)
+        }
+        assertFalse(sent.toString(), "esc" in sent)
+        assertTrue("not replayed: ${vm.queued}", vm.queued.isEmpty())
+    }
+
+    // An Esc that had started when its step gave up is uncertain: the note says the list may still
+    // be open, and the Esc itself still lands late in its own job.
+    @Test fun anUncertainEscDoesNotClaimTheListClosed() = fixture {
+        frame = picker
+        afterText = filtered("deep", listOf("[llmproxy] Deep", "[llmproxy] Deep - Free"))
+        delayKeysMs = 5_000
+        vm.modelStepTimeoutMs = 500
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", "[llmproxy] Deep - Free")
+        drainWithTime { vm.modelResult["p1"] != null }
+        val note = checkNotNull(vm.modelResult["p1"])
+        assertTrue(note, note.startsWith("Not changed"))
+        assertTrue(note, "Esc was not confirmed, so OpenCode's list may still be open" in note)
+        assertFalse(sent.toString(), "esc" in sent)
+        repeat(120) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            if ("esc" in sent) return@repeat
+            Thread.sleep(1)
+        }
+        assertTrue(sent.toString(), "esc" in sent)
     }
 
     // Review H1 follow-up: when the screen cannot be read after Esc, the note says the list may still be

@@ -3848,6 +3848,11 @@ class SuccessiveCardAnswerTest {
         var afterKeys: ((String) -> String?)? = null
         /** 2.2.17 (review M2 follow-up): how long a send-keys acknowledgement takes (0: at once), for a slow send. */
         var delayKeysMs = 0L
+        /** 2.2.17: while > 0, that many pre-write send-lane `pane get` checks are delayed [delayGetMs]. */
+        var slowSendGets = 0
+        var delayGetMs = 0L
+        /** 2.2.17: the next terminal occupant-check fails before any input runs on the host. */
+        var refuseNextOccupantCheck = false
         /** 2.2.17 (review M2 follow-up): how many of the next pane reads take [delayReadsMs] (a slow follow-up read). */
         var slowReads = 0
         var delayReadsMs = 0L
@@ -3884,8 +3889,10 @@ class SuccessiveCardAnswerTest {
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {
+                if (refuseNextOccupantCheck) { refuseNextOccupantCheck = false; return ExecResult(1, "", "fixture: occupant changed") }
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
-                return immediate(send, timeoutSeconds, expectedConnection)
+                val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             if ("hashlib.sha256(screen)" in command) {
                 beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
@@ -3923,7 +3930,12 @@ class SuccessiveCardAnswerTest {
                 return last.copy(out = mark + echoed + last.out)
             }
             return when {
-                command.endsWith("'pane' 'get' 'p1'") -> { onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""") }
+                command.endsWith("'pane' 'get' 'p1'") -> {
+                    if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
+                        slowSendGets--; kotlinx.coroutines.delay(delayGetMs)
+                    }
+                    onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""")
+                }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
                     if (slowReads > 0) { slowReads--; kotlinx.coroutines.delay(delayReadsMs) }
