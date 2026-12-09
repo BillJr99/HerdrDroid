@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.herdr.cardOccupantDigest
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.claudeAskFooter
+import com.billmongan.herdrdroid.herdr.claudeGutteredTabAsk
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
@@ -170,8 +171,8 @@ class OtherAnswer2217Test {
         assertTrue(ls[at - 1].startsWith("──────"))
         val bare = ls.filterIndexed { i, _ -> i != at - 1 }.joinToString("\n")
         assertTrue(raw.lines().any { it.startsWith("──────") })
-        val p = detectPrompt(bare, blocked = true, agent = "claude")
-        assertTrue("no tabbed Ask card without the rule: ${p?.shownParts()?.tabs}", p == null || p.shownParts().tabs.isEmpty())
+        assertNotNull("with the rule", claudeGutteredTabAsk(raw))
+        assertNull("without the rule", claudeGutteredTabAsk(bare))
     }
 
     /** Review M3: an "Enter to submit" line that is not the Ask footer is not one. */
