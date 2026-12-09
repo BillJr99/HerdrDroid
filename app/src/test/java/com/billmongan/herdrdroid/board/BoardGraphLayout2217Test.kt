@@ -196,7 +196,7 @@ class BoardGraphLayout2217Test {
         )
     }
 
-    /** About 25 cards shaped like `bill-kanban.py list --mine`: long ids, long titles, mixed statuses, fan-in, fan-out, a job label. */
+    /** About 25 cards shaped like a representative board listing: long ids, long titles, mixed statuses, fan-in, fan-out, a job label. */
     private fun realisticBoard(): List<BoardCard> {
         val s = listOf(
             card("hd2217-board-graph", "HerdrDroid 2.2.17: board dependency chart as horizontally scrolling mermaid-style graph", "doing", "claude"),
