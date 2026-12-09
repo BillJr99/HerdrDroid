@@ -679,7 +679,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
  * are sized from their measured text, so nothing is cut off; the canvas scrolls both ways and a tap
  * on a box opens the card. */
 @Composable
-private fun BoardDependencyChart(
+internal fun BoardDependencyChart(
     loaded: List<Pair<BoardSource, BoardServer>>,
     onOpen: (String, String) -> Unit,
     onDismiss: () -> Unit,
@@ -693,7 +693,7 @@ private fun BoardDependencyChart(
                 Text("Dependency chart", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).testTag("board-graph-scroll"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 loaded.forEach { (source, board) ->
                     if (loaded.size > 1) BoardText(source.label, bold = true)
                     if (board.cards.isEmpty()) BoardText("No cards.", color = Palette.Muted)
@@ -741,22 +741,40 @@ internal fun BoardGraphCanvas(source: BoardSource, cards: List<BoardCard>, onOpe
     Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("board-graph-canvas")) {
         Box(Modifier.size(px(graph.width), px(graph.height))) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                graph.edges.forEach { edge ->
-                    val from = graph.node(edge.fromId) ?: return@forEach
-                    val to = graph.node(edge.toId) ?: return@forEach
-                    val color = if (edge.cyclic) cycleColor else edgeColor
-                    val dash = if (edge.cyclic) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null
-                    val sx = from.right; val sy = from.centerY
-                    val ex = to.x; val ey = to.centerY
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(sx, sy)
+                val strokeWidth = 1.5.dp.toPx()
+                val a = 6.dp.toPx()
+                graph.routes.forEach { route ->
+                    val pts = route.points
+                    if (pts.size < 2) return@forEach
+                    val color = if (route.edge.cyclic) cycleColor else edgeColor
+                    val dash = if (route.edge.cyclic) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null
+                    val path = androidx.compose.ui.graphics.Path()
+                    if (route.curved) {
+                        val sx = pts.first().x; val sy = pts.first().y
+                        val ex = pts.last().x; val ey = pts.last().y
+                        path.moveTo(sx, sy)
                         val dx = kotlin.math.abs(ex - sx).coerceAtLeast(40f) / 2f
-                        cubicTo(sx + dx, sy, ex - dx, ey, ex, ey)
+                        path.cubicTo(sx + dx, sy, ex - dx, ey, ex, ey)
+                    } else {
+                        path.moveTo(pts.first().x, pts.first().y)
+                        for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
                     }
-                    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx(), pathEffect = dash))
-                    val a = 6.dp.toPx()
-                    val head = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(ex, ey); lineTo(ex - a * 1.6f, ey - a); lineTo(ex - a * 1.6f, ey + a); close()
+                    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth, pathEffect = dash))
+                    val p0 = pts[pts.size - 2]
+                    val p1 = pts.last()
+                    val head = androidx.compose.ui.graphics.Path()
+                    if (kotlin.math.abs(p1.y - p0.y) > kotlin.math.abs(p1.x - p0.x)) {
+                        val dir = if (p1.y >= p0.y) 1f else -1f
+                        head.moveTo(p1.x, p1.y)
+                        head.lineTo(p1.x - a, p1.y - dir * a * 1.6f)
+                        head.lineTo(p1.x + a, p1.y - dir * a * 1.6f)
+                        head.close()
+                    } else {
+                        val dir = if (p1.x >= p0.x) 1f else -1f
+                        head.moveTo(p1.x, p1.y)
+                        head.lineTo(p1.x - dir * a * 1.6f, p1.y - a)
+                        head.lineTo(p1.x - dir * a * 1.6f, p1.y + a)
+                        head.close()
                     }
                     drawPath(head, color)
                 }

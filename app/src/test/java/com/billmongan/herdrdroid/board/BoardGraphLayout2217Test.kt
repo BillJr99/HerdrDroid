@@ -113,7 +113,45 @@ class BoardGraphLayout2217Test {
     @Test fun layoutIsDeterministic() {
         val a = layout(realisticBoard()); val b = layout(realisticBoard().reversed())
         assertEquals(a.nodes, b.nodes)
+        assertEquals(a.routes, b.routes)
         assertFalse(a.nodes.isEmpty())
+    }
+
+    private fun segmentHitsBoxInterior(a: BoardGraphPoint, b: BoardGraphPoint, n: BoardGraphNode): Boolean {
+        val pad = 0.5f
+        val left = n.x + pad; val right = n.right - pad
+        val top = n.y + pad; val bottom = n.y + n.height - pad
+        if (left >= right || top >= bottom) return false
+        val minX = minOf(a.x, b.x); val maxX = maxOf(a.x, b.x)
+        val minY = minOf(a.y, b.y); val maxY = maxOf(a.y, b.y)
+        return maxX > left && minX < right && maxY > top && minY < bottom
+    }
+
+    @Test fun selfLoopsBackEdgesAndSkipLayerEdgesRouteOutsideAllNodeBoxes() {
+        val cards = listOf(
+            card("a", deps = listOf("c")),
+            card("b", deps = listOf("a")),
+            card("c", deps = listOf("b", "a")),
+            card("self", deps = listOf("self")),
+        )
+        val g = layout(cards)
+        assertEquals(g.edges.size, g.routes.size)
+        val back = g.routes.single { it.edge.fromId == "c" && it.edge.toId == "a" }
+        val loop = g.routes.single { it.edge.fromId == "self" && it.edge.toId == "self" }
+        val skip = g.routes.single { it.edge.fromId == "a" && it.edge.toId == "c" }
+        listOf(back, loop, skip).forEach { r ->
+            assertFalse("${r.edge} should use detour route", r.curved)
+            assertTrue("${r.edge} should have multi-point detour", r.points.size >= 4)
+            r.points.forEach { p ->
+                assertTrue("${r.edge} point $p outside width ${g.width}", p.x in 0f..g.width)
+                assertTrue("${r.edge} point $p outside height ${g.height}", p.y in 0f..g.height)
+            }
+            r.points.zipWithNext().forEach { (p0, p1) ->
+                g.nodes.forEach { node ->
+                    assertFalse("${r.edge} segment $p0->$p1 crosses ${node.id} interior", segmentHitsBoxInterior(p0, p1, node))
+                }
+            }
+        }
     }
 
     /** About 25 cards shaped like `bill-kanban.py list --mine`: long ids, long titles, mixed statuses, fan-in, fan-out, a job label. */

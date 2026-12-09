@@ -8,15 +8,18 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -121,5 +124,71 @@ class BoardGraph2217UiTest {
     @Test @Config(qualifiers = "w2600dp-h700dp") fun wideCanvasShowsTheLastColumn() {
         show()
         rule.onNodeWithTag("board-graph-node-hd2217-retro").assertIsDisplayed()
+    }
+
+    @Test fun chartOpensFromBoardScreenClosesAndOpensCardOnTap() {
+        val source = BoardSource("one", "First")
+        val board = BoardServer(storeId = "store-1", rev = "r1", loaded = true, cards = cards.associateBy { it.id })
+        rule.setContent {
+            MaterialTheme {
+                BoardScreen(
+                    servers = listOf(source),
+                    state = mapOf("one" to board),
+                    onMenu = {}, onBack = {}, onRefresh = {},
+                    onDetail = { _, _ -> null },
+                    onCreate = { _, _ -> }, onEdit = { _, _, _ -> },
+                    onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+                )
+            }
+        }
+        rule.onNodeWithTag("board-chart").performClick()
+        rule.onNodeWithTag("board-graph").assertExists()
+        rule.onNodeWithText("Close").performClick()
+        rule.onNodeWithTag("board-graph").assertDoesNotExist()
+        rule.onNodeWithTag("board-chart").performClick()
+        rule.onNodeWithTag("board-graph-node-hd2217-chat-drafts").performScrollTo().performClick()
+        rule.onNodeWithTag("board-graph").assertDoesNotExist()
+        rule.onNodeWithText("Back to boards").assertExists()
+    }
+
+    @Test fun tallColumnScrollsVerticallyInsideChartDialog() {
+        val tall = (1..10).map { i ->
+            val n = i.toString().padStart(2, '0')
+            card("tall-card-$n", "Tall column card number $n with normal wrapping title", "doing", "claude")
+        }
+        val opened = mutableListOf<Pair<String, String>>()
+        val source = BoardSource("one", "First")
+        val board = BoardServer(storeId = "store-1", rev = "r1", loaded = true, cards = tall.associateBy { it.id })
+        rule.setContent {
+            MaterialTheme {
+                BoardDependencyChart(listOf(source to board), onOpen = { s, id -> opened += s to id }, onDismiss = {})
+            }
+        }
+        val axis = rule.onNodeWithTag("board-graph-scroll").fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("tall column should scroll vertically", axis != null && axis.maxValue.invoke() > 1f)
+        repeat(3) { rule.onNodeWithTag("board-graph-scroll").performTouchInput { swipeUp() } }
+        rule.runOnIdle { assertTrue("vertical scroll offset should advance", axis!!.value.invoke() > 0f) }
+        rule.onNodeWithTag("board-graph-node-tall-card-10").assertIsDisplayed().performClick()
+        assertEquals(listOf("one" to "tall-card-10"), opened)
+    }
+
+    @Test fun cyclicSelfLoopAndSkipLayerGraphRendersInChartDialog() {
+        val mixed = listOf(
+            card("cycle-a", "Cycle start card", "doing", "claude", deps = listOf("cycle-c")),
+            card("cycle-b", "Cycle middle card", "review", "agy", deps = listOf("cycle-a")),
+            card("cycle-c", "Cycle end with skip and external wait", "waiting", "codex", deps = listOf("cycle-b", "cycle-a"), waiting = listOf("nightly-ci-green")),
+            card("self-loop", "Self loop card", "blocked", "pi", deps = listOf("self-loop")),
+        )
+        val source = BoardSource("one", "First")
+        val board = BoardServer(storeId = "store-1", rev = "r1", loaded = true, cards = mixed.associateBy { it.id })
+        rule.setContent {
+            MaterialTheme {
+                BoardDependencyChart(listOf(source to board), onOpen = { _, _ -> }, onDismiss = {})
+            }
+        }
+        mixed.forEach { c ->
+            rule.onNodeWithTag("board-graph-node-${c.id}").performScrollTo().assertExists()
+        }
+        rule.onNodeWithText("waits: nightly-ci-green").assertExists()
     }
 }
