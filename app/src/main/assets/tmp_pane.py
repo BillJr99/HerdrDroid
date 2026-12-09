@@ -270,16 +270,28 @@ def _tab_gone(tab):
         return False
 
 
+def ensure_registry_writable():
+    """Preflight: the registry must take an append before any tab is created, so a registration failure
+    never leaves a pane that cannot be recorded. The caller must hold the lock."""
+    try:
+        TSV.parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(TSV, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644))
+    except OSError as e:
+        raise Fail("preflight", f"registry is not writable: {str(e)[:160]}", 5)
+
+
 def cleanup_created(label, tab, written):
     """Close the tab this call created (by its exact tab id) and drop its row. The caller must hold the lock.
     The row is kept unless the close succeeded or the tab is confirmed gone; returns a note naming the tab id
     when the cleanup failed, else None. The return value goes into the error text so a live tab left behind
-    always has its recovery row and is named."""
+    is named, with its recovery row kept when one was written and the missing row reported when none was."""
     try:
         herdr("tab", "close", tab)
     except Exception as e:
         if not _tab_gone(tab):
-            return f"cleanup failed: could not close tab {tab} ({str(e)[:120]}); recovery row kept"
+            if written:
+                return f"cleanup failed: could not close tab {tab} ({str(e)[:120]}); recovery row kept"
+            return f"cleanup failed: could not close tab {tab} ({str(e)[:120]}); no recovery row was written for it"
     if written:
         try:
             remove_row(label, tab)
@@ -329,6 +341,7 @@ def op_open(args):
         ws = args.get("workspace") or (base or (tabs[0] if tabs else {})).get("workspace_id")
         if not ws:
             raise Fail("create", "no workspace to open the tab in", 5)
+        ensure_registry_writable()  # before creating anything: no pane may exist that cannot be recorded
         cwd = Path(cfg.get("workspace_root", str(HOME / "agents"))).expanduser() / agent
         tab = pane = None
         written = False
