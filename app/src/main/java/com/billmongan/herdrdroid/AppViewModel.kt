@@ -8864,7 +8864,8 @@ class AppViewModel internal constructor(
         if (!isCurrent(h) || !pane.sameCardOccupant(currentPane)) return null
         // The last read here; the keys then go with a check of this same read on the computer
         // ([Herdr.sendCardInput]), which types nothing if the pane or its screen changed since.
-        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval || shown.claudeExitControl) && currentPane.scrollOffset != 0) return null
+        if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval || shown.claudeExitControl ||
+                (shown.clipped && pane.agent.equals("grok", true))) && currentPane.scrollOffset != 0) return null
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
         val raw = h.readStyledViewport(pane.id, connection)
         val text = when {
@@ -8917,6 +8918,111 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** One Ctrl+F per occupant and live viewport, shared by Chat and Questions (bounded LRU). */
+    private val grokExpandShots = LinkedHashSet<String>()
+    private val grokExpandInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private enum class GrokExpand { Sent, Refused, Retry }
+
+    private fun grokShot(shot: String, add: Boolean): Boolean = synchronized(grokExpandShots) {
+        if (!add) return@synchronized grokExpandShots.remove(shot)
+        if (!grokExpandShots.add(shot)) return@synchronized false
+        if (grokExpandShots.size > 64) grokExpandShots.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+        true
+    }
+
+    /**
+     * Expand a clipped Grok command: once per occupant and pinned live viewport, TUI at scroll 0,
+     * foreground and unlocked, with guard and WritePermit. No answer, draft, or history writes.
+     */
+    internal fun autoExpandClippedGrok(target: CardTarget?, prompt: Prompt) {
+        if (target == null || !prompt.clipped || prompt.terminalReview || prompt.historyReviewOnly ||
+            !target.pane.agent.equals("grok", true) || !foreground || locked || (target.pane.scrollOffset ?: 0) != 0) return
+        val server = target.server
+        val paneId = target.pane.id
+        val key = server to paneId
+        val c0 = clientFor(server)
+        if (writeGate.isClosing(key) || (c0 != null && (c0.backend != Backend.TUI || !target.isCurrent(c0)))) return
+        val flight = "$server|$paneId|${prompt.question}"
+        if (!grokExpandInFlight.add(flight)) return
+        var holding = beginAnswer(key)
+        viewModelScope.launch {
+            try {
+                var pause = 250L
+                for (attempt in 0 until 3) {
+                    val outcome = try { expandClippedGrokOnce(target, prompt, holding) } finally {
+                        if (holding) { answeringCards = answeringCards - key; holding = false }
+                    }
+                    when (outcome) {
+                        GrokExpand.Sent, GrokExpand.Refused -> return@launch
+                        GrokExpand.Retry -> if (attempt == 2) return@launch else { delay(pause); pause *= 2 }
+                    }
+                }
+            } finally {
+                if (holding) answeringCards = answeringCards - key
+                grokExpandInFlight.remove(flight)
+            }
+        }
+    }
+
+    private suspend fun expandClippedGrokOnce(target: CardTarget, shown: Prompt, holding: Boolean): GrokExpand {
+        val server = target.server
+        val paneId = target.pane.id
+        val key = server to paneId
+        if (!holding && !beginAnswer(key)) return GrokExpand.Retry
+        try {
+            val closeEpoch = writeGate.epoch(key)
+            fun gateOk(c: Herdr): GrokExpand? = when {
+                !foreground || locked || (target.pane.scrollOffset ?: 0) != 0 ||
+                    writeGate.isClosing(key) || writeGate.epoch(key) != closeEpoch -> GrokExpand.Refused
+                clientFor(server) !== c || !serverLive(server) -> GrokExpand.Retry
+                c.backend != Backend.TUI || !target.isCurrent(c) -> GrokExpand.Refused
+                else -> null
+            }
+            val cInit = clientFor(server)?.takeIf { serverLive(server) } ?: return GrokExpand.Retry
+            gateOk(cInit)?.let { return it }
+            val release = paneDispatch.tryAcquire(key) ?: kotlinx.coroutines.withTimeoutOrNull(answerLaneWaitMs) {
+                paneDispatch.acquire(key)
+            } ?: return GrokExpand.Retry
+            try {
+                gateOk(cInit)?.let { return it }
+                val listed = paneOn(server, paneId)
+                if (listed == null || (listed.scrollOffset ?: 0) != 0 || !target.pane.sameCardOccupant(listed)) return GrokExpand.Refused
+                val checked = target.freshAnswerGuarded(cInit, shown) ?: return GrokExpand.Refused
+                val fresh = checked.first
+                val guard = checked.second ?: return GrokExpand.Refused
+                if (!fresh.clipped) return GrokExpand.Refused
+                val (paneNow, occupant) = cInit.cardPaneGuarded(paneId, target.connection) ?: return GrokExpand.Refused
+                if (occupant == null || occupant != guard.occupant || (paneNow.scrollOffset ?: 0) != 0 ||
+                    !target.pane.sameCardOccupant(paneNow)) return GrokExpand.Refused
+                // Re-read the viewport immediately before claiming the shot so a live redraw cannot pass.
+                val again = cInit.readStyledViewport(paneId, target.connection)
+                if (com.billmongan.herdrdroid.herdr.cardGuardScreen(again, fresh, target.pane.agent) != guard.screen) return GrokExpand.Retry
+                val shot = "$server|$paneId|$occupant|${guard.screen}"
+                if (!grokShot(shot, add = true)) return GrokExpand.Sent
+                val permit = writeGate.open(key, WritePermit { gateOk(cInit) == null })
+                if (permit == null) { grokShot(shot, add = false); return GrokExpand.Refused }
+                try {
+                    sendCheckedCardInput(cInit, server, paneId, fresh, CardInput.Keys(listOf("ctrl+f")), guard,
+                        target.connection, permit, remembered = false)
+                    readAfter(server, paneId)
+                    if (target.questionsVisit >= 0) questionsFeed.reread("$server|$paneId")
+                    return GrokExpand.Sent
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e is LinkDown && herdr === cInit && server == current?.id) linkLost(e)
+                    if (com.billmongan.herdrdroid.herdr.writeRefusedBeforeInput(e)) {
+                        grokShot(shot, add = false)
+                        return if (e is com.billmongan.herdrdroid.herdr.OccupantChanged ||
+                            e is com.billmongan.herdrdroid.herdr.WriteRevoked) GrokExpand.Refused else GrokExpand.Retry
+                    }
+                    // Keep DeliveryUncertain recorded in grokExpandShots so Ctrl+F never repeats.
+                    return GrokExpand.Sent
+                } finally { writeGate.finish(key, permit) }
+            } finally { release() }
+        } finally { if (!holding) answeringCards = answeringCards - key }
+    }
+
     internal fun answerCardKey(target: CardTarget?, prompt: Prompt, key: String, label: String,
         /** 2.2.8: told why nothing was sent (the Questions view shows it on the entry). */
         feedback: ((String) -> Unit)? = null,
@@ -8924,12 +9030,13 @@ class AppViewModel internal constructor(
         if (prompt.guardedShortcutApproval || prompt.hermesClarify && key != "ctrl+c") return
         // OpenCode's question dialog (2.1.2): Esc dismisses it; no other key goes in from the card.
         if (prompt.openCodeQuestionFrame != null && key != "esc") { flash("The current answer field could not be verified. Wait for the card to refresh and try again."); feedback?.invoke("The current answer field could not be verified. Wait for the card to refresh and try again."); return }
-        val expandOnly = prompt.clipped && key == "ctrl+f"
+        if (prompt.clipped && key == "ctrl+f") {
+            autoExpandClippedGrok(target, prompt)
+            return
+        }
         var guard: CardGuard? = null
-        answerCardInput(target, prompt, label, guarded = prompt.openCodeQuestionFrame != null,
-            onGuard = { guard = it }, feedback = feedback, recordAnswer = !expandOnly) { h, t, fresh ->
+        answerCardInput(target, prompt, label, guarded = prompt.openCodeQuestionFrame != null, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
             if (fresh.hermesTypedClarify && guard == null) return@answerCardInput false
-            if (expandOnly && (!fresh.clipped || !t.pane.agent.equals("grok", true))) return@answerCardInput false
             sendCheckedCardInput(h, t.server, t.pane.id, fresh, CardInput.Keys(listOf(key)), guard, t.connection,
                 remembered = false)
             true
@@ -9374,16 +9481,13 @@ class AppViewModel internal constructor(
         refusal: (() -> String?)? = null,
         /** 2.2.15: whether a fresh read is still the card's question, when a field's text may differ from the card's read. */
         fits: ((Prompt, Prompt) -> Boolean)? = null,
-        recordAnswer: Boolean = true,
         send: suspend (Herdr, CardTarget, Prompt) -> Boolean,
     ) {
         val refused0 = "The current answer field could not be verified. Wait for the card to refresh and try again."
         if (target == null || shown.terminalReview || shown.hermesClarify && !shown.hermesTypedClarify ||
             (shown.openCodeQuestionFrame != null && !guarded)) { flash(refused0); feedback?.invoke(refused0); return }
         val id = target.pane.id
-        val retainedDraft = if (recordAnswer) {
-            chatAnswerDraft(target.server, id)?.takeIf { sameChatAnswerDestination(it.target, target) }
-        } else null
+        val retainedDraft = chatAnswerDraft(target.server, id)?.takeIf { sameChatAnswerDestination(it.target, target) }
         answerOnce(id, feedback, serverId = target.server) { h ->
             var gone = false
             val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true },
@@ -9414,10 +9518,8 @@ class AppViewModel internal constructor(
             }
             tallAskScans.remove("${target.server}|$id")
             delivered()
-            if (recordAnswer) {
-                noteAnswer(id, shown, label, serverId = target.server)
-                refreshAnsweredModel(target, fresh)
-            }
+            noteAnswer(id, shown, label, serverId = target.server)
+            refreshAnsweredModel(target, fresh)
             readAfter(target.server, id)
             if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
         }

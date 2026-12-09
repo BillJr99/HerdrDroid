@@ -225,15 +225,11 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     if (step != null && (step.second < 2 || step.first > step.second)) return null
     val writeAt = texts[texts.size - 2]
     val write = GROK_ASK_WRITE_IN.matchEntire(inner(writeAt)) ?: return null
-    // A narrow pane can wrap an option onto indented rows above the write-in.
-    // Accept the wrap only when every numbered row is present in order.
-    fun continuation(i: Int): Boolean {
-        val body = rows[i].trimStart().removePrefix("┃")
-        return body.takeWhile(Char::isWhitespace).length >= 8 &&
-            inner(i).isNotEmpty() && !GROK_ASK_RADIO.containsMatchIn(inner(i))
-    }
+    // Grok pins the write-in and windows wrapped narrow option lists above it (tall-44x21 shows
+    // option 1 wrapped while options 2-4 are off screen). Only an unsplit 1..n block is answerable;
+    // wrapped rows fall through to grokAskReview so every visible row remains readable.
     var first = writeAt
-    while (first > top && (GROK_ASK_OPTION.matches(inner(first - 1)) || continuation(first - 1))) first--
+    while (first > top && GROK_ASK_OPTION.matches(inner(first - 1))) first--
     val optionRows = (first until writeAt).filter { GROK_ASK_OPTION.matches(inner(it)) }
     if (optionRows.firstOrNull() != first) return null
     val options = optionRows.map { GROK_ASK_OPTION.matchEntire(inner(it))!! }
@@ -254,14 +250,9 @@ internal fun grokAskQuestion(plain: String): Prompt? {
     }
     val focused = options.filter { it.groupValues[2] == "●" }.map { it.groupValues[1] } + listOfNotNull(GROK_WRITE_IN.takeIf { writeFocused })
     if (focused.size > 1) return null
-    val choices = options.mapIndexed { index, m ->
+    val choices = options.map { m ->
         val parts = m.groupValues[3].split(Regex("""\s{2,}"""), limit = 2)
-        val wrapEnd = optionRows.getOrElse(index + 1) { writeAt }
-        val wrapped = (optionRows[index] + 1 until wrapEnd).map(::inner)
-        val detail = parts.getOrNull(1)?.trim()
-        val label = if (detail == null) (listOf(parts[0].trim()) + wrapped).joinToString(" ") else parts[0].trim()
-        val description = detail?.let { (listOf(it) + wrapped).joinToString(" ") }
-        Choice(label, m.groupValues[1], false, description = description)
+        Choice(parts[0].trim(), m.groupValues[1], false, description = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() })
     } + Choice(GROK_WRITE_IN_CARD_LABEL, GROK_WRITE_IN, false)
     val zCol = rows[writeAt].indexOf("z (")
     val max = if (zCol < 0) 0 else maxOf(0, rows[footer].length - (zCol + "z (●) ❯ ".length) - 1)

@@ -371,6 +371,84 @@ class SuccessiveCardAnswerTest {
         assertTrue("always-approve still not sent", sent.isEmpty())
     }
 
+    /** Clipped Grok expands once across Chat and Questions without recording answer history or touching drafts. */
+    @Test fun grokAutoExpandSendsOnceAcrossSurfacesAndPreservesDraftAndHistory() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        val draft = AppViewModel.ChatAnswerDraft(target, card, null, "keep me")
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        afterSend = null
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        vm.screen = Screen.Questions
+        val questionsTarget = checkNotNull(vm.questionsCardTarget("p1", "fixture"))
+        vm.answerCardKey(questionsTarget, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+f"), sent)
+        assertSame(draft, vm.chatAnswerDraft("fixture", "p1"))
+        assertNull(vm.approveAllPending)
+        assertTrue(vm.questionsFor("p1").none { it.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED || it.action != null })
+    }
+
+    /** Once Ctrl+F expands the command, the fresh full card can be answered normally without another expand. */
+    @Test fun grokAutoExpandExpandsThenAllowsAnsweringWithoutSecondExpand() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+        assertEquals(listOf("ctrl+f"), sent)
+        val expanded = displayed()
+        assertFalse(expanded.clipped)
+        assertEquals("Yes, proceed", expanded.choices[0].label)
+        sent.clear()
+        afterSend = null
+        answer(expanded, index = 0)
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun grokAutoExpandRefusesWhenBackgroundLockedScrolledCoreOrNonGrok() {
+        fixture("grok", grokScreen("approval-clipped.ansi")) {
+            readSelectedPane()
+            val card = displayed()
+            val target = checkNotNull(vm.cardTarget("p1"))
+            foreground(false)
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            foreground(true)
+            vm.locked = true
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            vm.locked = false
+            liveScrollOffset = 1
+            status(Status.NEEDS_YOU, scrollOffset = 1)
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            liveScrollOffset = 0
+            status(Status.NEEDS_YOU, scrollOffset = 0)
+            setBackend(Backend.CORE)
+            vm.answerCardKey(checkNotNull(vm.cardTarget("p1")), card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            assertNull(vm.chatAnswerDraft("fixture", "p1"))
+        }
+        fixture("claude", robustClaude("first")) {
+            readSelectedPane()
+            val clippedNonGrok = displayed().copy(clipped = true)
+            vm.answerCardKey(checkNotNull(vm.cardTarget("p1")), clippedNonGrok, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+        }
+    }
+
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
     private val grokScan get() = res("/screens/grok/derived-2.2.8-corpus/001-grok-live-approval-status-above.txt")
     private val grokAlways = "Yes, and don't ask again for anything (always-approve mode)"
@@ -3670,6 +3748,8 @@ class SuccessiveCardAnswerTest {
         /** The title of an agentless pane: null for the Hermes Telegram pane's own, or a plain shell's (set after init). */
         var agentlessTitle: String? = null
         private var sessionNow: String? = null
+        fun foreground(on: Boolean) = state("foreground", on)
+
         fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
             statusNow = status
             sessionNow = sessionId

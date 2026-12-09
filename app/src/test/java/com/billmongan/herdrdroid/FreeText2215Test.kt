@@ -432,21 +432,36 @@ class FreeText2215Test {
         assertFalse(grokAskAnswered(stripAnsi(screen("grok", "22-after-2"))))
     }
 
-    @Test fun grokWrappedOptionsRemainAnswerableWhenAllRowsAreVisible() {
+    @Test fun grokWrappedWindowStaysReadableWhenTheOptionListCannotBeProvedComplete() {
         val plain = stripAnsi(screen("grok", "21-narrow-multi-q1"))
         val rows = plain.lines().toMutableList()
         val green = rows.indexOfFirst { "2 (○) green" in it }
-        val wrapped = "  ┃            with a longer description"
-        rows.add(green + 1, wrapped)
+        rows.add(green + 1, "  ┃            with a longer description")
         val full = rows.joinToString("\n")
+        assertNull(grokAskQuestion(full))
         val prompt = checkNotNull(detectPrompt(full, blocked = true, agent = "grok"))
-        assertFalse(prompt.terminalReview)
-        assertEquals("Question 1/2: Which color do you want?", prompt.question)
-        assertEquals("Green with a longer description", prompt.choice("green").description)
-        assertEquals(listOf("2"), menuKeys(prompt, prompt.choice("green")))
-        assertNotNull(cardRegion(full, prompt))
+        assertTrue(prompt.terminalReview)
+        assertTrue(prompt.choices.isEmpty())
+        val text = prompt.question + " " + prompt.parts?.blocks.orEmpty().joinToString(" ") { it.text }
+        assertTrue(text, text.contains("Which color do you want?"))
+        assertTrue(text, text.contains("green"))
+        assertTrue(text, text.contains("with a longer description"))
         rows.removeAt(green)
         assertNull(grokAskQuestion(rows.joinToString("\n")))
+    }
+
+    @Test fun grokTall44x21StaysAReviewOfEveryVisibleRow() {
+        for (name in listOf("tall-44x21.recent.txt", "tall-44x21-down.recent.txt")) {
+            val plain = checkNotNull(javaClass.getResource("/captures/hd2215-tall/grok/$name")) { name }.readText()
+            assertNull(name, grokAskQuestion(plain))
+            val review = checkNotNull(detectPrompt(plain, blocked = true, agent = "grok")) { name }
+            assertTrue(name, review.terminalReview)
+            assertTrue(name, review.choices.isEmpty())
+            assertTrue(name, review.question.startsWith("Before I change the release"))
+            val text = review.question + " " + review.parts?.blocks.orEmpty().joinToString(" ") { it.text }
+            assertTrue(name, text.contains("Named volume") || text.contains("Rebuild nightly"))
+            assertTrue(name, text.contains("Type your answer"))
+        }
     }
 
     @Test fun grokTwoQuestionsDigitOnTheFirst() = fixture("grok", "21-narrow-multi-q1") {

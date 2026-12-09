@@ -592,7 +592,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }) else null,
                 readOnlyPreview = openingPreview != null ||
                     ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
-                autoExpand = shownTarget != null && openingPreview == null,
+                // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
+                autoExpand = shownTarget != null && openingPreview == null &&
+                    pane?.agent.equals("grok", true) && p.clipped,
                 onChoice = { c -> vm.answerChoice(paneId, p, c, target = shownTarget) },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
@@ -2021,7 +2023,7 @@ internal fun PromptCard(
                 return@Column
             }
             if (p.clipped) {
-                LaunchedEffect(p.question, autoExpand) {
+                LaunchedEffect(p, autoExpand) {
                     if (autoExpand) onKey("ctrl+f")
                 }
                 Text("The full command must be visible before you can answer.",
