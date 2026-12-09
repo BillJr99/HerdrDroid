@@ -547,7 +547,7 @@ class SendNowVm227Test {
         val original = checkNotNull(vm.pane("p1"))
         val row = AppViewModel.PendingSend(1, "p1", "maybe delivered", System.currentTimeMillis(), 0,
             undelivered = true, serverId = "fixture", recipient = original)
-        vm.pendingSends = listOf(row)
+        state("pendingSends", listOf(row))
         vm.setComposerDraft("p1", "different draft")
 
         vm.askPendingResend(row.id)
@@ -580,7 +580,7 @@ class SendNowVm227Test {
         status(Status.IDLE)
         val row = AppViewModel.PendingSend(1, "p1", "maybe delivered", System.currentTimeMillis(), 0,
             undelivered = true, serverId = "fixture", recipient = vm.pane("p1"))
-        vm.pendingSends = listOf(row)
+        state("pendingSends", listOf(row))
         vm.askPendingResend(row.id)
         checkTerminal = "replacement on the host"
         vm.confirmResend()
@@ -595,7 +595,7 @@ class SendNowVm227Test {
     @Test fun eachResendConfirmationReplacesThePreviousKind() = fixture("claude", working) {
         val pending = AppViewModel.PendingSend(1, "p1", "pending", 0L, 0, undelivered = true,
             serverId = "fixture", recipient = vm.pane("p1"))
-        vm.pendingSends = listOf(pending)
+        state("pendingSends", listOf(pending))
         val queued = queue("queued").copy(mayHaveSent = true)
         state("queued", listOf(queued))
 
@@ -617,7 +617,7 @@ class SendNowVm227Test {
     @Test fun reconnectPendingCannotBeResent() = fixture("claude", withHint) {
         val row = AppViewModel.PendingSend(1, "p1", "waiting", 0L, 0, undelivered = true,
             awaitingLink = true, serverId = "fixture", recipient = vm.pane("p1"))
-        vm.pendingSends = listOf(row)
+        state("pendingSends", listOf(row))
         vm.askPendingResend(row.id)
         assertNull(vm.pendingResend)
         assertEquals(listOf(row), vm.pendingSends)
