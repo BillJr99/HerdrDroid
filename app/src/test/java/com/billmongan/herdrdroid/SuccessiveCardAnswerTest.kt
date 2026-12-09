@@ -407,7 +407,8 @@ class SuccessiveCardAnswerTest {
         assertFalse(expanded.clipped)
         assertEquals("Yes, proceed", expanded.choices[0].label)
         sent.clear()
-        afterSend = null
+        // 2.2.15: the agent closes its dialog on the answer (leaving it unchanged triggers submitReceiptAfter's guarded retry Enter).
+        afterSend = "Done."
         answer(expanded, index = 0)
         assertEquals(listOf("enter"), sent)
     }
