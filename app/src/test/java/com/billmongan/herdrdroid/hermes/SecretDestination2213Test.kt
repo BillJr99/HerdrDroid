@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.HermesSent
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.SecretDrop
 import com.billmongan.herdrdroid.herdr.SecretOutcome
+import com.billmongan.herdrdroid.herdr.SecretPathResult
 import com.billmongan.herdrdroid.herdr.SecretSender
 import com.billmongan.herdrdroid.herdr.SecretTarget
 import com.billmongan.herdrdroid.herdr.Status
@@ -146,7 +147,7 @@ class SecretDestination2213Test {
         val sentTexts = mutableListOf<Pair<String?, String>>()
         override fun present(t: SecretTarget) = false
         override fun bind(serverId: String) = SecretSender.Bound(computer, { null }, {}, {}, null)
-        override fun sendPath(t: SecretTarget, path: String): Boolean = error("a Hermes conversation is not a pane")
+        override suspend fun sendPath(t: SecretTarget, path: String): SecretPathResult = error("a Hermes conversation is not a pane")
         override fun hermesPresent(t: SecretTarget) = t.hermesId in listed
         override suspend fun sendHermes(t: SecretTarget, text: String): HermesSent { sentTexts += t.hermesId to text; return reply }
     }
@@ -383,7 +384,7 @@ class SecretDestination2213Test {
             val sent = mutableListOf<String>()
             override fun present(t: SecretTarget) = false
             override fun bind(serverId: String) = SecretSender.Bound(computer, { null }, {}, {}, null)
-            override fun sendPath(t: SecretTarget, path: String): Boolean = error("not a pane")
+            override suspend fun sendPath(t: SecretTarget, path: String): SecretPathResult = error("not a pane")
             override fun hermesPresent(t: SecretTarget) = ++calls <= 2   // before, then inside the bound section; gone after the upload
             override suspend fun sendHermes(t: SecretTarget, text: String): HermesSent { sent += text; return HermesSent(true, "sent") }
         }

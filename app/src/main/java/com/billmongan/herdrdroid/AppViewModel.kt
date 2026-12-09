@@ -1905,7 +1905,7 @@ class AppViewModel internal constructor(
      * Runs something the user tapped. While the link is down it waits in a queue and goes out once
      * the link is back; only a real refusal from herdr is shown.
      */
-    private fun act(paneId: String?, label: String, pendingId: Long? = null, input: Boolean = false, run: suspend (Herdr) -> Unit) {
+    private fun act(paneId: String?, label: String, pendingId: Long? = null, input: Boolean = false, run: suspend (Herdr) -> Unit): Job? {
         val server = current?.id
         // 2.1.1 (Grok's RC review, M1): with no server open (switching to another computer's agent)
         // a pane id names no pane, and the next client to connect may have another pane with that
@@ -1914,10 +1914,10 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.diag.DiagLog.log("send", "dropped, no computer open: $label")
             pendingId?.let { id -> pendingSends = pendingSends.filterNot { it.id == id } }
             error = "$label: no computer is open, so nothing was sent."
-            return
+            return null
         }
         val key = if (paneId != null && (pendingId != null || input)) server!! to paneId else null
-        viewModelScope.launch {
+        return viewModelScope.launch {
             if (link != Link.CONNECTED || herdr == null) {
                 enqueue(Queued(paneId, label, pendingId, key, run, server))
                 return@launch
@@ -4739,7 +4739,7 @@ class AppViewModel internal constructor(
             return
         }
         if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent)) return
-        if (p.bound != null && !p.bound.occupant.sameCardOccupant(target)) { dismissPending(id); occupantMovedDuringSend(p.bound); return }
+        if (p.bound != null && boundMoved(p.bound, target.id)) { dismissPending(id); occupantMovedDuringSend(p.bound); return }
         if (p.hermesTarget?.sameCardOccupant(target) == false || hasPendingQuestion(target) || waitingForHermesComposer(target.id)) return
         val then = heldThen[id] ?: {}
         dismissPending(id)
@@ -4979,15 +4979,56 @@ class AppViewModel internal constructor(
                 h.secretRunOn(connection), { id -> h.relayPane(id, connection) }, h::beginSecretSend, h::endSecretSend, connection,
             )
         }
-        override fun sendPath(t: SecretTarget, path: String): Boolean {
-            // 2.2.17: the app's own guarded send (screen read, held while the box is busy, typed with Enter, the lost-Enter
-            // watch), only to the same occupant on the open server and connection. Never into a message box.
-            if (t.serverId != current?.id || link != Link.CONNECTED) return false
-            if (t.connection != null && herdr?.connectionIdentity !== t.connection) return false
-            val p = pane(t.paneId)?.takeIf { t.matches(it) } ?: return false
-            if (hermesUnconfirmed(p.id)) return false
-            sendMessage(p, path)
-            return true
+        override suspend fun sendPath(t: SecretTarget, path: String): com.billmongan.herdrdroid.herdr.SecretPathResult {
+            // 2.2.17: the app's own guarded send (screen read, held while the box is busy, occupant-bound
+            // write, typed with Enter, lost-Enter watch), only to the same occupant on the open server and
+            // pinned connection. Never put back into a message box.
+            if (t.serverId != current?.id || link != Link.CONNECTED) return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
+            val conn = t.connection ?: herdr?.connectionIdentity
+            if (t.connection != null && herdr?.connectionIdentity !== t.connection) {
+                return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
+            }
+            val p = pane(t.paneId)?.takeIf { t.matches(it) } ?: return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused()
+            if (hermesUnconfirmed(p.id)) {
+                return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused("Hermes is still switching sessions")
+            }
+            val outcome = kotlinx.coroutines.CompletableDeferred<com.billmongan.herdrdroid.herdr.SecretPathResult>()
+            val bound = BoundSend(
+                occupant = p,
+                text = path,
+                restoreDraft = false,
+                connection = conn,
+                onDropped = { why ->
+                    if (!outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Refused(why))) {
+                        finishSecret(com.billmongan.herdrdroid.herdr.SecretOutcome.Saved(t, path, sent = false, detail = why))
+                    }
+                },
+            )
+            var pendingId: Long? = null
+            val job = sendOne(
+                p, path,
+                bound = bound,
+                delivered = {
+                    if (!outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Sent)) {
+                        finishSecret(com.billmongan.herdrdroid.herdr.SecretOutcome.Saved(t, path, sent = true))
+                    }
+                },
+                onHeld = { outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Held) },
+                onPendingId = { pendingId = it },
+            )
+            if (job == null) {
+                pendingId?.let(::dismissPending)
+                outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Refused())
+            } else {
+                job.invokeOnCompletion {
+                    if (outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Refused())) {
+                        pendingId?.let { id ->
+                            if (pendingSends.any { it.id == id && it.awaitingLink }) dismissPending(id)
+                        }
+                    }
+                }
+            }
+            return outcome.await()
         }
         override fun hermesPresent(t: SecretTarget) = hermesStillTheChoice(t) != null
         override suspend fun sendHermes(t: SecretTarget, text: String): com.billmongan.herdrdroid.herdr.HermesSent {
@@ -5619,12 +5660,27 @@ class AppViewModel internal constructor(
      * checked again right before the keys or text go out. [text] is what you typed, for the message box;
      * [queuedId] its queue row, if it still has one.
      */
-    data class BoundSend(internal val occupant: Pane, val text: String, val queuedId: Long? = null)
+    data class BoundSend(
+        internal val occupant: Pane,
+        val text: String,
+        val queuedId: Long? = null,
+        /** 2.2.17: false for a Send a secret path, dropped on occupant change and never put back in a draft. */
+        val restoreDraft: Boolean = true,
+        /** 2.2.17: pins a secret path send to the SSH connection the secret was saved on. */
+        val connection: Any? = null,
+        /** 2.2.17: notified when a non-draft bound send (a secret path) is dropped or refused. */
+        val onDropped: ((String?) -> Unit)? = null,
+    )
 
-    /** A bound message found another occupant in its pane: back into the message box, with the note; never sent. */
+    /** A bound message found another occupant in its pane: back into the message box (unless non-draft), with the note; never sent. */
     private fun occupantMovedDuringSend(bound: BoundSend) {
         val paneId = bound.occupant.id
         bound.queuedId?.let { id -> queued = queued.filterNot { it.id == id } }
+        if (!bound.restoreDraft || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(bound.text)) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; path dropped, nothing sent")
+            bound.onDropped?.invoke(null)
+            return
+        }
         val draft = composerDraft(paneId)
         if (!draft.contains(bound.text)) setComposerDraft(paneId, if (draft.isBlank()) bound.text else draft.trimEnd() + "\n" + bound.text)
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; nothing sent, back to the draft")
@@ -5651,7 +5707,10 @@ class AppViewModel internal constructor(
     }
 
     private fun boundMoved(bound: BoundSend?, paneId: String): Boolean =
-        bound != null && pane(paneId)?.let { bound.occupant.sameCardOccupant(it) } != true
+        bound != null && (
+            (bound.connection != null && herdr?.connectionIdentity !== bound.connection) ||
+            pane(paneId)?.let { bound.occupant.sameCardOccupant(it) } != true
+        )
 
     /**
      * 2.2.7: text too long for one message goes as a .txt file in the computer's inbox, checked by
@@ -5685,11 +5744,13 @@ class AppViewModel internal constructor(
     }
 
     private fun sendOne(pane: Pane, text: String, force: Boolean = false, failed: ((String, Boolean) -> Unit)? = null,
-                        bound: BoundSend? = null, delivered: () -> Unit = {}) {
+                        bound: BoundSend? = null, delivered: () -> Unit = {},
+                        onHeld: (() -> Unit)? = null, onPendingId: ((Long) -> Unit)? = null): Job? {
         val serverId = current?.id
         markSent(serverId, pane.id, text)
         lastSentAt = System.currentTimeMillis()
         val pendingId = System.nanoTime()
+        onPendingId?.invoke(pendingId)
         pendingSends = pendingSends + PendingSend(
             pendingId, pane.id, text, lastSentAt,
             if (transcriptPane == pane.id) sameTextCount(text) else 0,
@@ -5698,7 +5759,7 @@ class AppViewModel internal constructor(
             bound = bound,
         )
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id} (${pane.agent ?: "shell"}, ${pane.status}): ${text.length} chars; link ${link}, ${if (herdr == null) "no client" else "client ready"}")
-        act(pane.id, "Couldn't send", pendingId) { h ->
+        return act(pane.id, "Couldn't send", pendingId) { h ->
             if (pendingSends.none { it.id == pendingId }) return@act
             val verifyOpenCode = isOpenCode(pane.agent) && h.backend == Backend.TUI
             val verifyHermes = pane.agent == "hermes" && h.backend == Backend.TUI
@@ -5720,6 +5781,11 @@ class AppViewModel internal constructor(
                     openCodeRead?.text
                 } else runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
                 // A pane that can't be read first is not typed into blind (1.4.1, from a code review).
+                if (boundMoved(bound, pane.id) || bound != null && openCodeRead?.pane?.let { bound.occupant.sameCardOccupant(it) } == false) {
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
+                    occupantMovedDuringSend(checkNotNull(bound))
+                    return@act
+                }
                 val now = pane(pane.id) ?: pane
                 val why = (if (opensUsage) usageOpenRefusal(pane, pendingId, h) else null) ?: when {
                     earlier -> "an earlier message to it is still waiting"
@@ -5762,6 +5828,7 @@ class AppViewModel internal constructor(
                     if (pendingSends.none { it.id == pendingId }) return@act
                     pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = true, awaitingLink = false) else it }
                     heldThen[pendingId] = delivered
+                    onHeld?.invoke()
                     startHeldRetry(pane.id)
                     return@act
                 }
@@ -5792,21 +5859,23 @@ class AppViewModel internal constructor(
                 pendingSends = pendingSends.filterNot { it.id == pendingId }
                 if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
                 keepUnconfirmedDraft(pane.id, text)
-                flash(hermesUnconfirmedNote)
+                if (bound?.restoreDraft == false) bound.onDropped?.invoke("Hermes is still switching sessions")
+                else flash(hermesUnconfirmedNote)
                 return@act
             }
             try {
                 val checked = openCodeRead
+                val writeConnection = bound?.connection ?: checked?.connection
                 if (bound != null && h.backend == Backend.TUI) {
                     // 2.2.8 (Codex's re-review 2): the occupant read again on the pinned connection, never
                     // from the app's list, then checked once more on the computer in the write's own command.
-                    if (!sendBound(h, bound, checked?.pane ?: pane, text, checked?.connection)) {
+                    if (!sendBound(h, bound, checked?.pane ?: pane, text, writeConnection)) {
                         pendingSends = pendingSends.filterNot { it.id == pendingId }
                         if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
                         occupantMovedDuringSend(bound)
                         return@act
                     }
-                } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = checked?.connection)
+                } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection)
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})")
                 if (opensUsage && serverId != null) usageWaitSince.remove("$serverId|${pane.id}|$text")
                 delivered()
@@ -5816,6 +5885,10 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: failed: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
                 if (usageRecord != null) followOpened(usageRecord)
+                if (bound != null && !bound.restoreDraft && e !is CancellationException) {
+                    if (e !is DeliveryUncertain) pendingSends = pendingSends.filterNot { it.id == pendingId }
+                    bound.onDropped?.invoke(if (e is DeliveryUncertain) "delivery could not be confirmed" else "the send was refused")
+                }
                 if (failed != null && e !is CancellationException) {
                     // Removed first, so a replay of this action after a reconnect finds nothing to send.
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
@@ -5967,6 +6040,7 @@ class AppViewModel internal constructor(
                     pendingSends.none { it.id == p.id && it.waiting } -> "no longer waiting (cancelled, or the agent's log has it)"
                     current?.id != server -> "the computer changed"
                     p.hermesTarget?.let { original -> pane(p.paneId)?.let { !original.sameCardOccupant(it) } } == true -> "the pane changed"
+                    p.bound?.connection != null && herdr?.connectionIdentity !== p.bound.connection -> "the pane changed"
                     p.bound != null && boundMoved(p.bound, p.paneId) && pane(p.paneId) != null -> "the pane changed"
                     closing() -> "its tab is being closed"
                     missing >= 3 -> "the pane closed"
@@ -6000,7 +6074,7 @@ class AppViewModel internal constructor(
                             closing() -> "its tab is being closed"
                             after == null -> "the pane isn't listed just now"
                             // 2.2.8: a bound message waits here until the cancel check sees the change.
-                            p.bound != null && !p.bound.occupant.sameCardOccupant(after) -> "the pane changed"
+                            p.bound != null && (!p.bound.occupant.sameCardOccupant(after) || (p.bound.connection != null && h.connectionIdentity !== p.bound.connection)) -> "the pane changed"
                             // 2.1.4: a usage dialog the app left open is closed first; one open
                             // otherwise is never typed into.
                             usageLeftOpen(p.paneId) -> { closeAppUsage(p.paneId, "a held send was waiting"); USAGE_HOLD }
@@ -6020,12 +6094,17 @@ class AppViewModel internal constructor(
                 val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
                 val checked = openCodeRead
                 // 2.2.8: checked by the retry's own check; this is the write's last look, with nothing in between.
-                if (p.bound != null && (!p.bound.occupant.sameCardOccupant(pn) || checked?.pane?.let { p.bound.occupant.sameCardOccupant(it) } == false))
+                if (p.bound != null && (
+                        (p.bound.connection != null && h.connectionIdentity !== p.bound.connection) ||
+                        !p.bound.occupant.sameCardOccupant(pn) ||
+                        checked?.pane?.let { p.bound.occupant.sameCardOccupant(it) } == false
+                    ))
                     throw BoundOccupantChanged()
                 // 2.2.8 (Codex's re-review 2): read on the pinned connection and checked on the computer too.
+                val writeConnection = p.bound?.connection ?: checked?.connection
                 if (p.bound != null && h.backend == Backend.TUI) {
-                    if (!sendBound(h, p.bound, checked?.pane ?: pn, p.text, checked?.connection)) throw BoundOccupantChanged()
-                } else h.sendMessage(checked?.pane ?: pn, p.text, expectedConnection = checked?.connection)
+                    if (!sendBound(h, p.bound, checked?.pane ?: pn, p.text, writeConnection)) throw BoundOccupantChanged()
+                } else h.sendMessage(checked?.pane ?: pn, p.text, expectedConnection = writeConnection)
                 log("delivered to herdr (${h.lastSendRoute})")
             },
             log = log,
@@ -6066,12 +6145,14 @@ class AppViewModel internal constructor(
                 noteRecovery(server, p.paneId, null)
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
                 noteSendProblem(server, p.paneId, com.billmongan.herdrdroid.herdr.HeldRearm.gaveUp(agentName, outcome.why))
+                if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("the send did not complete")
             }
             is com.billmongan.herdrdroid.herdr.HeldOutcome.Failed -> if (outcome.error is HermesSessionUnconfirmed) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
                 heldThen.remove(p.id)
                 keepUnconfirmedDraft(p.paneId, p.text)
-                flash(hermesUnconfirmedNote)
+                if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("Hermes is still switching sessions")
+                else flash(hermesUnconfirmedNote)
             } else if (p.bound != null && outcome.error is BoundOccupantChanged) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
                 heldThen.remove(p.id)
@@ -6080,12 +6161,14 @@ class AppViewModel internal constructor(
                 // 2.2.8 (Codex's re-review 3): the write began, then failed: maybe sent, never resent by itself.
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = MAY_HAVE_SENT) else it }
                 noteSendProblem(server, p.paneId, "Not confirmed: the message to $agentName may have gone in (${outcome.error.message}). Check the agent before sending it again.")
+                if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("delivery could not be confirmed")
                 // 2.2.15: if it went in without its Enter, the read proves it and Enter goes once; else it stays as is.
                 watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
             } else {
                 val why = "sending failed (${com.billmongan.herdrdroid.diag.DiagLog.describe(outcome.error)})"
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = why) else it }
                 noteSendProblem(server, p.paneId, "Not sent to $agentName: $why. Tap Resend to try again.")
+                if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("the send was refused")
             }
             is com.billmongan.herdrdroid.herdr.HeldOutcome.Cancelled -> when {
                 // Cancelled by you, or already in the agent's log: nothing to report.
@@ -6104,12 +6187,14 @@ class AppViewModel internal constructor(
                     pendingSends = pendingSends.filterNot { it.id == p.id }
                     heldThen.remove(p.id)
                     keepUnconfirmedDraft(p.paneId, p.text)
-                    flash(hermesUnconfirmedNote)
+                    if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("Hermes is still switching sessions")
+                    else flash(hermesUnconfirmedNote)
                 }
                 // The pane closed: reported in its own chat, and kept as not sent (from Grok's review).
                 else -> {
                     pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
                     noteSendProblem(server, p.paneId, "Not sent to $agentName: ${outcome.why} before its input line was clear.")
+                    if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke(null)
                 }
             }
         }

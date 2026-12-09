@@ -207,13 +207,27 @@ fun hermesSessionLine(title: String, preview: String, source: String, lastActive
 /** What the Hermes route said: delivered or not, in words for the notice. */
 data class HermesSent(val ok: Boolean, val detail: String)
 
+/** How the app's guarded send handled a saved secret's path on the open server. */
+sealed class SecretPathResult {
+    object Sent : SecretPathResult()
+    object Held : SecretPathResult()
+    data class Refused(val detail: String? = null) : SecretPathResult()
+}
+
 /** How a secret ended: saved (and where its path went) or refused (nothing inserted). */
 sealed class SecretOutcome {
     /**
      * [sent]: its path went to the pane as one message, through the app's own guarded send (typed and submitted);
-     * otherwise the pane went away or changed after the save, or is not on the open server, and it went nowhere.
+     * [held]: the send is waiting for the pane's busy input box to clear; otherwise the pane went away or changed
+     * or refused the send, and the path went nowhere.
      */
-    data class Saved(val target: SecretTarget, val path: String, val sent: Boolean) : SecretOutcome()
+    data class Saved(
+        val target: SecretTarget,
+        val path: String,
+        val sent: Boolean,
+        val held: Boolean = false,
+        val detail: String? = null,
+    ) : SecretOutcome()
     data class Refused(val why: String) : SecretOutcome()
     /** 2.2.13: saved, and its path sent as a reply to a Hermes conversation ([ok]), or not ([detail] says why). */
     data class Delivered(val target: SecretTarget, val path: String, val ok: Boolean, val detail: String) : SecretOutcome()
@@ -250,10 +264,11 @@ class SecretSender(private val port: Port) {
         fun bind(serverId: String): Bound?
         /** The pane is the one open on screen now. */
         /**
-         * 2.2.17: sends [path] to [t]'s pane as one message (typed and submitted, never left as a draft). False when
-         * it could not be handed to the send (the pane is not on the open server, or it changed): nothing was typed.
+         * 2.2.17: sends [path] to [t]'s pane as one message (typed and submitted, never left as a draft).
+         * Returns [SecretPathResult.Sent] only once the guarded write accepts the path, [SecretPathResult.Held]
+         * when waiting on a busy input box, or [SecretPathResult.Refused] when dropped or refused.
          */
-        fun sendPath(t: SecretTarget, path: String): Boolean
+        suspend fun sendPath(t: SecretTarget, path: String): SecretPathResult
         /** 2.2.13: the Hermes conversation is still listed. */
         fun hermesPresent(t: SecretTarget): Boolean = false
         /** 2.2.13: sends [text] as a reply to the Hermes conversation, through the chat's guarded reply path. */
@@ -326,7 +341,12 @@ class SecretSender(private val port: Port) {
                     return SecretOutcome.Refused("Couldn't save the secret on ${t.serverLabel}: ${e.message ?: e.javaClass.simpleName}. Nothing went into the message.")
                 }
                 val there = stillThere(bound, t)
-                return SecretOutcome.Saved(t, receipt.path, sent = there && port.present(t) && port.sendPath(t, receipt.path))
+                val result = if (there && port.present(t)) port.sendPath(t, receipt.path) else SecretPathResult.Refused()
+                return when (result) {
+                    is SecretPathResult.Sent -> SecretOutcome.Saved(t, receipt.path, sent = true)
+                    is SecretPathResult.Held -> SecretOutcome.Saved(t, receipt.path, sent = false, held = true)
+                    is SecretPathResult.Refused -> SecretOutcome.Saved(t, receipt.path, sent = false, detail = result.detail)
+                }
             } finally {
                 bound.end()
             }
@@ -341,8 +361,12 @@ fun secretNotice(o: SecretOutcome): String = when (o) {
     is SecretOutcome.Refused -> o.why
     is SecretOutcome.Delivered -> if (o.ok) "Saved on ${o.target.serverLabel} as ${o.path} and sent to ${HERMES_AGENT}: ${o.target.paneLabel}. Only the path went in the message."
         else "Saved on ${o.target.serverLabel} as ${o.path}, but it was not sent to ${HERMES_AGENT} (${o.detail}). Nothing else went into any message."
-    is SecretOutcome.Saved -> if (o.sent) "Saved on ${o.target.serverLabel} as ${o.path} and sent to ${o.target.paneLabel}. Only the path went in the message."
-        else "Saved on ${o.target.serverLabel} as ${o.path}. ${o.target.paneLabel} closed or changed, or is not on the open server, so it went into no message."
+    is SecretOutcome.Saved -> when {
+        o.sent -> "Saved on ${o.target.serverLabel} as ${o.path} and sent to ${o.target.paneLabel}. Only the path went in the message."
+        o.held -> "Saved on ${o.target.serverLabel} as ${o.path}. Waiting to send the path to ${o.target.paneLabel} until its input box is clear."
+        o.detail != null -> "Saved on ${o.target.serverLabel} as ${o.path}, but it was not sent to ${o.target.paneLabel} (${o.detail}). Nothing went into any message."
+        else -> "Saved on ${o.target.serverLabel} as ${o.path}. ${o.target.paneLabel} closed or changed, or is not on the open server, so it went into no message."
+    }
 }
 
 /**

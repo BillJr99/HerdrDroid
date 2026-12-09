@@ -107,9 +107,11 @@ class SecretDrop227Test {
     private val away = SecretTarget("s2", "p9", "Lab", "Hermes")
 
     private class Port(val open: SecretTarget?, val listed: MutableSet<SecretTarget>, val runners: Map<String, SecretDrop.Run>) : SecretSender.Port {
-        /** 2.2.17: each path handed to the pane's send; [sendable] is what the app's send would take. */
+        /** 2.2.17: each path handed to the pane's send; [sendResult] is what the app's send would return. */
         val sent = mutableListOf<Pair<SecretTarget, String>>()
-        var sendable: (SecretTarget) -> Boolean = { it.serverId == open?.serverId }
+        var sendResult: (SecretTarget) -> SecretPathResult = {
+            if (it.serverId == open?.serverId) SecretPathResult.Sent else SecretPathResult.Refused()
+        }
         /** What a fresh read of a pane returns; by default the pane as listed (or a plain pane with its id). */
         var fresh: (String) -> Pane? = { id -> listed.firstOrNull { it.paneId == id }?.let { it.pane ?: plain(id) } }
         val reads = mutableListOf<String>()
@@ -124,7 +126,9 @@ class SecretDrop227Test {
                 { id -> reads += id; fresh(id) }, { inFlight++ }, { inFlight-- }, connection,
             )
         }
-        override fun sendPath(t: SecretTarget, path: String): Boolean = sendable(t).also { if (it) sent += t to path }
+        override suspend fun sendPath(t: SecretTarget, path: String): SecretPathResult = sendResult(t).also {
+            if (it is SecretPathResult.Sent || it is SecretPathResult.Held) sent += t to path
+        }
     }
 
     @Test fun theOpenPaneIsSentThePathOnceAsOneMessage() = runBlocking {
@@ -136,6 +140,26 @@ class SecretDrop227Test {
         assertEquals("exactly one message, holding only the path", listOf(here to o.path), port.sent)
         assertTrue("zeroed after", bytes.all { it == 0.toByte() })
         assertEquals("Saved on Mini as ${o.path} and sent to Claude. Only the path went in the message.", secretNotice(o))
+    }
+
+    @Test fun heldOrRefusedSendPathDoesNotClaimSent() = runBlocking {
+        val pc = Computer()
+        val heldPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply { sendResult = { SecretPathResult.Held } }
+        val held = SecretSender(heldPort).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Saved
+        assertFalse(held.sent)
+        assertTrue(held.held)
+        assertTrue(secretNotice(held).contains("Waiting to send"))
+        assertFalse(secretNotice(held).contains("and sent to"))
+
+        val refusedPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply {
+            sendResult = { SecretPathResult.Refused("the send was refused") }
+        }
+        val refused = SecretSender(refusedPort).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Saved
+        assertFalse(refused.sent)
+        assertFalse(refused.held)
+        assertEquals("the send was refused", refused.detail)
+        assertTrue(secretNotice(refused).contains("was not sent"))
+        assertTrue(secretNotice(refused).contains("the send was refused"))
     }
 
     @Test fun anotherPaneOnThisServerIsSentItToo() = runBlocking {
