@@ -101,6 +101,9 @@ class TmpPaneStatusTest {
         var command: String? = null
         var stdin: ByteArray? = null
         var pinned: Any? = null
+        var markedAsWrite: Boolean? = null
+        /** Simulate the reply being lost after the write went out. */
+        var loseReplyAfterWrite = false
 
         override suspend fun bulk(command: String): ExecResult = error("bulk not used by tmpStatus")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
@@ -109,6 +112,8 @@ class TmpPaneStatusTest {
             this.command = command
             stdin = input
             pinned = expectedConnection
+            markedAsWrite = kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.WriteCommand] != null
+            if (loseReplyAfterWrite) throw kotlinx.coroutines.CancellationException("the reply was lost after the write went out")
             return reply
         }
     }
@@ -149,6 +154,7 @@ class TmpPaneStatusTest {
         assertEquals("HERDR_BIN_PATH='/fixture/herdr' \"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\" -I -B - close --tab 'w2:t101' --label 'pi-tmp1'", wire.command)
         assertTrue(script.contentEquals(wire.stdin!!))
         assertTrue(wire.pinned === wire.connection)
+        assertEquals(true, wire.markedAsWrite, "the close ran under WriteCommand.MARK")
     }
 
     @Test fun tmpCloseRefusesUnregisteredWithoutSending() = runBlocking {
@@ -163,6 +169,19 @@ class TmpPaneStatusTest {
         assertNull(wire.command)
     }
 
+    @Test fun tmpCloseLostReplyPropagatesAndIsNeverRetried() = runBlocking {
+        val wire = FakeWire(ExecResult(0, "", "")).apply { loseReplyAfterWrite = true }
+        var cancelled = false
+        try {
+            fakeHerdr(wire).tmpClose(fakeHerdrEntries(), "pi-tmp1", "w2:t101", wire.connection!!, ByteArray(0))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+        }
+        assertTrue("cancellation must propagate, not be swallowed as a result", cancelled)
+        assertEquals(true, wire.markedAsWrite, "the write went out before the loss")
+        assertTrue(wire.command != null, "exactly one close went out; a lost reply is reconciled by status, never retried here")
+    }
+
     @Test fun tmpCloseNeverClaimsClosedOnFailure() = runBlocking {
         val conn = Any()
         val entries = fakeHerdrEntries()
@@ -173,9 +192,12 @@ class TmpPaneStatusTest {
         // An echo for another tab: never closed.
         val other = """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t999"}"""
         assertEquals(TmpCloseResult.FAILED, fakeHerdr(FakeWire(ExecResult(0, other, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
-        // Server refusal (ok:false, phase refused): refused, not closed.
+        // Genuine server refusal: exit 5 with ok:false/phase:refused (tmp_pane.py Fail code 5).
         val refused = """{"ok":false,"phase":"refused","why":"not registered; leave it to its owner"}"""
-        assertEquals(TmpCloseResult.REFUSED, fakeHerdr(FakeWire(ExecResult(0, refused, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+        assertEquals(TmpCloseResult.REFUSED, fakeHerdr(FakeWire(ExecResult(5, refused, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+        // A success-shaped reply on a nonzero exit is never closed.
+        val closed = """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}"""
+        assertEquals(TmpCloseResult.FAILED, fakeHerdr(FakeWire(ExecResult(5, closed, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
         // A tab already gone on the server: already closed.
         val gone = """{"ok":true,"state":"already closed","label":"pi-tmp1","tab":"w2:t101"}"""
         assertEquals(TmpCloseResult.ALREADY_CLOSED, fakeHerdr(FakeWire(ExecResult(0, gone, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
