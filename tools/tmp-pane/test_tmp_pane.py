@@ -35,6 +35,7 @@ elif a[:2] == ["tab", "create"]:
     t = {"tab_id": "w2:t%d" % (100 + st["n"]), "label": a[a.index("--label") + 1], "workspace_id": a[a.index("--workspace") + 1]}
     p = {"pane_id": "w2:p%d" % (100 + st["n"]), "tab_id": t["tab_id"], "fg": ["bash"], "agent": None, "agent_status": "unknown"}
     st["tabs"].append(t); st["panes"].append(p)
+    if os.environ.get("FAKE_MAKE_TSV_READONLY"): os.chmod(os.environ["FAKE_TSV"], 0o444)
     if os.environ.get("FAKE_CLASH"): st["tabs"].append({"tab_id": "w2:t900", "label": t["label"], "workspace_id": "w2"})
     save()
     out({"tab": t, "root_pane": {"pane_id": p["pane_id"], "tab_id": t["tab_id"]}})
@@ -450,6 +451,23 @@ class Review1(unittest.TestCase):
         self.assertEqual(len(e.rows()), 1, "live tab has no recovery row")
         self.assertEqual(e.rows()[0].split("\t")[1], "w2:t101")
         self.assertIn("w2:t101", d["why"])
+
+    def test_h1_unwritable_registry_preflight_creates_no_pane(self):
+        e = Env()
+        os.chmod(e.tsv, 0o444)
+        rc, d = e.run("open", "--agent", "pi")
+        self.assertEqual((rc, d["ok"]), (5, False))
+        self.assertFalse(any(c[:2] == ["tab", "create"] for c in e.log()))
+        self.assertEqual([l for l in e.labels() if "-tmp" in l], [])
+
+    def test_h1_append_failure_after_create_reports_missing_row(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", FAKE_MAKE_TSV_READONLY="1", FAKE_TSV=str(e.tsv), FAKE_CLOSE_FAIL="1")
+        self.assertEqual((rc, d["ok"]), (5, False))
+        self.assertIn("pi-tmp1", e.labels())  # tab still live
+        self.assertEqual(e.rows(), [])  # but no recovery row was ever written
+        self.assertIn("w2:t101", d["why"])
+        self.assertIn("no recovery row", d["why"])
 
     def test_m2_trailing_lf_card_refused(self):
         e = Env()
