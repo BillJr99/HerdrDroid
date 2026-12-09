@@ -145,3 +145,26 @@ internal suspend fun Herdr.tmpClose(
     }
     return parseTmpClose(result.out, result.exit, label, tab)
 }
+
+/** The pinned status snapshot the guarded close route checks against; null = unknown registry. */
+internal suspend fun Herdr.tmpEntries(connection: Any, script: ByteArray): List<TmpPaneEntry>? =
+    tmpStatus(connection, script)
+
+/**
+ * The guarded close over the pinned connection. Transport exceptions propagate (an ambiguous
+ * write): the caller wraps them in [TmpCloseAmbiguous] and reconciles by status. A clean
+ * non-closed result is likewise ambiguous for the caller, never a licence to retry or fall back.
+ */
+internal suspend fun Herdr.closeTmp(
+    tabId: String,
+    label: String,
+    connection: Any,
+    script: ByteArray,
+    entries: List<TmpPaneEntry>,
+): TmpCloseResult {
+    val outcome = tmpClose(entries, label, tabId, connection, script)
+    if (outcome != TmpCloseResult.CLOSED && outcome != TmpCloseResult.ALREADY_CLOSED) {
+        throw TmpCloseAmbiguous(Exception("close outcome $outcome"))
+    }
+    return outcome
+}

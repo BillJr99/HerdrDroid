@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import com.billmongan.herdrdroid.ssh.Credentials
@@ -208,6 +209,101 @@ class TmpPaneStatusTest {
         // A tab already gone on the server: already closed.
         val gone = """{"ok":true,"state":"already closed","label":"pi-tmp1","tab":"w2:t101"}"""
         assertEquals(TmpCloseResult.ALREADY_CLOSED, fakeHerdr(FakeWire(ExecResult(0, gone, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+    }
+
+    /** The coordinator wiring: a fake PaneClose port over the fake wire, no real panes. */
+    private class TmpCloseHarness(
+        var panes: List<Pane>,
+        val entries: List<TmpPaneEntry>?,
+        var reply: ExecResult,
+        val throwOnClose: Boolean = false,
+    ) : PaneClose.Port {
+        var connection: Any = Any()
+        var genericCloses = 0
+        var tmpCloses = 0
+        var tmpEntryReads = 0
+
+        override suspend fun panes(connection: Any): List<Pane> {
+            if (connection !== this.connection) throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+            return panes
+        }
+        override suspend fun closeTab(tabId: String, connection: Any) {
+            if (connection !== this.connection) throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+            genericCloses += 1
+            panes = panes.filter { it.tabId != tabId }
+        }
+        override suspend fun tmpEntries(connection: Any): List<TmpPaneEntry>? {
+            tmpEntryReads += 1
+            if (connection !== this.connection) throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+            return entries
+        }
+        override suspend fun closeTmp(tabId: String, label: String, connection: Any) {
+            tmpCloses += 1
+            if (connection !== this.connection) throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+            if (throwOnClose) throw TmpCloseAmbiguous(Exception("ambiguous"))
+            panes = panes.filter { it.tabId != tabId }
+        }
+    }
+
+    private fun tmpPane(id: String, tabId: String, label: String) =
+        Pane(id, tabId, "w2", "pi", Status.IDLE, label, "/fixture", tabLabel = label)
+
+    @Test fun guardedCloseRunsOnlyForARegisteredTmpTab() = runBlocking {
+        val dispatch = PaneDispatch()
+        val gate = WriteGate()
+        val closer = PaneClose(dispatch, gate)
+        val pane = tmpPane("p1", "w2:t101", "pi-tmp1")
+        val entries = listOf(TmpPaneEntry("pi-tmp1", "w2:t101", "claude", "-", true))
+
+        // Registered: the guarded route runs, the generic close never does.
+        val ok = TmpCloseHarness(listOf(pane), entries, ExecResult(0, "", ""))
+        val pending = closer.confirm("remote", pane, ok.connection, ok.panes)
+        assertEquals(PaneClose.Outcome.CLOSED, closer.run(pending, ok).outcome)
+        assertEquals(1, ok.tmpCloses)
+        assertEquals(0, ok.genericCloses)
+
+        // Same label, unregistered tab id: refused before anything is sent.
+        val unregistered = TmpCloseHarness(listOf(pane), emptyList(), ExecResult(0, "", ""))
+        val p2 = closer.confirm("remote", pane, unregistered.connection, unregistered.panes)
+        assertEquals(PaneClose.Outcome.CHANGED, closer.run(p2, unregistered).outcome)
+        assertEquals(0, unregistered.tmpCloses)
+        assertEquals(0, unregistered.genericCloses)
+
+        // Unknown registry (null snapshot): changed, never the generic route.
+        val unknown = TmpCloseHarness(listOf(pane), null, ExecResult(0, "", ""))
+        val p3 = closer.confirm("remote", pane, unknown.connection, unknown.panes)
+        assertEquals(PaneClose.Outcome.CHANGED, closer.run(p3, unknown).outcome)
+        assertEquals(0, unknown.tmpCloses)
+        assertEquals(0, unknown.genericCloses)
+    }
+
+    @Test fun guardedCloseAmbiguousOutcomeNeverFallsBackOrRetries() = runBlocking {
+        val dispatch = PaneDispatch()
+        val gate = WriteGate()
+        val closer = PaneClose(dispatch, gate)
+        val pane = tmpPane("p1", "w2:t101", "pi-tmp1")
+        val entries = listOf(TmpPaneEntry("pi-tmp1", "w2:t101", "claude", "-", true))
+        val harness = TmpCloseHarness(listOf(pane), entries, ExecResult(0, "", ""), throwOnClose = true)
+        val pending = closer.confirm("remote", pane, harness.connection, harness.panes)
+        val result = closer.run(pending, harness)
+        assertEquals(PaneClose.Outcome.FAILED, result.outcome)
+        assertEquals(1, harness.tmpCloses)
+        assertEquals(0, harness.genericCloses, "an ambiguous outcome never falls back to the generic close")
+        // The gate reopens so the caller can reconcile by status and try again deliberately.
+        assertFalse(gate.isClosing("remote" to "p1"))
+    }
+
+    @Test fun genericCloseOnBaseTabsIsUnchanged() = runBlocking {
+        val dispatch = PaneDispatch()
+        val gate = WriteGate()
+        val closer = PaneClose(dispatch, gate)
+        val base = Pane("p9", "w2:t9", "w2", "claude", Status.IDLE, "Claude", "/fixture", tabLabel = "claude")
+        val harness = TmpCloseHarness(listOf(base), null, ExecResult(0, "", ""))
+        val pending = closer.confirm("remote", base, harness.connection, harness.panes)
+        assertEquals(PaneClose.Outcome.CLOSED, closer.run(pending, harness).outcome)
+        assertEquals(1, harness.genericCloses)
+        assertEquals(0, harness.tmpCloses)
+        assertEquals(0, harness.tmpEntryReads, "a base tab never reads the registry")
     }
 
     @Test fun tmpStatusDistinguishesUnknownFromEmpty() = runBlocking {

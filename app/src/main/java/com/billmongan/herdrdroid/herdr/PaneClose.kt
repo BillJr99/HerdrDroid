@@ -17,6 +17,16 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
         /** The live panes over [connection], or an exception. */
         suspend fun panes(connection: Any): List<Pane>
         suspend fun closeTab(tabId: String, connection: Any)
+
+        /**
+         * The registry snapshot the guarded route checks against; the exactness stays with
+         * [TmpPane.canCloseTmpPane]. Null (the default) means no snapshot: a pane whose tab label
+         * is a temporary label is then never closed by the generic route.
+         */
+        suspend fun tmpEntries(connection: Any): List<TmpPaneEntry>? = null
+
+        /** The guarded script close; only called with a proven registered (label, tab). */
+        suspend fun closeTmp(tabId: String, label: String, connection: Any) {}
     }
 
     enum class Outcome { CLOSED, CHANGED, FAILED }
@@ -54,10 +64,23 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
                 // deadlock against another close of the same tab. A busy one means try again.
                 for (key in extra) held += dispatch.tryAcquire(key) ?: return Result(Outcome.CHANGED)
             }
+            val label = now.tabLabel
+            if (TmpPane.isTmpLabel(label)) {
+                // S2 guarded route (PLAN 3.2): only a proven registered entry may close, and
+                // there is no generic fallback for a temporary tab.
+                val entries = port.tmpEntries(pending.connection) ?: return Result(Outcome.CHANGED)
+                if (!TmpPane.canCloseTmpPane(entries, label, now.tabId)) return Result(Outcome.CHANGED)
+                port.closeTmp(now.tabId, label, pending.connection)
+                return Result(Outcome.CLOSED)
+            }
             port.closeTab(now.tabId, pending.connection)
             return Result(Outcome.CLOSED)
         } catch (c: CancellationException) {
             throw c
+        } catch (e: TmpCloseAmbiguous) {
+            // The guarded write went out but its outcome is unknown: never fall back to the
+            // generic close (a second close), never retry. The caller reconciles by status.
+            return Result(Outcome.FAILED, e)
         } catch (e: ConnectionChanged) {
             return Result(Outcome.CHANGED, e)
         } catch (e: Exception) {
@@ -68,3 +91,6 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
         }
     }
 }
+
+/** The guarded close was sent but its outcome is unknown; reconcile by status, never retry. */
+internal class TmpCloseAmbiguous(cause: Throwable) : Exception(cause.message, cause)

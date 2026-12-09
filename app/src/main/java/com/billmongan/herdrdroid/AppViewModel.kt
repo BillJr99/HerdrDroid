@@ -11935,6 +11935,10 @@ class AppViewModel internal constructor(
         }
     }
 
+    private suspend fun tmpScriptBytes(): ByteArray = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        getApplication<Application>().assets.open("tmp_pane.py").use { it.readBytes() }
+    }
+
     private fun mainWorkspace(): String? = panes.groupingBy { it.workspaceId }.eachCount().maxByOrNull { it.value }?.key
 
     /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
@@ -11949,6 +11953,12 @@ class AppViewModel internal constructor(
             val port = object : PaneClose.Port {
                 override suspend fun panes(connection: Any) = h.panesOn(connection)
                 override suspend fun closeTab(tabId: String, connection: Any) = h.closeTabOn(tabId, connection)
+                override suspend fun tmpEntries(connection: Any) =
+                    h.tmpEntries(connection, tmpScriptBytes())
+                override suspend fun closeTmp(tabId: String, label: String, connection: Any) {
+                    val entries = tmpEntries(connection) ?: throw com.billmongan.herdrdroid.herdr.TmpCloseAmbiguous(Exception("registry unknown"))
+                    h.closeTmp(tabId, label, connection, tmpScriptBytes(), entries)
+                }
             }
             val result = paneClose.run(pending, port)
             when (result.outcome) {
