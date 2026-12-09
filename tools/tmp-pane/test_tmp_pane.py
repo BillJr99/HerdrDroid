@@ -469,6 +469,15 @@ class Review1(unittest.TestCase):
         self.assertIn("w2:t101", d["why"])
         self.assertIn("no recovery row", d["why"])
 
+    def test_owner_trailing_lf_refused_and_valid_owner_accepted(self):
+        e = Env()
+        rc, d = e.run("open", "--agent", "pi", "--owner", "claude\n")
+        self.assertEqual((rc, d["ok"]), (2, False))
+        self.assertEqual(e.log(), [])
+        rc, d = e.run("open", "--agent", "pi", "--owner", "claude")
+        self.assertEqual((rc, d["ok"]), (0, True))
+        self.assertEqual(e.rows()[0].split("\t")[2], "claude")
+
     def test_m2_trailing_lf_card_refused(self):
         e = Env()
         rc, d = e.run("open", "--agent", "pi", "--card", "task\n")

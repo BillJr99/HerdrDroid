@@ -37,7 +37,7 @@ HEADER = "label\ttab\towner\tcard\tclose_when\n"
 CLOSE_WHEN = "HerdrDroid: close when its reply is done"
 LABEL_RE = re.compile(r"^[a-z][a-z0-9-]*-tmp[0-9]+$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")
-OWNER_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+OWNER_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")  # always used with fullmatch, so a trailing LF is refused
 CARD_RE = re.compile(r"[A-Za-z0-9._#:/-]{1,120}")  # always used with fullmatch, so a trailing LF is refused
 WORKSPACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 NEVER_OPEN = {"copilot", "opencode-private", "hermes"}
@@ -319,7 +319,7 @@ def op_open(args):
         raise Fail("validate", "model name has characters that are not allowed", 2)
     if not CARD_RE.fullmatch(card):
         raise Fail("validate", "card has characters that are not allowed", 2)
-    if not OWNER_RE.match(owner):
+    if not OWNER_RE.fullmatch(owner):
         raise Fail("validate", "owner has characters that are not allowed", 2)
     if args.get("workspace") and not WORKSPACE_RE.match(args["workspace"]):
         raise Fail("validate", "workspace id is not valid", 2)
