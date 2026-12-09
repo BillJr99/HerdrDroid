@@ -3846,6 +3846,10 @@ class SuccessiveCardAnswerTest {
         /** 2.2.15 review r1: how many more Send draft checks on the computer refuse (the screen moved there), then pass. */
         var refuseDraftChecks = 0
         var afterKeys: ((String) -> String?)? = null
+        /** 2.2.17 (review M2 follow-up): how long a send-keys acknowledgement takes (0: at once), for a slow send. */
+        var delayKeysMs = 0L
+        /** 2.2.17 (review H1 follow-up): pane reads fail until cleared, for a screen that cannot be read. */
+        var readFails = false
         /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
         var afterAgentStart: (() -> Unit)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
@@ -3919,18 +3923,20 @@ class SuccessiveCardAnswerTest {
                 command.endsWith("'pane' 'get' 'p1'") -> { onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""") }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
-                    recentResult ?: ok(recentCapture?.let { capture ->
+                    if (readFails) ExecResult(1, "", "fixture: read lost") else recentResult ?: ok(recentCapture?.let { capture ->
                         val limit = checkNotNull(Regex("""'--lines' '(\d+)'""").find(command)).groupValues[1].toInt()
                         capture(limit)
                     } ?: ansiFrame())
                 }
                 command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> {
                     visibleReadsWithLineLimit += command.contains("'--lines'")
+                    if (readFails) ExecResult(1, "", "fixture: read lost") else {
                     if (expectedConnection != null) {
                         guardedVisibleReads++
                         afterGuardedVisibleRead?.also { afterGuardedVisibleRead = null }?.invoke()
                     }
                     ok(if (command.endsWith("'--format' 'ansi'")) ansiFrame() else frame)
+                    }
                 }
                 command.contains("def occupant():") && command.endsWith("'/fixture/herdr' 'p1' '$agent'") -> ok("")
                 command.contains("'agent' 'prompt' 'p1' ") && (agent == "hermes" || recordPrompts) -> {
@@ -3989,6 +3995,7 @@ class SuccessiveCardAnswerTest {
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "")
+                    if (delayKeysMs > 0) kotlinx.coroutines.delay(delayKeysMs)
                     sent += keys
                     (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")

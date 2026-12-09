@@ -153,6 +153,56 @@ class ModelPicker2217VmTest {
         assertTrue(vm.pendingSends.any { it.held != null } || vm.queued.isNotEmpty())
     }
 
+    // Review M2 follow-up: a slow Enter whose acknowledgement never arrives in time is reported as not
+    // sent, never as changed; the step waits for its own delivery, not a fixed delay, and the Esc note
+    // (itself too slow here) says so honestly.
+    @Test fun aSlowEnterThatIsNotDeliveredInTimeIsReportedHonestly() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        delayKeysMs = 5_000
+        vm.modelStepTimeoutMs = 500
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertFalse(sent.toString(), "enter" in sent)
+        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Couldn't press Enter"))
+        assertTrue(vm.modelResult.toString(), "Esc could not be sent" in vm.modelResult["p1"]!!)
+    }
+
+    // Review M2 follow-up: a refused paste (the write's acknowledgement is lost) is reported as not
+    // typed, Enter is never pressed, and the note says the list is still shown, not closed.
+    @Test fun aRefusedPasteIsReportedAndStillClosesTheList() = fixture {
+        frame = picker
+        afterText = filtered("big pickle", listOf("Big Pickle OpenCode"))
+        failNextText = true
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", "Big Pickle OpenCode")
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertFalse(sent.toString(), "enter" in sent)
+        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Couldn't type the search"))
+        assertTrue(vm.modelResult.toString(), "still shown after Esc" in vm.modelResult["p1"]!!)
+    }
+
+    // Review H1 follow-up: when the screen cannot be read after Esc, the note says the list may still be
+    // shown, never that it was closed.
+    @Test fun aListThatCannotBeReadAfterEscIsNotClaimedClosed() = fixture {
+        frame = picker
+        afterText = filtered("deep", listOf("[llmproxy] Deep", "[llmproxy] Deep - Free"))
+        afterKeys = { k ->
+            if (k == "esc") readFails = true
+            null
+        }
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", "[llmproxy] Deep - Free")
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertFalse(sent.toString(), "enter" in sent)
+        val note = checkNotNull(vm.modelResult["p1"])
+        assertTrue(note, note.startsWith("Not changed"))
+        assertTrue(note, "may still be shown" in note)
+        assertFalse(note, "The list was closed." in note)
+    }
+
     private class Fake(@Volatile var screen: String, val afterPrompt: () -> String) : com.billmongan.herdrdroid.herdr.Herdr.Commands {
         private val ssh = com.billmongan.herdrdroid.ssh.HerdrSsh("127.0.0.1", 2, "fake", com.billmongan.herdrdroid.ssh.Credentials(null, null), null, { null })
         val client = com.billmongan.herdrdroid.herdr.Herdr(ssh, "/fixture/herdr", com.billmongan.herdrdroid.herdr.Backend.TUI, null, this)

@@ -6513,9 +6513,11 @@ class AppViewModel internal constructor(
                     sameKeyOccupant(frame.live, it.live)
             } != null
 
-    /** Keys use the same verified terminal that supplied the displayed screen. */
-    internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String) =
-        sendTerminalInput(paneId, frame, typing = false) { h, live, connection, current ->
+    /** Keys use the same verified terminal that supplied the displayed screen. [delivered] runs when the keys
+     *  were sent, [finished] when the following read is done (2.2.17: the model pick's step outcome). */
+    internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String,
+        delivered: () -> Unit = {}, finished: () -> Unit = {}) =
+        sendTerminalInput(paneId, frame, delivered, finished, typing = false) { h, live, connection, current ->
             h.sendTerminalKeys(live, keys.toList(), connection, current)
         }
 
@@ -14065,8 +14067,11 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             suspend fun frame(): TerminalFrame? { readTerminalPane(paneId); return terminalFrame(paneId) }
             val open = frame()
-            if (open == null || com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(open.text) == null) {
-                modelResult(paneId, "Not sent: OpenCode's model list isn't open any more."); return@launch
+            if (open == null) {
+                modelResult(paneId, "Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected."); return@launch
+            }
+            if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(open.text) == null) {
+                modelResult(paneId, "Not sent: OpenCode's model list is not open any more."); return@launch
             }
             if (!modelStep(paneId, open, query, null)) {
                 modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected." + openCodeListNote(paneId)); return@launch
@@ -14087,34 +14092,45 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** 2.2.17: one step of a model pick: paste [typed], or send [key]; true when it went (no new error, review M2). */
+    /** 2.2.17: how long one model-pick step waits for its send to finish (a test can shorten it). */
+    @Volatile internal var modelStepTimeoutMs = 10_000L
+
+    /**
+     * 2.2.17: one step of a model pick: paste [typed], or send [key]. True only when that input was
+     * delivered (review M2): the step's own delivered-before-finished outcome, never the global error
+     * banner, and for keys no fixed wait: the step completes when the read after the keys is done.
+     */
     private suspend fun modelStep(paneId: String, f: TerminalFrame?, typed: String?, key: String?): Boolean {
-        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val errBefore = error
-        if (typed != null) pasteTerminalText(paneId, f, typed, finished = { done.complete(Unit) })
-        else { sendTerminalKeys(paneId, f, key ?: return false); delay(400); done.complete(Unit) }
-        kotlinx.coroutines.withTimeoutOrNull(10_000) { done.await() } ?: return false
-        return error == errBefore
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val delivered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        if (typed != null)
+            pasteTerminalText(paneId, f, typed, finished = { finished.complete(Unit) }, delivered = { delivered.complete(Unit) })
+        else
+            sendTerminalKeys(paneId, f, key ?: return false, delivered = { delivered.complete(Unit) }, finished = { finished.complete(Unit) })
+        kotlinx.coroutines.withTimeoutOrNull(modelStepTimeoutMs) { finished.await() } ?: return false
+        return delivered.isCompleted
     }
 
     /**
-     * 2.2.17: close OpenCode's model list with Esc; null when it is (now) not open, else why it may still be
-     * ("esc": the key could not be sent, "shown": the list is still on screen after it).
+     * 2.2.17: close OpenCode's model list with Esc; null when it is (now) verified closed, else why it is
+     * not known to be closed: "esc" the key could not be sent, "shown" the list is still on screen after
+     * it, "unknown" the screen could not be read before or after it, so nothing is claimed about the list.
      */
     private suspend fun escOpenCodeList(paneId: String): String? {
         readTerminalPane(paneId)
-        val f = terminalFrame(paneId) ?: return null
+        val f = terminalFrame(paneId) ?: return "unknown"
         if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(f.text) == null) return null
         if (!modelStep(paneId, f, null, "esc")) return "esc"
         readTerminalPane(paneId)
-        val after = terminalFrame(paneId)
-        return if (after != null && com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(after.text) != null) "shown" else null
+        val after = terminalFrame(paneId) ?: return "unknown"
+        return if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(after.text) != null) "shown" else null
     }
 
-    /** 2.2.17: what a failed pick's note says about OpenCode's list: "" when it is closed, else the honest state. */
+    /** 2.2.17: what a failed pick's note says about OpenCode's list: "" when it is verified closed, else the honest state. */
     private suspend fun openCodeListNote(paneId: String): String = when (escOpenCodeList(paneId)) {
         null -> ""
         "esc" -> " Esc could not be sent, so OpenCode's list is still open; close it in Terminal."
+        "unknown" -> " OpenCode's list could not be read after Esc, so it may still be shown; close it in Terminal."
         else -> " OpenCode's list is still shown after Esc; close it in Terminal."
     }
 
