@@ -153,9 +153,9 @@ class ModelPicker2217VmTest {
         assertTrue(vm.pendingSends.any { it.held != null } || vm.queued.isNotEmpty())
     }
 
-    // Review M2 follow-up: a slow Enter whose acknowledgement never arrives in time is reported as not
-    // sent, never as changed; the step waits for its own delivery, not a fixed delay, and the Esc note
-    // (itself too slow here) says so honestly.
+    // Review M2 follow-up: a slow Enter whose acknowledgement never arrives in time is not confirmed, and
+    // the note says so, including that the send runs in its own job and may still land late. Advancing past
+    // the delayed writes reproduces exactly that: Enter and Esc both arrive after the failure.
     @Test fun aSlowEnterThatIsNotDeliveredInTimeIsReportedHonestly() = fixture {
         frame = picker
         val pick = "Big Pickle OpenCode"
@@ -165,9 +165,33 @@ class ModelPicker2217VmTest {
         readSelectedPane()
         vm.chooseOpenCodeModel("p1", pick)
         drainWithTime { vm.modelResult["p1"] != null }
+        val note = checkNotNull(vm.modelResult["p1"])
+        assertTrue(note, note.startsWith("Enter was not confirmed"))
+        assertTrue(note, "may still be sent late" in note)
         assertFalse(sent.toString(), "enter" in sent)
-        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Couldn't press Enter"))
-        assertTrue(vm.modelResult.toString(), "Esc could not be sent" in vm.modelResult["p1"]!!)
+        assertTrue(note, "Esc was not confirmed" in note)
+        repeat(300) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            if ("enter" in sent && "esc" in sent) return@repeat
+            Thread.sleep(1)
+        }
+        assertTrue(sent.toString(), "enter" in sent)
+        assertTrue(sent.toString(), "esc" in sent)
+    }
+
+    // Review M2 follow-up: an Enter that was delivered but whose follow-up read is slow is not an input
+    // that never went; the pick reads the model back and succeeds from the footer.
+    @Test fun aDeliveredEnterWithASlowFollowUpReadStillReadsBack() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        afterKeys = { k -> if (k == "enter") { slowReads = 1; delayReadsMs = 5_000; idle } else null }
+        vm.modelStepTimeoutMs = 500
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertEquals(vm.modelResult.toString(), "OpenCode is now on Big Pickle OpenCode.", vm.modelResult["p1"])
+        assertTrue(sent.toString(), "enter" in sent)
     }
 
     // Review M2 follow-up: a refused paste (the write's acknowledgement is lost) is reported as not

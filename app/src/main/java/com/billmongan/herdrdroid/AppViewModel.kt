@@ -14073,8 +14073,15 @@ class AppViewModel internal constructor(
             if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(open.text) == null) {
                 modelResult(paneId, "Not sent: OpenCode's model list is not open any more."); return@launch
             }
-            if (!modelStep(paneId, open, query, null)) {
-                modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected." + openCodeListNote(paneId)); return@launch
+            when (modelStep(paneId, open, query, null)) {
+                StepOutcome.Refused -> {
+                    modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected." + openCodeListNote(paneId)); return@launch
+                }
+                StepOutcome.Unconfirmed -> {
+                    modelResult(paneId, "The search was not confirmed; it may still be typed into OpenCode. Nothing was selected." + openCodeListNote(paneId)); return@launch
+                }
+                // Delivered, even when the read after it was slow: the first-row check reads the screen itself.
+                else -> {}
             }
             val typedText = screenWhen(paneId, 8) { com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(it, label) }
             val f2 = frame()
@@ -14087,10 +14094,13 @@ class AppViewModel internal constructor(
                     note.ifEmpty { " The list was closed." })
                 return@launch
             }
-            if (!modelStep(paneId, f2, null, "enter")) {
-                modelResult(paneId, "Couldn't press Enter in OpenCode." + openCodeListNote(paneId)); return@launch
+            when (modelStep(paneId, f2, null, "enter")) {
+                // Delivered, even when the read after it was slow: the read-back below decides from the footer.
+                StepOutcome.Delivered, StepOutcome.DeliveredUnconfirmed -> confirmModel(paneId, label, before)
+                StepOutcome.Refused -> modelResult(paneId, "Couldn't press Enter in OpenCode. Nothing was selected." + openCodeListNote(paneId))
+                // The Enter runs in its own job: not confirmed here, it may still be sent late.
+                StepOutcome.Unconfirmed -> modelResult(paneId, "Enter was not confirmed; it may still be sent late, so check the model in Terminal." + openCodeListNote(paneId))
             }
-            confirmModel(paneId, label, before)
         }
     }
 
@@ -14098,31 +14108,50 @@ class AppViewModel internal constructor(
     @Volatile internal var modelStepTimeoutMs = 10_000L
 
     /**
-     * 2.2.17: one step of a model pick: paste [typed], or send [key]. True only when that input was
-     * delivered (review M2): the step's own delivered-before-finished outcome, never the global error
-     * banner, and for keys no fixed wait: the step completes when the read after the keys is done.
+     * 2.2.17: how one model-pick step ended, read from the step's own delivered/finished record, never the
+     * global error banner (review M2). The send runs in its own job, so a step that is not confirmed in the
+     * wait may still land late: Unconfirmed and DeliveredUnconfirmed are reported as exactly that.
      */
-    private suspend fun modelStep(paneId: String, f: TerminalFrame?, typed: String?, key: String?): Boolean {
+    private enum class StepOutcome {
+        /** The input was delivered and the read after it finished. */
+        Delivered,
+        /** The input was delivered, but the read after it did not finish in time; the caller reads the screen itself. */
+        DeliveredUnconfirmed,
+        /** The send was refused or failed before the input was delivered. */
+        Refused,
+        /** Neither delivery nor the follow-up read was confirmed in time: the input may still be sent late. */
+        Unconfirmed,
+    }
+
+    /** 2.2.17: one step of a model pick: paste [typed], or send [key], and how it ended. */
+    private suspend fun modelStep(paneId: String, f: TerminalFrame?, typed: String?, key: String?): StepOutcome {
         val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
         val delivered = kotlinx.coroutines.CompletableDeferred<Unit>()
         if (typed != null)
             pasteTerminalText(paneId, f, typed, finished = { finished.complete(Unit) }, delivered = { delivered.complete(Unit) })
         else
-            sendTerminalKeys(paneId, f, key ?: return false, delivered = { delivered.complete(Unit) }, finished = { finished.complete(Unit) })
-        kotlinx.coroutines.withTimeoutOrNull(modelStepTimeoutMs) { finished.await() } ?: return false
-        return delivered.isCompleted
+            sendTerminalKeys(paneId, f, key ?: return StepOutcome.Refused, delivered = { delivered.complete(Unit) }, finished = { finished.complete(Unit) })
+        if (withTimeoutOrNull(modelStepTimeoutMs) { finished.await() } == null)
+            return if (delivered.isCompleted) StepOutcome.DeliveredUnconfirmed else StepOutcome.Unconfirmed
+        return if (delivered.isCompleted) StepOutcome.Delivered else StepOutcome.Refused
     }
 
     /**
      * 2.2.17: close OpenCode's model list with Esc; null when it is (now) verified closed, else why it is
-     * not known to be closed: "esc" the key could not be sent, "shown" the list is still on screen after
+     * not known to be closed: "esc" the key could not be sent, "unconfirmed" the Esc was not confirmed in
+     * the wait (it runs in its own job and may still land late), "shown" the list is still on screen after
      * it, "unknown" the screen could not be read before or after it, so nothing is claimed about the list.
      */
     private suspend fun escOpenCodeList(paneId: String): String? {
         readTerminalPane(paneId)
         val f = terminalFrame(paneId) ?: return "unknown"
         if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(f.text) == null) return null
-        if (!modelStep(paneId, f, null, "esc")) return "esc"
+        when (modelStep(paneId, f, null, "esc")) {
+            StepOutcome.Refused -> return "esc"
+            StepOutcome.Unconfirmed -> return "unconfirmed"
+            // Delivered, even when the read after it was slow: the read below decides from the screen.
+            else -> {}
+        }
         readTerminalPane(paneId)
         val after = terminalFrame(paneId) ?: return "unknown"
         return if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(after.text) != null) "shown" else null
@@ -14132,6 +14161,7 @@ class AppViewModel internal constructor(
     private suspend fun openCodeListNote(paneId: String): String = when (escOpenCodeList(paneId)) {
         null -> ""
         "esc" -> " Esc could not be sent, so OpenCode's list is still open; close it in Terminal."
+        "unconfirmed" -> " Esc was not confirmed, so OpenCode's list may still be open; close it in Terminal."
         "unknown" -> " OpenCode's list could not be read after Esc, so it may still be shown; close it in Terminal."
         else -> " OpenCode's list is still shown after Esc; close it in Terminal."
     }
