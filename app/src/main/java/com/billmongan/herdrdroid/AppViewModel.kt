@@ -8418,10 +8418,6 @@ class AppViewModel internal constructor(
             paneVisit, pane(paneId) ?: return null)
     }
 
-    private fun Pane.sameCardOccupant(other: Pane) = id == other.id && agent == other.agent &&
-        sessionId == other.sessionId && terminalId == other.terminalId && tabId == other.tabId &&
-        workspaceId == other.workspaceId && cwd == other.cwd
-
     // 2.2.8: a card answered from the Questions view is current only while that view stays open.
     private fun CardTarget.isCurrent(h: Herdr, samePane: (Pane, Pane) -> Boolean = { a, b -> a.sameCardOccupant(b) }): Boolean =
         client === h && (cardTarget(pane.id)?.takeIf { server == it.server }
@@ -8963,116 +8959,28 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** One Ctrl+F per occupant and live viewport, shared by Chat and Questions (bounded LRU). */
-    private val grokExpandShots = LinkedHashSet<String>()
-    private val grokExpandInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private enum class GrokExpand { Sent, Refused, Retry }
+    private val grokCardExpansion = GrokCardExpansion(
+        this, paneDispatch, writeGate,
+        mayRead = { foreground && !locked },
+        clientFor = ::clientFor,
+        isCurrent = { target, client -> target.isCurrent(client) },
+        beginAnswer = ::beginAnswer,
+        endAnswer = { answeringCards = answeringCards - it },
+        freshGuardedAnswer = { target, client, prompt -> target.freshAnswerGuarded(client, prompt) },
+        sendCheckedExpand = { client, target, prompt, guard, permit ->
+            val server = target.server
+            val paneId = target.pane.id
+            sendCheckedCardInput(client, server, paneId, prompt, CardInput.Keys(listOf("ctrl+f")), guard,
+                target.connection, permit, remembered = false)
+            readAfter(server, paneId)
+            if (target.questionsVisit >= 0) questionsFeed.reread("$server|$paneId")
+        },
+        noteLinkDown = { client, server, error ->
+            if (herdr === client && server == current?.id) linkLost(error)
+        },
+    )
 
-    private fun grokShot(shot: String, add: Boolean): Boolean = synchronized(grokExpandShots) {
-        if (!add) return@synchronized grokExpandShots.remove(shot)
-        if (!grokExpandShots.add(shot)) return@synchronized false
-        if (grokExpandShots.size > 64) grokExpandShots.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
-        true
-    }
-
-    /**
-     * Expand a clipped Grok command: once per occupant and pinned live viewport, TUI at scroll 0,
-     * foreground and unlocked, with guard and WritePermit. No answer, draft, or history writes.
-     */
-    internal fun autoExpandClippedGrok(target: CardTarget?, prompt: Prompt) {
-        if (target == null || !prompt.clipped || prompt.terminalReview || prompt.historyReviewOnly ||
-            !target.pane.agent.equals("grok", true) || !foreground || locked || (target.pane.scrollOffset ?: 0) != 0) return
-        val server = target.server
-        val paneId = target.pane.id
-        val key = server to paneId
-        val c0 = clientFor(server)
-        if (writeGate.isClosing(key) || (c0 != null && (c0.backend != Backend.TUI || !target.isCurrent(c0)))) return
-        val flight = "$server|$paneId|${prompt.question}"
-        if (!grokExpandInFlight.add(flight)) return
-        var holding = beginAnswer(key)
-        viewModelScope.launch {
-            try {
-                var pause = 250L
-                for (attempt in 0 until 3) {
-                    val outcome = try { expandClippedGrokOnce(target, prompt, holding) } finally {
-                        if (holding) { answeringCards = answeringCards - key; holding = false }
-                    }
-                    when (outcome) {
-                        GrokExpand.Sent, GrokExpand.Refused -> return@launch
-                        GrokExpand.Retry -> if (attempt == 2) return@launch else { delay(pause); pause *= 2 }
-                    }
-                }
-            } finally {
-                if (holding) answeringCards = answeringCards - key
-                grokExpandInFlight.remove(flight)
-            }
-        }
-    }
-
-    private suspend fun expandClippedGrokOnce(target: CardTarget, shown: Prompt, holding: Boolean): GrokExpand {
-        val server = target.server
-        val paneId = target.pane.id
-        val key = server to paneId
-        if (!holding && !beginAnswer(key)) return GrokExpand.Retry
-        try {
-            val closeEpoch = writeGate.epoch(key)
-            fun gateOk(c: Herdr): GrokExpand? = when {
-                !foreground || locked || (target.pane.scrollOffset ?: 0) != 0 ||
-                    writeGate.isClosing(key) || writeGate.epoch(key) != closeEpoch -> GrokExpand.Refused
-                clientFor(server) !== c || !serverLive(server) -> GrokExpand.Retry
-                c.backend != Backend.TUI || !target.isCurrent(c) -> GrokExpand.Refused
-                else -> null
-            }
-            val cInit = clientFor(server)?.takeIf { serverLive(server) } ?: return GrokExpand.Retry
-            gateOk(cInit)?.let { return it }
-            val release = paneDispatch.tryAcquire(key) ?: kotlinx.coroutines.withTimeoutOrNull(answerLaneWaitMs) {
-                paneDispatch.acquire(key)
-            } ?: return GrokExpand.Retry
-            try {
-                gateOk(cInit)?.let { return it }
-                val listed = paneOn(server, paneId)
-                if (listed == null || (listed.scrollOffset ?: 0) != 0 || !target.pane.sameCardOccupant(listed)) return GrokExpand.Refused
-                val (fresh, guard, occupant) = try {
-                    val checked = target.freshAnswerGuarded(cInit, shown) ?: return GrokExpand.Refused
-                    val fresh = checked.first
-                    val guard = checked.second ?: return GrokExpand.Refused
-                    if (!fresh.clipped) return GrokExpand.Refused
-                    val (paneNow, occ) = cInit.cardPaneGuarded(paneId, target.connection) ?: return GrokExpand.Refused
-                    if (occ == null || occ != guard.occupant || (paneNow.scrollOffset ?: 0) != 0 ||
-                        !target.pane.sameCardOccupant(paneNow)) return GrokExpand.Refused
-                    // Re-read the viewport immediately before claiming the shot so a live redraw cannot pass.
-                    val again = cInit.readStyledViewport(paneId, target.connection)
-                    if (com.billmongan.herdrdroid.herdr.cardGuardScreen(again, fresh, target.pane.agent) != guard.screen) return GrokExpand.Retry
-                    Triple(fresh, guard, occ)
-                } catch (e: Exception) {
-                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                    if (e is LinkDown && herdr === cInit && server == current?.id) linkLost(e)
-                    return GrokExpand.Refused
-                }
-                val shot = "$server|$paneId|$occupant|${guard.screen}"
-                if (!grokShot(shot, add = true)) return GrokExpand.Sent
-                val permit = writeGate.open(key, WritePermit { gateOk(cInit) == null })
-                if (permit == null) { grokShot(shot, add = false); return GrokExpand.Refused }
-                try {
-                    sendCheckedCardInput(cInit, server, paneId, fresh, CardInput.Keys(listOf("ctrl+f")), guard,
-                        target.connection, permit, remembered = false)
-                    readAfter(server, paneId)
-                    if (target.questionsVisit >= 0) questionsFeed.reread("$server|$paneId")
-                    return GrokExpand.Sent
-                } catch (e: Exception) {
-                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                    if (e is LinkDown && herdr === cInit && server == current?.id) linkLost(e)
-                    if (com.billmongan.herdrdroid.herdr.writeRefusedBeforeInput(e)) {
-                        grokShot(shot, add = false)
-                        return if (e is com.billmongan.herdrdroid.herdr.OccupantChanged ||
-                            e is com.billmongan.herdrdroid.herdr.WriteRevoked) GrokExpand.Refused else GrokExpand.Retry
-                    }
-                    // Keep DeliveryUncertain recorded in grokExpandShots so Ctrl+F never repeats.
-                    return GrokExpand.Sent
-                } finally { writeGate.finish(key, permit) }
-            } finally { release() }
-        } finally { if (!holding) answeringCards = answeringCards - key }
-    }
+    internal fun autoExpandClippedGrok(target: CardTarget?, prompt: Prompt) = grokCardExpansion.expand(target, prompt)
 
     internal fun answerCardKey(target: CardTarget?, prompt: Prompt, key: String, label: String,
         /** 2.2.8: told why nothing was sent (the Questions view shows it on the entry). */
@@ -14228,205 +14136,32 @@ class AppViewModel internal constructor(
         }
     }
 
-    // -- Change model (2.2.17) -----------------------------------------------------------------------
+    private val modelPicker = ModelPicker(this, { link == Link.CONNECTED && herdr != null }, ::sendModelPickerInput)
 
-    /** 2.2.17: the models OpenCode's list showed after "Load the list", by pane; empty once it is closed or used. */
-    var modelChoices by mutableStateOf<Map<String, List<String>>>(emptyMap())
-        private set
+    val modelChoices get() = modelPicker.modelChoices
+    val modelResult get() = modelPicker.modelResult
+    internal var modelPollMs: Long
+        get() = modelPicker.modelPollMs
+        set(value) { modelPicker.modelPollMs = value }
+    internal var modelStepTimeoutMs: Long
+        get() = modelPicker.modelStepTimeoutMs
+        set(value) { modelPicker.modelStepTimeoutMs = value }
 
-    /** 2.2.17: the last result of a model change, by pane, for the model dialog (never "changed" unless read back). */
-    var modelResult by mutableStateOf<Map<String, String>>(emptyMap())
-        private set
+    fun changeModelByName(paneId: String, name: String) = modelPicker.changeModelByName(paneId, name)
+    fun loadOpenCodeModels(paneId: String) = modelPicker.loadOpenCodeModels(paneId)
+    fun chooseOpenCodeModel(paneId: String, label: String) = modelPicker.chooseOpenCodeModel(paneId, label)
+    fun closeOpenCodeModels(paneId: String) = modelPicker.closeOpenCodeModels(paneId)
 
-    private fun modelResult(paneId: String, text: String) { modelResult = modelResult + (paneId to text); flashNote(text) }
-
-    /** The screen of [paneId] read until [ok] holds, up to [tries] reads half a second apart; null when it never did. */
-    private suspend fun screenWhen(paneId: String, tries: Int, ok: (String) -> Boolean): String? {
-        repeat(tries) {
-            delay(modelPollMs)
-            guardScreenRead(paneId) { readPane(paneId) }
-            if (paneTextPane == paneId && ok(paneText)) return paneText
+    private fun sendModelPickerInput(
+        paneId: String, frame: TerminalFrame?, text: String?, key: String?, step: StepPermit,
+        delivered: () -> Unit, finished: () -> Unit, uncertain: () -> Unit,
+    ) {
+        sendTerminalInput(paneId, frame, delivered = delivered, finished = finished,
+            typing = text != null, ephemeral = true, dropped = finished,
+            onUncertain = uncertain, revoked = { step.revoked }, stepAdmitted = { step.admitted }) { h, live, connection, current ->
+            if (text != null) h.sendTerminalInput(live, connection, current, emptyList(), text, step)
+            else h.sendTerminalInput(live, connection, current, listOf(key!!), null, step)
         }
-        return null
-    }
-    @Volatile internal var modelPollMs = 500L
-
-    /** Whether [paneId] now shows [requested] as its model, read back from the screen, and the result noted. */
-    private suspend fun confirmModel(paneId: String, requested: String, before: String?, closeList: Boolean = false) {
-        val pane = pane(paneId) ?: return
-        var shown: String? = null
-        val text = screenWhen(paneId, 10) { t ->
-            shown = com.billmongan.herdrdroid.herdr.footerModel(pane.agent, t)
-            shown != null && com.billmongan.herdrdroid.herdr.ModelSwitch.readBack(requested, before, shown) ==
-                com.billmongan.herdrdroid.herdr.ModelSwitch.ReadBack.CONFIRMED
-        }
-        val after = if (text != null) shown else com.billmongan.herdrdroid.herdr.footerModel(pane.agent, paneText)
-        val r = com.billmongan.herdrdroid.herdr.ModelSwitch.readBack(requested, before, after)
-        modelResult(paneId, com.billmongan.herdrdroid.herdr.ModelSwitch.readBackNote(pane.agentName, requested, r, after))
-    }
-
-    /** 2.2.17: a typed model name for an agent whose /model takes one: sent, then read back. */
-    fun changeModelByName(paneId: String, name: String) {
-        val pane = pane(paneId) ?: return
-        val cmd = com.billmongan.herdrdroid.herdr.ModelSwitch.freeTextCommand(pane.agent, name)
-        if (cmd == null) { modelResult(paneId, "Not sent: ${pane.agentName}'s model command takes no typed name, or that isn't a model name."); return }
-        val before = models[paneId]
-        modelResult = modelResult - paneId
-        runCommand(paneId, cmd) { viewModelScope.launch { confirmModel(paneId, name.trim(), before) } }
-    }
-
-    /** 2.2.17: opens OpenCode's /models and lists what it shows (kept in [modelChoices] until used or closed). */
-    fun loadOpenCodeModels(paneId: String) {
-        val pane = pane(paneId) ?: return
-        if (com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)?.kind != com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED) return
-        modelResult = modelResult - paneId
-        runCommand(paneId, "/models") {
-            viewModelScope.launch {
-                val text = screenWhen(paneId, 12) { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it) != null }
-                val rows = text?.let { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it) }
-                if (rows.isNullOrEmpty()) modelResult(paneId, "OpenCode's model list didn't open, or couldn't be read. Check Terminal.")
-                else modelChoices = modelChoices + (paneId to rows)
-            }
-        }
-    }
-
-    /**
-     * 2.2.17: picks [label] in OpenCode's open model list: it types [label] into the search, checks that the first
-     * row listed is exactly it, presses Enter, and reads the footer back. Nothing is pressed Enter on a mismatch
-     * (Esc closes the list); never reported changed unless the footer shows it. Every failed path Escs the list
-     * closed itself and says so honestly (review H1), so the pane is never left behind a stuck modal.
-     */
-    fun chooseOpenCodeModel(paneId: String, label: String) {
-        val pane = pane(paneId) ?: return
-        val query = com.billmongan.herdrdroid.herdr.ModelSwitch.guidedQuery(label)
-        modelChoices = modelChoices - paneId
-        if (query == null) {
-            viewModelScope.launch { modelResult(paneId, "Not sent: that isn't a model name." + openCodeListNote(paneId)) }
-            return
-        }
-        val before = models[paneId]
-        viewModelScope.launch {
-            suspend fun frame(): TerminalFrame? { readTerminalPane(paneId); return terminalFrame(paneId) }
-            val open = frame()
-            if (open == null) {
-                modelResult(paneId, "Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected."); return@launch
-            }
-            if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(open.text) == null) {
-                modelResult(paneId, "Not sent: OpenCode's model list is not open any more."); return@launch
-            }
-            when (modelStep(paneId, open, query, null)) {
-                StepOutcome.Delivered -> {}
-                StepOutcome.Refused -> {
-                    modelResult(paneId, "Couldn't type the search into OpenCode. Nothing was selected." + openCodeListNote(paneId)); return@launch
-                }
-                // The paste had started, so it may still be typed: no Esc is queued after an uncertain
-                // step, and the note does not claim any close state. Check the pane in Terminal.
-                StepOutcome.Uncertain -> {
-                    modelResult(paneId, "The search into OpenCode was not confirmed; it may still have been typed. Check the pane in Terminal."); return@launch
-                }
-            }
-            val typedText = screenWhen(paneId, 8) { com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(it, label) }
-            val f2 = frame()
-            if (typedText == null || f2 == null || !com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(f2.text, label)) {
-                val first = f2?.let { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it.text)?.firstOrNull() }
-                // The note itself is the honest close state ("" only when verified closed): never a
-                // boolean, so an unreadable screen is reported as may still be shown, review H1.
-                val note = openCodeListNote(paneId)
-                modelResult(paneId, "Not changed: the first match for \"$label\" was ${first?.let { "\"$it\"" } ?: "not found"}, so Enter was not pressed." +
-                    note.ifEmpty { " The list was closed." })
-                return@launch
-            }
-            when (modelStep(paneId, f2, null, "enter")) {
-                StepOutcome.Delivered -> confirmModel(paneId, label, before)
-                StepOutcome.Refused -> modelResult(paneId, "Couldn't press Enter in OpenCode. Nothing was selected." + openCodeListNote(paneId))
-                // The Enter had started, so it may still have gone through: no Esc is queued after an
-                // uncertain step, and the note does not claim any close state. Check the model in Terminal.
-                StepOutcome.Uncertain -> modelResult(paneId, "Enter was not confirmed; it may still have gone through. Check the model in Terminal.")
-            }
-        }
-    }
-
-    /** 2.2.17: how long one model-pick step waits for its send to finish (a test can shorten it). */
-    @Volatile internal var modelStepTimeoutMs = 10_000L
-
-    /**
-     * 2.2.17: how one model-pick step ended, read from the step's own delivered/finished/uncertain record
-     * and [StepPermit], never the global error banner (review M2). A step's send is ephemeral (never replayed)
-     * and pinned to a [StepPermit] the step revokes at its timeout, so a write not yet admitted is provably
-     * not sent; one already admitted or failed after write start is explicitly uncertain.
-     */
-    private enum class StepOutcome {
-        /** The input was delivered. */
-        Delivered,
-        /** The send was refused, dropped, or revoked before any write started: nothing reached the pane. */
-        Refused,
-        /** The write had already started, so it may still reach the pane even though the step gave up on it. */
-        Uncertain,
-    }
-
-    /** 2.2.17: one step of a model pick: paste [typed], or send [key], and how it ended. */
-    private suspend fun modelStep(paneId: String, f: TerminalFrame?, typed: String?, key: String?): StepOutcome {
-        if (typed != null && typed.isEmpty()) return StepOutcome.Refused
-        val k = if (typed == null) key ?: return StepOutcome.Refused else null
-        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val delivered = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val uncertain = java.util.concurrent.atomic.AtomicBoolean(false)
-        val step = StepPermit()
-        sendTerminalInput(paneId, f, delivered = { delivered.complete(Unit) }, finished = { finished.complete(Unit) },
-            typing = typed != null, ephemeral = true, dropped = { finished.complete(Unit) },
-            onUncertain = { uncertain.set(true) }, revoked = { step.revoked }, stepAdmitted = { step.admitted }) { h, live, connection, current ->
-            if (typed != null) h.sendTerminalInput(live, connection, current, emptyList(), typed, step)
-            else h.sendTerminalInput(live, connection, current, listOf(k!!), null, step)
-        }
-        if (kotlinx.coroutines.withTimeoutOrNull(modelStepTimeoutMs) { finished.await() } == null) {
-            // Revoke any unstarted write: if none was admitted yet, nothing can reach the pane; wait
-            // briefly for the pre-write check to unwind so a follow-up Esc doesn't queue behind it.
-            if (step.revoke()) kotlinx.coroutines.withTimeoutOrNull(2_000) { finished.await() }
-        }
-        return when {
-            delivered.isCompleted -> StepOutcome.Delivered
-            uncertain.get() -> StepOutcome.Uncertain
-            !finished.isCompleted && step.admitted -> StepOutcome.Uncertain
-            else -> StepOutcome.Refused
-        }
-    }
-
-    /**
-     * 2.2.17: close OpenCode's model list with Esc; null when it is (now) verified closed, else why it is
-     * not known to be closed: "esc" the key could not be sent, "unconfirmed" the Esc had already started
-     * when the step gave up (it may still have gone through), "shown" the list is still on screen after
-     * it, "unknown" the screen could not be read before or after it, so nothing is claimed about the list.
-     */
-    private suspend fun escOpenCodeList(paneId: String): String? {
-        if (link != Link.CONNECTED || herdr == null) return "esc"
-        readTerminalPane(paneId)
-        val f = terminalFrame(paneId) ?: return "unknown"
-        if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(f.text) == null) return null
-        when (modelStep(paneId, f, null, "esc")) {
-            StepOutcome.Delivered -> {}
-            StepOutcome.Refused -> return "esc"
-            StepOutcome.Uncertain -> return "unconfirmed"
-        }
-        readTerminalPane(paneId)
-        val after = terminalFrame(paneId) ?: return "unknown"
-        return if (com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(after.text) != null) "shown" else null
-    }
-
-    /** 2.2.17: what a failed pick's note says about OpenCode's list: "" when it is verified closed, else the honest state. */
-    private suspend fun openCodeListNote(paneId: String): String = when (escOpenCodeList(paneId)) {
-        null -> ""
-        "esc" -> " Esc could not be sent, so OpenCode's list is still open; close it in Terminal."
-        "unconfirmed" -> " Esc was not confirmed, so OpenCode's list may still be open; close it in Terminal."
-        "unknown" -> " OpenCode's list could not be read after Esc, so it may still be shown; close it in Terminal."
-        else -> " OpenCode's list is still shown after Esc; close it in Terminal."
-    }
-
-    /** 2.2.17: closes OpenCode's model list with Esc when the dialog is dismissed, also after a failed pick (review H1). */
-    fun closeOpenCodeModels(paneId: String) {
-        modelChoices = modelChoices - paneId
-        val pane = pane(paneId) ?: return
-        if (com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)?.kind != com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED) return
-        viewModelScope.launch { escOpenCodeList(paneId) }
     }
 
     // -- Forwarding -------------------------------------------------------------------------------
@@ -14821,43 +14556,6 @@ class AppViewModel internal constructor(
 
     fun recycleFile(path: String, done: (Result<String>) -> Unit) =
         fileAction("Couldn't move it to ~/scratch", done) { h -> h.recycle(path) }
-
-    // ---- Messages ---------------------------------------------------------------------------
-
-    private fun hostKeyMessage(e: HostKeyChanged) =
-        "This computer's identity changed since you last connected, so the app stopped. " +
-            "Expected ${e.expected} but got ${e.actual}. If you know why it changed, open the " +
-            "server's settings and forget the saved fingerprint."
-
-    private fun authMessage(server: Server?, creds: Credentials?, e: Exception): String {
-        val usedKey = creds?.key != null || (server?.useKey == true && server.hasKey)
-        val usedPw = creds?.password != null || server?.passwordCipher != null
-        return when {
-            e.message?.startsWith("The imported key") == true || e.message?.startsWith("No key") == true ||
-                e.message?.startsWith("This server signs in") == true -> e.message!!
-            server?.overWebSocket == true ->
-                "The server didn't accept this phone's key. Add the public key from this server's settings to " +
-                    "~/.ssh/authorized_keys for ${server.user} on that computer."
-            usedKey && usedPw -> "The server didn't accept the key or the password."
-            usedKey -> "The server didn't accept this phone's key."
-            else -> "The username or password was not accepted."
-        }
-    }
-
-    private fun friendly(e: Exception): String {
-        val root = (e as? LinkDown)?.cause ?: e
-        val m = root.message ?: root.javaClass.simpleName
-        return when {
-            m.contains("WebSocket", false) -> m
-            m.contains("timed out", true) || m.contains("timeout", true) ->
-                "The computer didn't answer. Check the address, the port, and that you're on the right network."
-            m.contains("refused", true) -> "The computer refused the connection. Is SSH running on that port?"
-            m.contains("UnknownHost", true) || m.contains("Unable to resolve", true) ->
-                "That address couldn't be found."
-            m.contains("unreachable", true) -> "The network can't reach that computer right now."
-            else -> m
-        }
-    }
 
     internal fun cogloadHerdr() = herdr
 
