@@ -420,3 +420,8 @@ captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | D
 captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2216/claude/passage2-single-question-capture-1207	CARD	CIE100 handout, Passage 2: its last sentence matches the pub	Keep it, marked unverified | Cut it | Type something else	
+captures/hd2217/claude/tabbar-q1	CARD	Pick a colour?	Red | Blue | Type something else	
+captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type something else	
+captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
+captures/hd2217/claude/multi-q1-on-type-row	CARD	Pick a colour?	Red | Blue | Type something else	
+captures/hd2217/claude/multi-q1-typed	CARD	Pick a colour?	Red | Blue | Type something.	

@@ -104,7 +104,7 @@ private val ANSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007]*\u0007
  */
 fun stripAnsi(s: String): String {
     if (s.indexOf('\u001B') < 0) return s
-    if (s.indexOf('←') < 0 || s.indexOf('→') < 0) return ANSI.replace(s, "")
+    if ((s.indexOf('←') < 0 || s.indexOf('→') < 0) && !SGR_REVERSE.containsMatchIn(s)) return ANSI.replace(s, "")
     val rows = s.split('\n')
     if (rows.none(::tabBarCandidate)) return ANSI.replace(s, "")
     return ANSI.replace(rows.joinToString("\n") { row -> if (tabBarCandidate(row)) markCurrentTab(row) ?: row else row }, "")
@@ -124,7 +124,8 @@ internal fun stripUntrustedAnsi(raw: String): String =
 internal const val TAB_CURRENT_MARK = '\u2060'
 
 private fun tabBarCandidate(row: String): Boolean =
-    row.indexOf('\u001B') >= 0 && row.indexOf('←') >= 0 && row.indexOf('→') >= 0 && row.any { it in "☐☒✔✓☑" }
+    row.indexOf('\u001B') >= 0 && row.indexOf('←') >= 0 && row.indexOf('→') >= 0 && row.any { it in "☐☒✔✓☑" } ||
+        (SGR_REVERSE.containsMatchIn(row) && plainAskBar(ANSI.replace(row, "")))
 
 /**
  * Terminal glyphs that the app's fonts lack, mapped to plain ones. Android draws a missing glyph
@@ -2162,16 +2163,6 @@ internal fun Prompt.isClaudeWriteInChoice(choice: Choice?): Boolean = claudeAsk 
         (claudeCheckboxAction != null && claudeWriteInMax > 0 && isCheckbox(choice.label) &&
             isClaudeTypeSomethingLabel(choice.label.drop(3).trimStart())))
 
-internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
-    val checkbox = claudeCheckboxAction != null
-    return copy(
-        claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
-        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it } else choices,
-        parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
-            else parts,
-    )
-}
-
 private val CLAUDE_ANSWER_SPACE = Regex("""[\s\u00a0]+""")
 
 internal fun claudeAnswerText(text: String?) = text.orEmpty().replace(CLAUDE_ANSWER_SPACE, " ").trim()
@@ -2490,7 +2481,7 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     val markAt = line.indexOf(TAB_CURRENT_MARK).takeIf { it >= 0 && line.indexOf(TAB_CURRENT_MARK, it + 1) < 0 }
         ?.let { it - (unmarked.length - unmarked.trimStart().length) }
     val items = TAB_ITEM.findAll(t).toList()
-    if (items.size < 2) return null
+    if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
     if (!t.startsWith("←") && titles.none { it.equals("Submit", true) }) return null
     val rest = if (t.contains("→")) t.substringAfterLast("→").trim() else ""
@@ -2518,6 +2509,10 @@ internal fun markCurrentTab(row: String): String? {
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != row.replace(ANSI_SEQ, "") || plain.indexOf(TAB_CURRENT_MARK) >= 0) return null
     if (parseTabBar(plain) == null) return null
+    if (TAB_ITEM.findAll(plain).count() < 2) {
+        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]).
+        return markPlainCurrentTab(chars, plain)
+    }
     val items = TAB_ITEM.findAll(plain).toList()
     val lit = items.filter { chars[it.range.first].background.isNotEmpty() }
     if (lit.size != 1) return null
@@ -6519,17 +6514,18 @@ private fun detectPlainPrompt(
     // End each old dialog at its footer, then inspect any newer UI below it.
     val claudeFooterPattern = Regex(QUESTION_FOOTER.pattern + "|\\bEsc to (cancel|reject)\\s*[│┃|]*\\s*$", RegexOption.IGNORE_CASE)
     while (raw.isNotEmpty()) {
-        val tab = raw.indexOfLast { parseTabBar(clean(it)) != null }
+        val tab = lastLiveTabBar(raw, clean)
         if (tab >= 0) raw = raw.drop(tab)
         if (tab < 0 && agent?.lowercase() != "claude") break
         val footer = raw.indices.firstOrNull { claudeFooterPattern.containsMatchIn(raw[it]) || claudeAskFooterAt(raw, it) } ?: break
         val span = claudeAskFooterSpan(raw, footer)
         val footerEnd = if (span > 1) footer + span - 1 else footer
         val tail = raw.drop(footerEnd + 1)
-        val newer = tail.any { l ->
+        val newer = tail.withIndex().any { (i, l) ->
             val input = INPUT_ROW_UNDER.containsMatchIn(l)
             val typedAnswer = input && TYPED_ANSWER_HINT.containsMatchIn(clean(l))
-            !typedAnswer && (input || (clean(l).any(Char::isLetterOrDigit) &&
+            // A plain-bar look-alike is not new UI (delta review M2).
+            !typedAnswer && !proseBarAt(tail, i, clean) && (input || (clean(l).any(Char::isLetterOrDigit) &&
                 !isChrome(l) && !(if (agent.equals("claude", true)) CLAUDE_STANDALONE_CARD_HINT else STANDALONE_CARD_HINT).matches(clean(l))))
         }
         if (!newer) { raw = raw.take(footerEnd + 1); break }
@@ -6544,7 +6540,7 @@ private fun detectPlainPrompt(
     val styledRaw = if (claudeAskScreen) alignStyledWindow(styled, raw) else null
     val hasClaudeGreyAnsi = styledRaw != null && styledRaw.any { '\u001B' in it && isClaudeGreyStyledRow(it) }
     val activeText = raw.joinToString("\n")
-    val dialogAt = raw.indexOfLast { parseTabBar(clean(it)) != null }
+    val dialogAt = lastLiveTabBar(raw, clean)
     // "❯ 1. Yes", "  2. Yes, and don't ask again for …" (labels can be long; up to 200 characters).
     // Grok draws radio buttons instead: "1 (○) Yes, and don't ask again", "2 (●) Yes, proceed", with
     // (●) on the highlighted option, which ↑/↓ move and Enter picks (checked in Grok 4.7, 2026-11-13).
