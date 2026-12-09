@@ -8987,16 +8987,23 @@ class AppViewModel internal constructor(
                 gateOk(cInit)?.let { return it }
                 val listed = paneOn(server, paneId)
                 if (listed == null || (listed.scrollOffset ?: 0) != 0 || !target.pane.sameCardOccupant(listed)) return GrokExpand.Refused
-                val checked = target.freshAnswerGuarded(cInit, shown) ?: return GrokExpand.Refused
-                val fresh = checked.first
-                val guard = checked.second ?: return GrokExpand.Refused
-                if (!fresh.clipped) return GrokExpand.Refused
-                val (paneNow, occupant) = cInit.cardPaneGuarded(paneId, target.connection) ?: return GrokExpand.Refused
-                if (occupant == null || occupant != guard.occupant || (paneNow.scrollOffset ?: 0) != 0 ||
-                    !target.pane.sameCardOccupant(paneNow)) return GrokExpand.Refused
-                // Re-read the viewport immediately before claiming the shot so a live redraw cannot pass.
-                val again = cInit.readStyledViewport(paneId, target.connection)
-                if (com.billmongan.herdrdroid.herdr.cardGuardScreen(again, fresh, target.pane.agent) != guard.screen) return GrokExpand.Retry
+                val (fresh, guard, occupant) = try {
+                    val checked = target.freshAnswerGuarded(cInit, shown) ?: return GrokExpand.Refused
+                    val fresh = checked.first
+                    val guard = checked.second ?: return GrokExpand.Refused
+                    if (!fresh.clipped) return GrokExpand.Refused
+                    val (paneNow, occ) = cInit.cardPaneGuarded(paneId, target.connection) ?: return GrokExpand.Refused
+                    if (occ == null || occ != guard.occupant || (paneNow.scrollOffset ?: 0) != 0 ||
+                        !target.pane.sameCardOccupant(paneNow)) return GrokExpand.Refused
+                    // Re-read the viewport immediately before claiming the shot so a live redraw cannot pass.
+                    val again = cInit.readStyledViewport(paneId, target.connection)
+                    if (com.billmongan.herdrdroid.herdr.cardGuardScreen(again, fresh, target.pane.agent) != guard.screen) return GrokExpand.Retry
+                    Triple(fresh, guard, occ)
+                } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    if (e is LinkDown && herdr === cInit && server == current?.id) linkLost(e)
+                    return GrokExpand.Refused
+                }
                 val shot = "$server|$paneId|$occupant|${guard.screen}"
                 if (!grokShot(shot, add = true)) return GrokExpand.Sent
                 val permit = writeGate.open(key, WritePermit { gateOk(cInit) == null })
@@ -9007,9 +9014,8 @@ class AppViewModel internal constructor(
                     readAfter(server, paneId)
                     if (target.questionsVisit >= 0) questionsFeed.reread("$server|$paneId")
                     return GrokExpand.Sent
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown && herdr === cInit && server == current?.id) linkLost(e)
                     if (com.billmongan.herdrdroid.herdr.writeRefusedBeforeInput(e)) {
                         grokShot(shot, add = false)

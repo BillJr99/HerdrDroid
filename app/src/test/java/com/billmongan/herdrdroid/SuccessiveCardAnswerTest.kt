@@ -449,6 +449,37 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /** Pre-send LinkDown or bad pane data during expand preflight refuses cleanly without crash, input, or poisoned shot. */
+    @Test fun grokAutoExpandPreflightFailureRefusesWithoutCrashOrInput() {
+        fixture("grok", grokScreen("approval-clipped.ansi")) {
+            readSelectedPane()
+            val card = displayed()
+            val target = checkNotNull(vm.cardTarget("p1"))
+            onPaneGet = { throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("fixture: preflight link down")) }
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            onPaneGet = null
+            assertTrue(sent.isEmpty())
+            assertNotEquals(Link.CONNECTED, vm.link)
+            assertTrue(vm.questionsFor("p1").none { it.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED || it.action != null })
+        }
+        fixture("grok", grokScreen("approval-clipped.ansi")) {
+            readSelectedPane()
+            val card = displayed()
+            val target = checkNotNull(vm.cardTarget("p1"))
+            afterGuardedVisibleRead = { throw org.json.JSONException("fixture: bad pane json") }
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
+            assertEquals(Link.CONNECTED, vm.link)
+            assertTrue(vm.questionsFor("p1").none { it.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED || it.action != null })
+            afterSend = grokScreen("approval-whole.ansi")
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+            assertEquals(listOf("ctrl+f"), sent)
+        }
+    }
+
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
     private val grokScan get() = res("/screens/grok/derived-2.2.8-corpus/001-grok-live-approval-status-above.txt")
     private val grokAlways = "Yes, and don't ask again for anything (always-approve mode)"
