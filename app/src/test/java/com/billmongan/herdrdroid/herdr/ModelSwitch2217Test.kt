@@ -96,6 +96,12 @@ class ModelSwitch2217Test {
         assertFalse(ModelSwitch.readBackNote("OpenCode", "x", ReadBack.UNKNOWN, null).contains("is now on"))
     }
 
+    // Review M1: the model the pane already showed is never CONFIRMED, even when its name sits inside the requested one.
+    @Test fun theOldModelStillShownIsNeverConfirmed() {
+        assertEquals(ReadBack.UNCHANGED, ModelSwitch.readBack("claude-opus-4-5", "claude-opus-4", "claude-opus-4"))
+        assertEquals(ReadBack.CONFIRMED, ModelSwitch.readBack("claude-opus-4-5", "claude-opus-4", "claude opus 4.5"))
+    }
+
     @Test fun openCodeHomeWithVersionFooterReadsAsEmptyInputLine() {
         assertEquals("", inputLineOf(idle, "opencode"))
         assertNotEquals("", inputLineOf(stripAnsi(idle), "opencode"))

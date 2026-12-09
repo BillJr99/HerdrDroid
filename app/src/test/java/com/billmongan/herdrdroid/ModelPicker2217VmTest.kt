@@ -114,6 +114,32 @@ class ModelPicker2217VmTest {
         assertFalse(vm.modelResult["p1"]!!.contains("is now on"))
     }
 
+    // Review H1: a pick that is not even sent (the name fails the model-name check) must not leave OpenCode's
+    // modal list open with no way to close it; dismissing the dialog sends Esc even then.
+    @Test fun aPickThatIsNotSentStillClosesTheListWhenTheDialogIsDismissed() = fixture {
+        frame = picker
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", "not a, valid name")
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertTrue(vm.modelResult.toString(), vm.modelResult["p1"]!!.startsWith("Not sent"))
+        vm.closeOpenCodeModels("p1")
+        repeat(40) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); Thread.sleep(2); if ("esc" in sent) return@repeat }
+        assertTrue(sent.toString(), "esc" in sent)
+    }
+
+    // Review M2: an error banner from earlier must not stop a pick; a step succeeds on its own record.
+    @Test fun aStaleErrorBannerDoesNotStopAPick() = fixture {
+        frame = picker
+        val pick = "Big Pickle OpenCode"
+        afterText = filtered("big pickle", listOf(pick))
+        afterKeys = { k -> if (k == "enter") idle else null }
+        vm.error = "Couldn't send terminal input: an older problem."
+        readSelectedPane()
+        vm.chooseOpenCodeModel("p1", pick)
+        drainWithTime { vm.modelResult["p1"] != null }
+        assertEquals(vm.modelResult.toString(), "OpenCode is now on Big Pickle OpenCode.", vm.modelResult["p1"])
+    }
+
     // Root cause of "it won't let me do models" (2.2.17): the list /models opens is a modal the app can't answer by
     // typing. herdr marks the pane blocked, so a search typed into the message box is held or queued, never typed
     // into the list. That is why the choice is made from the model dialog, which types, checks and presses Enter itself.
