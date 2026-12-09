@@ -1,0 +1,136 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * S2 drawer slice (pane-features-PLAN 3.2): the drawer's long-press menu offers "Close temporary
+ * pane…" only after a fresh pinned status match on the exact label and tab id, and confirming it
+ * routes to `closeTmpSession` (the guarded route). The generic "Close session…" stays independent
+ * on every tab, temporary-looking ones included. Fake transport only; no real pane operations.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1400dp")
+class DrawerTmpClose2217UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var vm: AppViewModel? = null
+    private val server = Server(id = "tmpdrawer", name = "T", host = "[IP_ADDRESS]", port = 1, user = "u", herdrPath = "herdr")
+
+    @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
+
+    /** A fake wire answering the status and close scripts; anything else stays quiet. */
+    private class TmpWire(var statusOut: String) : Herdr.Commands {
+        override val connection: Any? = Any()
+        val commands = mutableListOf<String>()
+        var closedPm: String? = null
+
+        override suspend fun bulk(command: String): ExecResult {
+            commands += command
+            return ExecResult(0, """{"result":{"panes":[]}}
+                |@@herdrdroid-tabs@@
+                |{"result":{"tabs":[]}}
+            """.trimMargin(), "")
+        }
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            commands += command
+            return ExecResult(0, "", "")
+        }
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            commands += command
+            return when {
+                "status" in command -> ExecResult(0, statusOut, "")
+                "close" in command -> {
+                    closedPm = command
+                    ExecResult(0, """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}""", "")
+                }
+                else -> ExecResult(0, "", "")
+            }
+        }
+    }
+
+    private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
+
+    private fun vmWith(wire: TmpWire, tabLabel: String, tabId: String): AppViewModel = rule.runOnUiThread {
+        AppViewModel(app).also { v ->
+            field(v, "herdr").set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
+            state(v, "current", server)
+            state(v, "link", Link.CONNECTED)
+            v.holdReconnectForTest()
+            state(v, "panes", listOf(Pane("p1", tabId, "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = tabLabel, terminalId = "t1")))
+            v.openPane("p1")
+        }
+    }.also { vm = it }
+
+    @Test fun registeredTemporaryPaneOffersGuardedCloseAndRetainsGeneric() {
+        val wire = TmpWire("""{"ok":true,"tmp":[{"label":"pi-tmp1","tab":"w2:t101","owner":"claude","card":"-","live":true}]}""")
+        val v = vmWith(wire, "pi-tmp1", "w2:t101")
+        rule.setContent { SessionDrawer(v) }
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+        rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Close session").assertIsDisplayed()
+        // The generic confirm button closes through the existing route; the guarded route is
+        // exercised in TmpPaneStatusTest. Here we only prove the menu routes to the dialog.
+        rule.onNodeWithText("Close session").performClick()
+        rule.runOnIdle {
+            assertTrue("the guarded close script went out", wire.commands.any { " close " in it })
+        }
+    }
+
+    @Test fun unregisteredTemporaryLookingTabOffersNoGuardedItem() {
+        // Fresh pinned status has no row for this label/tab: no temporary item, generic stays.
+        val wire = TmpWire("""{"ok":true,"tmp":[]}""")
+        val v = vmWith(wire, "pi-tmp1", "w2:t101")
+        rule.setContent { SessionDrawer(v) }
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+    }
+
+    @Test fun baseTabOffersNoTemporaryItem() {
+        val wire = TmpWire("""{"ok":true,"tmp":[]}""")
+        val v = vmWith(wire, "claude", "w2:t9")
+        rule.setContent { SessionDrawer(v) }
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+    }
+}

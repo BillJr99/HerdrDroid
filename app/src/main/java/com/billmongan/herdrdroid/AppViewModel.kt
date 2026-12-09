@@ -11791,6 +11791,20 @@ class AppViewModel internal constructor(
     /** The temporary-pane close: the guarded route only, never the generic one. */
     fun closeTmpSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = true)
 
+    /**
+     * The registry snapshot the drawer menu checks before offering the temporary close: a fresh
+     * pinned `tmp_pane.py status` read for [serverId], matched on both label and tab id. Null
+     * (unknown registry) offers nothing; an unregistered pair offers nothing either.
+     */
+    suspend fun refreshTmpClose(serverId: String, pane: Pane): Boolean {
+        val h = clientFor(serverId) ?: return false
+        val connection = h.connectionIdentity ?: return false
+        return com.billmongan.herdrdroid.herdr.TmpPane.canCloseTmpPane(
+            h.tmpEntries(connection, tmpScriptBytes()) ?: return false,
+            pane.tabLabel, pane.tabId,
+        )
+    }
+
     private fun closeTabFlow(serverId: String, pane: Pane, guarded: Boolean) {
         // Pinned at the confirm tap: this client, its connection, and the tab's panes refuse new
         // sends from now on (2.0.1 finding 2).

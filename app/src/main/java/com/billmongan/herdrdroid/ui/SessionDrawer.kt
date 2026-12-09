@@ -66,6 +66,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
     var onlyServer by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf<AppViewModel.Session?>(null) }
+    var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var renaming by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var relaying by remember { mutableStateOf<AppViewModel.Session?>(null) }
     @Suppress("UNUSED_VARIABLE") val pins = vm.pinVersion
@@ -106,12 +107,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
-                        s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                        vm, s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         chatDraft = s.pending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
+                        onCloseTmp = { closingTmp = s },
                     )
                 }
             }
@@ -221,6 +223,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
     }
     if (creating) NewSessionDialog(vm) { creating = false }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
+    closingTmp?.let { s -> CloseSessionDialog(s, onDismiss = { closingTmp = null }) { closingTmp = null; vm.closeTmpSession(s.server.id, s.pane) } }
     renaming?.let { s -> RenameDialog(s, onDismiss = { renaming = null }) { name -> renaming = null; vm.renameSession(s.server.id, s.pane, name) } }
 }
 
@@ -242,8 +245,17 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
+private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
+    // The temporary close is offered only after a fresh pinned status match on this row's exact
+    // label and tab id; anything less (unknown registry, unregistered pair) offers nothing.
+    var tmpOffered by remember(s.pane.id) { mutableStateOf(false) }
+    LaunchedEffect(menu, s.pane.id) {
+        tmpOffered = false
+        if (menu && onCloseTmp != null) {
+            tmpOffered = vm.refreshTmpClose(s.server.id, s.pane)
+        }
+    }
     val paneName = sessionName(s.pane)
     val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
     val pink = paneAttention(s.status, chatDraft, s.blocked) == PaneAttention.PENDING
@@ -288,6 +300,13 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
             // herdr-core can't rename, so the item is only there where it works.
             if (onRename != null) DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
             DropdownMenuItem(text = { Text(if (s.pinned) "Unpin" else "Pin to the top") }, onClick = { menu = false; onPin() })
+            if (tmpOffered && onCloseTmp != null) {
+                DropdownMenuItem(
+                    text = { Text("Close temporary pane…", color = Palette.OrangeInk) },
+                    modifier = Modifier.testTag("drawer-close-tmp-${s.pane.id}"),
+                    onClick = { menu = false; onCloseTmp() },
+                )
+            }
             DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; onClose() })
         }
     }

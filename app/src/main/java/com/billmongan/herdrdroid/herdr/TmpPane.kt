@@ -146,7 +146,11 @@ internal suspend fun Herdr.tmpClose(
     return parseTmpClose(result.out, result.exit, label, tab)
 }
 
-/** The pinned status snapshot the guarded close route checks against; null = unknown registry. */
+/**
+ * The pinned status snapshot the guarded close route checks against; null = unknown registry.
+ * Every call is a fresh read over [connection]: the guarded route never acts on a snapshot taken
+ * earlier, so a label registered or removed since then cannot be misread.
+ */
 internal suspend fun Herdr.tmpEntries(connection: Any, script: ByteArray): List<TmpPaneEntry>? =
     tmpStatus(connection, script)
 
