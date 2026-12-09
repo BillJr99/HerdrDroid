@@ -59,6 +59,18 @@ class WarningPanel2211Test {
         assertEquals(listOf("f2", "k"), transport.keys)
     }
 
+    @Test fun recognizesCompleteWrappedDiagnosticButRefusesUnknownUnpaddedText() = runBlocking {
+        val diagnostic = "Codex couldn't save diagnostic logs\n  to its local database. Use /feedback with logs included\n" +
+            "  before closing Codex, or run `codex doctor` for diagnostics."
+        val complete = panel(1, 1, diagnostic, padding = "\n").substringBefore(" · ⌃o copy")
+        val clipped = complete.replace(" for diagnostics.", "")
+        assertEquals(false, codexWarningPage(complete)?.clipped)
+        assertEquals(true, codexWarningPage(clipped)?.clipped)
+        val transport = Transport(frame(), frame(clipped), frame())
+        assertTrue(transport.fetch(pane) is PaneWarningResult.Unavailable)
+        assertEquals(listOf("f2", "k"), transport.keys)
+    }
+
     @Test fun multiPageViewerKeepsEveryWarningAndClosesAtTheEnd() = runBlocking {
         val transport = Transport(frame(initial.replace("1 warning", "2 warnings")),
             frame(panel(1, 2, "First diagnostic")), frame(panel(2, 2, "Second diagnostic")),

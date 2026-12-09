@@ -46,9 +46,18 @@ internal fun codexWarningPage(viewport: String): CodexWarningPage? {
     val details = body.dropLastWhile(String::isBlank).dropWhile(String::isBlank)
         .joinToString("\n") { it.removePrefix("  ").trimEnd() }
     if (details.isBlank()) return null
-    // A complete diagnostic can fill every body row. Codex marks scrolling in its controls.
-    val clipped = footer.endsWith(" scroll")
+    // Codex can omit the scroll hint on narrow screens. An unpadded body is complete only
+    // when we can recognize the entire diagnostic, including its remediation.
+    val clipped = footer.endsWith(" scroll") ||
+        (body.lastOrNull()?.isNotBlank() == true && !completeCodexDiagnostic(details))
     return CodexWarningPage(number, count, details, clipped)
+}
+
+private fun completeCodexDiagnostic(details: String): Boolean {
+    val message = details.lineSequence().joinToString(" ") { it.trim() }
+    val start = "Codex couldn't save diagnostic logs to its local database. "
+    return message == start + "Run `codex doctor` for diagnostics." ||
+        message == start + "Use /feedback with logs included before closing Codex, or run `codex doctor` for diagnostics."
 }
 
 private fun warningComposerProblem(viewport: String): String? = when {
