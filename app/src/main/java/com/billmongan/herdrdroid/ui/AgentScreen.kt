@@ -820,15 +820,33 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
                 // S2: a fresh pinned status match decides whether the temporary close is offered
                 // here; the guarded route re-checks the registry again before its write.
-                var registeredTmp by remember(paneId) { mutableStateOf(false) }
+                var registeredTmp by remember { mutableStateOf<TmpCloseOffer?>(null) }
                 val offerServerId = vm.current?.id
                 val offerPane = pane
-                LaunchedEffect(menu, offerServerId, offerPane?.id, offerPane?.tabId, offerPane?.sessionId) {
-                    registeredTmp = false
+                val offerOccupant = offerPane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
+                LaunchedEffect(menu, offerServerId, offerPane?.id, offerPane?.tabId, offerPane?.tabLabel, offerOccupant) {
+                    // A verified offer is stored with the exact identity it was verified for.
+                    // Any change of server, pane, tab, label, or occupant keys a fresh read, and
+                    // the render below only honors an offer that still matches the session up.
+                    registeredTmp = null
                     val serverId = offerServerId
                     val target = offerPane
-                    if (menu && serverId != null && target != null) registeredTmp = vm.refreshTmpClose(serverId, target)
+                    if (menu && serverId != null && target != null &&
+                        com.billmongan.herdrdroid.herdr.Occupant.of(target) == offerOccupant &&
+                        vm.refreshTmpClose(serverId, target)
+                    ) {
+                        registeredTmp = TmpCloseOffer(
+                            serverId = serverId,
+                            paneId = target.id,
+                            tabId = target.tabId,
+                            tabLabel = target.tabLabel,
+                            occupant = com.billmongan.herdrdroid.herdr.Occupant.of(target),
+                        )
+                    }
                 }
+                // Only an offer verified for the session currently on screen is shown or clickable;
+                // a stale offer from a previous server or pane never renders for the new one.
+                val offerNow = registeredTmp?.takeIf { it.matches(offerServerId, offerPane) }
                 val menuItems = chatMenuItems(ChatMenuState(
                     live = live, fullTerminal = fullTerminal, hasPane = pane != null, hasAgent = pane?.agent != null,
                     canFind = structured && vm.transcriptItems.isNotEmpty(),
@@ -839,7 +857,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
-                    registeredTmp = registeredTmp,
+                    registeredTmp = offerNow,
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
@@ -856,9 +874,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.WARNINGS -> vm.openPaneWarnings(paneId)
                         ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
                         ChatMenuKeys.TMP_CLOSE -> {
+                            // Reuse the captured verified session, and only while it still matches
+                            // the session on screen: a click on a stale offer captures nothing.
+                            val verified = offerNow
                             val server = vm.current
                             val target = pane
-                            if (server != null && target != null) {
+                            if (verified != null && server != null && target != null && verified.matches(server.id, target)) {
                                 closingTmp = AppViewModel.Session(server, target, status, pinned = false, current = true)
                             }
                         }

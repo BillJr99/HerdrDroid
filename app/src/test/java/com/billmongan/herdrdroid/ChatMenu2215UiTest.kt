@@ -30,6 +30,7 @@ import com.billmongan.herdrdroid.ui.ChatMenuKeys
 import com.billmongan.herdrdroid.ui.ChatMenuState
 import com.billmongan.herdrdroid.ui.ChatOverflowMenu
 import com.billmongan.herdrdroid.ui.SessionDrawer
+import com.billmongan.herdrdroid.ui.TmpCloseOffer
 import com.billmongan.herdrdroid.ui.WorkScreen
 import com.billmongan.herdrdroid.ui.chatMenuItems
 import org.junit.After
@@ -94,12 +95,30 @@ class ChatMenu2215UiTest {
     @Test fun temporaryCloseAppearsOnlyForARegisteredTemporaryPane() {
         // S2 (PLAN 3.2): the top-right menu offers the guarded close only for a verified
         // registered temporary pane, in group 3, and never as the generic close.
-        val items = chatMenuItems(full.copy(registeredTmp = true))
+        val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1")
+        val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
+        val items = chatMenuItems(full.copy(registeredTmp = offer))
         assertEquals("Close temporary pane…", items.last().label)
         assertEquals(ChatMenuKeys.TMP_CLOSE, items.last().key)
         assertEquals(3, items.last().group)
         assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.TMP_CLOSE })
-        assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = true)).any { it.key == ChatMenuKeys.TMP_CLOSE })
+        assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = offer)).any { it.key == ChatMenuKeys.TMP_CLOSE })
+    }
+
+    @Test fun aStaleVerifiedOfferNeverMatchesANewSession() {
+        // The offer race: a verified offer for one server/pane/occupant must not render or be
+        // clickable for a different session, however similar its ids look.
+        val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1", sessionId = "s1")
+        val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
+        assertTrue(offer.matches("srv", pane))
+        assertFalse(offer.matches("other", pane))
+        assertFalse(offer.matches(null, pane))
+        assertFalse(offer.matches("srv", null))
+        assertFalse(offer.matches("srv", pane.copy(tabId = "w2:t999")))
+        assertFalse(offer.matches("srv", pane.copy(tabLabel = "pi-tmp2")))
+        assertFalse(offer.matches("srv", pane.copy(sessionId = "s2")))
+        assertFalse(offer.matches("srv", pane.copy(terminalId = "t2")))
+        assertFalse(offer.matches("srv", pane.copy(id = "p2")))
     }
 
     @Test fun readOnlyModeIsShownDisabledOnlyWithoutModeMenus() {
