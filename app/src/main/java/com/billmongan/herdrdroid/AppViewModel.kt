@@ -14080,9 +14080,11 @@ class AppViewModel internal constructor(
             val f2 = frame()
             if (typedText == null || f2 == null || !com.billmongan.herdrdroid.herdr.ModelSwitch.firstRowIs(f2.text, label)) {
                 val first = f2?.let { com.billmongan.herdrdroid.herdr.ModelSwitch.openCodeRows(it.text)?.firstOrNull() }
-                val closed = openCodeListNote(paneId).isEmpty()
+                // The note itself is the honest close state ("" only when verified closed): never a
+                // boolean, so an unreadable screen is reported as may still be shown, review H1.
+                val note = openCodeListNote(paneId)
                 modelResult(paneId, "Not changed: the first match for \"$label\" was ${first?.let { "\"$it\"" } ?: "not found"}, so Enter was not pressed." +
-                    (if (closed) " The list was closed." else " OpenCode's list is still shown after Esc; close it in Terminal."))
+                    note.ifEmpty { " The list was closed." })
                 return@launch
             }
             if (!modelStep(paneId, f2, null, "enter")) {
