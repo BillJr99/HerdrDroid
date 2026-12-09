@@ -3959,6 +3959,18 @@ class SuccessiveCardAnswerTest {
         /** 2.2.15 review r1: how many more Send draft checks on the computer refuse (the screen moved there), then pass. */
         var refuseDraftChecks = 0
         var afterKeys: ((String) -> String?)? = null
+        /** 2.2.17 (review M2 follow-up): how long a send-keys acknowledgement takes (0: at once), for a slow send. */
+        var delayKeysMs = 0L
+        /** 2.2.17: while > 0, that many pre-write send-lane `pane get` checks are delayed [delayGetMs]. */
+        var slowSendGets = 0
+        var delayGetMs = 0L
+        /** 2.2.17: the next terminal occupant-check fails before any input runs on the host. */
+        var refuseNextOccupantCheck = false
+        /** 2.2.17 (review M2 follow-up): how many of the next pane reads take [delayReadsMs] (a slow follow-up read). */
+        var slowReads = 0
+        var delayReadsMs = 0L
+        /** 2.2.17 (review H1 follow-up): pane reads fail until cleared, for a screen that cannot be read. */
+        var readFails = false
         /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
         var afterAgentStart: (() -> Unit)? = null
         /** 2.2.7: the computer has no python3; how many answers each check took. */
@@ -3990,8 +4002,10 @@ class SuccessiveCardAnswerTest {
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {
+                if (refuseNextOccupantCheck) { refuseNextOccupantCheck = false; return ExecResult(1, "", "fixture: occupant changed") }
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
-                return immediate(send, timeoutSeconds, expectedConnection)
+                val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             if ("hashlib.sha256(screen)" in command) {
                 beforeDraftCheck?.also { beforeDraftCheck = null }?.invoke()
@@ -4029,21 +4043,30 @@ class SuccessiveCardAnswerTest {
                 return last.copy(out = mark + echoed + last.out)
             }
             return when {
-                command.endsWith("'pane' 'get' 'p1'") -> { onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""") }
+                command.endsWith("'pane' 'get' 'p1'") -> {
+                    if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
+                        slowSendGets--; kotlinx.coroutines.delay(delayGetMs)
+                    }
+                    onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""")
+                }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
-                    recentResult ?: ok(recentCapture?.let { capture ->
+                    if (slowReads > 0) { slowReads--; kotlinx.coroutines.delay(delayReadsMs) }
+                    if (readFails) ExecResult(1, "", "fixture: read lost") else recentResult ?: ok(recentCapture?.let { capture ->
                         val limit = checkNotNull(Regex("""'--lines' '(\d+)'""").find(command)).groupValues[1].toInt()
                         capture(limit)
                     } ?: ansiFrame())
                 }
                 command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> {
                     visibleReadsWithLineLimit += command.contains("'--lines'")
+                    if (readFails) ExecResult(1, "", "fixture: read lost") else {
                     if (expectedConnection != null) {
                         guardedVisibleReads++
                         afterGuardedVisibleRead?.also { afterGuardedVisibleRead = null }?.invoke()
                     }
+                    if (slowReads > 0) { slowReads--; kotlinx.coroutines.delay(delayReadsMs) }
                     ok(if (command.endsWith("'--format' 'ansi'")) ansiFrame() else frame)
+                    }
                 }
                 command.contains("def occupant():") && command.endsWith("'/fixture/herdr' 'p1' '$agent'") -> ok("")
                 command.contains("'agent' 'prompt' 'p1' ") && (agent == "hermes" || recordPrompts) -> {
@@ -4102,6 +4125,7 @@ class SuccessiveCardAnswerTest {
                 }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "")
+                    if (delayKeysMs > 0) kotlinx.coroutines.delay(delayKeysMs)
                     sent += keys
                     (afterKeys?.invoke(keys) ?: afterSend)?.let { frame = it }
                     if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")

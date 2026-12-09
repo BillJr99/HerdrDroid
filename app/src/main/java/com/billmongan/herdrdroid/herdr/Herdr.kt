@@ -1027,14 +1027,14 @@ class Herdr internal constructor(
     internal suspend fun pasteTerminalText(pane: Pane, text: String, connection: Any, stillCurrent: () -> Boolean) =
         sendTerminalInput(pane, connection, stillCurrent, emptyList(), text)
 
-    private suspend fun sendTerminalInput(
-        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null,
+    internal suspend fun sendTerminalInput(
+        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null, step: StepPermit? = null,
     ) {
         fun checkTarget() {
             if (connectionIdentity !== connection || !stillCurrent())
                 throw HerdrError("the computer, connection, or open terminal changed. Open the terminal and try again.", 1)
         }
-        fun permit() = WritePermit { connectionIdentity === connection && stillCurrent() }
+        fun permit() = step.attempt { connectionIdentity === connection && stillCurrent() }
         checkTarget()
         if (core) {
             val input = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys
@@ -4755,7 +4755,7 @@ private fun openCodeSlashMenu(rows: List<String>, mode: Int, bar: Int, width: In
 
 /** The normal OpenCode composer draws model/mode above its commands footer, not modal controls. */
 private fun openCodeComposerMode(rows: List<String>): Int {
-    val footer = rows.indexOfLast { it.isNotBlank() }
+    val footer = openCodeFooterRow(rows)
     if (footer < 1 || !OPENCODE_COMMANDS.containsMatchIn(rows[footer])) return -1
     return (footer - 1 downTo maxOf(0, footer - 3)).firstOrNull { i ->
         OPENCODE_MODE.matches(rows[i].trim()) && rows.subList(i + 1, footer).all {
@@ -4821,7 +4821,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
  * empty only when it is drawn wholly in grey or faint, on a read with styles.
  */
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(20)
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     val mode = openCodeComposerMode(rows)
     if (mode < 3) return false

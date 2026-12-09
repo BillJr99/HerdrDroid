@@ -830,6 +830,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                    noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
@@ -1399,8 +1400,8 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
     // and a choice made while the agent works waits for it and goes by itself (AppViewModel.runCommand).
     val idle = status == Status.IDLE || status == Status.DONE || com.billmongan.herdrdroid.herdr.idleForInput(pane)
     AlertDialog(
-        onDismissRequest = { onClose() },
-        title = { Text("Model for ${pane.agentName}") },
+        onDismissRequest = { vm.closeOpenCodeModels(paneId); onClose() },
+        title = { Text("Change model for ${pane.agentName}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
@@ -1438,6 +1439,7 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
                         }
                     }
                 }
+                ModelChangeExtras(vm, paneId, pane, onClose)
                 val note = ModelPresets.pickerNote(pane.agent)
                 Text(
                     note ?: ModelPresets.pickerHint(pane.agent),
@@ -1446,13 +1448,60 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
             }
         },
         confirmButton = {
-            if (ModelPresets.pickerNote(pane.agent) == null) TextButton(onClick = {
+            if (ModelPresets.pickerNote(pane.agent) == null &&
+                com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)?.kind != com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED) TextButton(onClick = {
                 onClose()
                 vm.runCommand(paneId, ModelPresets.pickerCommand(pane.agent)) { onPicker() }
             }) { Text("Open the picker") }
         },
-        dismissButton = { TextButton(onClick = { onClose() }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { vm.closeOpenCodeModels(paneId); onClose() }) { Text("Cancel") } },
     )
+}
+
+/**
+ * 2.2.17: the part of the model dialog every agent shares: a typed model name where the agent's /model takes one,
+ * OpenCode's live list with a filter, and what the read-back found (never "changed" unless the pane's footer says so).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModelChangeExtras(vm: AppViewModel, paneId: String, pane: com.billmongan.herdrdroid.herdr.Pane, onClose: () -> Unit) {
+    val support = com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)
+    var typed by remember(paneId) { mutableStateOf("") }
+    vm.modelResult[paneId]?.let { Text(it, color = Palette.Ink, fontSize = 13.5.sp, modifier = Modifier.testTag("model-result")) }
+    if (support == null) {
+        Text(com.billmongan.herdrdroid.herdr.ModelSwitch.unavailableReason(pane.agent) + ". Its model command isn't known to the app; change it in Terminal.",
+            color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("model-unavailable"))
+        return
+    }
+    val rows = vm.modelChoices[paneId]
+    val guided = support.kind == com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED
+    if (guided && rows == null) {
+        TextButton(onClick = { vm.loadOpenCodeModels(paneId) }, modifier = Modifier.testTag("model-load-list")) { Text("Load the model list from ${pane.agentName}") }
+    }
+    if (rows != null) {
+        Text("Models in ${pane.agentName}'s list", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+    if (support.freeText && (!guided || rows != null)) {
+        TextField(typed, { typed = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("model-text"),
+            placeholder = { Text(if (guided) "Filter, or type a model name" else "Other model name", color = Palette.Muted) })
+    }
+    if (rows != null) {
+        val shown = rows.filter { typed.isBlank() || it.contains(typed.trim(), ignoreCase = true) }
+        shown.forEach { m ->
+            Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
+                modifier = Modifier.fillMaxWidth().clickable { onClose(); vm.chooseOpenCodeModel(paneId, m) }) {
+                Text(m, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+        }
+        if (typed.isNotBlank() && shown.none { it.equals(typed.trim(), ignoreCase = true) }) {
+            TextButton(onClick = { onClose(); vm.chooseOpenCodeModel(paneId, typed) }, modifier = Modifier.testTag("model-use-text")) { Text("Search for \"${typed.trim()}\" and pick the first match") }
+        }
+    } else if (support.freeText && !guided) {
+        TextButton(onClick = { onClose(); vm.changeModelByName(paneId, typed) }, enabled = typed.isNotBlank(),
+            modifier = Modifier.testTag("model-send-text")) { Text("Send ${support.command} ${typed.trim()}".trim()) }
+    } else if (!guided) {
+        Text("${pane.agentName}'s ${support.command} opens a list, so there is no typed name. Use \"Open the picker\".", color = Palette.Muted, fontSize = 12.5.sp)
+    }
 }
 
 /** The sessions menu of [AgentScreen] (2.2.12: its own function, see tools/dex-register-check.sh). */
