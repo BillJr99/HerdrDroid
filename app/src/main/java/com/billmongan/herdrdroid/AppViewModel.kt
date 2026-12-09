@@ -13872,7 +13872,10 @@ class AppViewModel internal constructor(
         // 2.2.17: a Send a secret path is never put into a message box; it was saved, and the notice says where.
         if (text.isBlank() || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(text)) return
         val key = draftKey(current?.id.orEmpty(), paneId)
-        if (draftsInFlight[key] == text) draftsInFlight.remove(key)
+        if (draftsInFlight[key] == text || draftsInFlightWire[key] == text) {
+            draftsInFlight.remove(key)
+            draftsInFlightWire.remove(key)
+        }
         val draft = composerDraft(paneId)
         if (draft == text || draft.lineSequence().any { it == text }) return
         setComposerDraft(paneId, if (draft.isBlank()) text else draft.trimEnd() + "\n" + text)
@@ -14091,6 +14094,8 @@ class AppViewModel internal constructor(
     internal val composerDrafts = mutableStateMapOf<String, String>()
     /** Text handed to a send and not yet delivered, by the same key (see [composerDraft]). */
     internal val draftsInFlight = mutableStateMapOf<String, String>()
+    /** Exact wire text of an in-flight wrapped send when different from its [draftsInFlight] recovery text. */
+    internal val draftsInFlightWire = mutableStateMapOf<String, String>()
     private fun draftKey(serverId: String, paneId: String) = "$serverId|$paneId"
     private val draftStore = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
     private var draftSave: Job? = null
@@ -14105,26 +14110,38 @@ class AppViewModel internal constructor(
         val key = draftKey(sid, paneId)
         composerDrafts[key]?.let { return it }
         val back = draftsInFlight[key] ?: return ""
-        return if (pendingSends.any { it.isFor(sid, paneId) && it.text == back }) "" else back
+        val wire = draftsInFlightWire[key] ?: back
+        return if (pendingSends.any { it.isFor(sid, paneId) && it.text == wire }) "" else back
     }
 
     fun setComposerDraft(paneId: String, text: String) {
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, paneId)
         if (text.isEmpty()) composerDrafts.remove(key) else composerDrafts[key] = text
-        if (text.isNotEmpty()) draftsInFlight.remove(key)
+        if (text.isNotEmpty()) {
+            draftsInFlight.remove(key)
+            draftsInFlightWire.remove(key)
+        }
         saveDrafts()
     }
 
     /** The message box sends [text]: it leaves the box now, and its draft ends once delivered. */
-    fun sendFromComposer(pane: Pane, text: String) {
-        if (refuseUnconfirmedSend(pane.id, text)) return
+    fun sendFromComposer(pane: Pane, text: String) = sendFromComposer(pane, text, recoveryText = text)
+
+    private fun sendFromComposer(pane: Pane, text: String, recoveryText: String) {
+        if (refuseUnconfirmedSend(pane.id, recoveryText)) return
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, pane.id)
         composerDrafts.remove(key)
-        draftsInFlight[key] = text
+        draftsInFlight[key] = recoveryText
+        if (text != recoveryText) draftsInFlightWire[key] = text else draftsInFlightWire.remove(key)
         saveDrafts()
-        sendMessage(pane, text) { if (draftsInFlight[key] == text) draftsInFlight.remove(key) }
+        sendMessage(pane, text) {
+            if (draftsInFlight[key] == recoveryText && (draftsInFlightWire[key] ?: recoveryText) == text) {
+                draftsInFlight.remove(key)
+                draftsInFlightWire.remove(key)
+            }
+        }
     }
 
     /** 2.2.15 (Codex's review 3): the text each pane's message box is answering a question with, while in flight. */
@@ -14242,6 +14259,69 @@ class AppViewModel internal constructor(
         return ComposerRoute.SENT
     }
 
+    /** 2.2.17: wrap and dispatch [rawText] as a one-subagent task without mutating the draft when blocked or refused. */
+    internal fun sendAsSubagent(
+        pane: Pane?,
+        rawText: String,
+        liveQuestion: Prompt?,
+        terminalView: Boolean,
+        holdForAgent: Boolean = false,
+        displayedServer: String? = current?.id,
+        preview: Boolean = false,
+        overlayBlocking: Boolean = false,
+        clearTerminalDraft: (() -> Unit)? = null,
+    ): ComposerRoute {
+        if (pane == null) {
+            flashNote("Wait for the pane to load before using Send as subagent.")
+            return ComposerRoute.NONE
+        }
+        if (overlayBlocking) {
+            flashNote("Close the open panel before using Send as subagent.")
+            return ComposerRoute.NONE
+        }
+        val pendingAttach = uploading || attachedPath?.let { it.serverId == displayedServer && it.paneId == pane.id } == true
+        val why = com.billmongan.herdrdroid.herdr.SubagentTemplates.blockedReason(
+            rawText,
+            hasPendingAttachment = pendingAttach,
+            isAgentPane = !pane.agent.isNullOrBlank(),
+        )
+        if (why != null) {
+            flashNote(why)
+            return ComposerRoute.NONE
+        }
+        val question = confirmedComposerQuestion(liveQuestion, preview)
+        if (question != null && !holdForAgent &&
+            (composerClaudeWriteIn(question, preview) != null || (!question.ompApproval && composerTypedRow(question)))
+        ) {
+            flashNote("Answer or dismiss the open question first before using Send as subagent.")
+            return ComposerRoute.NONE
+        }
+        val wrapped = com.billmongan.herdrdroid.herdr.SubagentTemplates.wrap(pane.agent, rawText.trim())
+        if (refuseUnconfirmedSend(pane.id, if (terminalView) null else rawText)) return ComposerRoute.NONE
+        if (question != null || holdForAgent) {
+            if (enqueue(pane.id, wrapped, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
+                if (terminalView) clearTerminalDraft?.invoke() else clearComposerDraft(pane.id)
+                flashNote(com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION)
+                return ComposerRoute.QUEUED
+            }
+            return ComposerRoute.NONE
+        }
+        if (!terminalView && pane.agent == "claude" && (preview || hasPendingQuestion(pane))) {
+            val snapshot = rawText
+            sendToFreshClaudeComposer(cardTarget(pane.id), wrapped) {
+                if (displayedServer == current?.id && composerDraft(pane.id) == snapshot) clearComposerDraft(pane.id)
+            }
+            return ComposerRoute.SENT
+        }
+        if (terminalView) {
+            sendMessage(pane, wrapped)
+            clearTerminalDraft?.invoke()
+            return ComposerRoute.SENT
+        }
+        sendFromComposer(pane, wrapped, recoveryText = rawText)
+        return ComposerRoute.SENT
+    }
+
     /** The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one. */
     private fun composerTypedChoice(question: Prompt): Choice? =
         if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk || question.codexQueued)?.first
@@ -14293,7 +14373,9 @@ class AppViewModel internal constructor(
     /** An explicit clear (or the text moved to the idle queue): gone from the box and the phone. */
     fun clearComposerDraft(paneId: String) {
         val sid = current?.id.orEmpty()
-        composerDrafts.remove(draftKey(sid, paneId)); draftsInFlight.remove(draftKey(sid, paneId))
+        composerDrafts.remove(draftKey(sid, paneId))
+        draftsInFlight.remove(draftKey(sid, paneId))
+        draftsInFlightWire.remove(draftKey(sid, paneId))
         saveDrafts()
     }
 

@@ -146,6 +146,7 @@ internal fun clearClosedDrafts(vm: AppViewModel, closed: Collection<Pair<String,
         val key = "$sid|$pid"
         if (vm.composerDrafts.remove(key) != null) clearedComposer = true
         if (vm.draftsInFlight.remove(key) != null) clearedComposer = true
+        if (vm.draftsInFlightWire.remove(key) != null) clearedComposer = true
         vm.chatAnswerDrafts.remove(sid to pid)
     }
     if (clearedComposer) vm.saveDrafts()
