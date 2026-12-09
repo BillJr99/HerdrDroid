@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+
 /**
  * Temporary panes (pane-features-PLAN 3.2, 4.3, S2): the pure model the app uses to recognise a
  * temporary pane and to guard the temporary close route.
@@ -31,4 +35,43 @@ object TmpPane {
     /** True when the temporary close route may be offered for this label and tab ID. */
     fun canCloseTmpPane(entries: List<TmpPaneEntry>, label: String, tabId: String): Boolean =
         registered(entries, label, tabId) != null
+}
+
+/** The status reply's size cap: at most a handful of registered panes ever come back. */
+internal const val TMP_STATUS_OUTPUT_LIMIT = 64 * 1024
+
+/**
+ * Parses one `tmp_pane.py status` reply: `{"ok":true,"tmp":[{"label","tab","owner","card","live"}, ...]}`.
+ * A reply that is not clean JSON, is not an object, lacks `ok:true`, or has no `tmp` array gives null
+ * (malformed: the caller treats the registry as unknown, never as empty). A row is kept only when its
+ * label has the exact temporary format and its tab is a non-blank string; a missing or non-string
+ * owner or card reads as "-", and only a JSON true counts as live. Unknown fields are ignored, and a
+ * malformed row is dropped rather than repaired, so nothing is ever invented.
+ */
+internal fun parseTmpStatus(text: String): List<TmpPaneEntry>? {
+    if (text.length > TMP_STATUS_OUTPUT_LIMIT) return null
+    val doc = try {
+        val tokens = JSONTokener(text)
+        (tokens.nextValue() as? JSONObject)?.takeIf { tokens.nextClean() == '\u0000' }
+    } catch (_: JSONException) {
+        null
+    } ?: return null
+    if (doc.opt("ok") != true) return null
+    val rows = doc.optJSONArray("tmp") ?: return null
+    return buildList {
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val label = (row.opt("label") as? String)?.takeIf { TmpPane.isTmpLabel(it) } ?: continue
+            val tab = (row.opt("tab") as? String)?.takeIf { it.isNotBlank() } ?: continue
+            add(
+                TmpPaneEntry(
+                    label = label,
+                    tabId = tab,
+                    owner = row.optString("owner", "-").ifBlank { "-" },
+                    card = row.optString("card", "-").ifBlank { "-" },
+                    live = row.opt("live") == true,
+                )
+            )
+        }
+    }
 }
