@@ -68,6 +68,23 @@ class TmpPaneStatusTest {
         )
     }
 
+    @Test fun malformedOwnerAndCardAreDashedNotCoerced() {
+        // owner/card must be JSON strings; numbers, booleans and objects read as "-", never stringified.
+        val reply = status("""
+          {"label":"pi-tmp1","tab":"w2:t101","owner":42,"card":true,"live":true},
+          {"label":"codex-tmp2","tab":"w2:t102","owner":{"x":1},"card":[1,2],"live":true},
+          {"label":"grok-tmp3","tab":"w2:t103","owner":null,"card":null,"live":true}
+        """)
+        assertEquals(
+            listOf(
+                TmpPaneEntry("pi-tmp1", "w2:t101", "-", "-", true),
+                TmpPaneEntry("codex-tmp2", "w2:t102", "-", "-", true),
+                TmpPaneEntry("grok-tmp3", "w2:t103", "-", "-", true),
+            ),
+            parseTmpStatus(reply),
+        )
+    }
+
     @Test fun unknownFieldsAreIgnored() {
         val reply = """{"ok":true,"extra":1,"tmp":[{"label":"pi-tmp9","tab":"w2:t9","owner":"bill","card":"-","live":true,"nope":1}]}"""
         assertEquals(listOf(TmpPaneEntry("pi-tmp9", "w2:t9", "bill", "-", true)), parseTmpStatus(reply))
