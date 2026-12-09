@@ -4779,9 +4779,11 @@ class AppViewModel internal constructor(
         private set
 
     internal fun askPendingResend(id: Long) {
-        pendingResend = pendingSends.firstOrNull {
+        val pending = pendingSends.firstOrNull {
             it.id == id && it.canResend && it.serverId == current?.id && it.paneId == (screen as? Screen.Agent)?.paneId
-        }
+        } ?: return
+        resendConfirm = null
+        pendingResend = pending
     }
 
     private fun resendPending(pending: PendingSend) {
@@ -12305,7 +12307,7 @@ class AppViewModel internal constructor(
         // 2.2.7: by id (a row's copy may be older than its note), and never while Send now is sending it.
         val q = queued.firstOrNull { it.id == row.id } ?: return
         if (q.inFlight() || q.serverId != current?.id) return
-        if (q.mayHaveSent) { resendConfirm = q; return }
+        if (q.mayHaveSent) { askQueuedResend(q); return }
         val target = pane(q.paneId) ?: return flash(PANE_NOT_LISTED)
         if (hermesUnconfirmed(target.id)) {
             queued = queued.filterNot { it.id == q.id }
@@ -12357,7 +12359,7 @@ class AppViewModel internal constructor(
         val item = queuedById(q.id) ?: return
         if (item.inFlight() || item.serverId != current?.id) return
         // Pre-review L3: a message that may already have reached the agent is sent again only after a confirmation.
-        if (item.mayHaveSent && resendConfirm?.id != item.id) { resendConfirm = item; return }
+        if (item.mayHaveSent && resendConfirm?.id != item.id) { askQueuedResend(item); return }
         if (item.mayHaveSent) { resendConfirm = null; updateQueued(item.id) { it.copy(mayHaveSent = false) } }
         val target = pane(item.paneId) ?: return flash(PANE_NOT_LISTED)
         if (occupantChanged(item, target)) return
@@ -12478,6 +12480,11 @@ class AppViewModel internal constructor(
     /** 2.2.7 (pre-review L3): the queued message that may already have reached the agent, waiting on "Send it again?". */
     var resendConfirm by mutableStateOf<QueuedPrompt?>(null)
         private set
+
+    private fun askQueuedResend(item: QueuedPrompt) {
+        pendingResend = null
+        resendConfirm = item
+    }
 
     /** "Send again" on that question: Send now, once more, with every guard. */
     fun confirmResend() {

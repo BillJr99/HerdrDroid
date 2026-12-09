@@ -592,6 +592,28 @@ class SendNowVm227Test {
         assertEquals(1, occupantRefused)
     }
 
+    @Test fun eachResendConfirmationReplacesThePreviousKind() = fixture("claude", working) {
+        val pending = AppViewModel.PendingSend(1, "p1", "pending", 0L, 0, undelivered = true,
+            serverId = "fixture", recipient = vm.pane("p1"))
+        vm.pendingSends = listOf(pending)
+        val queued = queue("queued").copy(mayHaveSent = true)
+        state("queued", listOf(queued))
+
+        vm.askPendingResend(pending.id)
+        vm.sendQueuedImmediately(queued)
+        assertNull(vm.pendingResend)
+        assertEquals(queued, vm.resendConfirm)
+
+        vm.askPendingResend(pending.id)
+        assertEquals(pending, vm.pendingResend)
+        assertNull(vm.resendConfirm)
+
+        vm.sendQueuedNow(queued)
+        assertNull(vm.pendingResend)
+        assertEquals(queued, vm.resendConfirm)
+        assertTrue(writes.isEmpty())
+    }
+
     @Test fun reconnectPendingCannotBeResent() = fixture("claude", withHint) {
         val row = AppViewModel.PendingSend(1, "p1", "waiting", 0L, 0, undelivered = true,
             awaitingLink = true, serverId = "fixture", recipient = vm.pane("p1"))
