@@ -29,6 +29,10 @@ internal fun liveTabBarAt(rows: List<String>, at: Int, cleanRow: (String) -> Str
 internal fun proseBarAt(rows: List<String>, at: Int, cleanRow: (String) -> String): Boolean =
     parseTabBar(cleanRow(rows[at])) != null && !liveTabBarAt(rows, at, cleanRow)
 
+/** The last row of [rows] that is a live tab bar, or -1. */
+internal fun lastLiveTabBar(rows: List<String>, cleanRow: (String) -> String): Int =
+    rows.withIndex().lastOrNull { (i, _) -> liveTabBarAt(rows, i, cleanRow) }?.index ?: -1
+
 /**
  * The tabs of a plain bar, each with its start in the trimmed row; null when it is no such bar: it starts "Ask  ",
  * ends in an exact "Submit", has one to five questions, and no title is long or reads as a sentence.
