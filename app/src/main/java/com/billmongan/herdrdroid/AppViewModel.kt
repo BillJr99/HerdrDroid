@@ -11959,6 +11959,8 @@ class AppViewModel internal constructor(
                     val entries = tmpEntries(connection) ?: throw com.billmongan.herdrdroid.herdr.TmpCloseAmbiguous(Exception("registry unknown"))
                     h.closeTmp(tabId, label, connection, tmpScriptBytes(), entries)
                 }
+                override suspend fun tmpStatusGone(label: String, tabId: String, connection: Any) =
+                    h.tmpStatusGone(label, tabId, connection, tmpScriptBytes())
             }
             val result = paneClose.run(pending, port)
             when (result.outcome) {

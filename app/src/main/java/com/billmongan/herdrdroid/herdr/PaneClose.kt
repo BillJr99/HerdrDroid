@@ -20,14 +20,27 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
 
         /**
          * The registry snapshot the guarded route checks against; the exactness stays with
-         * [TmpPane.canCloseTmpPane]. Null (the default) means no snapshot: a pane whose tab label
-         * is a temporary label is then never closed by the generic route.
+         * [TmpPane.canCloseTmpPane]. Only a guarded ([Intent.Guarded]) close reads it, and a
+         * null snapshot (unknown registry) refuses before anything is sent.
          */
-        suspend fun tmpEntries(connection: Any): List<TmpPaneEntry>? = null
+        suspend fun tmpEntries(connection: Any): List<TmpPaneEntry>?
 
         /** The guarded script close; only called with a proven registered (label, tab). */
-        suspend fun closeTmp(tabId: String, label: String, connection: Any) {}
+        suspend fun closeTmp(tabId: String, label: String, connection: Any)
+
+        /**
+         * The one pinned status read used to reconcile an ambiguous guarded close: reports
+         * closed only when the exact (label, tab) is gone from the registry or no longer live.
+         */
+        suspend fun tmpStatusGone(label: String, tabId: String, connection: Any): Boolean
     }
+
+    /**
+     * What the confirm tap asked for. [Generic] is the existing close on every tab, temporary-
+     * looking labels included. [Guarded] is the temporary-pane close: it alone checks the
+     * registry, it alone runs the script close, and it never falls back to the generic route.
+     */
+    enum class Intent { Generic, Guarded }
 
     enum class Outcome { CLOSED, CHANGED, FAILED }
 
@@ -36,14 +49,20 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
     /** The confirmed close: marks [known] (the tab's panes as shown) closing, synchronously. */
     inner class Pending internal constructor(
         val server: String, val selected: Pane, val connection: Any, known: Collection<Pane>,
+        val intent: Intent = Intent.Generic,
     ) {
         internal val marked = (known.filter { it.tabId == selected.tabId }.map { server to it.id } + (server to selected.id))
             .toSortedSet(compareBy({ it.first }, { it.second }))
         init { gate.beginClose(marked) }
     }
 
-    /** Call on the confirm tap, before any suspension. */
-    fun confirm(server: String, selected: Pane, connection: Any, known: Collection<Pane>) = Pending(server, selected, connection, known)
+    /** Call on the confirm tap, before any suspension. The generic close, unchanged on every tab. */
+    fun confirm(server: String, selected: Pane, connection: Any, known: Collection<Pane>) =
+        Pending(server, selected, connection, known, Intent.Generic)
+
+    /** Call on the temporary-pane confirm tap: the guarded close, and only the guarded close. */
+    fun confirmTmp(server: String, selected: Pane, connection: Any, known: Collection<Pane>) =
+        Pending(server, selected, connection, known, Intent.Guarded)
 
     suspend fun run(pending: Pending, port: Port): Result {
         val held = mutableListOf<() -> Unit>()
@@ -64,10 +83,11 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
                 // deadlock against another close of the same tab. A busy one means try again.
                 for (key in extra) held += dispatch.tryAcquire(key) ?: return Result(Outcome.CHANGED)
             }
-            val label = now.tabLabel
-            if (TmpPane.isTmpLabel(label)) {
-                // S2 guarded route (PLAN 3.2): only a proven registered entry may close, and
-                // there is no generic fallback for a temporary tab.
+            if (pending.intent == Intent.Guarded) {
+                // S2 guarded route (PLAN 3.2): only a proven registered entry may close, checked
+                // with the occupant and connection revalidated immediately above. There is no
+                // generic fallback for a guarded close, whatever its outcome.
+                val label = now.tabLabel
                 val entries = port.tmpEntries(pending.connection) ?: return Result(Outcome.CHANGED)
                 if (!TmpPane.canCloseTmpPane(entries, label, now.tabId)) return Result(Outcome.CHANGED)
                 port.closeTmp(now.tabId, label, pending.connection)
@@ -78,9 +98,12 @@ internal class PaneClose(private val dispatch: PaneDispatch, private val gate: W
         } catch (c: CancellationException) {
             throw c
         } catch (e: TmpCloseAmbiguous) {
-            // The guarded write went out but its outcome is unknown: never fall back to the
-            // generic close (a second close), never retry. The caller reconciles by status.
-            return Result(Outcome.FAILED, e)
+            // The guarded write went out but its outcome is unknown: query the pinned status
+            // exactly once. Report closed only if that confirms the exact tab is gone;
+            // otherwise unknown (FAILED) — never fall back to the generic close, never retry.
+            val gone = runCatching { port.tmpStatusGone(pending.selected.tabLabel, pending.selected.tabId, pending.connection) }
+                .getOrDefault(false)
+            return if (gone) Result(Outcome.CLOSED) else Result(Outcome.FAILED, e)
         } catch (e: ConnectionChanged) {
             return Result(Outcome.CHANGED, e)
         } catch (e: Exception) {

@@ -168,3 +168,13 @@ internal suspend fun Herdr.closeTmp(
     }
     return outcome
 }
+
+/**
+ * Status reconciliation for an ambiguous guarded close: true only when a pinned status read
+ * proves the exact (label, tab) is gone: absent from the registry, or present with `live:false`.
+ * An unknown registry (null) proves nothing and reads as unknown, never as gone.
+ */
+internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connection: Any, script: ByteArray): Boolean {
+    val entries = tmpStatus(connection, script, label) ?: return false
+    return entries.none { it.label == label && it.tabId == tabId && it.live }
+}
