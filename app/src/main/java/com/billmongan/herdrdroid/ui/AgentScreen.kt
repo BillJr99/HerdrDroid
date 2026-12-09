@@ -592,6 +592,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }) else null,
                 readOnlyPreview = openingPreview != null ||
                     ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
+                // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
+                autoExpand = shownTarget != null && openingPreview == null &&
+                    pane?.agent.equals("grok", true) && p.clipped,
                 onChoice = { c -> vm.answerChoice(paneId, p, c, target = shownTarget) },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
@@ -1927,6 +1930,7 @@ internal fun PromptCard(
     onShowTerminal: (() -> Unit)? = null,
     sending: Boolean = false,
     readOnlyPreview: Boolean = false,
+    autoExpand: Boolean = false,
     /** The line an agent draws under an option, by its keys (2.1.1): shown under the label, display only. */
     optionNotes: Map<String, String> = emptyMap(),
     /** 2.2.8: the card was just brought up to the question on screen at a tap (nothing was sent). */
@@ -2018,18 +2022,12 @@ internal fun PromptCard(
                 }
                 return@Column
             }
-            // 2.2.8: Grok shows only part of the command ("… Ctrl+F to expand"): no answer until it is
-            // shown whole. Ctrl+F expands it in Grok's own box (checked like any card key), then the card reads it again.
             if (p.clipped) {
-                Text("$agent shows only part of this command. Show it whole here before you answer.",
+                LaunchedEffect(p, autoExpand) {
+                    if (autoExpand) onKey("ctrl+f")
+                }
+                Text("The full command must be visible before you can answer.",
                     color = Palette.Muted, fontSize = 12.5.sp)
-                Button(
-                    enabled = !sending,
-                    onClick = { onKey("ctrl+f") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-expand"),
-                ) { Text("Show the whole command (Ctrl+F)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }

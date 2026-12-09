@@ -99,7 +99,7 @@ internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
 internal const val FREE_TEXT_NO_CHECK = "Not sent. This answer needs a screen check the computer can't do here; answer in the terminal."
 
 /** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */
-internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: tap Show the whole command first."
+internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: wait for the full command or open Terminal."
 
 /** 2.2.12: short feedback after tapping Read the whole question on any card. */
 internal const val QUESTION_RESCAN_OK = "question re-read"
