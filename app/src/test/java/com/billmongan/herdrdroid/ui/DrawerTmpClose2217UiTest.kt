@@ -105,6 +105,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText("Close session…").assertIsDisplayed()
         rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
         rule.onNodeWithText("Close session").assertIsDisplayed()
+        rule.onNodeWithText("This ends its agent. Its folder is not touched and its row in the temporary panes list is removed.").assertIsDisplayed()
         // The generic confirm button closes through the existing route; the guarded route is
         // exercised in TmpPaneStatusTest. Here we only prove the menu routes to the dialog.
         rule.onNodeWithText("Close session").performClick()

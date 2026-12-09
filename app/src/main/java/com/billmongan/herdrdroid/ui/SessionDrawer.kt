@@ -223,7 +223,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
     }
     if (creating) NewSessionDialog(vm) { creating = false }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
-    closingTmp?.let { s -> CloseSessionDialog(s, onDismiss = { closingTmp = null }) { closingTmp = null; vm.closeTmpSession(s.server.id, s.pane) } }
+    closingTmp?.let { s -> CloseSessionDialog(s, temporary = true, onDismiss = { closingTmp = null }) { closingTmp = null; vm.closeTmpSession(s.server.id, s.pane) } }
     renaming?.let { s -> RenameDialog(s, onDismiss = { renaming = null }) { name -> renaming = null; vm.renameSession(s.server.id, s.pane, name) } }
 }
 
@@ -314,7 +314,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
 
 /** Closing ends the agent in that tab. Its folder is never touched. Busy sessions ask twice. */
 @Composable
-internal fun CloseSessionDialog(s: AppViewModel.Session, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun CloseSessionDialog(s: AppViewModel.Session, temporary: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var step by remember { mutableStateOf(0) }
     val busy = s.status == Status.WORKING || s.status == Status.NEEDS_YOU
     AlertDialog(
@@ -322,8 +322,13 @@ internal fun CloseSessionDialog(s: AppViewModel.Session, onDismiss: () -> Unit, 
         title = { Text(if (step == 0) "Close \"${s.pane.tabLabel.ifBlank { s.pane.agentName }}\" on ${s.server.label}?" else "It is ${if (s.status == Status.WORKING) "still working" else "waiting on you"}. Close it anyway?") },
         text = {
             Text(
-                if (step == 0) "This ends the ${s.pane.agentName} session in that tab. Files in ${s.pane.cwd.ifBlank { "its folder" }} are not touched."
-                else "Whatever it is doing now stops, and its unsaved work in the conversation is gone. The folder is still not touched.",
+                if (step == 0) {
+                    if (temporary) {
+                        "This ends its agent. Its folder is not touched and its row in the temporary panes list is removed."
+                    } else {
+                        "This ends the ${s.pane.agentName} session in that tab. Files in ${s.pane.cwd.ifBlank { "its folder" }} are not touched."
+                    }
+                } else "Whatever it is doing now stops, and its unsaved work in the conversation is gone. The folder is still not touched.",
             )
         },
         confirmButton = {
