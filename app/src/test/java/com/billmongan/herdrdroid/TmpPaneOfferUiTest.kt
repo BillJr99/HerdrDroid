@@ -1,7 +1,8 @@
 package com.billmongan.herdrdroid
 
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -123,8 +124,8 @@ class TmpPaneOfferUiTest {
             }
         }
         // Two "Close" buttons exist; click each by its identity-tagged semantics node.
-        rule.onNodeWithContentDescription(tmpOfferClose(first.identity)).performClick()
-        rule.onNodeWithContentDescription(tmpOfferKeep(second.identity)).performClick()
+        rule.onNodeWithTag(tmpOfferClose(first.identity)).assertTextEquals("Close").performClick()
+        rule.onNodeWithTag(tmpOfferKeep(second.identity)).assertTextEquals("Keep").performClick()
         assertEquals(listOf(first.identity), closed)
         assertEquals(listOf(second.identity), kept)
         assertEquals(emptyList<TmpOfferIdentity>(), opened)

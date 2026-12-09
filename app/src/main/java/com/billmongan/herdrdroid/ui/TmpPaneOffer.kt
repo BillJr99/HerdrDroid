@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,11 +71,11 @@ internal fun TmpPaneOfferCard(
                     Row {
                         TextButton(
                             onClick = { onOpen(identity) },
-                            modifier = Modifier.semantics { contentDescription = tmpOfferOpen(identity) },
+                            modifier = Modifier.testTag(tmpOfferOpen(identity)),
                         ) { Text("Open") }
                         TextButton(
                             onClick = { onClose(identity) },
-                            modifier = Modifier.semantics { contentDescription = tmpOfferClose(identity) },
+                            modifier = Modifier.testTag(tmpOfferClose(identity)),
                         ) { Text("Close it") }
                     }
                 }
@@ -83,15 +84,15 @@ internal fun TmpPaneOfferCard(
                     Row {
                         TextButton(
                             onClick = { onClose(identity) },
-                            modifier = Modifier.semantics { contentDescription = tmpOfferClose(identity) },
+                            modifier = Modifier.testTag(tmpOfferClose(identity)),
                         ) { Text("Close") }
                         TextButton(
                             onClick = { onKeep(identity) },
-                            modifier = Modifier.semantics { contentDescription = tmpOfferKeep(identity) },
+                            modifier = Modifier.testTag(tmpOfferKeep(identity)),
                         ) { Text("Keep") }
                         TextButton(
                             onClick = { onOpen(identity) },
-                            modifier = Modifier.semantics { contentDescription = tmpOfferOpen(identity) },
+                            modifier = Modifier.testTag(tmpOfferOpen(identity)),
                         ) { Text("Open") }
                     }
                 }
