@@ -113,6 +113,11 @@ class TmpPaneStatusTest {
         }
     }
 
+    private fun fakeHerdrEntries() = listOf(
+        TmpPaneEntry("pi-tmp1", "w2:t101", "claude", "-", true),
+        TmpPaneEntry("omp-tmp2", "w2:t102", "bill", "c1", true),
+    )
+
     private fun fakeHerdr(wire: FakeWire): Herdr {
         val ssh = HerdrSsh("[IP_ADDRESS]", 1, "fake", Credentials(null, null), null, { null })
         return Herdr(ssh, "/fixture/herdr", Backend.TUI, null, wire)
@@ -133,6 +138,47 @@ class TmpPaneStatusTest {
             ),
             entries,
         )
+    }
+
+    @Test fun tmpCloseSendsPinnedCloseCommandAndReportsClosed() = runBlocking {
+        val wire = FakeWire(ExecResult(0, """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}""", ""))
+        val herdr = fakeHerdr(wire)
+        val script = "print('tmp_pane close')".toByteArray()
+        val result = herdr.tmpClose(fakeHerdrEntries(), "pi-tmp1", "w2:t101", wire.connection!!, script)
+        assertEquals(TmpCloseResult.CLOSED, result)
+        assertEquals("HERDR_BIN_PATH='/fixture/herdr' \"\$([ -x /usr/bin/python3 ] && echo /usr/bin/python3 || echo python3)\" -I -B - close --tab 'w2:t101' --label 'pi-tmp1'", wire.command)
+        assertTrue(script.contentEquals(wire.stdin!!))
+        assertTrue(wire.pinned === wire.connection)
+    }
+
+    @Test fun tmpCloseRefusesUnregisteredWithoutSending() = runBlocking {
+        val wire = FakeWire(ExecResult(0, """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}""", ""))
+        val herdr = fakeHerdr(wire)
+        // Same label, wrong tab id: never sent.
+        assertEquals(TmpCloseResult.REFUSED, herdr.tmpClose(fakeHerdrEntries(), "pi-tmp1", "w2:t999", wire.connection!!, ByteArray(0)))
+        assertNull(wire.command)
+        // A base label and an empty registry are likewise refused unsent.
+        assertEquals(TmpCloseResult.REFUSED, herdr.tmpClose(fakeHerdrEntries(), "pi", "w2:t101", wire.connection!!, ByteArray(0)))
+        assertEquals(TmpCloseResult.REFUSED, herdr.tmpClose(emptyList(), "pi-tmp1", "w2:t101", wire.connection!!, ByteArray(0)))
+        assertNull(wire.command)
+    }
+
+    @Test fun tmpCloseNeverClaimsClosedOnFailure() = runBlocking {
+        val conn = Any()
+        val entries = fakeHerdrEntries()
+        // Nonzero exit (refused or failed on the server): never closed, never retried here.
+        assertEquals(TmpCloseResult.FAILED, fakeHerdr(FakeWire(ExecResult(5, "", "boom"))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+        // Malformed reply: never closed.
+        assertEquals(TmpCloseResult.FAILED, fakeHerdr(FakeWire(ExecResult(0, "not json", ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+        // An echo for another tab: never closed.
+        val other = """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t999"}"""
+        assertEquals(TmpCloseResult.FAILED, fakeHerdr(FakeWire(ExecResult(0, other, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+        // Server refusal (ok:false, phase refused): refused, not closed.
+        val refused = """{"ok":false,"phase":"refused","why":"not registered; leave it to its owner"}"""
+        assertEquals(TmpCloseResult.REFUSED, fakeHerdr(FakeWire(ExecResult(0, refused, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
+        // A tab already gone on the server: already closed.
+        val gone = """{"ok":true,"state":"already closed","label":"pi-tmp1","tab":"w2:t101"}"""
+        assertEquals(TmpCloseResult.ALREADY_CLOSED, fakeHerdr(FakeWire(ExecResult(0, gone, ""))).tmpClose(entries, "pi-tmp1", "w2:t101", conn, ByteArray(0)))
     }
 
     @Test fun tmpStatusDistinguishesUnknownFromEmpty() = runBlocking {
