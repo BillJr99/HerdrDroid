@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 /**
@@ -22,8 +23,10 @@ class PlainBarVariants2217Test {
         val base = detectPrompt(visible, blocked = true, agent = "claude")
         assertTrue("clipped plain-bar Ask needs recovery: $base", claudeTallAskNeedsRecovery(stripAnsi(visible), base))
         val history = "  Earlier assistant output above the question.\n$full"
-        val rebuilt = checkNotNull(completeTallDialogStyled(visible, blocked = true, version = null, ask = null, tool = null) { n ->
-            history.lines().takeLast(n).joinToString("\n")
+        val rebuilt = checkNotNull(runBlocking {
+            completeTallDialogStyled(visible, blocked = true, version = null, ask = null, tool = null) { n ->
+                history.lines().takeLast(n).joinToString("\n")
+            }
         })
         assertTrue(isVerifiedTallAsk(rebuilt.plain))
         val card = checkNotNull(detectPrompt(rebuilt.plain, blocked = true, agent = "claude")).forCard()
