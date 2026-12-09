@@ -65,8 +65,11 @@ class DrawerTmpClose2217UiTest {
                 |{"result":{"tabs":$tabs}}
             """.trimMargin(), "")
         }
+        var immediatePinned: MutableList<Any?> = mutableListOf()
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
+            immediatePinned += expectedConnection
             return when {
                 // The combined pane+tab reply panesOn and the refresh both read through run().
                 "'pane' 'list'" in command && "tab" in command -> {
@@ -140,6 +143,10 @@ class DrawerTmpClose2217UiTest {
         rule.waitForIdle()
         rule.runOnIdle {
             assertTrue("the guarded close script went out", wire.commands.any { " close " in it })
+            assertTrue(
+                "the pinned revalidation read stayed on the confirmed connection",
+                wire.immediatePinned.isNotEmpty() && wire.immediatePinned.all { it === wire.connection },
+            )
         }
     }
 
