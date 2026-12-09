@@ -75,3 +75,16 @@ internal fun parseTmpStatus(text: String): List<TmpPaneEntry>? {
         }
     }
 }
+
+/**
+ * S2 status transport (read-only): runs `tmp_pane.py status` with the script bytes on stdin over
+ * the pinned [connection], through the same `Commands.input` / `execInputNow` seam as the Board
+ * probe. The result preserves unknown vs empty: a nonzero exit or a malformed reply is null
+ * (unknown registry); only a clean `{"ok":true,"tmp":[...]}` gives a list, possibly empty.
+ */
+internal suspend fun Herdr.tmpStatus(connection: Any, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
+    checkNotNull(connectionIdentity)
+    val command = "HERDR_BIN_PATH=$herdr $PY -I -B - status" + (label?.let { " --label ${shq(it)}" } ?: "")
+    val result = commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 15, connection)
+    return if (result.exit != 0) null else parseTmpStatus(result.out)
+}
