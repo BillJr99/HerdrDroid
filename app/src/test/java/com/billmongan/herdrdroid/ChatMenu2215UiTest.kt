@@ -91,6 +91,17 @@ class ChatMenu2215UiTest {
             ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE), items.map { it.key })
     }
 
+    @Test fun temporaryCloseAppearsOnlyForARegisteredTemporaryPane() {
+        // S2 (PLAN 3.2): the top-right menu offers the guarded close only for a verified
+        // registered temporary pane, in group 3, and never as the generic close.
+        val items = chatMenuItems(full.copy(registeredTmp = true))
+        assertEquals("Close temporary pane…", items.last().label)
+        assertEquals(ChatMenuKeys.TMP_CLOSE, items.last().key)
+        assertEquals(3, items.last().group)
+        assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.TMP_CLOSE })
+        assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = true)).any { it.key == ChatMenuKeys.TMP_CLOSE })
+    }
+
     @Test fun readOnlyModeIsShownDisabledOnlyWithoutModeMenus() {
         val withInfo = chatMenuItems(full.copy(modeMenus = emptyList(), modeInfo = "plan"))
         val info = withInfo.single { it.key == ChatMenuKeys.MODE_INFO }

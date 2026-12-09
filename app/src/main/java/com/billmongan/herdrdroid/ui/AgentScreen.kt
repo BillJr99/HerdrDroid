@@ -183,6 +183,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.usageViewShown(paneId, false) } }
     var menu by remember { mutableStateOf(false) }
+    var closingTmp by remember { mutableStateOf(false) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
@@ -817,6 +818,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
+                // S2: a fresh pinned status match decides whether the temporary close is offered
+                // here; the guarded route re-checks the registry again before its write.
+                var registeredTmp by remember(paneId) { mutableStateOf(false) }
+                LaunchedEffect(menu, paneId) {
+                    registeredTmp = false
+                    if (menu && pane != null) registeredTmp = vm.refreshTmpClose(vm.current?.id.orEmpty(), pane)
+                }
                 val menuItems = chatMenuItems(ChatMenuState(
                     live = live, fullTerminal = fullTerminal, hasPane = pane != null, hasAgent = pane?.agent != null,
                     canFind = structured && vm.transcriptItems.isNotEmpty(),
@@ -827,6 +835,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                    registeredTmp = registeredTmp,
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
@@ -842,6 +851,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
                         ChatMenuKeys.WARNINGS -> vm.openPaneWarnings(paneId)
                         ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
+                        ChatMenuKeys.TMP_CLOSE -> closingTmp = true
                         else -> if (item.key.startsWith(ChatMenuKeys.MODE_PREFIX)) choosingMode = item.key.removePrefix(ChatMenuKeys.MODE_PREFIX)
                     }
                 }
@@ -1274,6 +1284,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
         // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
         // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
+        if (closingTmp && pane != null) {
+            // S2: the temporary confirmation, reused from the drawer; the guarded route re-checks
+            // the registry before its write, so a stale offer can never close the wrong tab.
+            val server = vm.current ?: return@if
+            val session = AppViewModel.Session(server, pane, status, pinned = false, current = true)
+            CloseSessionDialog(session, temporary = true, onDismiss = { closingTmp = false }) {
+                closingTmp = false
+                vm.closeTmpSession(server.id, pane)
+            }
+        }
+
         if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
             onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
 
