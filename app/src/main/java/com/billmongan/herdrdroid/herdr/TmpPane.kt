@@ -67,8 +67,8 @@ internal fun parseTmpStatus(text: String): List<TmpPaneEntry>? {
                 TmpPaneEntry(
                     label = label,
                     tabId = tab,
-                    owner = row.optString("owner", "-").ifBlank { "-" },
-                    card = row.optString("card", "-").ifBlank { "-" },
+                    owner = (row.opt("owner") as? String)?.ifBlank { "-" } ?: "-",
+                    card = (row.opt("card") as? String)?.ifBlank { "-" } ?: "-",
                     live = row.opt("live") == true,
                 )
             )
