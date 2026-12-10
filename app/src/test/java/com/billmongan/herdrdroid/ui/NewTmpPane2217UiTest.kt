@@ -1,8 +1,10 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +35,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -117,11 +120,16 @@ class NewTmpPane2217UiTest {
     private fun tmpPane(id: String, tabId: String) =
         Pane(id, tabId, "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp2", terminalId = "t-$id")
 
+    private fun waitCondition(cond: () -> Boolean) = rule.waitUntil(5_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        cond()
+    }
+
     @Test fun supportedProbeShowsEntryAndPickerOpensExactlyOnce() {
         val wire = TmpWire(probeReply(mixedAgents))
         val v = vmWith(wire, listOf(tmpPane("pX", "w2:t102"), tmpPane("w2:p102", "w2:t102")))
         rule.setContent { SessionDrawer(v) }
-        rule.waitUntil(5_000) { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithText("＋ New temporary pane").assertIsDisplayed().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("New temporary pane").assertIsDisplayed()
@@ -132,7 +140,8 @@ class NewTmpPane2217UiTest {
         rule.onNodeWithTag("tmpagent-hermes-telegram").assertDoesNotExist()
 
         rule.onNodeWithTag("tmp-card").performTextInput("c1")
-        rule.onNodeWithTag("tmp-create").performClick()
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle && wire.openCommands().size == 1 }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         val open = wire.openCommands()[0]
@@ -149,7 +158,7 @@ class NewTmpPane2217UiTest {
         val wire = TmpWire(ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", ""))
         val v = vmWith(wire)
         rule.setContent { SessionDrawer(v) }
-        rule.waitUntil(5_000) { v.tmpProbeFor(server.id) == TmpProbeResult.Unsupported }
+        waitCondition { v.tmpProbeFor(server.id) == TmpProbeResult.Unsupported }
         rule.onNodeWithText("＋ New temporary pane").assertDoesNotExist()
         rule.onNodeWithTag("tmpagent-pi").assertDoesNotExist()
     }
@@ -158,11 +167,11 @@ class NewTmpPane2217UiTest {
         val wire = TmpWire(probeReply(mixedAgents))
         val v = vmWith(wire) // no pane with w2:t102/w2:p102 in the target server's inventory
         rule.setContent { SessionDrawer(v) }
-        rule.waitUntil(5_000) { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithText("＋ New temporary pane").assertIsDisplayed().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("tmp-create").performClick()
-        rule.waitUntil(5_000) { v.tmpOpenStateFor(server.id) is TmpOpenState.Ready }
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Ready }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         // Unverified: the sheet stays on the visible result, nothing resets, Open pane can retry.
@@ -179,6 +188,7 @@ class NewTmpPane2217UiTest {
             ))
         }
         rule.onNodeWithTag("tmp-open-pane").performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })
@@ -199,16 +209,17 @@ class NewTmpPane2217UiTest {
         ))
         val v = vmWith(wire, listOf(tmpPane("w2:p102", "w2:t102")))
         rule.setContent { SessionDrawer(v) }
-        rule.waitUntil(5_000) { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithText("＋ New temporary pane").assertIsDisplayed().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("tmp-card").performTextInput("c1")
-        rule.onNodeWithTag("tmp-create").performClick()
-        rule.waitUntil(5_000) { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed()
         rule.onNodeWithTag("tmp-reconcile").performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
         rule.waitForIdle()
         assertEquals("reconciliation is read-only: still exactly one open", 1, wire.openCommands().size)
         // Found transitions to the pane's chat and dismisses the sheet.
