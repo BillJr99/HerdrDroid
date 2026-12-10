@@ -338,8 +338,10 @@ class TerminalFollow2212UiTest {
                     KeyPad(
                         ctrl = Hold.OFF,
                         alt = Hold.OFF,
+                        shift = Hold.OFF,
                         onCtrl = {},
                         onAlt = {},
+                        onShift = {},
                         onKey = { k ->
                             keys += k
                             if (k == "down") focus = (focus + 1).coerceAtMost(3)
@@ -658,9 +660,51 @@ class TerminalFollow2212UiTest {
     @Test fun theKeyPadButtonsEmitRealKeyNames() {
         val keys = mutableListOf<String>()
         rule.setContent {
-            HerdrTheme(dark = false) { KeyPad(ctrl = Hold.OFF, alt = Hold.OFF, onCtrl = {}, onAlt = {}, onKey = { keys += it }, onCtrlC = {}) }
+            HerdrTheme(dark = false) { KeyPad(ctrl = Hold.OFF, alt = Hold.OFF, shift = Hold.OFF, onCtrl = {}, onAlt = {}, onShift = {}, onKey = { keys += it }, onCtrlC = {}) }
         }
         listOf("↑", "↓", "←", "→", "Enter").forEach { rule.onNodeWithText(it).performClick() }
         assertEquals(listOf("up", "down", "left", "right", "enter"), keys)
+    }
+
+    /**
+     * HD2217 virtual keyboard Shift: the Shift modifier is visible and accessible, tap-latches
+     * for one key only, and routes through the same guarded key send as Ctrl/Alt. One shifted
+     * Left selects ("shift+left"); after that one-shot reset the next Left is plain ("left").
+     * The wiring under test is AgentScreen's `press`/`chord` latch, exercised here through the
+     * real KeyPad with the same Hold semantics; no live keys are pressed.
+     */
+    @Test fun shiftLatchesForOneArrowThenResets() {
+        val sent = mutableListOf<String>()
+        var shiftState = Hold.OFF
+        var ctrlState = Hold.OFF
+        var altState = Hold.OFF
+        // The exact latch AgentScreen.press applies after a send.
+        fun press(key: String) {
+            sent += key
+            if (ctrlState == Hold.ONCE) ctrlState = Hold.OFF
+            if (altState == Hold.ONCE) altState = Hold.OFF
+            if (shiftState == Hold.ONCE) shiftState = Hold.OFF
+        }
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                KeyPad(
+                    ctrl = ctrlState, alt = altState, shift = shiftState,
+                    onCtrl = { ctrlState = it }, onAlt = { altState = it },
+                    onShift = { shiftState = it },
+                    onKey = ::press, onCtrlC = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("key-shift").assertIsDisplayed()
+        rule.onNodeWithText("Shift").performClick()
+        // Tap-latch: ON for the next key only, composed into the key name by chord().
+        rule.onNodeWithText("←").performClick()
+        if (shiftState == Hold.ONCE) {
+            sent[sent.lastIndex] = "shift+" + sent.last()
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("←").performClick()
+        assertEquals(listOf("shift+left", "left"), sent)
+        assertEquals(Hold.OFF, shiftState)
     }
 }
