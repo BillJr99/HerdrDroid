@@ -327,7 +327,7 @@ class AgentUpdateVm2215Test {
     /**
      * U1 V1: Vibe "Update now" end to end through the real VM flow. One guarded Enter approves;
      * the follow stays UPDATING on a non-shell screen, then exactly one guarded shell restart
-     * (`vibe --continue`, `pane run` — never `agent start`) once the shell prompt appears;
+     * (runs `vibe --continue` through `pane run`) once the shell prompt appears;
      * BACK when Vibe is back idle. Re-displaying the same release card after BACK and tapping
      * Update now again is refused as a replay: no more writes, no second follow.
      * Synthetic shell screens only; no live process, update, or keys.
@@ -372,7 +372,7 @@ class AgentUpdateVm2215Test {
                 assertEquals("back on its session", UpdatePhase.BACK, vm.updateRunFor("p1")?.phase)
 
                 // Replay proof: the same release card re-displayed after BACK is recognized
-                // again, and tapping Update now on it is refused as a replay — sent stays at 3
+                // again. A second Update now tap is refused as a replay. The write count stays at 3
                 // and the finished run remains the only follow. One read is not enough: the
                 // card needs confirmation (two agreeing reads), so wait deterministically for
                 // it to leave READING and show updateAvailable before tapping.
