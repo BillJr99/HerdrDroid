@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.herdr.tmpOpen
 import com.billmongan.herdrdroid.herdr.tmpProbe
 import com.billmongan.herdrdroid.herdr.tmpStatus
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -96,11 +97,21 @@ internal suspend fun runTmpSendBoundOnce(
     ) -> Job?,
 ) {
     val settled = AtomicBoolean(false)
-    var pendingId: Long? = null
-    fun clearPending() { pendingId?.let(dropPending) }
+    val pendingId = AtomicReference<Long?>(null)
+    fun clearPending() { pendingId.getAndSet(null)?.let(dropPending) }
     fun emitDelivered() { if (settled.compareAndSet(false, true)) delivered() }
-    fun emitDropped(why: String?) { clearPending(); if (settled.compareAndSet(false, true)) bound.onDropped?.invoke(why) }
-    fun emitUncertain() { clearPending(); if (settled.compareAndSet(false, true)) bound.onUncertain?.invoke() }
+    fun emitDropped(why: String?) {
+        if (settled.compareAndSet(false, true)) {
+            clearPending()
+            bound.onDropped?.invoke(why)
+        }
+    }
+    fun emitUncertain() {
+        if (settled.compareAndSet(false, true)) {
+            clearPending()
+            bound.onUncertain?.invoke()
+        }
+    }
 
     if (!bound.occupant.sameCardOccupant(pane)) { emitDropped(null); return }
     if (bound.connection != null && currentConnection() !== bound.connection) {
@@ -115,17 +126,20 @@ internal suspend fun runTmpSendBoundOnce(
     var childJob: Job? = null
     val job = when (LongText.plan(text)) {
         is LongText.Plan.Single ->
-            launchSingle(onFail, singleBound, ::emitDelivered, { pendingId = it }, onDrop)
+            launchSingle(onFail, singleBound, ::emitDelivered, { pendingId.set(it) }, onDrop)
         is LongText.Plan.Attachment ->
-            launchAttachment(onFail, singleBound, ::emitDelivered, { pendingId = it }, onDrop) { childJob = it }
-    } ?: return
+            launchAttachment(onFail, singleBound, ::emitDelivered, { pendingId.set(it) }, onDrop) { childJob = it }
+    } ?: run {
+        if (!settled.get()) clearPending()
+        return
+    }
     try {
         job.join()
         childJob?.join()
     } catch (c: CancellationException) {
         job.cancel()
         childJob?.cancel()
-        clearPending()
+        if (!settled.get()) clearPending()
         throw c
     } finally {
         if (!settled.get()) clearPending()

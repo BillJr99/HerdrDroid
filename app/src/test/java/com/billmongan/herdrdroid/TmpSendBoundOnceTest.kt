@@ -148,7 +148,7 @@ class TmpSendBoundOnceTest {
             assertEquals(1, dropped.size)
             assertEquals(0, uncertain)
             assertEquals(0, delivered)
-            assertTrue(77L in cleared)
+            assertEquals(listOf(77L), cleared)
         }
     }
 
@@ -187,7 +187,7 @@ class TmpSendBoundOnceTest {
         assertEquals(1, uncertain)
         assertTrue(dropped.isEmpty())
         assertEquals(0, delivered)
-        assertTrue(88L in cleared)
+        assertEquals(listOf(88L), cleared)
     }
 
     @Test fun callerCancellationCancelsChildClearsPendingAndPropagates() = runBlocking {
@@ -236,8 +236,69 @@ class TmpSendBoundOnceTest {
 
         assertTrue("CancellationException must propagate", caughtCancel)
         assertTrue("child job must be cancelled on caller cancel", checkNotNull(childJob).isCancelled)
-        assertTrue(99L in cleared)
+        assertEquals(listOf(99L), cleared)
         assertEquals(0, callbacks)
+    }
+
+    @Test fun callerCancellationAfterDeliveredPreservesAckAndDoesNotClearPending() = runBlocking {
+        val conn = Any()
+        val target = pane()
+        val acked = CompletableDeferred<Unit>()
+        val holdAfterAck = CompletableDeferred<Unit>()
+        val cleared = mutableListOf<Long>()
+        var childJob: Job? = null
+        var caughtCancel = false
+        var deliveredCount = 0
+        val dropped = mutableListOf<String?>()
+        var uncertainCount = 0
+        val bound = AppViewModel.BoundSend(
+            occupant = target,
+            text = "hello",
+            restoreDraft = false,
+            connection = conn,
+            onDropped = { dropped += it },
+            onUncertain = { uncertainCount += 1 },
+        )
+        val caller = launch {
+            try {
+                runTmpSendBoundOnce(
+                    pane = target,
+                    text = "hello",
+                    bound = bound,
+                    delivered = { deliveredCount += 1 },
+                    currentConnection = { conn },
+                    unconfirmedRefusal = { null },
+                    dropPending = { cleared += it },
+                    launchSingle = { _, b, del, onPid, _ ->
+                        onPid(100L)
+                        launch {
+                            del()
+                            acked.complete(Unit)
+                            try {
+                                holdAfterAck.await()
+                            } finally {
+                                // Late callbacks after ack/cancel must neither clear pending nor emit.
+                                b.onDropped?.invoke("late drop after ack")
+                                b.onUncertain?.invoke()
+                            }
+                        }.also { childJob = it }
+                    },
+                    launchAttachment = { _, _, _, _, _, _ -> error("unexpected attachment") },
+                )
+            } catch (_: CancellationException) {
+                caughtCancel = true
+            }
+        }
+        acked.await()
+        caller.cancel()
+        caller.join()
+
+        assertTrue("CancellationException must propagate", caughtCancel)
+        assertTrue("child job must be cancelled on caller cancel", checkNotNull(childJob).isCancelled)
+        assertEquals(1, deliveredCount)
+        assertTrue("ack must preserve pending state on post-ack cancel", cleared.isEmpty())
+        assertTrue(dropped.isEmpty())
+        assertEquals(0, uncertainCount)
     }
 
     @Test fun attachmentPathJoinsOuterUploadAndInnerChildJob() = runBlocking {
