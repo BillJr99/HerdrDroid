@@ -9265,10 +9265,7 @@ class AppViewModel internal constructor(
             val fresh = checked?.first
             val guard = checked?.second
             if (fresh == null || guard == null || !com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(fresh)) {
-                if (!gone) {
-                    if (feedback != null) feedback.invoke(CURRENT_CARD_NOTE) else flash(CURRENT_CARD_NOTE)
-                    cardUpdated(target.server, id)
-                }
+                if (!gone) { currentCardNote(feedback); cardUpdated(target.server, id) }
                 readAfter(target.server, id)
                 if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 return@answerOnce
@@ -9527,12 +9524,7 @@ class AppViewModel internal constructor(
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 } else {
-                    if (retainedDraft == null) {
-                        // No retained answer means this tap came from the message box, whose Send
-                        // passes no feedback: flash the same sentence so the refusal is never silent.
-                        // The draft stays (delivered never runs) and no key is sent.
-                        if (feedback != null) feedback.invoke(CURRENT_CARD_NOTE) else flash(CURRENT_CARD_NOTE)
-                    }
+                    if (retainedDraft == null) currentCardNote(feedback)
                     cardUpdated(target.server, id)
                     if (target.isCurrent(h)) readAfter(target.server, id)
                 }
@@ -9969,9 +9961,7 @@ class AppViewModel internal constructor(
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
                 if (gone) readAfter(target?.server, paneId)
                 else {
-                    if (!nativeChat) {
-                        if (feedback != null) feedback.invoke(CURRENT_CARD_NOTE) else flash(CURRENT_CARD_NOTE)
-                    }
+                    if (!nativeChat) currentCardNote(feedback)
                     cardUpdated(target.server, paneId, replacement)
                     if (target.isCurrent(h)) readAfter(target?.server, paneId)
                 }
@@ -10230,6 +10220,10 @@ class AppViewModel internal constructor(
 
     /** A short note on the screen that goes by itself after 5 seconds (1.4.3). */
     @Volatile private var flashCount = 0
+
+    private fun currentCardNote(feedback: ((String) -> Unit)?) {
+        if (feedback != null) feedback.invoke(CURRENT_CARD_NOTE) else flash(CURRENT_CARD_NOTE)
+    }
 
     private fun flash(text: String) {
         flashCount++
