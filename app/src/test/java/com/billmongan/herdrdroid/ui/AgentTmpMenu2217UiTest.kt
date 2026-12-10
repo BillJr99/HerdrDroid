@@ -126,10 +126,12 @@ class AgentTmpMenu2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.waitForIdle()
         rule.onNodeWithText("⋯").performClick()
-        rule.waitForIdle()
+        // The dropdown composes after the tap; wait for the item itself, not mere idle.
+        waitCondition { rule.onAllNodesWithText("Send to new pane...").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Send to new pane...").assertIsDisplayed().performClick()
+        // The sheet's send button is the visible sheet affordance; wait for it composed.
+        waitCondition { rule.onAllNodesWithTag("tmp-send-button").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithTag("tmp-send-button").assertIsDisplayed().assertIsEnabled()
         assertEquals("please run the audit", v.composerDraft("p1"))
         assertTrue("menu routing alone must not open a pane: $wire.commands", wire.commands.none { " - open" in it })
@@ -174,8 +176,11 @@ class AgentTmpMenu2217UiTest {
         val v = vmWith(wire, uploading = true)
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.waitForIdle()
-        rule.onNodeWithText("⋯").performClick()
-        rule.waitForIdle()
+        // While uploading the overflow tool shows "…" instead of "⋯" (Composer.kt:356), so the
+        // "⋯" node legitimately does not exist; the item is absent because input is busy. Prove
+        // the busy presentation instead of pressing a missing overflow.
+        rule.onNodeWithText("…").assertExists()
+        rule.onNodeWithText("⋯").assertDoesNotExist()
         rule.onNodeWithText("Send to new pane...").assertDoesNotExist()
         assertEquals("please run the audit", v.composerDraft("p1"))
     }
