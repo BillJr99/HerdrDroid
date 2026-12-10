@@ -111,10 +111,31 @@ class WarningPanel2211Test {
         assertTrue(transport.keys.isEmpty())
     }
 
+    @Test fun missingScreenBeforeOpenShowsReasonWithoutSendingKeys() = runBlocking {
+        val transport = Transport()
+        assertEquals(
+            PaneWarningResult.Unavailable("The pane screen could not be verified."),
+            transport.fetch(pane),
+        )
+        assertTrue(transport.keys.isEmpty())
+    }
+
+    @Test fun missingScreenAfterOpenShowsReasonWithoutSendingAnotherKey() = runBlocking {
+        val transport = Transport(frame())
+        assertEquals(
+            PaneWarningResult.Unavailable("The warning panel could not be verified. Open Terminal to check it."),
+            transport.fetch(pane),
+        )
+        assertEquals(listOf("f2"), transport.keys)
+    }
+
     @Test fun clippedBodyClosesButDoesNotReturnPartialWarningAsComplete() = runBlocking {
         val clipped = panel(1, 1, "Truncated diagnostic", padding = "\n") + " · ↓ scroll"
         val transport = Transport(frame(), frame(clipped), frame())
-        assertTrue(transport.fetch(pane) is PaneWarningResult.Unavailable)
+        assertEquals(
+            PaneWarningResult.Unavailable("A warning is longer than the visible panel. Open in terminal to read."),
+            transport.fetch(pane),
+        )
         assertEquals(listOf("f2", "k"), transport.keys)
         assertNull(codexWarningPage(clipped.replace("1 of 1", "2 of 1")))
     }
