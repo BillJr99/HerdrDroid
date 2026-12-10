@@ -520,6 +520,45 @@ object Notify {
         runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
     }
 
+    /** The tag prefix of the S5 finished-offer notification, namespaced per server and exact tab. */
+    const val TMP_OFFER_TAG = "herdrdroid.tmp-offer"
+    /** Fixed id under [TMP_OFFER_TAG]: the tag alone separates servers and tabs, and normal alerts are untagged. */
+    private const val TMP_OFFER_ID = 0x7A5
+
+    /**
+     * The finished-offer title (S5 design 2.5). While the vault is locked it names neither the pane's
+     * label nor its server, the same rule the other alerts follow.
+     */
+    internal fun tmpFinishedTitle(serverLabel: String, label: String, locked: Boolean): String =
+        if (locked) "A temporary pane finished" else "$label finished · $serverLabel"
+
+    /** The finished-offer body; locked shows [LOCKED_TEXT], which names nothing. */
+    internal fun tmpFinishedBody(label: String, locked: Boolean): String =
+        if (locked) LOCKED_TEXT else "$label has finished. Open it, or close it when you're done."
+
+    /**
+     * S5 finished-offer notification (PLAN decision 5): a temporary pane the app opened has finished.
+     * Uses the shared [ATTENTION] channel and respects [allowed] and [Vaults.locked]. It carries no
+     * action or Reply (the offer lives in the origin chat), and tapping it opens the exact pane on its
+     * exact server through [openIntent]. Its own tag, per server and exact tab, keeps it from
+     * overwriting a normal done or needs-you alert for the same pane. Fires once per offer; the caller
+     * owns the one-shot trigger and never this function.
+     */
+    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
+        if (!allowed(ctx)) return
+        val locked = com.billmongan.herdrdroid.store.Vaults.locked()
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(tmpFinishedTitle(serverLabel, label, locked))
+            .setContentText(tmpFinishedBody(label, locked))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(ctx).notify("$TMP_OFFER_TAG|$serverId|$tabId", TMP_OFFER_ID, n)
+        }
+    }
+
     /** A usage limit passed 80% or 95%, or reset. One notification per agent and limit. */
     fun usage(ctx: Context, serverId: String, agentKey: String, label: String, title: String, text: String) {
         if (!allowed(ctx)) return
