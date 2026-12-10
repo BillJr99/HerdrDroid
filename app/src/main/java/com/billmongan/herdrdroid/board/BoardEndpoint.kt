@@ -35,6 +35,9 @@ internal fun boardStatusLabel(key: String): String = when (if (key == LEGACY_WAI
     else -> key.replace('-', ' ').replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
+/** Singular/plural count label for board UI: "1 card", "3 cards", "Waiting on 2 items". */
+internal fun boardCountLabel(count: Int, noun: String) = "$count ${noun}${if (count != 1) "s" else ""}"
+
 /** The status a 2.2.12 app and a pre-1.1.0 plugin called "waiting-on-user". */
 internal const val LEGACY_WAITING_STATUS = "waiting-on-bill"
 

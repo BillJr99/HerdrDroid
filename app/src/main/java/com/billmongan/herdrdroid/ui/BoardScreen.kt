@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.boardCountLabel
 import com.billmongan.herdrdroid.board.boardStatusLabel
 import com.billmongan.herdrdroid.board.BoardDetail
 import com.billmongan.herdrdroid.board.BoardEdit
@@ -530,7 +531,6 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
 
 private fun fieldLabel(key: String) = key.replace('_', ' ').replaceFirstChar { it.uppercase() }
 private fun statusLabel(key: String) = boardStatusLabel(key)
-private fun boardCountLabel(count: Int, noun: String) = "$count ${noun}${if (count != 1) "s" else ""}"
 
 @Composable
 private fun statusColor(status: String) = when (status) {
