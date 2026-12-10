@@ -84,4 +84,30 @@ class TmpPaneFinishedNotificationTest {
         assertEquals("srv-b", intent.getStringExtra(Notify.EXTRA_SERVER))
         assertEquals("p9", intent.getStringExtra(Notify.EXTRA_PANE))
     }
+
+    @Test fun clearTmpOfferCancelsOnlyTheExactOffer() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        Notify.channels(app)
+        val mgr = app.getSystemService(NotificationManager::class.java)
+
+        // Two offers on the same tab (different servers) plus a normal untagged done alert.
+        Notify.tmpPaneFinished(app, "srv-a", "Fixture A", "p1", "w2:t101", "pi-tmp1")
+        Notify.tmpPaneFinished(app, "srv-b", "Fixture B", "p9", "w2:t101", "pi-tmp1")
+        Notify.done(app, "srv-a", "Fixture A", "p1", "pi", "preview")
+        assertEquals(3, mgr.activeNotifications.size)
+
+        // Clearing srv-a's offer leaves srv-b's offer and the untagged done alert untouched.
+        Notify.clearTmpOffer(app, "srv-a", "w2:t101")
+        assertEquals(
+            setOf("${Notify.TMP_OFFER_TAG}|srv-b|w2:t101", null),
+            mgr.activeNotifications.map { it.tag }.toSet(),
+        )
+
+        // Clearing again is a no-op: exactly the one offer is gone, nothing else moves.
+        Notify.clearTmpOffer(app, "srv-a", "w2:t101")
+        assertEquals(2, mgr.activeNotifications.size)
+        assertTrue(mgr.activeNotifications.any { it.tag == "${Notify.TMP_OFFER_TAG}|srv-b|w2:t101" })
+        assertTrue(mgr.activeNotifications.any { it.tag == null })
+    }
 }

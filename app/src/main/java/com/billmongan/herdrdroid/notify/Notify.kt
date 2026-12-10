@@ -555,7 +555,22 @@ object Notify {
             .setAutoCancel(true)
             .build()
         runCatching {
-            NotificationManagerCompat.from(ctx).notify("$TMP_OFFER_TAG|$serverId|$tabId", TMP_OFFER_ID, n)
+            NotificationManagerCompat.from(ctx).notify(tmpOfferTag(serverId, tabId), TMP_OFFER_ID, n)
+        }
+    }
+
+    /** The exact namespaced tag of one finished-offer notification, shared by post and clear. */
+    internal fun tmpOfferTag(serverId: String, tabId: String): String = "$TMP_OFFER_TAG|$serverId|$tabId"
+
+    /**
+     * Clears exactly the one finished-offer notification for ([serverId], [tabId]) and nothing
+     * else: the same tag and fixed id [tmpPaneFinished] posted with. Callers perform the exact
+     * identity authorization (confirmed Keep, Close, or registry pruning) before calling; this
+     * only cancels by tag+id and never posts, retries, or applies timeout policy.
+     */
+    fun clearTmpOffer(ctx: Context, serverId: String, tabId: String) {
+        runCatching {
+            NotificationManagerCompat.from(ctx).cancel(tmpOfferTag(serverId, tabId), TMP_OFFER_ID)
         }
     }
 
