@@ -30,6 +30,10 @@ import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.herdr.tmpEntries
+import com.billmongan.herdrdroid.herdr.TmpOpenState
+import com.billmongan.herdrdroid.herdr.TmpOpener
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.TmpProbeStore
 import com.billmongan.herdrdroid.herdr.closeTmp
 import com.billmongan.herdrdroid.herdr.tmpStatusGone
 import com.billmongan.herdrdroid.board.BoardDetail
@@ -558,38 +562,12 @@ class AppViewModel internal constructor(
         private set
 
     /** Models seen in this agent's panes, now and before (newest first), for the model menu. */
-    fun knownModels(agent: String?): List<String> {
-        val a = agent?.lowercase() ?: return emptyList()
-        val stored = runCatching { org.json.JSONObject(prefs.seenModels).optJSONArray(a) }.getOrNull()
-        val before = (0 until (stored?.length() ?: 0)).map { stored!!.getString(it) }
-        val now = panes.filter { it.agent?.lowercase() == a }.mapNotNull { models[it.id] }
-        return (now + before).filter { it.isNotBlank() && !it.contains(' ') }.distinct().take(8)
-    }
+    fun knownModels(agent: String?): List<String> = knownModelsForAgent(agent, prefs.seenModels, panes, models)
 
-    private fun noteModels() {
-        runCatching {
-            val all = org.json.JSONObject(prefs.seenModels)
-            for (p in panes) {
-                val m = models[p.id]?.takeIf { it.isNotBlank() && !it.contains(' ') } ?: continue
-                val a = p.agent?.lowercase() ?: continue
-                val arr = all.optJSONArray(a) ?: org.json.JSONArray()
-                val list = listOf(m) + (0 until arr.length()).map { arr.getString(it) }.filter { it != m }
-                all.put(a, org.json.JSONArray(list.take(8)))
-            }
-            prefs.seenModels = all.toString()
-        }
-    }
+    private fun noteModels() { mergeSeenModelsJson(prefs.seenModels, panes, models)?.let { prefs.seenModels = it } }
 
     /** The model line for a card: the model, plus the effort when it isn't already part of it. */
-    fun modelLine(paneId: String): String? {
-        val m = models[paneId]
-        val e = efforts[paneId]
-        return when {
-            m == null -> e?.let { "$it effort" }
-            e == null || m.contains(e, ignoreCase = true) -> m
-            else -> "$m · $e"
-        }
-    }
+    fun modelLine(paneId: String): String? = formatModelLine(models[paneId], efforts[paneId])
     var paneText by mutableStateOf("")
         private set
     /** When the successful read that produced [paneText] happened (epoch millis); 0 when none. */
@@ -1908,6 +1886,27 @@ class AppViewModel internal constructor(
     private val writeGate = com.billmongan.herdrdroid.herdr.WriteGate()
     private val localPromptSend = LocalPromptSend(paneDispatch, writeGate)
     private val paneClose = PaneClose(paneDispatch, writeGate)
+
+    /** One-shot temporary-pane opening and pinned probe state (S3). */
+    private val tmpOpener = TmpOpener()
+    internal var tmpOpenState: TmpOpenState by mutableStateOf(TmpOpenState.Idle)
+        private set
+    private var tmpOpenTaggedServerId: String = ""
+    private val tmpProbeStore = TmpProbeStore()
+    private var tmpProbeServerId by mutableStateOf("")
+    internal var tmpProbeResult: TmpProbeResult? by mutableStateOf<TmpProbeResult?>(null)
+        private set
+
+    init {
+        tmpOpener.listener = { sid, _, st ->
+            tmpOpenTaggedServerId = sid
+            tmpOpenState = st
+        }
+    }
+
+    /** The open state tagged to [serverId]'s operation, or Idle for any other server. */
+    internal fun tmpOpenStateFor(serverId: String): TmpOpenState =
+        if (tmpOpenTaggedServerId == serverId) tmpOpenState else TmpOpenState.Idle
 
     /**
      * Runs something the user tapped. While the link is down it waits in a queue and goes out once
@@ -11950,6 +11949,31 @@ class AppViewModel internal constructor(
 
     /** The temporary-pane close: the guarded route only, never the generic one. */
     fun closeTmpSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = true)
+
+    fun openTmpPane(
+        serverId: String, agent: String, model: String? = null, owner: String = "-", card: String = "-", workspace: String? = null,
+    ) {
+        val h = clientFor(serverId) ?: return
+        val connection = h.connectionIdentity ?: return
+        viewModelScope.launch {
+            tmpOpener.openOnce(tmpOpenerPort(h), connection, tmpScriptBytes(), agent, model, owner, card, workspace, serverId)
+        }
+    }
+
+    fun reconcileTmpPane(serverId: String) {
+        val h = clientFor(serverId) ?: return
+        val connection = h.connectionIdentity ?: return
+        viewModelScope.launch { tmpOpener.reconcile(tmpOpenerPort(h), connection, tmpScriptBytes(), serverId) }
+    }
+
+    fun clearTmpOpenState(serverId: String) { tmpOpener.resetIfFinished(serverId) }
+
+    fun refreshTmpProbe(serverId: String) = launchTmpProbeRefresh(
+        viewModelScope, serverId, tmpProbeStore, ::clientFor, ::tmpScriptBytes,
+    ) { sid, res -> tmpProbeServerId = sid; tmpProbeResult = res }
+
+    internal fun tmpProbeFor(serverId: String): TmpProbeResult? =
+        if (tmpProbeServerId == serverId) tmpProbeResult else null
 
     private fun closeTabFlow(serverId: String, pane: Pane, guarded: Boolean) {
         // Pinned at the confirm tap: this client, its connection, and the tab's panes refuse new
