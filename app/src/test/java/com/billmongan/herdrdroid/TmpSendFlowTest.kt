@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.TmpOfferCard
 import com.billmongan.herdrdroid.herdr.TmpOfferPhase
 import com.billmongan.herdrdroid.herdr.TmpOfferRegistry
 import com.billmongan.herdrdroid.herdr.TmpOpenState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -326,6 +327,66 @@ class TmpSendFlowTest {
         assertTrue(first.await() is TmpSendOutcome.Sent)
         assertEquals(1, deps.openCalls.size)
         assertEquals(1, deps.sendCalls.size)
+        assertEquals(1, deps.registerCalls)
+    }
+
+    @Test fun deliveredThenExceptionReturnsSentWithPreservedRegistrationAndClear() = runBlocking {
+        val deps = FakeDeps()
+        deps.onSend = { _, _, _, delivered ->
+            delivered()
+            throw IllegalStateException("post-ack follow-up failed")
+        }
+        val outcome = TmpSendFlow(deps).send(req())
+        assertTrue("expected Sent, got $outcome", outcome is TmpSendOutcome.Sent)
+        val sent = outcome as TmpSendOutcome.Sent
+        assertTrue(sent.originDraftCleared)
+        assertEquals(listOf("p1"), deps.clearCalls)
+        assertEquals("", deps.draftText)
+        assertEquals(1, deps.openCalls.size)
+        assertEquals(1, deps.sendCalls.size)
+        assertEquals(1, deps.registerCalls)
+        assertEquals(1, deps.registry.cardsFor("srv-1", "p1").size)
+    }
+
+    @Test fun droppedThenExceptionReturnsStaleTargetPreservingDraftWithoutRegistration() = runBlocking {
+        val deps = FakeDeps()
+        deps.onSend = { _, _, bound, _ ->
+            bound.onDropped?.invoke("occupant changed")
+            throw IllegalStateException("joined write rethrown after drop")
+        }
+        val outcome = TmpSendFlow(deps).send(req())
+        assertTrue("expected StaleTarget, got $outcome", outcome is TmpSendOutcome.StaleTarget)
+        assertEquals("occupant changed", (outcome as TmpSendOutcome.StaleTarget).why)
+        assertEquals(1, deps.openCalls.size)
+        assertEquals(1, deps.sendCalls.size)
+        assertTrue(deps.clearCalls.isEmpty())
+        assertEquals("please run the audit", deps.draftText)
+        assertEquals(0, deps.registerCalls)
+        assertTrue(deps.registry.cardsFor("srv-1", "p1").isEmpty())
+    }
+
+    @Test fun cancellationPropagatesAndReleasesInFlightLock() = runBlocking {
+        val deps = FakeDeps()
+        var failWithCancel = true
+        deps.onSend = { _, _, _, delivered ->
+            if (failWithCancel) throw CancellationException("cancelled")
+            delivered()
+        }
+        val flow = TmpSendFlow(deps)
+        var caughtCancel = false
+        try {
+            flow.send(req())
+        } catch (_: CancellationException) {
+            caughtCancel = true
+        }
+        assertTrue("CancellationException must propagate", caughtCancel)
+        assertEquals("please run the audit", deps.draftText)
+        assertEquals(0, deps.registerCalls)
+
+        failWithCancel = false
+        val next = flow.send(req())
+        assertTrue("inFlight must be released after cancellation, got $next", next is TmpSendOutcome.Sent)
+        assertEquals(2, deps.openCalls.size)
         assertEquals(1, deps.registerCalls)
     }
 }

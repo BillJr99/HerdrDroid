@@ -28,7 +28,7 @@ internal data class TmpPinnedSnapshot(
     val serverId: String,
     val connection: Any?,
     val snapshot: PaneSnapshot?,
-    val fresh: Boolean = true,
+    val fresh: Boolean,
 )
 
 /** Outcome of one [TmpSendFlow.send] attempt. */
@@ -183,13 +183,13 @@ internal class TmpSendFlow(private val deps: Deps) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                return TmpSendOutcome.Uncertain(openState, target)
+                if (!acknowledged && !dropped) uncertain = true
             }
 
             return when {
                 acknowledged -> TmpSendOutcome.Sent(openState, target, registeredCard, originDraftCleared)
-                uncertain -> TmpSendOutcome.Uncertain(openState, target)
                 dropped -> TmpSendOutcome.StaleTarget(openState, droppedWhy)
+                uncertain -> TmpSendOutcome.Uncertain(openState, target)
                 else -> TmpSendOutcome.Uncertain(openState, target)
             }
         } finally {
