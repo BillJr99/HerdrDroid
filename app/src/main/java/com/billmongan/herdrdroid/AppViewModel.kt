@@ -9265,7 +9265,7 @@ class AppViewModel internal constructor(
             val fresh = checked?.first
             val guard = checked?.second
             if (fresh == null || guard == null || !com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(fresh)) {
-                if (!gone) { currentCardNote(feedback); cardUpdated(target.server, id) }
+                if (!gone) { feedback?.invoke(CURRENT_CARD_NOTE); cardUpdated(target.server, id) }
                 readAfter(target.server, id)
                 if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 return@answerOnce
@@ -9524,7 +9524,7 @@ class AppViewModel internal constructor(
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 } else {
-                    if (retainedDraft == null) currentCardNote(feedback)
+                    if (retainedDraft == null || shown.codexQueued || shown.codexQuestion) currentCardNote(feedback)
                     cardUpdated(target.server, id)
                     if (target.isCurrent(h)) readAfter(target.server, id)
                 }
@@ -9961,7 +9961,7 @@ class AppViewModel internal constructor(
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
                 if (gone) readAfter(target?.server, paneId)
                 else {
-                    if (!nativeChat) currentCardNote(feedback)
+                    if (!nativeChat) feedback?.invoke(CURRENT_CARD_NOTE)
                     cardUpdated(target.server, paneId, replacement)
                     if (target.isCurrent(h)) readAfter(target?.server, paneId)
                 }

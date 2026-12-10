@@ -211,7 +211,9 @@ class CodexQueuedQuestion2215Test {
      */
     @Test fun freshQueuedCardOtherAnswerStillSendsAndClearsDraft() = withFixture {
         val card = chat()
-        val line = "purple"
+        // The typed fixture's last option is this exact text (picker-other-typed.txt:45); the
+        // verify-then-Enter step requires the read-back to normalize to it, so it must match.
+        val line = "Rotate it but keep a copy"
         vm.setComposerDraft("p1", line)
         // The exact Other sequence otherTypesOnItsRowThenVerifiesThenEnter locks, through Send.
         afterKeys = { keys -> when (keys) {
@@ -224,8 +226,30 @@ class CodexQueuedQuestion2215Test {
         val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
         assertEquals(ComposerRoute.ANSWERING, route)
         drainWithTime { !vm.answerInFlight("p1") }
-        assertEquals(listOf("shift+left", "down down", "text:purple", "enter"), sent)
+        assertEquals(listOf("shift+left", "down down", "text:Rotate it but keep a copy", "enter"), sent)
         assertEquals("", vm.composerDraft("p1"))
+    }
+
+    /**
+     * H1b, second Send entry: a stored ChatAnswerDraft for the collapsed queued card, with the
+     * live pane already on the open picker, takes sendChatAnswerDraft -> answerTyped. The stale
+     * Codex refusal must flash CURRENT_CARD_NOTE, send zero keys, and keep the stored draft.
+     */
+    @Test fun staleQueuedCardWithStoredAnswerDraftFlashesAndKeepsIt() = withFixture {
+        val card = chat()
+        val other = card.choices[2]
+        val line = "Rotate it but keep a copy"
+        val target = checkNotNull(vm.paneTextTarget)
+        vm.setChatAnswerDraft(target.server, "p1", AppViewModel.ChatAnswerDraft(target, card, other, line))
+        frame = res("picker.txt")
+        ansiOverride = frame
+        vm.sendChatAnswerDraft(target, card, checkNotNull(vm.chatAnswerDraft(target.server, "p1"))) {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue("no key may be sent: $sent", sent.isEmpty())
+        assertNull(vm.error)
+        assertEquals(CURRENT_CARD_NOTE, vm.notice)
+        assertEquals(line, vm.chatAnswerDraft(target.server, "p1")?.text)
+        assertTrue("cardUpdatedAt must be marked", vm.cardUpdatedAt != null)
     }
 
     @Test fun backgroundingDuringThePickerStopsBeforeTheAnswer() = withFixture {
