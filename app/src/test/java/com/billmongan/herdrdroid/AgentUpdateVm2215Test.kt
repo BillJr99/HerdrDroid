@@ -67,6 +67,61 @@ class AgentUpdateVm2215Test {
 
     // ---- every offer and notice through the chat's real lookup ----
 
+    /**
+     * U1 V3 background hold: an accepted Vibe update reaches NEEDS_RESTART while the app is
+     * backgrounded and does NOT restart there (nothing is typed into a pane from the
+     * background); foregrounded again it restarts exactly once and never replays across
+     * further polls. Synthetic screens only; no live process or keys.
+     */
+    @Test fun vibeUpdateRestartHoldsInBackgroundThenRestartsOnceOnForeground() {
+        val f = SuccessiveCardAnswerTest.Fixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"))
+        try {
+            with(f) {
+                vm.updatePollMs = 10
+                status(Status.NEEDS_YOU)
+                repeat(3) { readSelectedPane() }
+                val card = chatCard(f, "Vibe")
+                assertTrue(card.updateAvailable)
+                val target = checkNotNull(vm.paneTextTarget)
+                val shell = "user@host:~/w$"
+                afterSend = "Vibe is back"
+                afterKeys = { keys ->
+                    assertEquals("Update now is the highlighted row: Enter only", "enter", keys)
+                    status(Status.DONE)
+                    "Updating Vibe…"
+                }
+                vm.answerChoice("p1", card, card.choices.first { it.label == "Update now" }, target = target)
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals(listOf("enter"), sent)
+                drainWithTime { vm.updateRunFor("p1") != null }
+                assertEquals(UpdatePhase.UPDATING, vm.updateRunFor("p1")?.phase)
+
+                // Background first, THEN the shell prompt: the follow reaches NEEDS_RESTART
+                // but the restart waits while backgrounded, across several polls.
+                foreground(false)
+                frame = shell
+                drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.NEEDS_RESTART }
+                repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+                assertEquals(UpdatePhase.NEEDS_RESTART, vm.updateRunFor("p1")?.phase)
+                assertEquals("no restart may be typed from the background: $sent", listOf("enter"), sent)
+
+                // Foreground resumes: exactly one guarded restart, then BACK, and no replay.
+                foreground(true)
+                drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.BACK }
+                assertEquals("one guarded shell restart, vibe --continue, then Enter",
+                    listOf("enter", "text:vibe --continue", "enter"), sent)
+                repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+                assertEquals("no replay across further polls: $sent", 3, sent.size)
+                assertEquals(UpdatePhase.BACK, vm.updateRunFor("p1")?.phase)
+                vm.dismissUpdate("p1")
+                assertNull(vm.updateRunFor("p1"))
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     @Test fun codexOfferIsAChatUpdateCard() = withFixture("codex", offer, Status.NEEDS_YOU) {
         val card = chatCard(this, "Codex")
         assertTrue("root cause: the reads never confirmed Codex's update prompt", card.updateAvailable)
