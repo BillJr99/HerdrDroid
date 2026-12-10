@@ -3123,11 +3123,11 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
         if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
-    // Claude's and Grok's faint/grey suggestions are the exception (Bill, "Claude-only exception" extended to Grok hd2217): a trailing run in placeholder style is never typed text (a wholly styled row in a multi-row box is kept, so multi-row boxes stay drafts).
+    // Claude's and Grok's faint suggestions are the exception (Bill, "Claude-only exception" extended to Grok hd2217): a trailing faint run after normal text is never typed text. A wholly styled row is kept here (so a multi-row box stays a draft); the one-row case is judged by [isPlaceholderText]. Grok's ghost style is faint or its dim 128 grey only, so text typed in a 150/170 grey theme is never stripped (hd2217 review).
     // 2.2.13: a placeholder shows only in an empty one-row box, so in a box of several rows a wholly styled row (nothing normal
     // before it) is never stripped, whatever it says: the rows are counted before any hint is taken out.
     if (keep < text.length && multiRow && keep == 0) return text
-    if (keep < text.length && !((agent?.lowercase() == "claude" || agent?.lowercase() == "grok")) && !isPlaceholderPhrase(agent, text.substring(keep))) return text
+    if (keep < text.length && !((agent?.lowercase() == "claude" || agent?.lowercase() == "grok") && keep > 0) && !isPlaceholderPhrase(agent, text.substring(keep))) return text
     return text.substring(0, keep).trimEnd()
 }
 
@@ -3390,7 +3390,7 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
     "hermes" -> c.italic || c.idx == 136
     "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)
     "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
-    "grok" -> c.faint || c.grey
+    "grok" -> c.rgb == (128 shl 16 or (128 shl 8) or 128)
     else -> false
 }
 
@@ -3421,7 +3421,7 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     // a row drawn wholly faint is empty. Any normal-colour character on the row, faint text after normal text, or a
     // multi-row box (judged by the caller, one row only) is a draft; every other agent keeps the phrase rule above.
     if (agent?.lowercase() == "claude" && seen.all { it.faint }) return true
-    if (agent?.lowercase() == "grok" && seen.all { it.faint || it.grey }) return true
+    if (agent?.lowercase() == "grok" && seen.all { placeholderStyled(agent, it) }) return true
     // 2.2.13: an ordinary foreground colour is not placeholder evidence. Past the harness's own style, only the cursor block
     // in front of the known hint (Kiro) proves the row empty.
     return cursorBeforeHint(chars, leadEnd, start, typed, agent)

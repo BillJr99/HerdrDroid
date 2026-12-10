@@ -28,11 +28,18 @@ class GrokGhostTest {
     }
 
     @Test fun `grok ghost text in grey is no draft`() {
-        // Grok ghost text in grey color (38;2;150;150;150)
-        val ghost = grok("❯ ${e}[38;2;150;150;150msuggestion text${e}[0m")
+        // Grok ghost text in its dim grey colour (38;2;128;128;128). A 150/170 grey is typed text (MutedSuggestion2213Test), never the ghost.
+        val ghost = grok("❯ ${e}[38;2;128;128;128msuggestion text${e}[0m")
         assertNull("grok grey ghost should not be draft", composerDraftOf(ghost, "grok"))
         assertNull("grok grey ghost should not be draft", paneDraftOf(ghost, "grok"))
         assertEquals("grok grey ghost should read as empty", "", inputLineOf(ghost, "grok"))
+    }
+
+    @Test fun `grok typed text in 150 grey is a draft`() {
+        val typed = grok("❯ ${e}[38;2;150;150;150mfix the build${e}[0m")
+        assertEquals("fix the build", composerDraftOf(typed, "grok")?.text)
+        assertEquals("fix the build", paneDraftOf(typed, "grok")?.text)
+        assertEquals("fix the build", inputLineOf(typed, "grok"))
     }
 
     @Test fun `grok real typed text is a draft`() {
