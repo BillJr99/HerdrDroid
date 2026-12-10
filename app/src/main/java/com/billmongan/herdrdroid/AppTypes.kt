@@ -1,7 +1,10 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PastSession
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.store.Server
 
 // Moved out of AppViewModel.kt (2.2.15) to keep that file under its size budget: the app's screens,
@@ -121,4 +124,35 @@ internal fun neighborPaneId(panes: List<Pane>, paneId: String, step: Int): Strin
     val i = list.indexOfFirst { it.id == paneId }
     if (i < 0 || list.isEmpty()) return null
     return list[(i + step + list.size) % list.size].id
+}
+
+/** The card's one typed row: Claude's "Type something." merged with "Chat about this" (2.1.4), else the only one. */
+internal fun composerTypedChoice(question: Prompt): Choice? =
+    if (question.hermesClarify) null else com.billmongan.herdrdroid.herdr.typedChatPair(question.choices, question.copilotAsk || question.codexQueued)?.first
+        ?: question.choices.lastOrNull()?.takeIf { com.billmongan.herdrdroid.herdr.isCopilotOtherRow(question, it) }
+        ?: question.choices.filter { com.billmongan.herdrdroid.herdr.isCardTypedRow(question, it) }.singleOrNull()
+
+/** 2.2.15: the question takes typed text (a typed-answer row, or Hermes's typed clarify), so typing never picks an option. */
+internal fun composerTypedRow(question: Prompt): Boolean =
+    !question.terminalReview && (composerTypedChoice(question) != null || question.hermesTypedClarify)
+
+/**
+ * 2.2.15 (grok's 2.2.14 re-review, left as accepted then): the one rule for what holds the message box,
+ * shared by Send and When idle. Only a question card the reads confirmed counts: never the "Reading
+ * it..." or couldn't-read card, a history review, or a card parsed from the opening preview (prefetched
+ * text, not a fresh read; the send itself reads the pane first and holds for a dialog found there).
+ */
+internal fun confirmedComposerPrompt(liveQuestion: Prompt?, preview: Boolean): Prompt? =
+    if (preview) null else liveQuestion?.takeUnless { it.unreadQuestion || it.readingQuestion || it.historyReviewOnly }
+
+/**
+ * 2.2.15 (PR #31 review 5): the Claude write-in the message box's Send answers through, applied after
+ * [confirmedComposerPrompt]: no write-in from the opening preview (prefetched text) or an unconfirmed card,
+ * so the ordinary message goes the ordinary way.
+ */
+internal fun composerClaudeWriteInChoice(questionCard: Prompt?, preview: Boolean): Pair<Prompt, Choice>? {
+    val q = confirmedComposerPrompt(questionCard, preview) ?: return null
+    if (!q.claudeAsk || q.terminalReview || q.clipped || q.topOffScreen) return null
+    val other = q.choices.singleOrNull { q.isClaudeWriteInChoice(it) } ?: return null
+    return q to other
 }
