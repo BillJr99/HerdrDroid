@@ -1,0 +1,4 @@
+$ ls -la
+total 0
+-rw-r--r-- 1 user user 0 Dec 10 14:30 README.md
+-rw-r--r-- 1 user user 0 Dec 10 14:30 main.py
