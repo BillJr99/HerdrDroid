@@ -37,12 +37,12 @@ class SendNowMenu227Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    private class Quiet : Herdr.Commands {
+    private class Quiet(private val agent: String = "claude") : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var screen = ""
         /** The pane list keeps the working Claude pane listed, so a refresh never drops it. */
-        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"working","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"working","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
@@ -61,13 +61,14 @@ class SendNowMenu227Test {
 
     private fun withClaudeScreen(
         setup: (AppViewModel, Pane) -> Unit,
+        agent: String = "claude",
         test: (AppViewModel, Quiet, (Link) -> Unit) -> Unit,
     ) {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
-        val claude = Pane("p1", "tab", "w1", "claude", Status.WORKING, "", "/fixture", terminalId = "t1")
+        val claude = Pane("p1", "tab", "w1", agent, Status.WORKING, "", "/fixture", terminalId = "t1")
         // Notices from Send now show here, so a refusal is visible in the failure message.
-        val commands = Quiet()
+        val commands = Quiet(agent)
         fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun <T> state(name: String) = field("$name\$delegate").get(vm) as MutableState<T>
@@ -117,6 +118,35 @@ class SendNowMenu227Test {
                 assertEquals(listOf("a queued hello"), vm.queued.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
+        }
+
+    /**
+     * HD2217 distinct Send regression: a queued row in a working Omp pane offers NO immediate
+     * send at all. queuedSendAvailable is false for Omp (WAIT_FOR_IDLE route and a non-null
+     * background-support reason), so PendingMessageRow's menu carries no send entry, while the
+     * row itself keeps its "Send when ready" button. The queue is retained, no Force Send
+     * confirmation appears, and zero guarded writes go out.
+     * Synthetic working screen (no captured Omp working fixture is suitable for this path).
+     */
+    @Test fun workingOmpQueuedRowWaitsSafelyWithNoGuardedWrite() =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "omp queued hello") },
+            agent = "omp",
+        ) { vm, commands, _ ->
+                rule.onNodeWithText("Queued until idle").assertExists()
+                rule.onNodeWithText("Send when ready").assertExists()
+                rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
+                // Copy/Share prove the long-press menu actually opened; both immediate-send
+                // labels are absent because no send is available for a working Omp pane.
+                rule.onNodeWithText("Copy").assertExists()
+                rule.onNodeWithText("Share").assertExists()
+                rule.onNodeWithText("Send immediately (background running tasks)").assertDoesNotExist()
+                rule.onNodeWithText("Send now", substring = true).assertDoesNotExist()
+                rule.runOnIdle {
+                    assertEquals("stays queued, no Force Send dialog", listOf("omp queued hello"), vm.queued.map { it.text })
+                    assertNull(vm.sendNowConfirm)
+                    assertTrue("no guarded write may go out: ${commands.writes}", commands.writes.isEmpty())
+                }
         }
 
     @Test fun unconfirmedDeliveryOffersResendButReconnectRowsDoNot() =
