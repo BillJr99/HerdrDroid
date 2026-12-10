@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
@@ -155,6 +156,76 @@ class CodexQueuedQuestion2215Test {
         vm.answerChoice("p2", card, card.choices[0], target = checkNotNull(vm.paneTextTarget), feedback = { said = it })
         assertEquals("Not sent. The question belongs to another pane.", said)
         assertTrue(sent.isEmpty())
+    }
+
+    /**
+     * HD2217 blue-Send no-op (preflight): the shown card is still the collapsed queued question,
+     * but the live pane already shows the open picker, so the guarded fresh read refuses. The
+     * blue Send must flash CURRENT_CARD_NOTE, send zero keys, and keep the message-box draft.
+     */
+    @Test fun staleQueuedCardWithOpenPickerFlashesCurrentCardAndKeepsDraft() = withFixture {
+        val card = chat()
+        val line = "purple"
+        vm.setComposerDraft("p1", line)
+        // The next reads (styled viewport included) see the open picker, not the collapsed card.
+        frame = res("picker.txt")
+        ansiOverride = frame
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(ComposerRoute.ANSWERING, route)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue("no key may be sent: $sent", sent.isEmpty())
+        assertNull(vm.error)
+        assertEquals(CURRENT_CARD_NOTE, vm.notice)
+        assertEquals(line, vm.composerDraft("p1"))
+        assertTrue("cardUpdatedAt must be marked", vm.cardUpdatedAt != null)
+        // A second tap of the same line repeats the refusal, still with no keys.
+        val again = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(ComposerRoute.ANSWERING, again)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue("no key may be sent on the repeat tap: $sent", sent.isEmpty())
+        assertEquals(line, vm.composerDraft("p1"))
+    }
+
+    /**
+     * The scroll twin of the picker case: the pane is scrolled back, so the guarded fresh read
+     * refuses before any read. Same feedback, same kept draft, zero keys.
+     */
+    @Test fun staleQueuedCardScrolledBackFlashesCurrentCardAndKeepsDraft() = withFixture {
+        val card = chat()
+        val line = "purple"
+        vm.setComposerDraft("p1", line)
+        status(Status.NEEDS_YOU, scrollOffset = 1)
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(ComposerRoute.ANSWERING, route)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue("no key may be sent: $sent", sent.isEmpty())
+        assertNull(vm.error)
+        assertEquals(CURRENT_CARD_NOTE, vm.notice)
+        assertEquals(line, vm.composerDraft("p1"))
+        assertTrue("cardUpdatedAt must be marked", vm.cardUpdatedAt != null)
+    }
+
+    /**
+     * Control: on the collapsed card itself a real Other answer still sends shift+left, moves,
+     * types, and presses Enter, clearing the draft. The fix must not turn a good tap into a refusal.
+     */
+    @Test fun freshQueuedCardOtherAnswerStillSendsAndClearsDraft() = withFixture {
+        val card = chat()
+        val line = "purple"
+        vm.setComposerDraft("p1", line)
+        // The exact Other sequence otherTypesOnItsRowThenVerifiesThenEnter locks, through Send.
+        afterKeys = { keys -> when (keys) {
+            "shift+left" -> res("picker.txt")
+            "down down" -> res("picker.txt").replace("› 1.", "  1.").replace("    3. Other", "  › 3. Other")
+            "enter" -> res("after.txt")
+            else -> null
+        } }
+        afterText = res("picker-other-typed.txt")
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(ComposerRoute.ANSWERING, route)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("shift+left", "down down", "text:purple", "enter"), sent)
+        assertEquals("", vm.composerDraft("p1"))
     }
 
     @Test fun backgroundingDuringThePickerStopsBeforeTheAnswer() = withFixture {
