@@ -4216,6 +4216,35 @@ class SuccessiveCardAnswerTest {
         private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 
+    /**
+     * U1 K2 (pre-redraw scope only): a second tap on the same spent Kiro approval card, while
+     * the screen has not yet redrawn, sends no second key. Deny once is the first guarded `n`;
+     * the approval still shows (afterSend keeps the frame), the card is held by answeredCards,
+     * and an immediate re-tap on the captured card/target is refused with exactly one `n` total.
+     */
+    @Test fun kiroSecondTapOnSpentApprovalSendsNoSecondKeyBeforeRedraw() =
+        fixture("kiro", res("/screens/kiro/derived-1.4.9/0901-default-page-label-set.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertTrue(card.kiroOnceShortcuts)
+            val deny = card.choices.first { it.label == "Deny once" }
+            val target = checkNotNull(vm.paneTextTarget)
+            // No redraw: the approval screen stays exactly as captured after the key.
+            afterSend = frame
+            vm.answerChoice("p1", card, deny, target = target)
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("n"), sent)
+            // The approval is still present on screen and on the wire (afterSend kept the frame,
+            // and the answer's own re-read confirms it a second time, so the lookup shows it).
+            // The spent protection is the recent-answer hold in answerChoice, not the lookup:
+            // a second tap on the same captured card and target reaches that guard and sends
+            // no second key, exactly one guarded `n` total.
+            assertEquals(card.question, vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro")?.question)
+            vm.answerChoice("p1", card, deny, target = target)
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals("second tap on the spent card must send nothing: $sent", listOf("n"), sent)
+        }
+
     private companion object {
         fun backgroundAsk(step: String) = checkNotNull(SuccessiveCardAnswerTest::class.java.getResource(
             "/screens/claude/derived-2.2.11/background-ask-$step.txt")).readText().trimEnd()
