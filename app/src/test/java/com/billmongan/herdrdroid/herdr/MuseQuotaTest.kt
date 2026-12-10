@@ -78,3 +78,58 @@ class MuseQuotaTest {
             checkNotNull(detectPrompt(styled(full, 1), false, "muse")).choices.last()))
     }
 }
+
+/** 2.2.17 (Bill, 2026-12-10): Muse's quota warning with a "▸ " marker, contributor mode first, and herdr calling the pane done. */
+class MuseQuotaMarker2217Test {
+    private val d = "—"
+    private val x = "×"
+    private val marked = checkNotNull(javaClass.classLoader?.getResource("screens/muse/captured-2026-12-10/quota-fast-contributor.txt")).readText()
+
+    private fun at(row: Int): String = marked.replace("▸ Turn on", "  Turn on").lines().toMutableList().also {
+        val i = it.indexOfFirst { l -> l.trimStart().startsWith(listOf("Turn on", "Switch to", "Both", "Keep going")[row]) }
+        it[i] = "▸ " + it[i].trimStart()
+    }.joinToString("\n")
+
+    @Test fun `the marked warning lists all four options in order, descriptions as notes`() {
+        val p = checkNotNull(detectPrompt(marked, false, "muse"))
+        assertTrue(p.museQuota)
+        assertEquals(listOf("Turn on contributor mode $d about 2.5$x more turns", "Switch to Spark $d about 5$x more turns",
+            "Both $d over 10$x more turns", "Keep going"), p.choices.map { it.label })
+        assertEquals("1", p.selected)
+        val notes = p.parts!!.details
+        assertTrue(notes.toString(), "Turn on contributor mode: Session content may be used for product improvement. Terms of Service (https://dev.meta.ai/legal/terms-of-service)" in notes)
+        assertEquals(4, p.choices.size)
+    }
+
+    @Test fun `a plain read with the marker gives arrows from the marked row, then Enter`() {
+        val p = checkNotNull(detectPrompt(marked, false, "muse"))
+        assertEquals(listOf("enter"), menuKeys(p, p.choices[0]))
+        assertEquals(listOf("down", "enter"), menuKeys(p, p.choices[1]))
+        assertEquals(listOf("down", "down", "enter"), menuKeys(p, p.choices[2]))
+        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(p, p.choices[3]))
+        val last = checkNotNull(detectPrompt(at(3), false, "muse"))
+        assertEquals("4", last.selected)
+        assertEquals(listOf("up", "up", "up", "enter"), menuKeys(last, last.choices[0]))
+        // The same choices read after the marker moved still fit the card the user tapped.
+        assertTrue(cardAnswerStillFits(checkNotNull(detectPrompt(marked, false, "muse")), last))
+    }
+
+    @Test fun `a marker on two rows or none gives no keys`() {
+        val two = marked.replace("  Both", "▸ Both")
+        assertNull(checkNotNull(detectPrompt(two, false, "muse")).selected)
+        val none = marked.replace("▸ Turn on", "  Turn on")
+        assertNull(checkNotNull(detectPrompt(none, false, "muse")).selected)
+    }
+
+    @Test fun `herdr calling the muse pane done does not hide the warning from the list`() {
+        val pane = Pane(id = "w2:pZ", tabId = "t", workspaceId = "w", agent = "muse", status = Status.DONE, title = "muse", cwd = "/")
+        assertTrue(screenAskable(listOf(pane)).isNotEmpty())
+        val out = markScreenNeedsYou(listOf(pane), mapOf("w2:pZ" to marked)).single()
+        assertEquals(Status.NEEDS_YOU, out.status)
+        assertEquals(Status.DONE, out.screenNeedsYouFrom)
+        // An ordinary muse reply is not a question.
+        assertEquals(Status.DONE, markScreenNeedsYou(listOf(pane), mapOf("w2:pZ" to "◆ Keep going until done.\n  Both\n")).single().status)
+        // The working state is read too (herdr can call it working while the dialog is up).
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane.copy(status = Status.WORKING)), mapOf("w2:pZ" to marked)).single().status)
+    }
+}

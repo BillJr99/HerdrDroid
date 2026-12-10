@@ -8,6 +8,8 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "copilot" -> """(?im)Hook permission request"""
     "pi" -> """(?im)escape/ctrl\+c cancel"""
     // 2.2.15: Oh My Pi's tool approval box runs while its tool does, so herdr can call the pane working.
+    // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
+    "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
     else -> null
 }
@@ -39,6 +41,11 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             agySubagentQuestion(screen) != null -> "a subagent question needs attention"
             agyFileAccess(screen) != null -> "a file access or create approval is open"
             agyClippedShellCommand(screen) != null -> "a shell approval is open"
+            else -> null
+        }
+        "muse" -> when {
+            detectMuseQuotaDialog(screen) != null -> "a quota warning is open"
+            detectMuseTrustDialog(stripAnsi(screen)) != null -> "a workspace trust dialog is open"
             else -> null
         }
         "kiro" -> "a workspace trust dialog is open".takeIf { hasCurrentKiroTrust(lower) }
