@@ -1010,7 +1010,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 size = liveSize,
                 family = family,
                 actions = ChatActions(
-                    onQuote = quote, onStop = pane?.let { p -> { vm.stopPane(p) } },
+                    onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
                     onOpen = { t -> opened = t },
