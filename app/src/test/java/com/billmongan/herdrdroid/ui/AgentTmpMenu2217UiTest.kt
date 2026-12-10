@@ -89,13 +89,15 @@ class AgentTmpMenu2217UiTest {
             @Suppress("UNCHECKED_CAST") it.get(v) as MutableState<T>
         }
 
-    private fun vmWith(wire: QuietWire, launcher: Boolean = true, draft: String = "please run the audit"): AppViewModel =
+    private fun vmWith(wire: QuietWire, launcher: Boolean = true, draft: String = "please run the audit",
+        link: Link = Link.CONNECTED, approved: Boolean = true, uploading: Boolean = false): AppViewModel =
         rule.runOnUiThread {
             AppViewModel(app).also { v ->
                 AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
                     .set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
                 vmState<Server?>(v, "current").value = server
-                vmState<Link>(v, "link").value = Link.CONNECTED
+                vmState<Link>(v, "link").value = link
+                vmState<Boolean>(v, "uploading").value = uploading
                 v.holdReconnectForTest()
                 vmState<List<Pane>>(v, "panes").value = listOf(Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"))
                 AppViewModel::class.java.getDeclaredField("lastWorkAt").apply { isAccessible = true }.setLong(v, Long.MAX_VALUE)
@@ -104,10 +106,10 @@ class AgentTmpMenu2217UiTest {
                 v.openPane("p1")
                 v.setComposerDraft("p1", draft)
                 vmState<String>(v, "tmpProbeServerId").value = server.id
-                v.tmpProbeResult = TmpProbeResult.Supported(
-                    TmpProbe(launcher = launcher, agents = listOf(
+                vmState<TmpProbeResult?>(v, "tmpProbeResult").value = TmpProbeResult.Supported(
+                    TmpProbe(launcher = launcher, agents = if (approved) listOf(
                         com.billmongan.herdrdroid.herdr.TmpAgent("pi", true, "m1")
-                    ), workspace = "w2", tmp = emptyList())
+                    ) else emptyList(), workspace = "w2", tmp = emptyList())
                 )
             }
         }.also { vm = it }
@@ -142,6 +144,53 @@ class AgentTmpMenu2217UiTest {
         rule.onNodeWithText("Send to new pane...").assertDoesNotExist()
         rule.onNode(hasSetTextAction()).assertExists()
         assertEquals("", v.composerDraft("p1"))
+    }
+
+    @Test fun disconnectedLinkOmitsNewPaneMenu() {
+        val wire = QuietWire()
+        val v = vmWith(wire, link = Link.OFFLINE)
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        rule.onNodeWithText("⋯").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Send to new pane...").assertDoesNotExist()
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
+    @Test fun noApprovedAgentsOmitsNewPaneMenu() {
+        val wire = QuietWire()
+        val v = vmWith(wire, approved = false)
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        rule.onNodeWithText("⋯").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Send to new pane...").assertDoesNotExist()
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
+    @Test fun uploadingOmitsNewPaneMenu() {
+        val wire = QuietWire()
+        val v = vmWith(wire, uploading = true)
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        rule.onNodeWithText("⋯").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Send to new pane...").assertDoesNotExist()
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
+    @Test fun ordinaryComposerStaysIntactWhenItemOffered() {
+        val wire = QuietWire()
+        val v = vmWith(wire)
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        rule.onNodeWithText("⋯").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Send as subagent").assertExists()
+        // Ordinary typing still lands in the composer draft, untouched by the menu delta.
+        rule.runOnUiThread { v.setComposerDraft("p1", "ordinary text") }
+        rule.waitForIdle()
+        assertEquals("ordinary text", v.composerDraft("p1"))
     }
 
     @Test fun unsupportedLauncherOmitsNewPaneMenu() {

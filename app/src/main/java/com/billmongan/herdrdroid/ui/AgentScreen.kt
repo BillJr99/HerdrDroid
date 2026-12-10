@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
+import com.billmongan.herdrdroid.herdr.approvedAgents
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
 import androidx.compose.foundation.layout.PaddingValues
@@ -189,6 +190,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
+    // Cold start on this server: the menu needs the pinned probe, so refresh it once for this
+    // server/pane while this screen is live (no polling; the sheet/drawer refresh paths remain).
+    LaunchedEffect(draftServer, paneId) {
+        if (draftServer != null && vm.tmpProbeFor(draftServer) !is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported) vm.refreshTmpProbe(draftServer)
+    }
     var hermesMenu by remember { mutableStateOf(false) }
     /** The agent's own model menu, read off its screen, while it is open. */
     var readingPicker by remember { mutableStateOf(false) }
@@ -1265,10 +1271,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
-                    if (!typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
+                    if (vm.link == Link.CONNECTED && !typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
                         draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
                         vm.attachedPath?.let { it.serverId == draftServer && it.paneId == paneId } != true &&
-                        (vm.tmpProbeFor(draftServer) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.launcher == true &&
+                        (vm.tmpProbeFor(draftServer) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.let { it.launcher && it.approvedAgents().isNotEmpty() } == true &&
                         !vm.answerInFlight(paneId)
                     ) add("Send to new pane..." to {
                         tmpSendOrigin = TmpSendOrigin(
