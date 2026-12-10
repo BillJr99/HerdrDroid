@@ -15,6 +15,7 @@ object AgentVersions {
         "claude" to "claude", "codex" to "codex", "grok" to "grok", "copilot" to "copilot", "agy" to "agy",
         "kiro" to "kiro-cli", "vibe" to "vibe", "opencode" to "opencode", "pi" to "pi", "omp" to "omp", "hermes" to "hermes",
         "muse" to "muse",
+        "freehand" to "freehand",
     )
 
     /** One shell script that prints "@@ver <agent> <first line of --version>" for every program found. */

@@ -76,6 +76,7 @@ data class Pane(
             "kiro" -> "Kiro"
             "vibe" -> "Vibe"
             "muse" -> "Muse"
+            "freehand" -> "Freehand"
             else -> agent.replaceFirstChar { it.uppercase() }
         }
 
@@ -403,7 +404,7 @@ class Herdr internal constructor(
                 workspaceId = p.optString("workspace_id"),
                 agent = p.optString("agent").takeIf { !p.isNull("agent") && it.isNotBlank() }?.let(::canonicalAgent)
                     ?: titleAgent(p.optString("terminal_title_stripped"))
-                    ?: "vibe".takeIf { Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) },
+                    ?: agentFromTabLabel(tabLabel),
                 tabLabel = tabLabel,
                 status = when (p.optString("agent_status")) {
                     "blocked" -> Status.NEEDS_YOU
@@ -1624,7 +1625,7 @@ class Herdr internal constructor(
      * session sheet offers. Nothing is installed or changed.
      */
     suspend fun installedAgents(): List<String> {
-        val names = listOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "vibe", "muse")
+        val names = INSTALLED_AGENT_NAMES
         // A login shell finds most; the usual per-user install folders catch the rest.  The check
         // is by program name (Kiro's is kiro-cli); what comes back is the agent's name.
         val r = ssh.exec("bash -lc " + shq(names.joinToString("; ") {
@@ -2761,6 +2762,8 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
     "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
         // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
         "type 1/2/3, or use ↑/↓ then Enter"),
+    // Freehand 0.1.5 (tui.py:1265-1268): the idle and busy composer placeholders.
+    "freehand" to setOf("Ask anything · / commands · @ files", "Write to the model; it reads this before its next step"),
 )
 
 /**
@@ -2966,7 +2969,15 @@ private val INTERRUPT_CHIP = Regex("""\besc\b.{0,12}\binterrupt""", RegexOption.
  * Background work chips ("3 shells", "1 subagent", "2 background tasks", "↓ to manage") are not
  * a running turn.
  */
-internal fun composerFooterSaysWorking(screen: String): Boolean = composerFooterChips(screen).any { INTERRUPT_CHIP.containsMatchIn(it) }
+internal fun composerFooterSaysWorking(screen: String): Boolean {
+    if (composerFooterChips(screen).any { INTERRUPT_CHIP.containsMatchIn(it) }) return true
+    // Freehand 0.1.5 draws its working row above the input box, not in the footer under it.
+    val plain = stripAnsi(screen)
+    if (screenAgent(plain) == "freehand") {
+        return plain.lines().takeLast(14).any { INTERRUPT_CHIP.containsMatchIn(it) }
+    }
+    return false
+}
 
 /**
  * What is typed in an agent's input box, all of its lines (2.1.0, Bill: "when a draft is in the pane
@@ -3385,6 +3396,8 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
     "hermes" -> c.italic || c.idx == 136
     "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)
     "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
+    // Freehand 0.1.5 draws its placeholder in xterm-256 grey 247 (not faint).
+    "freehand" -> c.idx == 247
     else -> false
 }
 
@@ -3906,6 +3919,8 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
         (!it.isProbe && (it.scrollOffset ?: 0) == 0 && it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING) &&
             extraScreenAskable(it.agent)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
+        // Freehand 0.1.5: herdr reports unknown, so its screen decides working, idle or a picker.
+        (it.agent.equals("freehand", true) && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
         // 2.2.15: the Hermes Telegram pane has no agent herdr knows; its prompt blocks are read from its screen.
@@ -3937,6 +3952,15 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             return@map if (update) p.copy(updatePrompt = true) else p
         }
         val tail = tails[p.id]?.takeIf { p.id in askable }
+        if (p.agent.equals("freehand", true)) {
+            val t = tail ?: return@map p
+            val picker = detectFreehandPicker(stripAnsi(t))
+            return@map when {
+                picker != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+                composerFooterSaysWorking(t) -> p.copy(status = Status.WORKING)
+                else -> p.copy(status = Status.IDLE)
+            }
+        }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
             val open = tail != null && HermesTelegramPrompt.detect(tail)?.choices?.isNotEmpty() == true
@@ -5856,6 +5880,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
+    if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -7124,6 +7149,7 @@ private fun canonicalKind(n: String): String = when (n) {
     "kiro-cli", "kiro-cli-chat" -> "kiro"
     "vibe-rs", "mistral-vibe", "vibe-acp" -> "vibe"
     "muse-code", "meta-muse", "muse-cli" -> "muse"
+    "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
     else -> n
 }
 
@@ -7137,6 +7163,7 @@ private fun canonicalKind(n: String): String = when (n) {
  */
 object Backgrounding {
     // Muse Code 1.4.20's /help: "ctrl + b to send to background" (1.4.5).
+    // Freehand 0.1.5 has no background key (no Ctrl+B), so it is not offered here.
     private val agents = setOf("claude", "opencode", "grok", "agy", "muse")
     const val KEY = "ctrl+b"
     fun supported(agent: String?): Boolean = ruleAgent(agent) in agents
@@ -7158,7 +7185,7 @@ internal val TYPED_PROMPT_AGENTS = setOf("vibe")
 
 internal fun typedPromptFallback(agent: String?): Boolean = agent?.lowercase() in TYPED_PROMPT_AGENTS
 
-val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse")
+val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse", "freehand")
 
 /**
  * An agent herdr doesn't recognize, known by the title its program gives the terminal.  Mistral
@@ -7167,8 +7194,71 @@ val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "g
 fun titleAgent(title: String): String? =
     if (Regex("""^vibe(\b|$)""", RegexOption.IGNORE_CASE).containsMatchIn(title.trim())) "vibe" else null
 
+/** The agent a tab label names when herdr reports none: Vibe's and Freehand's own label rules. */
+internal fun agentFromTabLabel(tabLabel: String): String? {
+    val label = tabLabel.trim()
+    if (Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "vibe"
+    if (Regex("""^freehand(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "freehand"
+    return null
+}
+
+/** Freehand's own banner or footer, used only when herdr reports no agent and the tab label and title give nothing. */
+internal fun screenAgent(screen: String): String? {
+    val plain = stripAnsi(screen)
+    if (Regex("""^\s*Freehand\s+v\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "freehand"
+    val lines = plain.lines().map { it.trim() }
+    if (lines.any { it == "? for shortcuts" } && lines.any { it.contains("Ask anything · / commands · @ files") }) return "freehand"
+    return null
+}
+
+private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
+
+/**
+ * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
+ * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
+ * after two or more spaces is left off the card.
+ */
+internal fun detectFreehandPicker(text: String): Prompt? {
+    val lines = text.lines().map { it.trimEnd() }
+    val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
+    if (footer < 0) return null
+    val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
+    if (marked < 0) return null
+    val labelCol = lines[marked].indexOf("❯") + 1
+    fun labelAt(line: String): String? {
+        if (line.length <= labelCol) return null
+        val prefix = line.substring(0, labelCol)
+        if (prefix.any { !it.isWhitespace() && it != '❯' }) return null
+        val rest = line.substring(labelCol).trimStart()
+        if (rest.isEmpty()) return null
+        return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
+    }
+    val rows = mutableListOf<Pair<Int, String>>()
+    var up = marked
+    while (up >= 0) {
+        val label = labelAt(lines[up]) ?: break
+        rows.add(0, up to label)
+        up--
+    }
+    var down = marked + 1
+    while (down < footer) {
+        val label = labelAt(lines[down]) ?: break
+        rows.add(down to label)
+        down++
+    }
+    if (rows.size !in 2..20) return null
+    val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
+    val question = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
+        .firstOrNull { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
+        ?: "Choose"
+    return Prompt(question, choices, selected = "1")
+}
+
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
-private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse")
+private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand")
+
+/** The agent programs the New session sheet offers, in the order they are checked. */
+internal val INSTALLED_AGENT_NAMES = listOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "vibe", "muse", "freehand")
 
 /**
  * herdr-core's terminal list (`hc ls --json`) as panes. Each terminal is its own tab; there are no

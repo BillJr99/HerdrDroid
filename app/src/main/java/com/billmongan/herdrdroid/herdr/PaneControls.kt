@@ -479,6 +479,9 @@ object PaneControls {
         // Muse Code 1.4.24: "/effort [none|minimal|low|medium|high|xhigh|max|ultra]"; the footer shows it.
         "muse" -> ThinkingSpec("muse", listOf("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"), { "/effort $it" },
             shown = { s -> tail(s, 4).lastOrNull()?.let { DOT_EFFORT.find(it)?.groupValues?.get(1) } })
+        // Freehand 0.1.5: "/effort [none|low|medium|high|xhigh|max]"; its footer shows "· high".
+        "freehand" -> ThinkingSpec("freehand", listOf("none", "low", "medium", "high", "xhigh", "max"), { "/effort $it" },
+            shown = { s -> tail(s, 4).lastOrNull()?.let { Regex("""\s·\s(none|minimal|low|medium|high|xhigh|max)""").find(it)?.groupValues?.get(1) } })
         // Antigravity 1.5.14: "/effort <level>" (low to max); its footer shows "· medium ·".
         "agy", "antigravity" -> ThinkingSpec("agy", listOf("low", "medium", "high", "xhigh", "max"), { "/effort $it" },
             shown = ::agyEffort)

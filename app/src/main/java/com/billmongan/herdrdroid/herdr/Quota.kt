@@ -608,6 +608,8 @@ fun footerModel(agent: String?, screen: String): String? {
             ?.replace(Regex("""\[(\w+)]$"""), " · $1")
         // Muse Code 1.4.20: "  muse-wonder-1.0 · high · ~/agents/muse · Launch overrides" (1.4.5).
         "muse" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|minimal|low|medium|high|xhigh|max|ultra))\s+·\s+[~/]"""))
+        // Freehand 0.1.5: "  llmproxy/flagship__free · high   ? for shortcuts".
+        "freehand" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|low|medium|high|xhigh|max))\s+\?\s+for shortcuts"""))
             ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·"""))
         else -> null
     }

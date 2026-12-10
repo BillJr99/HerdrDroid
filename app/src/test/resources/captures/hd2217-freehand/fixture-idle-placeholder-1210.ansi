@@ -1,0 +1,47 @@
+[0m[1m[38;5;141m[48;5;235m › [0m[1m[48;5;235mRead the README.md of the public repo https://github.com/someuser/llmproxy (use gh api repos/someuser/llmproxy/readme -H "Accept:[0m[48;5;235m  [0m
+[0m[48;5;235m   [0m[1m[48;5;235mapplication/vnd.github.raw"). Write a 5-bullet plain-English summary of what llmproxy does and how it routes free models to[0m[48;5;235m        [0m
+[0m[48;5;235m   [0m[1m[48;5;235m/home/user/Documents/workspace/outputs/freehand-test-1210/summary.md.[0m[48;5;235m                                                              [0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mI'll read the README.md from the llmproxy repo and create a 5-bullet summary about what it does and how it routes free models.
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRan [0m[1m[38;5;247m1[0m[38;5;247m shell command[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mNow I'll create a 5-bullet summary of what llmproxy does and how it routes free models:
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRan [0m[1m[38;5;247m2[0m[38;5;247m shell commands[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mI've created a 5-bullet summary of what llmproxy does and how it routes free models at
+[0m[38;5;240m │  [0m[38;5;111m/home/user/Documents/workspace/outputs/freehand-test-1210/summary.md[0m. The summary covers:
+[0m[38;5;240m │[0m
+[0m[38;5;240m │  [0m[1mWhat llmproxy does:[0m
+[0m[38;5;240m │  [0m
+[0m[38;5;240m │  [0m- Aggregates multiple LLM providers behind a single OpenAI-compatible proxy
+[0m[38;5;240m │  [0m- Provides virtual model routing through synthetic model names
+[0m[38;5;240m │  [0m- Implements intelligent failover across candidate pools
+[0m[38;5;240m │  [0m- Offers comprehensive model classification with OpenRouter-style fields
+[0m[38;5;240m │  [0m- Maintains state persistence while supporting various deployment modes
+[0m[38;5;240m │[0m
+[0m[38;5;240m │  [0m[1mHow it routes free models:[0m
+[0m[38;5;240m │  [0m
+[0m[38;5;240m │  [0m- Uses capacity-aware weighted sampling based on remaining quota
+[0m[38;5;240m │  [0m- Prioritizes models with requested capabilities while treating untagged models as capable
+[0m[38;5;240m │  [0m- Filters models by context-window size to avoid overflow
+[0m[38;5;240m │  [0m- Promotes favorite models for conversation consistency
+[0m[38;5;240m │  [0m- Uses fallback tails to exhaust all free options before escalating to paid tiers
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 45s[0m
+ 
+  [0m[38;5;247mResumed · 4 model calls so far · llmproxy/flagship__free · high[0m
+ 
+[0m[1m[38;5;141m[48;5;235m › [0m[1m[48;5;235m[FROM:claude] Long message: read and follow /home/user/.local/state/pane-send/spill/b9321a0b1f51c5a0.txt[0m[48;5;235m                      [0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRead [0m[1m[38;5;247m1[0m[38;5;247m file[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mFREEHAND-HERDR-OK
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 21s[0m
+ 
+[0m[38;5;240m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[1m[38;5;141m› [0m[38;5;247mAsk anything · / commands · @ files[0m
+[0m[38;5;240m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;247m  llmproxy/flagship__free · high[0m   [0m[38;5;247m? for shortcuts[0m

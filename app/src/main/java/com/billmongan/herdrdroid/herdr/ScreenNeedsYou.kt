@@ -9,6 +9,8 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "pi" -> """(?im)escape/ctrl\+c cancel"""
     // 2.2.15: Oh My Pi's tool approval box runs while its tool does, so herdr can call the pane working.
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
+    // Freehand 0.1.5's picker footer; herdr reports the pane unknown, so its screen is read.
+    "freehand" -> """(?m)^\s*↑↓ move · enter select · esc cancel\s*$"""
     else -> null
 }
 
@@ -52,6 +54,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             "Run this shell command?" in text && hasPiDirectoryFooter(lower) &&
                 detectPrompt(screen, blocked = false, agent = agent) != null
         }
+        "freehand" -> "a question is open".takeIf { detectFreehandPicker(stripAnsi(screen)) != null }
         else -> null
     }
 }

@@ -47,6 +47,12 @@ object SessionControls {
     /** The folder a session's files are in, named by its id (Grok, Copilot, Muse). */
     internal fun idOfFolder(ref: String): String? = safe(ref.substringBeforeLast('/').substringAfterLast('/'))
 
+    /** Freehand's session id: the folder two levels above its journal ref (<home>/sessions/<sid>/log/journal.jsonl). */
+    internal fun idOfFreehandSession(ref: String): String? {
+        val parts = ref.trimEnd('/').split('/')
+        return safe(parts.getOrNull(parts.size - 3))
+    }
+
     /** Hermes's /resume takes a list number too, so an all-digit id would pick by position: never typed (2.2.2, from review). */
     internal fun hermesId(ref: String): String? = safe(ref)?.takeIf { id -> !id.all(Char::isDigit) }
 
@@ -81,6 +87,8 @@ object SessionControls {
         "vibe" -> Spec("vibe", "/new", picker = "/resume", herdrTracks = false)
         // Muse Code 1.4.24: /clear starts a fresh session, /resume [<id-or-name>]. Its herdr plugin sends no session id.
         "muse" -> Spec("muse", "/clear", resumeById = "/resume", idOf = { idOfFolder(it.ref) }, herdrTracks = false)
+        // Freehand 0.1.5: /new, /resume (picker or id). herdr drops its session reports.
+        "freehand" -> Spec("freehand", "/new", picker = "/resume", resumeById = "/resume", idOf = { idOfFreehandSession(it.ref) }, herdrTracks = false)
         else -> null
     }
 }
