@@ -96,7 +96,7 @@ internal class CodexQueuedReveal(
                 val listed = vm.paneOn(server, paneId)
                 if (listed == null || (listed.scrollOffset ?: 0) != 0 ||
                     !target.pane.sameCardOccupant(listed)) return
-                val (guard, occupant) = try {
+                val (guard, occupant, region) = try {
                     val (paneNow, occ) = cInit.cardPaneGuarded(paneId, target.connection) ?: return
                     if (occ == null || (paneNow.scrollOffset ?: 0) != 0 ||
                         !target.pane.sameCardOccupant(paneNow)) return
@@ -107,7 +107,7 @@ internal class CodexQueuedReveal(
                     val again = cInit.readStyledViewport(paneId, target.connection)
                     val againRegion = CodexQueuedQuestion.revealRegion(again) ?: return
                     if (cardGuardScreen(again, againRegion, target.pane.agent) != screen) return
-                    CardGuard(occ, screen) to occ
+                    Triple(CardGuard(occ, screen), occ, region)
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown) noteLinkDown(cInit, server, e)

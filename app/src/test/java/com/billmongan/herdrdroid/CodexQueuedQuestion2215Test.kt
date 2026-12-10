@@ -305,7 +305,9 @@ class CodexQueuedQuestion2215Test {
      * so the ticked indicator is the same shot, not a new one. Zero further keys.
      */
     @Test fun ageTickAfterUncertainDeliveryNeverRepeatsTheKey() {
-        val aged = res("probe-queued.txt")
+        // The hidden form of probe-queued: whole "? " block stripped, as hidden() does, so the
+        // indicator is unreadable-whole and the age suffix ticks on the three rows alone.
+        val aged = res("probe-queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
         autoFixture(aged) {
             failAfterSend = true
             drainWithTime { sent.isNotEmpty() }
