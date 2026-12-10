@@ -1266,7 +1266,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     add("Snippets" to { showSnippets = true })
                     add(SEND_SECRET_ITEM to { showSecret = true })
                     // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
-                    if (!typingAnswer && pane?.agent != null) add(SEND_AS_SUBAGENT_ITEM to {
+                    if (!typingAnswer && !pane?.agent.isNullOrBlank()) add(SEND_AS_SUBAGENT_ITEM to {
                         val route = vm.sendAsSubagent(
                             pane = pane,
                             rawText = message,
