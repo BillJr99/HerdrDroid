@@ -19,35 +19,62 @@ internal object BugReport {
     private const val MAX_BODY = 30_000
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+    // A dotted name of two or more labels whose last label is letters: a host name. A version
+    // number ("2.2.17") or an address ("192.0.2.19") ends in digits, so it does not match.
     private val HOST = Regex(
-        """(?i)\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:com|org|net|io|dev|app|local|internal|lan|home)\b""",
+        """\b[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}\b""",
     )
     private val IP = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}\b""")
-    private val HOME = Regex("""/home/[A-Za-z0-9._-]+""")
+    // The full and the compressed forms of an IPv6 address. The lookarounds keep a clock time
+    // ("12:34:56", three groups) from reading as an address.
+    private val IPV6 = Regex(
+        """(?<![0-9a-f:])""" +
+            """(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}""" +
+            """|(?:[0-9a-f]{1,4}:){1,7}:""" +
+            """|(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}""" +
+            """|(?:[0-9a-f]{1,4}:){1,5}(?::[0-9a-f]{1,4}){1,2}""" +
+            """|(?:[0-9a-f]{1,4}:){1,4}(?::[0-9a-f]{1,4}){1,3}""" +
+            """|(?:[0-9a-f]{1,4}:){1,3}(?::[0-9a-f]{1,4}){1,4}""" +
+            """|(?:[0-9a-f]{1,4}:){1,2}(?::[0-9a-f]{1,4}){1,5}""" +
+            """|[0-9a-f]{1,4}:(?::[0-9a-f]{1,4}){1,6}""" +
+            """|:(?::[0-9a-f]{1,4}){1,7}""" +
+            """|::)""" +
+            """(?![0-9a-f:])""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val HOME = Regex("""(?:/home|/Users)/[A-Za-z0-9._-]+(?:/[^\s"'`:;<>\[\](){}]+)*""")
+    // The app's own identifiers, which are public and would otherwise read as a host name.
+    private val APP_NAMES = setOf("com.billmongan.herdrdroid", "com.billmongan.herdrdroid.debug")
 
     /** The report text with the shapes a bug report must not leak taken out. */
     fun scrub(text: String): String {
         var out = text
-        // The e-mail rule runs first, so its domain is not also matched as a host name.
+        // The e-mail rule runs first, so its domain is not also matched as a host name. The home
+        // path runs before the host name so a file name inside it is not read as a host.
         out = EMAIL.replace(out, "[e-mail redacted]")
-        out = HOST.replace(out, "[host redacted]")
+        out = HOME.replace(out, "[home redacted]")
+        out = HOST.replace(out) { m -> if (m.value.lowercase() in APP_NAMES) m.value else "[host redacted]" }
+        out = IPV6.replace(out, "[address redacted]")
         out = IP.replace(out, "[address redacted]")
-        out = HOME.replace(out, "/home/[redacted]")
         return Redact.text(out)
     }
 
     fun build(appVersion: String, serverLabel: String, paneId: String, content: String, at: Long): Report {
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(at))
-        val body = buildString {
-            appendLine("HerdrDroid bug report")
-            appendLine("app version: $appVersion")
-            appendLine("time: $iso")
-            appendLine("server: $serverLabel")
-            appendLine("pane: $paneId")
-            appendLine()
-            append(scrub(content).take(MAX_BODY))
-        }
+        // The header carries the server label and the pane id, so the whole body is scrubbed, not
+        // just the bundle.
+        val body = scrub(
+            buildString {
+                appendLine("HerdrDroid bug report")
+                appendLine("app version: $appVersion")
+                appendLine("time: $iso")
+                appendLine("server: $serverLabel")
+                appendLine("pane: $paneId")
+                appendLine()
+                append(content)
+            },
+        ).take(MAX_BODY)
         return Report("Bug report: $paneId", body)
     }
 
