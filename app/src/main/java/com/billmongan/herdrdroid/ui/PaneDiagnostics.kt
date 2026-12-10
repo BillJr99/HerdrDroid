@@ -30,6 +30,7 @@ import com.billmongan.herdrdroid.Screen
  * was opened from (any other on this server can be picked). Each tool works as before:
  *  - Copy debug bundle: [AppViewModel.debugBundle] (secrets redacted) to this phone's clipboard only;
  *  - Share debug bundle: the same text to Android's share sheet (ACTION_SEND, text/plain, a chooser);
+ *  - File bug report: the same bundle, scrubbed, as a Board card through the app's card-creating path;
  *  - Export pane screen…: read fresh, shared only from its dialog (PaneScreenExportDialog.kt);
  *  - Pane reads…: the reads kept on this phone (PaneReadPanel.kt).
  */
@@ -84,6 +85,10 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
                 .putExtra(android.content.Intent.EXTRA_TEXT, vm.debugBundle(id))
             runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share debug bundle")) }
         }) { Text("Share debug bundle") }
+        OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = {
+            val id = paneId ?: return@OutlinedButton
+            note = vm.fileBugReport(id) ?: "No board is ready. Open the Board and set one up, then file the report."
+        }) { Text("File bug report") }
         OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = { exporting = true }) { Text("Export pane screen…") }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { reads = true }) { Text("Pane reads…") }
     }

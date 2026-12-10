@@ -6877,6 +6877,25 @@ class AppViewModel internal constructor(
         return boardConnections[server]?.present ?: cached
     }
 
+    /**
+     * 2.2.17: one tap's bug report. Builds the pane's debug bundle (the parser's decision on the
+     * last screen, the diagnostic log and the screen itself), scrubs it, and queues a Board card
+     * through the same create path the Board page uses. Returns the card's title, or null when no
+     * server has a ready board. No new network call: [replayBoardEdits] flushes the queue over the
+     * board's own connection.
+     */
+    internal fun fileBugReport(paneId: String): String? {
+        val server = (listOfNotNull(current?.id) + servers.map { it.id })
+            .firstOrNull { boardAvailable(it) && it in boardStore.state.value } ?: return null
+        val label = servers.firstOrNull { it.id == server }?.label ?: server
+        val report = com.billmongan.herdrdroid.report.BugReport.build(
+            com.billmongan.herdrdroid.BuildConfig.VERSION_NAME, label, paneId,
+            debugBundle(paneId), System.currentTimeMillis())
+        boardStore.queueCreate(server, report.fields())
+        replayBoardEdits(server)
+        return report.title
+    }
+
     internal fun openBoard() {
         if (!boardPageAvailable) return
         if (screen != Screen.Board) boardBack = screen
