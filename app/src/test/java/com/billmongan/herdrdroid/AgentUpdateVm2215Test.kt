@@ -259,4 +259,28 @@ class AgentUpdateVm2215Test {
             assertNull(vm.updateRunFor("p1"))
         }
     }
+
+    /**
+     * U1 Vibe V2: choosing "Continue with current version" on the raw Vibe release ANSI modal
+     * sends only the guarded horizontal move + Enter ("right enter") and starts no update follow
+     * or restart launch.
+     */
+    @Test fun vibeContinueWithCurrentVersionStartsNoFollowOrRestart() =
+        withFixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"), Status.NEEDS_YOU) {
+            vm.updatePollMs = 10
+            val card = chatCard(this, "Vibe")
+            val continueChoice = card.choices.single { it.label == "Continue with current version" }
+            afterKeys = { keys ->
+                assertEquals("right enter", keys)
+                status(Status.IDLE)
+                "❯ "
+            }
+            vm.answerChoice("p1", card, continueChoice, target = checkNotNull(vm.paneTextTarget))
+            drainWithTime { !vm.answerInFlight("p1") }
+            repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+            assertEquals(listOf("right enter"), sent)
+            assertEquals(0, submits)
+            assertFalse(sent.any { it.contains("vibe --continue") || it.contains("agent-start") })
+            assertNull(vm.updateRunFor("p1"))
+        }
 }
