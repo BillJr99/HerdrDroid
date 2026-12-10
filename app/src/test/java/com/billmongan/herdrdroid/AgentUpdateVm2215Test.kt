@@ -170,6 +170,18 @@ class AgentUpdateVm2215Test {
             assertEquals("The pane now shows another terminal. Nothing more was sent.", failed.note)
             assertEquals(listOf("enter"), sent)
             assertEquals(0, submits)
+
+            // Stage 3: explicit Retry still cannot type into the replacement terminal, even
+            // though it displays a shell prompt. retryUpdate re-reads the live terminal, the
+            // guard rejects the mismatch, the note names the shell-prompt requirement, and
+            // counters stay at one approval Enter and zero restart submits after it settles.
+            assertTrue(vm.retryUpdate("p1"))
+            drainWithTime { vm.updateRunFor("p1")?.note == "Retry needs the pane at its shell prompt. Open Terminal to check it." }
+            repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+            assertEquals(UpdatePhase.FAILED, vm.updateRunFor("p1")?.phase)
+            assertEquals("Retry needs the pane at its shell prompt. Open Terminal to check it.", vm.updateRunFor("p1")?.note)
+            assertEquals(listOf("enter"), sent)
+            assertEquals(0, submits)
         }
 
     private fun idleWith(footer: String) = (1..12).joinToString("\n") { "earlier output $it" } + "\n\n" + footer
