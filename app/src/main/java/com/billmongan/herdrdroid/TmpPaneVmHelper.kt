@@ -3,6 +3,10 @@ package com.billmongan.herdrdroid
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.LongText
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneSnapshot
+import com.billmongan.herdrdroid.herdr.TmpOfferCard
+import com.billmongan.herdrdroid.herdr.TmpOfferRegistry
+import com.billmongan.herdrdroid.herdr.TmpOpenState
 import com.billmongan.herdrdroid.herdr.TmpOpener
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.TmpProbeStore
@@ -144,4 +148,69 @@ internal suspend fun runTmpSendBoundOnce(
     } finally {
         if (!settled.get()) clearPending()
     }
+}
+
+/**
+ * S5 core VM caller factory: wires one stable [TmpSendFlow] to the VM's existing [TmpOpener],
+ * pinned [Herdr] client and connection, fresh [Herdr.panesOn], single-attempt [sendBoundOnce],
+ * origin draft compare-clear, and one scoped [TmpOfferRegistry] (restored from disk before its
+ * first write so new registrations never overwrite previously persisted records).
+ */
+internal fun buildTmpSendFlow(
+    currentServerId: () -> String?,
+    clientFor: (String) -> Herdr?,
+    tmpOpener: TmpOpener,
+    scriptBytes: suspend () -> ByteArray,
+    sendBoundOnce: suspend (Pane, String, AppViewModel.BoundSend, () -> Unit) -> Unit,
+    readOriginDraft: (String) -> String,
+    clearOriginDraft: (String) -> Unit,
+    registry: TmpOfferRegistry,
+    nowWallMs: () -> Long = { System.currentTimeMillis() },
+    nowMonoMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+): TmpSendFlow {
+    val restored = AtomicBoolean(false)
+    fun ensureRestored() {
+        if (restored.compareAndSet(false, true)) registry.restore(nowMonoMs(), nowWallMs())
+    }
+    return TmpSendFlow(object : TmpSendFlow.Deps {
+        override fun currentServerId(): String? = currentServerId()
+        override fun currentConnection(serverId: String): Any? = clientFor(serverId)?.connectionIdentity
+        override suspend fun openOnce(req: TmpSendRequest, connection: Any): TmpOpenState {
+            val h = clientFor(req.serverId) ?: return TmpOpenState.Refused("open", "not connected")
+            if (h.connectionIdentity !== connection) return TmpOpenState.Refused("open", "connection changed")
+            return tmpOpener.openOnce(
+                tmpOpenerPort(h), connection, scriptBytes(),
+                req.agent, req.model, req.owner, req.card, req.workspace, req.serverId,
+            )
+        }
+        override suspend fun readFreshPanes(serverId: String, connection: Any): TmpPinnedSnapshot? {
+            val h = clientFor(serverId) ?: return null
+            if (h.connectionIdentity !== connection) return null
+            val panes = try {
+                h.panesOn(connection)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return null
+            }
+            if (clientFor(serverId) !== h || h.connectionIdentity !== connection) {
+                return TmpPinnedSnapshot(serverId, h.connectionIdentity, null, fresh = false)
+            }
+            return TmpPinnedSnapshot(serverId, connection, PaneSnapshot(panes, complete = true), fresh = true)
+        }
+        override suspend fun sendGuarded(
+            target: Pane, text: String, bound: AppViewModel.BoundSend, delivered: () -> Unit,
+        ) = sendBoundOnce(target, text, bound, delivered)
+        override fun readOriginDraft(originPaneId: String): String = readOriginDraft(originPaneId)
+        override fun clearOriginDraft(originPaneId: String) = clearOriginDraft(originPaneId)
+        override fun registerOffer(
+            serverId: String, tabId: String, label: String, paneId: String, originPaneId: String,
+            sentAtWallMs: Long, nowMonoMs: Long,
+        ): TmpOfferCard? {
+            ensureRestored()
+            return registry.register(serverId, tabId, label, paneId, originPaneId, sentAtWallMs, nowMonoMs)
+        }
+        override fun nowWallMs(): Long = nowWallMs()
+        override fun nowMonoMs(): Long = nowMonoMs()
+    })
 }

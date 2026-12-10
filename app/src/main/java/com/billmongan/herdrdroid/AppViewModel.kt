@@ -1889,6 +1889,11 @@ class AppViewModel internal constructor(
 
     /** One-shot temporary-pane opening and pinned probe state (S3). */
     private val tmpOpener = TmpOpener()
+    internal val tmpOfferRegistry = com.billmongan.herdrdroid.herdr.TmpOfferRegistry(com.billmongan.herdrdroid.store.TmpOpenedStore(app))
+    private val tmpSendFlow = buildTmpSendFlow(
+        { current?.id }, ::clientFor, tmpOpener, ::tmpScriptBytes, ::sendBoundOnce,
+        ::composerDraft, ::clearComposerDraft, tmpOfferRegistry,
+    )
     internal var tmpOpenState: TmpOpenState by mutableStateOf(TmpOpenState.Idle)
         private set
     private var tmpOpenTaggedServerId by mutableStateOf("")
@@ -11986,6 +11991,8 @@ class AppViewModel internal constructor(
 
     /** The temporary-pane close: the guarded route only, never the generic one. */
     fun closeTmpSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = true)
+
+    internal suspend fun sendToNewTmpPane(request: TmpSendRequest): TmpSendOutcome = tmpSendFlow.send(request)
 
     fun openTmpPane(
         serverId: String, agent: String, model: String? = null, owner: String = "-", card: String = "-", workspace: String? = null,
