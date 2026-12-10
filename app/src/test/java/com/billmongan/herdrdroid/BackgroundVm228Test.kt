@@ -841,6 +841,35 @@ class BackgroundVm228Test {
         assertTrue(vm.sendImmediatelyBlock("p1") != null)
     }
 
+    // 2.2.17: with Claude's queued messages on screen, Send immediately is on and asks to
+    // confirm Claude's own Ctrl+Enter, instead of staying disabled behind backgroundSupport.
+    @Test fun sendImmediatelyOnAClaudeQueueAsksSendNow() = fixture("claude", queuedWriting) {
+        refreshWorkScreen()
+        assertEquals(null, vm.sendImmediatelyBlock("p1"))
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun sendImmediatelyStaysOffForClaudeWhenNothingIsOfferedOrOffline() {
+        fixture("claude", queuedTaken) {
+            refreshWorkScreen()
+            assertTrue(vm.sendImmediatelyBlock("p1") != null)
+        }
+        fixture("claude", queuedWriting) {
+            refreshWorkScreen()
+            state("link", Link.OFFLINE)
+            assertEquals("Not connected.", vm.sendImmediatelyBlock("p1"))
+        }
+        val behindTask = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
+        fixture("claude", behindTask) {
+            refreshWorkScreen()
+            assertEquals(null, vm.sendImmediatelyBlock("p1"))
+        }
+    }
+
     // -- 2.2.13 review round 2 (codex): a row's Background moves only the command that row named --
 
     private val gitFg get() = res("/screens/claude/captured-2.1.334-foreground/git-foreground.ansi")
