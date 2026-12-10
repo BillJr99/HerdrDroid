@@ -257,6 +257,7 @@ class CodexQueuedQuestion2215Test {
         }
         autoFixture(codexQueuedInputViewport.substringAfter("• Queued follow-up inputs\n")) {
             drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
         }
     }
 
@@ -297,4 +298,23 @@ class CodexQueuedQuestion2215Test {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
     }
+
+    @Test fun anAgeTickAfterUncertainDeliverySendsNoSecondKey() =
+        autoFixture(hidden().replace("? 1 question", "? 1 question · 8s")) {
+            failAfterSend = true
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = frame.replace("? 1 question · 8s", "? 1 question · 9s")
+            repeat(3) { readSelectedPane() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+
+    @Test fun anAgeTickBeforeCheckDoesNotRefuseTheReveal() =
+        autoFixture(hidden().replace("? 1 question", "? 1 question · 8s")) {
+            beforeCheck = { frame = frame.replace("? 1 question · 8s", "? 1 question · 9s") }
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+        }
 }
