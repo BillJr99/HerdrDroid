@@ -115,11 +115,12 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 /** A modifier key: off, on for the next key only (tap), or held until tapped again (long-press). */
 enum class Hold { OFF, ONCE, LOCKED }
 
-/** Builds herdr's key name, such as "ctrl+r" or "ctrl+alt+up". */
-private fun chord(ctrl: Hold, alt: Hold, key: String): String =
+/** Builds herdr's key name, such as "ctrl+r", "ctrl+alt+up" or "shift+left" (selection). */
+internal fun chord(ctrl: Hold, alt: Hold, shift: Hold, key: String): String =
     buildString {
         if (ctrl != Hold.OFF) append("ctrl+")
         if (alt != Hold.OFF) append("alt+")
+        if (shift != Hold.OFF) append("shift+")
         append(key)
     }
 
@@ -168,6 +169,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     var ctrl by remember { mutableStateOf(Hold.OFF) }
     var alt by remember { mutableStateOf(Hold.OFF) }
+    var shift by remember { mutableStateOf(Hold.OFF) }
     /** The slash command whose screen is showing, until you go back to the chat. */
     var commandScreen by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     LaunchedEffect(fullTerminal) {
@@ -315,7 +317,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Terminal text and its key target come from the same occupant-checked read.
     val screenView = !structured && !live
     // 2.2.15: Background and Ctrl+Enter left this menu for the running pill's view, so an open menu no longer reads the pane.
-    val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
+    val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF ||
         commandScreen != null || paneId in vm.backgroundingPanes
     val terminalChat = screenView && !fullTerminal
     LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
@@ -332,12 +334,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
-        vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, key))
+        vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, shift, key))
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
         if (alt == Hold.ONCE) alt = Hold.OFF
+        if (shift == Hold.ONCE) shift = Hold.OFF
     }
-    val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF
+    val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF
     val quote: (String) -> Unit = { q -> editMessage(q.lines().joinToString("\n") { "> $it" } + "\n\n") }
 
     // As the list shows it: Done becomes Idle once you have opened it here.
@@ -1109,8 +1112,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (modifiersOn) {
-                val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }).joinToString("+")
-                val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED
+                val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")
+                val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED || shift == Hold.LOCKED
                 Text(
                     if (held) "$names is held for every key and letter. Tap it to let go."
                     else "$names goes with the next key or letter you type.",
@@ -1200,8 +1203,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Shown whenever you ask for them, keyboard up or not.
             if (fullTerminal || vm.showKeys || modifiersOn || commandScreen != null) {
                 KeyPad(
-                    ctrl = ctrl, alt = alt,
-                    onCtrl = { ctrl = it }, onAlt = { alt = it },
+                    ctrl = ctrl, alt = alt, shift = shift,
+                    onCtrl = { ctrl = it }, onAlt = { alt = it }, onShift = { shift = it },
                     onKey = ::press,
                     onCtrlC = { confirmCtrlC = true },
                     background = com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent),
@@ -1226,7 +1229,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         editMessage(new)
                     }
                 },
-                placeholder = if (modifiersOn) "Type a letter to send it with ${if (ctrl != Hold.OFF) "Ctrl" else "Alt"}"
+                placeholder = if (modifiersOn) "Type a letter to send it with ${listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")}"
                 else if (fullTerminal && (usageBlocksInput || backgroundDrawer)) "Paste into Terminal. Use Enter to submit."
                 else if (fullTerminal && questionCard != null) "Send after answer"
                 else if (fullTerminal) "Message ${pane?.agentName ?: "this tab"}"
@@ -1627,8 +1630,9 @@ internal fun PanelBanner(
 }
 
 /**
- * Two rows that always fit the screen: Ctrl, Alt and the four arrows together on top, then
- * Esc, Tab, Backspace, Enter and Ctrl+C.
+ * Two rows that always fit the screen: Ctrl, Alt, Shift and the four arrows together on top, then
+ * Esc, Tab, Backspace, Enter and Ctrl+C. Shift is a full modifier here: tap it for the next key
+ * only (one shifted arrow selects text), long-press to hold it for every key until tapped again.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1696,8 +1700,10 @@ internal fun PendingMessageRow(
 internal fun KeyPad(
     ctrl: Hold,
     alt: Hold,
+    shift: Hold,
     onCtrl: (Hold) -> Unit,
     onAlt: (Hold) -> Unit,
+    onShift: (Hold) -> Unit,
     onKey: (String) -> Unit,
     onCtrlC: () -> Unit,
     /** The agent backgrounds a running command with Ctrl+B: show that key as its own button. */
@@ -1707,7 +1713,8 @@ internal fun KeyPad(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ModifierKey("Ctrl", ctrl, onCtrl, Modifier.weight(1.2f))
             ModifierKey("Alt", alt, onAlt, Modifier.weight(1.2f))
-            ArrowKeys(onKey, Modifier.weight(4f))
+            ModifierKey("Shift", shift, onShift, Modifier.weight(1.2f), testTag = "key-shift")
+            ArrowKeys(onKey, Modifier.weight(3.4f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             KeyButton("Esc", Modifier.weight(1f)) { onKey("esc") }
@@ -1764,7 +1771,7 @@ private fun KeyButton(label: String, modifier: Modifier = Modifier, danger: Bool
 /** Tap: on for the next key. Long-press: held until tapped again. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, modifier: Modifier) {
+private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, modifier: Modifier, testTag: String? = null) {
     val on = state != Hold.OFF
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1772,6 +1779,7 @@ private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, mo
         border = BorderStroke(if (state == Hold.LOCKED) 2.dp else 1.dp, if (on) Palette.Blue else Palette.KeyEdge),
         modifier = modifier
             .height(KEY_HEIGHT)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .combinedClickable(
                 onClick = { onChange(if (state == Hold.OFF) Hold.ONCE else Hold.OFF) },
                 onLongClick = { onChange(if (state == Hold.LOCKED) Hold.OFF else Hold.LOCKED) },
