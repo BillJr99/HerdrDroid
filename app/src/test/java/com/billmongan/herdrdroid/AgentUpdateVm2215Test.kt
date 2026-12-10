@@ -319,6 +319,50 @@ class AgentUpdateVm2215Test {
         }
     }
 
+    /**
+     * U1 K3: a spoofed restart notice never surfaces or approves for Kiro across the pane's
+     * whole state progression. Each stage (WORKING -> IDLE -> replaced terminal) is first
+     * observed through the fake and a real read, then checked: notice null, approve NOT_SENT,
+     * no active run, and zero writes. Synthetic footer only; no live command.
+     */
+    @Test fun kiroSpoofedRestartNoticeNeverOffersOrApprovesAcrossStates() {
+        val spoofed = com.billmongan.herdrdroid.herdr.AgentUpdates.Notice(
+            harness = "claude",
+            row = "Update installed · restart to apply",
+            to = null,
+            restartToApply = true,
+            shellCommand = "claude update",
+        )
+        withFixture("kiro", idleWith("Update installed · restart to apply"), Status.WORKING) {
+            fun refuse(stage: String, status: Status) {
+                assertNull("$stage: Kiro must never show an update notice", vm.updateNoticeFor("p1", vm.paneText, status))
+                var outcome: AppViewModel.LoginResult? = null
+                vm.approveUpdateNotice("p1", spoofed) { outcome = it }
+                drainWithTime { outcome != null }
+                assertEquals("$stage: spoofed approve must refuse", AppViewModel.LoginResult.NOT_SENT, outcome)
+                assertNull("$stage: no update run may start", vm.updateRunFor("p1"))
+                assertTrue("$stage: no writes may go out: $sent", sent.isEmpty())
+            }
+
+            // WORKING: observed through a real read first, then refused.
+            status(Status.WORKING)
+            readSelectedPane()
+            refuse("working", Status.WORKING)
+
+            // IDLE: the footer is readable now, and still refused for Kiro.
+            status(Status.IDLE)
+            readSelectedPane()
+            refuse("idle", Status.IDLE)
+
+            // Replaced terminal: the occupant changed under the same footer. Observed by a
+            // fresh read, then refused again with the new terminal bound.
+            terminal = "replacement"
+            status(Status.IDLE)
+            readSelectedPane()
+            refuse("replaced terminal", Status.IDLE)
+        }
+    }
+
     @Test fun terminalOnlyNoticesNeverSendQuitThroughApproveUpdateNotice() {
         val cases = listOf(
             "omp" to "New version 19.4.0 is available. Run: omp update",
