@@ -359,6 +359,35 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /**
+     * Q2 positive counterpart to the negative Esc cases above: on the freshly verified
+     * matching open picker (same occupant, same screen), Esc sends exactly once through the
+     * guarded card-review route, and the synthetic post-Esc screen shows the picker dismissed.
+     * No answer or confirm write accompanies it.
+     */
+    @Test fun escOnOpenPickerSendsOneGuardedEscWhenVerified() {
+        val picker = res("picker.txt")
+        val f = SuccessiveCardAnswerTest.Fixture("codex", picker)
+        try {
+            with(f) {
+                status(Status.NEEDS_YOU)
+                repeat(3) { readSelectedPane() }
+                val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex"))
+                val occ = checkNotNull(vm.paneTextTarget?.pane)
+                assertTrue(card.terminalReview)
+                // Verified match: same occupant, picker still on screen. Esc dismisses it.
+                afterKeys = { keys -> if (keys == "esc") res("after.txt") else null }
+                vm.sendCardReviewKey("p1", card, "esc", occ)
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals("exactly one guarded esc, no answer/confirm write: $sent", listOf("esc"), sent)
+                assertFalse(vm.cardParse("p1", vm.paneText)?.terminalReview == true)
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     @Test fun otherFailsClosedWhenOccupantChangesDuringPicker() = withFixture {
         val card = chat()
         afterKeys = { keys ->
