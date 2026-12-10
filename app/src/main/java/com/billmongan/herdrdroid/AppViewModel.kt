@@ -12352,6 +12352,13 @@ class AppViewModel internal constructor(
         backgroundSupport(p.agent, p.agentName)?.let { return it }
         if (link != Link.CONNECTED || herdr == null) return "Not connected."
         if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
+        // For Claude, enable sending when connected, no pending question, and pane offers QueuedOnly or Ready
+        if (p.agent.equals("claude", true)) {
+            val offer = claudeKeyOffer(paneId)
+            if (offer is ClaudeOffer.QueuedOnly || offer is ClaudeOffer.Ready) {
+                return null // Enable sending
+            }
+        }
         return null
     }
 
@@ -12365,7 +12372,13 @@ class AppViewModel internal constructor(
     fun sendPendingImmediately(text: String, at: Long) {
         val ps = pendingSendsShown((screen as? Screen.Agent)?.paneId ?: return).firstOrNull { it.text == text && it.at == at } ?: return
         sendImmediatelyBlock(ps.paneId)?.let { flash(it); return }
-        pushUntilTaken(ps.paneId, ps.text, ps.id)
+        val target = pane(ps.paneId) ?: return
+        // For Claude, ask for confirmation instead of pushing until taken
+        if (target.agent.equals("claude", true)) {
+            askClaudeSendNow(ps.paneId)
+        } else {
+            pushUntilTaken(ps.paneId, ps.text, ps.id)
+        }
     }
 
     internal var pushLimits = Backgrounder.Limits()
