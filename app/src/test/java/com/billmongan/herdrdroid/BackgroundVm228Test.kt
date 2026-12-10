@@ -206,7 +206,7 @@ class BackgroundVm228Test {
                 }
                 command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; ok("") }
                 command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
-                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += "unchecked:" + command.substringAfter("'p1' ").replace("'", ""); ok("") }
+                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty(); ok("") }
                 else -> ok("")
             }
         }
@@ -351,7 +351,10 @@ class BackgroundVm228Test {
         drain(rounds = 10)
         assertTrue(read.isCompleted)
         val shown = checkNotNull(vm.terminalFrame("p1"))
-        afterRead = { vm.clearTerminalFrame() }
+        // 2.2.17: the terminal Ctrl+B route is the raw key route, which reads no screen before
+        // the key, so the clear lands before the press, as it does when Bill leaves Terminal
+        // (DisposableEffect) before any key can be pressed. The verified-frame gate refuses.
+        vm.clearTerminalFrame()
         vm.backgroundTerminalTask("p1", shown)
         drain()
         assertTrue(keys.isEmpty())

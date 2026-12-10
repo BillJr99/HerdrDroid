@@ -167,7 +167,7 @@ class BackgroundShellTab2216Test {
                 command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[${if (paneGone) "" else paneOn()}]}}""")
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":${paneOn()}}}""")
                 command.contains("'pane' 'read' 'p1'") -> ok(frame)
-                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += command.substringAfter("'p1' ").replace("'", ""); ok("") }
+                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty(); ok("") }
                 else -> ok("")
             }
         }

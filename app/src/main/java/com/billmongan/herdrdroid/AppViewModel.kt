@@ -12533,7 +12533,15 @@ class AppViewModel internal constructor(
             flash("Wait for a verified read of this pane before moving its task.")
             return
         }
-        backgroundForeground(paneId) { terminalBackgroundFrameMatches(paneId, frame, frame.source.client) }
+        // 2.2.17 (Bill, 2026-12-10: Ctrl+B from the subshell screen "says the screen changed"): a key Bill
+        // asks for on the terminal screen he is looking at is a raw terminal key, like the keypad's Ctrl+B:
+        // the verified frame and occupant checks above and in sendTerminalKeys, never the chat page's guarded
+        // task move (claudeTaskKey / BACKGROUND_CHECK), whose one-running-task, empty-box and no-panel rules a
+        // subshell or background-shell screen can never pass. The key goes through the painted frame (the
+        // screen being shown), so a shell whose output, timer, cwd or session moved since the frame was read
+        // still gets it (2.2.16), while a replaced agent, a closed pane or a stale scan epoch refuses above.
+        val shown = paintedTerminal?.takeIf { it.live.id == paneId } ?: frame
+        sendTerminalKeys(paneId, shown, com.billmongan.herdrdroid.herdr.Backgrounding.KEY)
     }
 
     /**
