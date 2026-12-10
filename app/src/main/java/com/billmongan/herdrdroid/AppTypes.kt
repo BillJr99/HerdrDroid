@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.store.Server
 
@@ -113,3 +114,11 @@ internal const val CHAT_DRAFT_OCCUPANT_CHANGED = "Not sent: another agent or ses
 internal const val CHAT_DRAFT_RETRY_MS = 1_000L
 internal const val CHAT_DRAFT_RETRY_MAX = 20
 internal const val CHAT_DRAFT_CHANGED = "Your draft changed. Tap Send again."
+
+/** The next (or previous) agent pane in the list, for swiping between agents. */
+internal fun neighborPaneId(panes: List<Pane>, paneId: String, step: Int): String? {
+    val list = panes.filter { it.agent != null }
+    val i = list.indexOfFirst { it.id == paneId }
+    if (i < 0 || list.isEmpty()) return null
+    return list[(i + step + list.size) % list.size].id
+}
