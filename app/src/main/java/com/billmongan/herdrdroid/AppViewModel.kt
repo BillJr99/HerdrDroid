@@ -1891,7 +1891,7 @@ class AppViewModel internal constructor(
     private val tmpOpener = TmpOpener()
     internal var tmpOpenState: TmpOpenState by mutableStateOf(TmpOpenState.Idle)
         private set
-    private var tmpOpenTaggedServerId: String = ""
+    private var tmpOpenTaggedServerId by mutableStateOf("")
     private val tmpProbeStore = TmpProbeStore()
     private var tmpProbeServerId by mutableStateOf("")
     internal var tmpProbeResult: TmpProbeResult? by mutableStateOf<TmpProbeResult?>(null)
