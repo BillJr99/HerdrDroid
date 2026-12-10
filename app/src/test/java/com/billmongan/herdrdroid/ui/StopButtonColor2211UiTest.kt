@@ -136,11 +136,15 @@ class StopButtonColor2211UiTest {
                 )
             }
         }
+        // H3: exactly one accessible Stop. The split surface shows even with neither steer nor
+        // queue (Hermes, full Terminal, an answering chat): its menu Stop fires the guard once,
+        // and there is no second Stop control (no square, no chip) anywhere on the surface.
         rule.onNodeWithContentDescription("Send options").assertExists().performClick()
         rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
         assertEquals(1, stops)
         assertEquals(0, sent)
         rule.onNodeWithText("Send when idle").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Stop").assertDoesNotExist()
     }
 
     /**

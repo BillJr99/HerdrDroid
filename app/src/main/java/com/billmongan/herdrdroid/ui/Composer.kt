@@ -40,6 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.billmongan.herdrdroid.voice.LocalVoiceUi
@@ -198,10 +200,12 @@ fun ChatComposer(
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
         val label = if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
-        // The split surface shows for a working draft whenever it can carry Stop (an agent pane,
-        // or Hermes): the steer label when there is one, and the chevron menu always offers Stop
-        // there. Without it a working draft in Hermes or a non-steer chat would have no Stop at all.
-        val showSplit = working && value.isNotBlank() && onStop != null && (label != null || onQueueWhenIdle != null)
+        // The split surface shows for every working draft that carries Stop or a steer+queue
+        // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
+        // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
+        // accessible control: the square when blank, this menu when a draft is present.
+        val showSplit = working && value.isNotBlank() &&
+            (onStop != null || (label != null && onQueueWhenIdle != null))
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
         if (showSplit) {
