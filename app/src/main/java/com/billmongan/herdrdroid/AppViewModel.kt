@@ -3669,6 +3669,7 @@ class AppViewModel internal constructor(
             }
             autoShowFullCommand(serverId.orEmpty(), paneId, p, cardOwner)
             autoRevealVibe(serverId.orEmpty(), paneId, p, cardOwner, text)
+            if (p != null) autoOpenCodexQueued(cardOwner, p, text)
             // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
             val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
             if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
@@ -9040,6 +9041,21 @@ class AppViewModel internal constructor(
     )
 
     internal fun autoExpandClippedGrok(target: CardTarget?, prompt: Prompt) = grokCardExpansion.expand(target, prompt)
+
+    private val codexQueuedReveal = CodexQueuedReveal(this, paneDispatch, writeGate,
+        mayRead = { foreground && !locked }, clientFor = ::clientFor,
+        isCurrent = { target, client -> target.isCurrent(client) },
+        beginAnswer = ::beginAnswer, endAnswer = { answeringCards = answeringCards - it },
+        sendCheckedReveal = { client, target, prompt, guard, permit ->
+            sendCheckedCardInput(client, target.server, target.pane.id, prompt,
+                CardInput.Keys(listOf("shift+left")), guard, target.connection, permit, remembered = false)
+            readAfter(target.server, target.pane.id)
+            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|${target.pane.id}")
+        },
+        noteLinkDown = { client, server, error -> if (herdr === client && server == current?.id) linkLost(error) },
+        isProbe = ::probePane)
+
+    internal fun autoOpenCodexQueued(target: CardTarget?, prompt: Prompt, screen: String) = codexQueuedReveal.reveal(target, prompt, screen)
 
     internal fun answerCardKey(target: CardTarget?, prompt: Prompt, key: String, label: String,
         /** 2.2.8: told why nothing was sent (the Questions view shows it on the entry). */
