@@ -257,6 +257,7 @@ class CodexQueuedQuestion2215Test {
         }
         autoFixture(codexQueuedInputViewport.substringAfter("• Queued follow-up inputs\n")) {
             drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue(sent.isEmpty())
         }
     }
 
@@ -295,6 +296,42 @@ class CodexQueuedQuestion2215Test {
     @Test fun aTickingWorkingClockDoesNotRefuseTheReveal() = autoFixture(hidden()) {
         beforeCheck = { frame = frame.replace("2h 48m 31s", "2h 48m 32s") }
         drainWithTime { sent.isNotEmpty() }
+        assertEquals(listOf("shift+left"), sent)
+    }
+
+    /**
+     * H3: the indicator's own age suffix ticks every second ("· 5s" -> "· 6s"). After an
+     * uncertain delivery the shot must never repeat: the stable shot identity excludes the age,
+     * so the ticked indicator is the same shot, not a new one. Zero further keys.
+     */
+    @Test fun ageTickAfterUncertainDeliveryNeverRepeatsTheKey() {
+        val aged = res("probe-queued.txt")
+        autoFixture(aged) {
+            failAfterSend = true
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = aged.replace("· 5s", "· 6s")
+            repeat(3) { readSelectedPane() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
+    /**
+     * M1 fresh-rendered-picker: after the one reveal key the picker opens and the ordinary read
+     * renders it read-only (terminalReview, no choices), with no second key ever sent.
+     */
+    @Test fun revealedPickerRendersReadOnlyWithNoSecondKey() = autoFixture(hidden()) {
+        afterKeys = { keys -> if (keys == "shift+left") res("picker.txt") else null }
+        drainWithTime { sent.isNotEmpty() }
+        assertEquals(listOf("shift+left"), sent)
+        drainWithTime { !vm.answerInFlight("p1") }
+        repeat(2) { readSelectedPane() }
+        drainWithTime { !vm.answerInFlight("p1") }
+        val rendered = checkNotNull(detectPrompt(vm.paneText, blocked = true, agent = "codex"))
+        assertTrue(rendered.terminalReview)
+        assertTrue(rendered.choices.isEmpty())
         assertEquals(listOf("shift+left"), sent)
     }
 }

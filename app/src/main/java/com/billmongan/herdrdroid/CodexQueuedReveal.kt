@@ -25,22 +25,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
  * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.
  */
-internal fun codexQueuedReveal(vm: AppViewModel): CodexQueuedReveal = CodexQueuedReveal(
-    vm, vm.paneDispatch, vm.writeGate,
-    mayRead = { vm.foreground && !vm.locked },
-    clientFor = vm::clientFor,
-    isCurrent = { target, client -> target.isCurrent(client) },
-    beginAnswer = vm::beginAnswer,
-    endAnswer = { vm.answeringCards = vm.answeringCards - it },
-    sendCheckedReveal = { client, target, prompt, guard, permit ->
-        vm.sendCheckedCardInput(client, target.server, target.pane.id, prompt,
-            AppViewModel.CardInput.Keys(listOf("shift+left")), guard, target.connection, permit, remembered = false)
-        vm.readAfter(target.server, target.pane.id)
-        if (target.questionsVisit >= 0) vm.questionsFeed.reread("${target.server}|${target.pane.id}")
-    },
-    noteLinkDown = { client, server, error -> if (vm.herdr === client && server == vm.current?.id) vm.linkLost(error) },
-)
-
 internal class CodexQueuedReveal(
     private val vm: AppViewModel,
     private val paneDispatch: PaneDispatch,
@@ -52,6 +36,8 @@ internal class CodexQueuedReveal(
     private val endAnswer: (Pair<String, String>) -> Unit,
     private val sendCheckedReveal: suspend (Herdr, CardTarget, Prompt, CardGuard, WritePermit) -> Unit,
     private val noteLinkDown: (Herdr, String, LinkDown) -> Unit,
+    /** Disposable probes never auto-reveal, matching the other auto-expansions. */
+    private val isProbe: (String, String) -> Boolean = { _, _ -> false },
 ) {
     /** One shift+left per occupant and indicator digest. Retains the last 64 shots. */
     private val revealShots = LinkedHashSet<String>()
@@ -69,6 +55,7 @@ internal class CodexQueuedReveal(
         // The settled read already shows the whole indicator and an unreadable block: a picker, a
         // clipped queue, several questions and a whole card all fail this same check here.
         if (CodexQueuedQuestion.revealRegion(screen) == null) return
+        if (isProbe(target.server, target.pane.id)) return
         if (!target.pane.agent.equals("codex", true) || !mayRead() || (target.pane.scrollOffset ?: 0) != 0) return
         val server = target.server
         val paneId = target.pane.id
@@ -126,7 +113,11 @@ internal class CodexQueuedReveal(
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
                     return
                 }
-                val shotKey = "$server|$paneId|$occupant|${guard.screen}"
+                // Stable shot identity: pinned pane/occupant/session plus the indicator's
+                // structural rows, WITHOUT the live age suffix ("? 1 question · 5s" ticks every
+                // second and must never mint a new shot after an uncertain delivery). The exact
+                // live guard.screen above still guards the wire send itself.
+                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}"
                 if (!shot(shotKey, add = true)) return
                 val permit = writeGate.open(key, WritePermit { gateOk(cInit) })
                 if (permit == null) { shot(shotKey, add = false); return }
