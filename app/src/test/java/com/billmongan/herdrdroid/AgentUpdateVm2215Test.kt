@@ -165,6 +165,81 @@ class AgentUpdateVm2215Test {
         }
     }
 
+    /**
+     * U1 V1: Vibe "Update now" end to end through the real VM flow. One guarded Enter approves;
+     * the follow stays UPDATING on a non-shell screen, then exactly one guarded shell restart
+     * (`vibe --continue`, `pane run` — never `agent start`) once the shell prompt appears;
+     * BACK when Vibe is back idle. Re-displaying the same release card after BACK and tapping
+     * Update now again is refused as a replay: no more writes, no second follow.
+     * Synthetic shell screens only; no live process, update, or keys.
+     */
+    @Test fun vibeUpdateNowRestartsOnceWithContinueAndReachesBack() {
+        val f = SuccessiveCardAnswerTest.Fixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"))
+        try {
+            with(f) {
+                vm.updatePollMs = 10
+                status(Status.NEEDS_YOU)
+                repeat(3) { readSelectedPane() }
+                val card = chatCard(f, "Vibe")
+                assertTrue(card.updateAvailable)
+                val target = checkNotNull(vm.paneTextTarget)
+                val shell = "user@host:~/w$"
+                val updating = "Updating Vibe…"
+                // The restart hook is armed BEFORE the approval tap can land, and BACK is driven
+                // deterministically by the text write: the shell prompt (below) only appears after
+                // the approval's own screen has been asserted still-UPDATING.
+                afterSend = "Vibe is back"
+                afterKeys = { keys ->
+                    assertEquals("Update now is the highlighted row: Enter only", "enter", keys)
+                    status(Status.DONE)
+                    updating
+                }
+                vm.answerChoice("p1", card, card.choices.first { it.label == "Update now" }, target = target)
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals(listOf("enter"), sent)
+                drainWithTime { vm.updateRunFor("p1") != null }
+                assertEquals(UpdatePhase.UPDATING, vm.updateRunFor("p1")?.phase)
+
+                // Nothing is typed while the update runs on its non-shell screen.
+                repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+                assertEquals(UpdatePhase.UPDATING, vm.updateRunFor("p1")?.phase)
+                assertEquals(listOf("enter"), sent)
+
+                // The shell prompt appears: quiet success, then exactly one guarded restart.
+                frame = shell
+                drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.BACK }
+                assertEquals("one guarded shell restart, vibe --continue, then Enter",
+                    listOf("enter", "text:vibe --continue", "enter"), sent)
+                assertEquals("back on its session", UpdatePhase.BACK, vm.updateRunFor("p1")?.phase)
+
+                // Replay proof: the same release card re-displayed after BACK is recognized
+                // again, and tapping Update now on it is refused as a replay — sent stays at 3
+                // and the finished run remains the only follow. One read is not enough: the
+                // card needs confirmation (two agreeing reads), so wait deterministically for
+                // it to leave READING and show updateAvailable before tapping.
+                frame = res("/screens/vibe/derived-2.2.11/release.ansi")
+                status(Status.NEEDS_YOU)
+                var shownAgain: com.billmongan.herdrdroid.herdr.Prompt? = null
+                drainWithTime {
+                    readSelectedPane()
+                    shownAgain = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Vibe")
+                    shownAgain?.updateAvailable == true && !shownAgain!!.readingQuestion
+                }
+                val replayCard = checkNotNull(shownAgain)
+                assertTrue(replayCard.updateAvailable)
+                vm.answerChoice("p1", replayCard, replayCard.choices.first { it.label == "Update now" }, target = vm.cardTarget("p1"))
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals("replay of the spent card sends nothing: $sent", 3, sent.size)
+                assertEquals(UpdatePhase.BACK, vm.updateRunFor("p1")?.phase)
+                vm.dismissUpdate("p1")
+                assertNull(vm.updateRunFor("p1"))
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     @Test fun skipStartsNoFollow() {
         val f = SuccessiveCardAnswerTest.Fixture("codex", offer)
         try {
