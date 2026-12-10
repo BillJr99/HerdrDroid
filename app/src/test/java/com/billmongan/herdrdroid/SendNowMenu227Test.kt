@@ -39,7 +39,8 @@ class SendNowMenu227Test {
 
     private class Quiet : Herdr.Commands {
         override val connection: Any? = Any()
-        val writes = mutableListOf<String>()
+        val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var screen = ""
         /** The pane list keeps the working Claude pane listed, so a refresh never drops it. */
         private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"working","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
@@ -47,11 +48,15 @@ class SendNowMenu227Test {
             |{"result":{"tabs":[]}}
         """.trimMargin(), "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if (command.contains("send-") || command.contains("'agent' 'prompt'")) writes += command
+            if ("send-" in command || "'agent' 'prompt'" in command || "'pane' 'run'" in command) writes += command
             if (command.endsWith("'pane' 'get' 'p1'")) return ExecResult(0, """{"result":{"pane":$pane}}""", "")
+            if ("'pane' 'read' 'p1'" in command) return ExecResult(0, screen, "")
             return ExecResult(0, "", "")
         }
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, "", "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            writes += "$command ${input.decodeToString()}"
+            return ExecResult(0, "", "")
+        }
     }
 
     private fun withClaudeScreen(
@@ -143,6 +148,21 @@ class SendNowMenu227Test {
                 assertNull(vm.pendingResend)
                 assertEquals(listOf(1L, 2L), vm.pendingSends.map { it.id })
                 assertTrue(commands.writes.isEmpty())
+            }
+
+            commands.screen = "❯ \n"
+            link(Link.CONNECTED)
+            rule.onNodeWithText("Resend").performClick()
+            link(Link.CONNECTED)
+            rule.onNodeWithText("Send again").performClick()
+            rule.waitUntil(5_000) { commands.writes.isNotEmpty() }
+            rule.runOnIdle {
+                assertNull(vm.pendingResend)
+                val write = commands.writes.single()
+                assertTrue(write, "'agent' 'prompt' 'p1' 'message to check'" in write)
+                assertTrue(write, com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK in write)
+                assertFalse(write, "waiting message" in write)
+                assertTrue(vm.pendingSends.any { it.id == 2L && it.awaitingLink })
             }
         }
 
