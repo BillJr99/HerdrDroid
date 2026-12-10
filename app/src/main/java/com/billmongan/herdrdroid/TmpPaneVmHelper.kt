@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.LongText
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.TmpOpener
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.TmpProbeStore
@@ -8,8 +10,10 @@ import com.billmongan.herdrdroid.herdr.approvedAgents
 import com.billmongan.herdrdroid.herdr.tmpOpen
 import com.billmongan.herdrdroid.herdr.tmpProbe
 import com.billmongan.herdrdroid.herdr.tmpStatus
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Pinned transport port for [TmpOpener] over a single [Herdr] client (S3). */
@@ -59,5 +63,71 @@ internal fun launchTmpProbeRefresh(
         if (store.store(serverId, generation, filtered)) {
             setOffered(serverId, filtered)
         }
+    }
+}
+
+/**
+ * S5 single-attempt guarded send adapter: joins actual write/upload completion, propagates caller
+ * cancellation (cancelling child work and clearing any S5 pending row), never queues or replays,
+ * and emits at most one authoritative callback outcome (delivered, onDropped, or onUncertain).
+ */
+internal suspend fun runTmpSendBoundOnce(
+    pane: Pane,
+    text: String,
+    bound: AppViewModel.BoundSend,
+    delivered: () -> Unit,
+    currentConnection: () -> Any?,
+    unconfirmedRefusal: () -> String?,
+    dropPending: (Long) -> Unit,
+    launchSingle: (
+        failed: (String, Boolean) -> Unit,
+        bound: AppViewModel.BoundSend,
+        delivered: () -> Unit,
+        onPendingId: (Long) -> Unit,
+        dropped: () -> Unit,
+    ) -> Job?,
+    launchAttachment: (
+        failed: (String, Boolean) -> Unit,
+        bound: AppViewModel.BoundSend,
+        delivered: () -> Unit,
+        onPendingId: (Long) -> Unit,
+        dropped: () -> Unit,
+        onChild: (Job?) -> Unit,
+    ) -> Job?,
+) {
+    val settled = AtomicBoolean(false)
+    var pendingId: Long? = null
+    fun clearPending() { pendingId?.let(dropPending) }
+    fun emitDelivered() { if (settled.compareAndSet(false, true)) delivered() }
+    fun emitDropped(why: String?) { clearPending(); if (settled.compareAndSet(false, true)) bound.onDropped?.invoke(why) }
+    fun emitUncertain() { clearPending(); if (settled.compareAndSet(false, true)) bound.onUncertain?.invoke() }
+
+    if (!bound.occupant.sameCardOccupant(pane)) { emitDropped(null); return }
+    if (bound.connection != null && currentConnection() !== bound.connection) {
+        emitDropped("the connection changed before sending")
+        return
+    }
+    unconfirmedRefusal()?.let { emitDropped(it); return }
+
+    val singleBound = bound.copy(restoreDraft = false, onDropped = ::emitDropped, onUncertain = ::emitUncertain)
+    val onDrop: () -> Unit = { emitDropped("the connection or pane changed before sending") }
+    val onFail: (String, Boolean) -> Unit = { why, uncertain -> if (uncertain) emitUncertain() else emitDropped(why) }
+    var childJob: Job? = null
+    val job = when (LongText.plan(text)) {
+        is LongText.Plan.Single ->
+            launchSingle(onFail, singleBound, ::emitDelivered, { pendingId = it }, onDrop)
+        is LongText.Plan.Attachment ->
+            launchAttachment(onFail, singleBound, ::emitDelivered, { pendingId = it }, onDrop) { childJob = it }
+    } ?: return
+    try {
+        job.join()
+        childJob?.join()
+    } catch (c: CancellationException) {
+        job.cancel()
+        childJob?.cancel()
+        clearPending()
+        throw c
+    } finally {
+        if (!settled.get()) clearPending()
     }
 }

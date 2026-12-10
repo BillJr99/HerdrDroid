@@ -5789,10 +5789,14 @@ class AppViewModel internal constructor(
      * size and SHA-256, then one short message points at it. If the file can't be put there whole,
      * the text waits in the queue, never cut.
      */
-    private fun sendAsFile(pane: Pane, text: String, force: Boolean, failed: ((String, Boolean) -> Unit)?, delivered: () -> Unit, bound: BoundSend? = null) {
+    private fun sendAsFile(
+        pane: Pane, text: String, force: Boolean, failed: ((String, Boolean) -> Unit)?, delivered: () -> Unit,
+        bound: BoundSend? = null, ephemeral: Boolean = false, dropped: (() -> Unit)? = null,
+        onPendingId: ((Long) -> Unit)? = null, onChild: ((Job?) -> Unit)? = null,
+    ): Job? {
         val bytes = text.toByteArray(Charsets.UTF_8)
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: long text, ${bytes.size} bytes as a file")
-        act(pane.id, "Couldn't attach the pasted text", input = true) { h ->
+        return act(pane.id, "Couldn't attach the pasted text", input = true, ephemeral = ephemeral, dropped = dropped) { h ->
             val receipt = try {
                 h.uploadVerified("pasted-text.txt", bytes)
             } catch (e: CancellationException) {
@@ -5811,13 +5815,26 @@ class AppViewModel internal constructor(
             val line = com.billmongan.herdrdroid.herdr.LongText.fileLine(receipt)
             // 2.2.8: the upload can take a while; the file's line goes only to the occupant it was for.
             if (boundMoved(bound, pane.id)) { occupantMovedDuringSend(checkNotNull(bound)); return@act }
-            sendOne(pane(pane.id) ?: pane, line, force, failed, bound, delivered)
+            val child = sendOne(pane(pane.id) ?: pane, line, force, failed, bound, delivered,
+                onPendingId = onPendingId, ephemeral = ephemeral, dropped = dropped)
+            onChild?.invoke(child)
         }
     }
 
+    internal suspend fun sendBoundOnce(pane: Pane, text: String, bound: BoundSend, delivered: () -> Unit) =
+        runTmpSendBoundOnce(
+            pane, text, bound, delivered,
+            currentConnection = { herdr?.connectionIdentity },
+            unconfirmedRefusal = { if (refuseUnconfirmedSend(pane.id, text)) hermesUnconfirmedNote else null },
+            dropPending = { id -> pendingSends = pendingSends.filterNot { it.id == id } },
+            launchSingle = { f, b, d, pid, dr -> sendOne(pane, text, failed = f, bound = b, delivered = d, onPendingId = pid, ephemeral = true, dropped = dr) },
+            launchAttachment = { f, b, d, pid, dr, ch -> sendAsFile(pane, text, false, f, d, b, ephemeral = true, dropped = dr, onPendingId = pid, onChild = ch) },
+        )
+
     private fun sendOne(pane: Pane, text: String, force: Boolean = false, failed: ((String, Boolean) -> Unit)? = null,
                         bound: BoundSend? = null, delivered: () -> Unit = {},
-                        onHeld: (() -> Unit)? = null, onPendingId: ((Long) -> Unit)? = null, retryOf: PendingSend? = null): Job? {
+                        onHeld: (() -> Unit)? = null, onPendingId: ((Long) -> Unit)? = null, retryOf: PendingSend? = null,
+                        ephemeral: Boolean = retryOf != null, dropped: (() -> Unit)? = null): Job? {
         val serverId = current?.id
         markSent(serverId, pane.id, text)
         lastSentAt = System.currentTimeMillis()
@@ -5843,8 +5860,8 @@ class AppViewModel internal constructor(
             val original = retryOf ?: return
             pendingSends = pendingSends.map { if (it.id == pendingId) original.copy(held = why) else it }
         }
-        return act(pane.id, "Couldn't send", pendingId, ephemeral = retryOf != null,
-            dropped = retryOf?.let { { keepRetry("The connection changed before resending.") } }) { h ->
+        val drop = dropped ?: retryOf?.let { { keepRetry("The connection changed before resending.") } }
+        return act(pane.id, "Couldn't send", pendingId, ephemeral = ephemeral, dropped = drop) { h ->
             if (pendingSends.none { it.id == pendingId }) return@act
             if (retryOf != null && h.backend != Backend.TUI) {
                 keepRetry("The original recipient cannot be verified on this backend.")
@@ -5995,13 +6012,11 @@ class AppViewModel internal constructor(
                     )
                 if (retryOf != null && !uncertain && e !is CancellationException) keepRetry(friendly(e))
                 if (bound != null && !bound.restoreDraft && e !is CancellationException) {
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                     if (uncertain) bound.onUncertain?.invoke()
-                    else {
-                        pendingSends = pendingSends.filterNot { it.id == pendingId }
-                        bound.onDropped?.invoke("the send was refused")
-                    }
+                    else bound.onDropped?.invoke("the send was refused")
                 }
-                if (failed != null && e !is CancellationException) {
+                if (failed != null && e !is CancellationException && bound?.restoreDraft != false) {
                     // Removed first, so a replay of this action after a reconnect finds nothing to send.
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
                     failed(com.billmongan.herdrdroid.diag.DiagLog.describe(e), e is DeliveryUncertain ||
