@@ -3676,6 +3676,23 @@ class SuccessiveCardAnswerTest {
             }
         }
 
+    /**
+     * U1 K1: a stale Kiro V3 migration approval cannot send keys after the pane's terminal is
+     * replaced. Refresh the selected pane, capture the displayed migration card and its
+     * non-null paneTextTarget, swap the fixture terminal, then invoke the captured card and
+     * target: the occupant guard refuses and zero keys go out.
+     */
+    @Test fun kiroMigrationAnswerOnAReplacedTerminalSendsNoKeys() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+            terminal = "replacement"
+            answer(card, target)
+            assertTrue("stale migration answer must send nothing: $sent", sent.isEmpty())
+        }
+
     @Test fun copilotAllowAllWaitsForConfirmation() =
         fixture("copilot", res("/screens/copilot/derived-2.2.11/permission-mode.txt").trimEnd()) {
             readSelectedPane()
