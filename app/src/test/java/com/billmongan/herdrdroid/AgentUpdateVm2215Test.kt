@@ -185,4 +185,78 @@ class AgentUpdateVm2215Test {
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
+
+    // ---- synthetic VM policy & guard matrix (distinct from captured offers above) ----
+
+    @Test fun unsupportedHarnessesShowNoNoticeAndRejectSyntheticApprove() {
+        val spoofed = com.billmongan.herdrdroid.herdr.AgentUpdates.Notice(
+            harness = "claude",
+            row = "Update installed · restart to apply",
+            to = null,
+            restartToApply = true,
+            shellCommand = "claude update",
+        )
+        for (harness in listOf("agy", "copilot", "kiro", "muse", "opencode")) {
+            withFixture(harness, idleWith("Update installed · restart to apply"), Status.IDLE) {
+                assertNull("$harness must not show an update notice", vm.updateNoticeFor("p1", vm.paneText, Status.IDLE))
+                var outcome: AppViewModel.LoginResult? = null
+                vm.approveUpdateNotice("p1", spoofed) { outcome = it }
+                drainWithTime { outcome != null }
+                assertEquals("$harness must refuse spoofed restart notice", AppViewModel.LoginResult.NOT_SENT, outcome)
+                assertTrue("$harness must send nothing: $sent", sent.isEmpty())
+                assertNull(vm.updateRunFor("p1"))
+            }
+        }
+    }
+
+    @Test fun terminalOnlyNoticesNeverSendQuitThroughApproveUpdateNotice() {
+        val cases = listOf(
+            "omp" to "New version 19.4.0 is available. Run: omp update",
+            "pi" to "New version 1.8.0 is available. Run `pi update`",
+            "hermes" to "⚠ update available",
+        )
+        for ((harness, footer) in cases) {
+            withFixture(harness, idleWith(footer), Status.IDLE) {
+                val notice = checkNotNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE)) { harness }
+                assertFalse(harness, notice.restartToApply)
+                var outcome: AppViewModel.LoginResult? = null
+                vm.approveUpdateNotice("p1", notice) { outcome = it }
+                drainWithTime { outcome != null }
+                assertEquals("$harness terminal-only notice must not send quit", AppViewModel.LoginResult.NOT_SENT, outcome)
+                assertTrue("$harness must send nothing: $sent", sent.isEmpty())
+                assertNull(vm.updateRunFor("p1"))
+            }
+        }
+    }
+
+    @Test fun restartNoticeRefusesWhenActiveComposerDraftWorkingOrMissingTarget() {
+        val footer = "  ? for shortcuts                    Update installed · restart to apply"
+        // Synthetic active draft in Claude's composer: submitUpdateQuit must refuse without sending.
+        withFixture("claude", idleWith("❯ fix the build\n$footer"), Status.IDLE) {
+            val notice = checkNotNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE))
+            var outcome: AppViewModel.LoginResult? = null
+            vm.approveUpdateNotice("p1", notice) { outcome = it }
+            drainWithTime { outcome != null }
+            assertEquals(AppViewModel.LoginResult.NOT_SENT, outcome)
+            assertTrue("active draft must block quit command: $sent", sent.isEmpty())
+            assertNull(vm.updateRunFor("p1"))
+        }
+        // Working pane and missing target pane must both refuse without sending.
+        withFixture("claude", idleWith(footer), Status.IDLE) {
+            val notice = checkNotNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE))
+            status(Status.WORKING)
+            var workingOutcome: AppViewModel.LoginResult? = null
+            vm.approveUpdateNotice("p1", notice) { workingOutcome = it }
+            drainWithTime { workingOutcome != null }
+            assertEquals(AppViewModel.LoginResult.NOT_SENT, workingOutcome)
+            assertTrue("working pane must block quit command: $sent", sent.isEmpty())
+
+            var missingOutcome: AppViewModel.LoginResult? = null
+            vm.approveUpdateNotice("missing-pane", notice) { missingOutcome = it }
+            drainWithTime { missingOutcome != null }
+            assertEquals(AppViewModel.LoginResult.NOT_SENT, missingOutcome)
+            assertTrue("missing pane target must send nothing: $sent", sent.isEmpty())
+            assertNull(vm.updateRunFor("p1"))
+        }
+    }
 }
