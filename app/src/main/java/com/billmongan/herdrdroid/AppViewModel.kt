@@ -9042,17 +9042,7 @@ class AppViewModel internal constructor(
 
     internal fun autoExpandClippedGrok(target: CardTarget?, prompt: Prompt) = grokCardExpansion.expand(target, prompt)
 
-    private val codexQueuedReveal = CodexQueuedReveal(this, paneDispatch, writeGate,
-        mayRead = { foreground && !locked }, clientFor = ::clientFor,
-        isCurrent = { target, client -> target.isCurrent(client) },
-        beginAnswer = ::beginAnswer, endAnswer = { answeringCards = answeringCards - it },
-        sendCheckedReveal = { client, target, prompt, guard, permit ->
-            sendCheckedCardInput(client, target.server, target.pane.id, prompt,
-                CardInput.Keys(listOf("shift+left")), guard, target.connection, permit, remembered = false)
-            readAfter(target.server, target.pane.id)
-            if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|${target.pane.id}")
-        },
-        noteLinkDown = { client, server, error -> if (herdr === client && server == current?.id) linkLost(error) })
+    private val codexQueuedReveal = codexQueuedReveal(this)
 
     internal fun autoOpenCodexQueued(target: CardTarget?, prompt: Prompt, screen: String) = codexQueuedReveal.reveal(target, prompt, screen)
 

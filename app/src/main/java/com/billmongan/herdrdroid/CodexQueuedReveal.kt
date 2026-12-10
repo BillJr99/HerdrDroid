@@ -25,6 +25,27 @@ import kotlinx.coroutines.withTimeoutOrNull
  * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
  * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.
  */
+/**
+ * Builds the reveal coordinator from the view model itself, so AppViewModel carries no wiring
+ * beyond the property and the one feed call. Admission and timing are unchanged: the same
+ * guarded `sendCheckedCardInput` with `shift+left`, the same re-read and feed refresh.
+ */
+internal fun codexQueuedReveal(vm: AppViewModel): CodexQueuedReveal = CodexQueuedReveal(
+    vm, vm.paneDispatch, vm.writeGate,
+    mayRead = { vm.foreground && !vm.locked },
+    clientFor = vm::clientFor,
+    isCurrent = { target, client -> target.isCurrent(client) },
+    beginAnswer = vm::beginAnswer,
+    endAnswer = { vm.answeringCards = vm.answeringCards - it },
+    sendCheckedReveal = { client, target, prompt, guard, permit ->
+        vm.sendCheckedCardInput(client, target.server, target.pane.id, prompt,
+            AppViewModel.CardInput.Keys(listOf("shift+left")), guard, target.connection, permit, remembered = false)
+        vm.readAfter(target.server, target.pane.id)
+        if (target.questionsVisit >= 0) vm.questionsFeed.reread("${target.server}|${target.pane.id}")
+    },
+    noteLinkDown = { client, server, error -> if (vm.herdr === client && server == vm.current?.id) vm.linkLost(error) },
+)
+
 internal class CodexQueuedReveal(
     private val vm: AppViewModel,
     private val paneDispatch: PaneDispatch,
