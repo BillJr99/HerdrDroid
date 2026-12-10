@@ -170,7 +170,7 @@ internal object CodexQueuedQuestion {
         val block = blockAbove(rows, title)
         if (block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
             block.options.none { it.isBlank() }) return null
-        return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
+        return CardRegion(rows.lastIndex - title, 1)
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */

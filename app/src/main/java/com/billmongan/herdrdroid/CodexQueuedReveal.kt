@@ -61,7 +61,7 @@ internal class CodexQueuedReveal(
         if (writeGate.isClosing(key) || c0.backend != Backend.TUI || !isCurrent(target, c0)) return
         val flight = "$server|$paneId"
         if (!revealInFlight.add(flight)) return
-        var holding = beginAnswer(key)
+        val holding = beginAnswer(key)
         vm.viewModelScope.launch {
             try {
                 revealOnce(target, prompt, holding)
