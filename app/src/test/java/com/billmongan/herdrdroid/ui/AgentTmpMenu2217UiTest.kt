@@ -26,6 +26,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.TmpProbe
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.approvedAgents
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -131,6 +132,15 @@ class AgentTmpMenu2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.waitForIdle()
         rule.onNodeWithText("⋯").performClick()
+        rule.onNodeWithText("Snippets").assertExists()
+        rule.runOnIdle {
+            assertEquals("link at menu open", Link.CONNECTED, v.link)
+            assertEquals("pane at menu open", "t1", v.pane("p1")?.terminalId)
+            assertEquals("draft at menu open", "please run the audit", v.composerDraft("p1"))
+            val probe = v.tmpProbeFor(server.id) as? TmpProbeResult.Supported
+            assertTrue("supported launcher at menu open", probe?.probe?.launcher == true)
+            assertEquals("approved agent at menu open", "pi", probe?.probe?.approvedAgents()?.singleOrNull()?.name)
+        }
         // The dropdown composes after the tap; wait for the item itself, not mere idle.
         waitCondition { rule.onAllNodesWithText("Send to new pane...").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Send to new pane...").assertIsDisplayed().performClick()
