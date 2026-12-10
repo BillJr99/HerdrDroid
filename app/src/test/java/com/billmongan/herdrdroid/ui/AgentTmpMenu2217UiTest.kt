@@ -66,11 +66,14 @@ class AgentTmpMenu2217UiTest {
     private class QuietWire : Herdr.Commands {
         override val connection: Any? = Any()
         val commands = Collections.synchronizedList(mutableListOf<String>())
+        private val pane = """{"pane_id":"p1","workspace_id":"w2","tab_id":"w2:t2","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+
         override suspend fun bulk(command: String): ExecResult {
             commands += command
-            return ExecResult(0, """{"result":{"panes":[]}}
+            // Keep the seeded pane present through AgentScreen's periodic inventory refresh.
+            return ExecResult(0, """{"result":{"panes":[$pane]}}
                 |@@herdrdroid-tabs@@
-                |{"result":{"tabs":[]}}
+                |{"result":{"tabs":[{"tab_id":"w2:t2","label":"pi"}]}}
             """.trimMargin(), "")
         }
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
