@@ -39,10 +39,11 @@ import com.billmongan.herdrdroid.herdr.approvedAgents
  * probe (excluded ones never appear), a model override only where the agent takes a launch model,
  * an optional card, and Create, which starts exactly one open through the existing VM. The default
  * agent is the live pane's agent when approved, else pi, else the first approved. Create is enabled
- * only for a selected approved agent with a resolved, writable state: while Opening, Unknown (Check
- * status reconciles read-only), Starting or AgentFailed it sends nothing. Ready and Found transition
- * to the verified pane's chat and reset the state so a future create works; the sheet never invents
- * a result.
+ * only for a selected approved agent in an explicit new-attempt state (Idle or Refused): while
+ * Opening, Unknown (Check status reconciles read-only), Starting, AgentFailed, Ready or Found it
+ * stays disabled and sends nothing. Ready and Found transition to the verified pane's chat and reset
+ * the state so a future create works; if the pane is not yet in inventory they stay visible and
+ * Open pane retries read-only. The sheet never invents a result.
  */
 @Composable
 internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: String, onDismiss: () -> Unit) {
@@ -65,8 +66,8 @@ internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: S
     val modelFlag = agents.firstOrNull { it.name == agent }?.modelFlag == true
     val approved = agent != null && agents.any { it.name == agent }
     val busy = state is TmpOpenState.Opening
-    val blocked = state is TmpOpenState.Unknown || state is TmpOpenState.Starting || state is TmpOpenState.AgentFailed
-    val canCreate = probe is TmpProbeResult.Supported && (probe.probe.launcher) && approved && !busy && !blocked && vm.sessionBusy == null
+    val writable = state is TmpOpenState.Idle || state is TmpOpenState.Refused
+    val canCreate = probe is TmpProbeResult.Supported && (probe.probe.launcher) && approved && !busy && writable && vm.sessionBusy == null
     var navTick by remember(serverId) { mutableIntStateOf(0) }
     // Ready/Found: go to the chat only for a pane verified on the pinned target server (tab IDs are reused
     // across servers, and Ready also pins the exact pane ID). If no such pane is in the target server's
@@ -142,7 +143,7 @@ internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: S
             }
             Button(
                 enabled = canCreate,
-                onClick = { vm.openTmpPane(serverId, agent!!, model.trim().ifBlank { null }, "bill", card.trim().ifBlank { "-" }) },
+                onClick = { if (canCreate) vm.openTmpPane(serverId, agent!!, model.trim().ifBlank { null }, "bill", card.trim().ifBlank { "-" }) },
                 modifier = Modifier.testTag("tmp-create"),
             ) { Text(if (busy) "Opening…" else "Create") }
         },
