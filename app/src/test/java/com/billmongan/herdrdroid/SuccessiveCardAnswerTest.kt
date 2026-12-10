@@ -3805,6 +3805,8 @@ class SuccessiveCardAnswerTest {
         private lateinit var herdrClient: Herdr
         /** The next plain paste reaches the pane but its acknowledgement is lost (an uncertain delivery). */
         var failNextText = false
+        /** The next `pane run` records its write, then returns exit -2 (an uncertain delivery). */
+        @Volatile var failNextRunUncertain: Boolean = false
         var afterSend: String? = null
         /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
         var afterText: String? = null
@@ -4157,7 +4159,10 @@ class SuccessiveCardAnswerTest {
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     sent += "enter"
                     afterSend?.let { frame = it }
-                    if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
+                    if (failNextRunUncertain) {
+                        failNextRunUncertain = false
+                        ExecResult(-2, "", "fixture: acknowledgement lost")
+                    } else if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
                 }
                 command.contains("'pane' 'send-text' 'p1' ") &&
                     command.contains(" && echo @@herdrdroid-text-pasted@@ && ") -> {
