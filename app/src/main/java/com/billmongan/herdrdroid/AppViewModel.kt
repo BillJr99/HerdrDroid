@@ -11060,20 +11060,8 @@ class AppViewModel internal constructor(
     data class QuotaPoint(val at: Long, val used: Map<String, Double>)
 
     /** Keeps each agent's readings for eight days (at most 400) for the usage charts. */
-    private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) {
-        runCatching {
-            val all = org.json.JSONObject(prefs.quotaHistory)
-            val k = "$serverId|$agentKey"
-            val arr = all.optJSONArray(k) ?: org.json.JSONArray()
-            val prev = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optJSONObject("used") else null
-            if (prev != null) usageAlerts(serverId, agentKey, prev, r)
-            arr.put(org.json.JSONObject().put("at", r.at).put("used", org.json.JSONObject(r.items.associate { it.label to it.usedPercent })))
-            val cutoff = r.at - 8L * 24 * 3600 * 1000
-            val kept = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optLong("at") >= cutoff }.takeLast(400)
-            all.put(k, org.json.JSONArray(kept))
-            prefs.quotaHistory = all.toString()
-        }
-    }
+    private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
+        recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
 
     var alertUsage by mutableStateOf(prefs.alertUsage)
         private set
@@ -11083,43 +11071,9 @@ class AppViewModel internal constructor(
         prefs.alertUsage = on
     }
 
-    /**
-     * Compares a new reading with the one before for the same agent: a limit that went past 80% or
-     * 95% since, or that dropped back (a reset), gets one notification.
-     */
-    private fun usageAlerts(serverId: String, agentKey: String, prev: org.json.JSONObject, r: QuotaReading) {
-        if (!alertUsage) return
-        val server = servers.firstOrNull { it.id == serverId }?.label ?: ""
-        val name = Pane("", "", "", agentKey, Status.UNKNOWN, "", "").agentName
-        for (i in r.items) {
-            if (!prev.has(i.label)) continue
-            val was = prev.optDouble(i.label)
-            val now = i.usedPercent
-            when (com.billmongan.herdrdroid.herdr.usageChange(was, now)) {
-                is com.billmongan.herdrdroid.herdr.UsageChange.Crossed -> Notify.usage(getApplication(), serverId, agentKey, i.label,
-                    "$name is at ${now.toInt()}% · $server", "${i.label}: ${now.toInt()}% used" + (i.resets?.let { ", resets ${com.billmongan.herdrdroid.herdr.shortReset(it)}" } ?: ""))
-                com.billmongan.herdrdroid.herdr.UsageChange.Reset -> Notify.usage(getApplication(), serverId, agentKey, i.label,
-                    "$name's limit reset · $server", "${i.label}: back to ${now.toInt()}% used (was ${was.toInt()}%)")
-                null -> {}
-            }
-        }
-    }
-
     /** Every agent with readings on the open server: its latest reading and its history. */
-    fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> {
-        val sid = current?.id ?: return emptyList()
-        return quotas.entries.sortedBy { it.key }.map { (k, r) ->
-            val hist = runCatching {
-                val arr = org.json.JSONObject(prefs.quotaHistory).optJSONArray("$sid|$k") ?: org.json.JSONArray()
-                (0 until arr.length()).map { n ->
-                    val o = arr.getJSONObject(n)
-                    val u = o.getJSONObject("used")
-                    QuotaPoint(o.optLong("at"), u.keys().asSequence().associateWith { u.optDouble(it) })
-                }
-            }.getOrDefault(emptyList())
-            Triple(k, r, hist)
-        }
-    }
+    fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> =
+        buildUsageOverview(current?.id, quotas, prefs.quotaHistory)
 
     // -- Shared from other apps ----------------------------------------------------------------------
 
