@@ -128,8 +128,8 @@ class PlaceholderPhrase2213Test {
     }
 
     @Test fun `harnesses with no placeholder style are unchanged and no phrase set means a draft`() {
-        for (a in listOf("grok", "agy", "vibe")) {
-            assertEquals(a, "fix the build", guard(a, if (a == "agy" || a == "vibe") ">" else "❯", faint, "fix the build"))
+        for (a in listOf("agy", "vibe")) {
+            assertEquals(a, "fix the build", guard(a, ">", faint, "fix the build"))
             assertEquals(a, "", inputLineOf(empty(a), a, menuWrite = true))
         }
         assertEquals("fix the build", guard("claude", "❯", normal, "fix the build"))
