@@ -783,6 +783,23 @@ class SuccessiveCardAnswerTest {
         assertFalse(vm.sameChatAnswerDestination(target, target.copy(server = "other")))
     }
 
+    /**
+     * U1 K1 reconnect: a Kiro migration choice captured before a reconnect cannot emit keys
+     * on the new connection. Same terminal, same screen; only the connection object changed,
+     * so the captured target's isCurrent check refuses before any write.
+     */
+    @Test fun kiroMigrationAnswerAfterReconnectSendsNoKeys() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+            swapConnection()
+            reconnected()
+            answer(card, target)
+            assertTrue("stale pre-reconnect migration answer must send nothing: $sent", sent.isEmpty())
+        }
+
 
     private fun Fixture.confirmedClaudeChatCard(): Prompt {
         readSelectedPane()
@@ -3796,6 +3813,8 @@ class SuccessiveCardAnswerTest {
         /** 2.2.15: herdr's agent prompt (an idle pane's send) is recorded for every agent, not only Hermes. */
         var recordPrompts = false
         var terminal = "t1"
+        /** Mint a fresh connection object, as a real reconnect does for this fake. */
+        fun swapConnection() { connection = Any() }
         /** 2.2.15: another agent in the pane (herdr's pane list and pane get report it), or null for [agent]. */
         var liveAgent: String? = null
         var liveScrollOffset = 0
