@@ -188,6 +188,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
+    var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
     var hermesMenu by remember { mutableStateOf(false) }
     /** The agent's own model menu, read off its screen, while it is open. */
     var readingPicker by remember { mutableStateOf(false) }
@@ -1264,6 +1265,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
+                    if (!typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
+                        draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
+                        vm.attachedPath?.let { it.serverId == draftServer && it.paneId == paneId } != true &&
+                        (vm.tmpProbeFor(draftServer) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.launcher == true &&
+                        !vm.answerInFlight(paneId)
+                    ) add("Send to new pane..." to {
+                        tmpSendOrigin = TmpSendOrigin(
+                            serverId = draftServer,
+                            serverLabel = vm.current?.label ?: "this computer",
+                            paneId = paneId,
+                            ownerLabel = pane.tabLabel.ifBlank { "bill" },
+                            text = normalMessage,
+                        )
+                    })
                     add(SEND_SECRET_ITEM to { showSecret = true })
                     // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
                     if (!typingAnswer && pane?.agent != null) add(SEND_AS_SUBAGENT_ITEM to {
@@ -1287,6 +1302,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     AgentScreenPart {
         if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
+        tmpSendOrigin?.let { origin ->
+            AgentTmpSendHost(
+                vm = vm,
+                origin = origin,
+                onSend = { o, sel -> vm.sendToNewTmpPane(com.billmongan.herdrdroid.TmpSendRequest(
+                    serverId = o.serverId,
+                    originPaneId = o.paneId,
+                    text = o.text,
+                    agent = sel.agent,
+                    model = sel.model,
+                    owner = o.ownerLabel,
+                    card = sel.card,
+                )) },
+                onDismiss = { tmpSendOrigin = null },
+                onRefused = { vm.flashNote(it) },
+            )
+        }
 
         if (showSnippets) {
             SnippetsDialog(vm, onInsert = { t -> editMessage(if (message.isBlank()) t else message.trimEnd() + "\n" + t) }, onDismiss = { showSnippets = false })
