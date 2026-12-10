@@ -14586,47 +14586,21 @@ class AppViewModel internal constructor(
 
     // -- Files ------------------------------------------------------------------------------------
 
-    suspend fun listDir(path: String): Result<List<DirEntry>> {
-        val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
-        return runCatching { h.listDir(path) }
-    }
+    suspend fun listDir(path: String): Result<List<DirEntry>> = RemoteFileActions.listDir(herdr, path)
 
-    fun openFiles(path: String) {
-        screen = Screen.Files(path, screen)
-    }
+    fun openFiles(path: String) { screen = Screen.Files(path, screen) }
 
-    /** Runs one file action and reports the outcome to [done] on the main thread. */
-    private fun fileAction(label: String, done: (Result<String>) -> Unit, run: suspend (Herdr) -> String) {
-        viewModelScope.launch {
-            val h = herdr
-            val r = if (h == null) Result.failure(IllegalStateException("Not connected.")) else runCatching { run(h) }
-            done(r.recoverCatching { throw IllegalStateException("$label: ${it.message}") })
-        }
-    }
-
-    /** Copies a file picked on the phone into [dir] on the computer. */
-    fun uploadInto(dir: String, uri: Uri, done: (Result<String>) -> Unit) {
-        val app = getApplication<Application>()
-        fileAction("Couldn't upload", done) { h ->
-            val (name, bytes) = withContext(Dispatchers.IO) {
-                val n = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
-                } ?: "upload"
-                n to (app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0))
-            }
-            if (bytes.size > 50 * 1024 * 1024) throw IllegalArgumentException("That file is over 50 MB.")
-            h.uploadTo(dir, name, bytes)
-        }
-    }
+    fun uploadInto(dir: String, uri: Uri, done: (Result<String>) -> Unit) =
+        RemoteFileActions.uploadInto(viewModelScope, getApplication(), { herdr }, dir, uri, done)
 
     fun makeFolder(dir: String, name: String, done: (Result<String>) -> Unit) =
-        fileAction("Couldn't make the folder", done) { h -> h.makeFolder(dir, name); name }
+        RemoteFileActions.makeFolder(viewModelScope, { herdr }, dir, name, done)
 
     fun renameFile(path: String, name: String, done: (Result<String>) -> Unit) =
-        fileAction("Couldn't rename", done) { h -> h.rename(path, name); name }
+        RemoteFileActions.renameFile(viewModelScope, { herdr }, path, name, done)
 
     fun recycleFile(path: String, done: (Result<String>) -> Unit) =
-        fileAction("Couldn't move it to ~/scratch", done) { h -> h.recycle(path) }
+        RemoteFileActions.recycleFile(viewModelScope, { herdr }, path, done)
 
     internal fun cogloadHerdr() = herdr
 
