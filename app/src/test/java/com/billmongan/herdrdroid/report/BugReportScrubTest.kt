@@ -12,8 +12,8 @@ class BugReportScrubTest {
     private val email = "bill@example.com"
     private val hostname = "herdr.example.com"
     private val ip = "192.0.2.19"
-    private val token = "ghp_ABCDEFGHIJKLMNOPQRST"
-    private val home = "/home/bill/Documents/workspace/active/secret.txt"
+    private val token = "sk-ABCDEFGHIJKLMNOP"
+    private val home = "/home/demo/Documents/workspace/active/secret.txt"
 
     private val log = """
         12:00:00.000 [link] connected to $hostname as $email
@@ -28,7 +28,7 @@ class BugReportScrubTest {
         assertFalse(report.body, report.body.contains(hostname))
         assertFalse(report.body, report.body.contains(ip))
         assertFalse(report.body, report.body.contains(token))
-        assertFalse(report.body, report.body.contains("/home/bill"))
+        assertFalse(report.body, report.body.contains("/home/demo"))
     }
 
     @Test fun reportKeepsTheOrdinaryLines() {
