@@ -25,6 +25,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.QuestionLog
 import com.billmongan.herdrdroid.voice.VoiceControls
 import com.billmongan.herdrdroid.voice.ConfirmationGrammar
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -4037,6 +4038,8 @@ class SuccessiveCardAnswerTest {
         /** 2.2.17 (review M2 follow-up): how many of the next pane reads take [delayReadsMs] (a slow follow-up read). */
         var slowReads = 0
         var delayReadsMs = 0L
+        /** When set, the next recent read suspends on it (Kiro IDLE readPane enters recent first). */
+        @Volatile var suspendNextRecentRead: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         /** 2.2.17 (review H1 follow-up): pane reads fail until cleared, for a screen that cannot be read. */
         var readFails = false
         /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
@@ -4119,6 +4122,7 @@ class SuccessiveCardAnswerTest {
                 }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
+                    suspendNextRecentRead?.let { gate -> suspendNextRecentRead = null; gate.await() }
                     if (slowReads > 0) { slowReads--; kotlinx.coroutines.delay(delayReadsMs) }
                     if (readFails) ExecResult(1, "", "fixture: read lost") else recentResult ?: ok(recentCapture?.let { capture ->
                         val limit = checkNotNull(Regex("""'--lines' '(\d+)'""").find(command)).groupValues[1].toInt()
@@ -4267,6 +4271,52 @@ class SuccessiveCardAnswerTest {
             vm.answerChoice("p1", card, deny, target = target)
             drainUntil { !vm.answerInFlight("p1") }
             assertEquals("second tap on the spent card must send nothing: $sent", listOf("n"), sent)
+        }
+
+    /**
+     * U1 K2 late read: an old migration read suspended in flight must not resurrect the card
+     * after a guarded answer and a newer verified idle read have landed. The old read is held
+     * on a deferred gate (deterministic, no sleeps), the answer dismisses to the idle composer,
+     * and only then is the stale migration screen released into the completed read path.
+     * UI stays idle, no revived card, and no second key.
+     */
+    @Test fun kiroDelayedMigrationReadDoesNotResurrectCardAfterGuardedAnswer() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+
+            // Suspend the NEXT read (the old in-flight one) on a deferred gate. Kiro IDLE
+            // readPane always enters the recent branch first (never visible for this card),
+            // so the gate lives there; the recentReads counter proves it truly suspends.
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            suspendNextRecentRead = gate
+            val startsBefore = recentReads
+            val staleRead = vm.viewModelScope.launch { vm.readPane("p1") }
+            drainUntil { recentReads > startsBefore }
+            assertFalse("old read must still be suspended", staleRead.isCompleted)
+
+            // Guarded answer dismisses to the verified idle composer; a newer read lands it.
+            afterSend = "❯ ask a question or describe a task ↵"
+            vm.answerChoice("p1", card, card.choices.first(), target = target)
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("enter"), sent)
+            drainUntil { vm.paneText == afterSend }
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertFalse(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
+
+            // Release the stale migration screen into the completed old read: it must be
+            // dropped by the attempt guard, leaving idle UI and exactly one key.
+            frame = res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()
+            gate.complete(Unit)
+            drainUntil { staleRead.isCompleted }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(afterSend, vm.paneText)
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
+            assertFalse(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
+            assertEquals(listOf("enter"), sent)
         }
 
     private companion object {
