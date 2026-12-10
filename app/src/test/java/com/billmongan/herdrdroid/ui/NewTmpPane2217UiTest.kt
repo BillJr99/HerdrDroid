@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -174,11 +175,15 @@ class NewTmpPane2217UiTest {
         waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Ready }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
-        // Unverified: the sheet stays on the visible result, nothing resets, Open pane can retry.
+        // Unverified: the sheet stays on the visible result, Create is disabled (a second tap sends
+        // nothing and preserves Ready), and Open pane retries navigation read-only.
         rule.onNodeWithText("New temporary pane").assertIsDisplayed()
         rule.onNodeWithTag("tmp-status").assertIsDisplayed()
-        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed()
-        assertTrue(v.tmpOpenStateFor(server.id) is com.billmongan.herdrdroid.herdr.TmpOpenState.Ready)
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals("Create must not reopen while Ready is still visible", 1, wire.openCommands().size)
+        assertTrue(v.tmpOpenStateFor(server.id) is TmpOpenState.Ready)
+        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed().assertIsEnabled()
 
         // The pane joins the target server's inventory; retrying navigation verifies and transitions.
         rule.runOnUiThread {
@@ -217,12 +222,63 @@ class NewTmpPane2217UiTest {
         waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
-        rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed()
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithTag("tmp-reconcile").performClick()
         waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
         rule.waitForIdle()
         assertEquals("reconciliation is read-only: still exactly one open", 1, wire.openCommands().size)
         // Found transitions to the pane's chat and dismisses the sheet.
+        rule.onNodeWithText("New temporary pane").assertDoesNotExist()
+    }
+
+    @Test fun foundWithNoMatchingPaneDisablesCreateAndRetriesNavigationWithoutReopen() {
+        val wire = TmpWire(probeReply(mixedAgents))
+        wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
+        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"c1","live":true}]}"""
+        wire.statusReplies.addAll(listOf(
+            ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
+            ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
+            ExecResult(0, found, ""),
+        ))
+        val v = vmWith(wire) // no matching pane in inventory yet when Found arrives
+        rule.setContent { SessionDrawer(v) }
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
+        rule.onNodeWithText("＋ New temporary pane").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("tmp-card").performTextInput("c1")
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
+        rule.waitForIdle()
+        assertEquals(1, wire.openCommands().size)
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed().assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Found }
+        rule.waitForIdle()
+        assertEquals("reconciliation is read-only: still one open", 1, wire.openCommands().size)
+
+        // Found without a matching pane preserves Found, disables Create (repeated tap sends nothing),
+        // and exposes read-only Open pane retry.
+        rule.onNodeWithText("New temporary pane").assertIsDisplayed()
+        rule.onNodeWithTag("tmp-status").assertIsDisplayed()
+        rule.onNodeWithTag("tmp-create").assertIsDisplayed().assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals("Create must not reopen while Found is still visible", 1, wire.openCommands().size)
+        assertTrue(v.tmpOpenStateFor(server.id) is TmpOpenState.Found)
+        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed().assertIsEnabled()
+
+        // Once the pane appears in inventory, Open pane verifies and transitions with no extra open.
+        rule.runOnUiThread {
+            state(v, "panes", listOf(
+                Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"),
+                tmpPane("w2:p102", "w2:t102"),
+            ))
+        }
+        rule.onNodeWithTag("tmp-open-pane").performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
+        rule.waitForIdle()
+        assertEquals(1, wire.openCommands().size)
+        assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })
         rule.onNodeWithText("New temporary pane").assertDoesNotExist()
     }
 }
