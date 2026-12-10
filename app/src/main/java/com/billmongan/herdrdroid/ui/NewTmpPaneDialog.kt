@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.TmpOpenState
@@ -43,7 +46,7 @@ import com.billmongan.herdrdroid.herdr.approvedAgents
  */
 @Composable
 internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: String, onDismiss: () -> Unit) {
-    LaunchedEffect(serverId) { vm.refreshTmpProbe(serverId) }
+    LaunchedEffect(serverId) { if (vm.tmpProbeFor(serverId) !is TmpProbeResult.Supported) vm.refreshTmpProbe(serverId) }
     val probe = vm.tmpProbeFor(serverId)
     val agents = (probe as? TmpProbeResult.Supported)?.probe?.approvedAgents().orEmpty()
     val state = vm.tmpOpenStateFor(serverId)
@@ -84,9 +87,11 @@ internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: S
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        modifier = Modifier.padding(horizontal = 16.dp),
         title = { Text("New temporary pane") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("On $serverLabel", color = Palette.Muted, fontSize = 12.sp)
                 when (probe) {
                     null -> Text("Reading the server…", color = Palette.Muted, fontSize = 13.sp)
