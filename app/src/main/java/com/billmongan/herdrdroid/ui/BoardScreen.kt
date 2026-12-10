@@ -377,7 +377,7 @@ private fun BoardCardDetail(
                         targetCard?.let { card ->
                             if (card.status == "waiting" || card.status == "waiting-on-user") {
                                 val waitingText = if (card.waitingOn.isNotEmpty()) {
-                                    "Waiting on ${card.waitingOn.size} item${if (card.waitingOn.size > 1) "s" else ""}"
+                                    "Waiting on ${boardCountLabel(card.waitingOn.size, "item")}"
                                 } else {
                                     "Waiting (no specific dependencies)"
                                 }
@@ -530,6 +530,7 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
 
 private fun fieldLabel(key: String) = key.replace('_', ' ').replaceFirstChar { it.uppercase() }
 private fun statusLabel(key: String) = boardStatusLabel(key)
+private fun boardCountLabel(count: Int, noun: String) = "$count ${noun}${if (count != 1) "s" else ""}"
 
 @Composable
 private fun statusColor(status: String) = when (status) {
@@ -601,7 +602,7 @@ internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = 
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(statusLabel(status), color = statusColor(status), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(cards.size.toString(), color = Palette.Muted, modifier = Modifier.testTag("board-column-count-$status"))
+                        Text(boardCountLabel(cards.size, "card"), color = Palette.Muted, modifier = Modifier.testTag("board-column-count-$status"))
                     }
                     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(cards, key = { it.server + ":" + it.card.id }) { entry -> BoardCardTile(entry, onOpen, cardsById) }
