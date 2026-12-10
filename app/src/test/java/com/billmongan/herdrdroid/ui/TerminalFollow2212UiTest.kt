@@ -678,9 +678,10 @@ class TerminalFollow2212UiTest {
         var shiftState = Hold.OFF
         var ctrlState = Hold.OFF
         var altState = Hold.OFF
-        // The exact latch AgentScreen.press applies after a send.
+        // The exact latch AgentScreen.press applies after a send: the chord is recorded through
+        // the real chord() helper BEFORE the one-shot reset, so a cleared latch cannot eat it.
         fun press(key: String) {
-            sent += key
+            sent += chord(ctrlState, altState, shiftState, key)
             if (ctrlState == Hold.ONCE) ctrlState = Hold.OFF
             if (altState == Hold.ONCE) altState = Hold.OFF
             if (shiftState == Hold.ONCE) shiftState = Hold.OFF
@@ -697,11 +698,8 @@ class TerminalFollow2212UiTest {
         }
         rule.onNodeWithTag("key-shift").assertIsDisplayed()
         rule.onNodeWithText("Shift").performClick()
-        // Tap-latch: ON for the next key only, composed into the key name by chord().
+        // Tap-latch: ON for the next key only; the recorded name comes from the real chord().
         rule.onNodeWithText("←").performClick()
-        if (shiftState == Hold.ONCE) {
-            sent[sent.lastIndex] = "shift+" + sent.last()
-        }
         rule.waitForIdle()
         rule.onNodeWithText("←").performClick()
         assertEquals(listOf("shift+left", "left"), sent)

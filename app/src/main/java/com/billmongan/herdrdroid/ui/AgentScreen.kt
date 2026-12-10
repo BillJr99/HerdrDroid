@@ -116,7 +116,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 enum class Hold { OFF, ONCE, LOCKED }
 
 /** Builds herdr's key name, such as "ctrl+r", "ctrl+alt+up" or "shift+left" (selection). */
-private fun chord(ctrl: Hold, alt: Hold, shift: Hold, key: String): String =
+internal fun chord(ctrl: Hold, alt: Hold, shift: Hold, key: String): String =
     buildString {
         if (ctrl != Hold.OFF) append("ctrl+")
         if (alt != Hold.OFF) append("alt+")
