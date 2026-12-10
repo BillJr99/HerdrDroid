@@ -131,6 +131,12 @@ object SlashCommands {
             "/plan" to "Plan mode", "/permissions" to "Permissions", "/rewind" to "Rewind to an earlier turn", "/fork" to "Fork this session",
             "/goal" to "Set a goal for the session", "/tasks" to "Background tasks and terminals", "/help" to "All commands",
         )
+        // Junie 26.12.1: its slash menu shows "/", "@", "!" and "?" modes. Only /new, /resume,
+        // /model and /help are verified; the rest are synthetic until a capture confirms them.
+        "junie" -> listOf(
+            "/new" to "Start a new session", "/resume" to "Resume a session",
+            "/model" to "Choose the model", "/help" to "All commands",
+        )
         else -> emptyList()
     }.map { SlashCommand(it.first, it.second) }
 }

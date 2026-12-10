@@ -608,7 +608,10 @@ fun footerModel(agent: String?, screen: String): String? {
             ?.replace(Regex("""\[(\w+)]$"""), " · $1")
         // Muse Code 1.4.20: "  muse-wonder-1.0 · high · ~/agents/muse · Launch overrides" (1.4.5).
         "muse" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|minimal|low|medium|high|xhigh|max|ultra))\s+·\s+[~/]"""))
-            ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·"""))
+            ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·""")
+        // Junie 26.12.1: "~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used".
+        // The chip is the text after the ⌘ glyph, without the context gauge.
+        "junie" -> lastMatch(Regex("""⌘\s+(.+?)(?:\s+\d+% context used)?\s*$"""))
         else -> null
     }
     return found?.takeIf { it.length in 2..48 }

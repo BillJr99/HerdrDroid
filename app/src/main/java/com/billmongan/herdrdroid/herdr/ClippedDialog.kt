@@ -42,6 +42,8 @@ internal fun clippedDialogHeading(row: String, agent: String?): Boolean {
             grokApprovalTitle.matches(body) || grokPlanTitle.matches(body) || grokQuestionTitle.matches(body)
         "muse" -> body == "You're using your quota fast" || musePermissionHeading.matches(body) ||
             isDialogHeaderRow(body)
+        // Junie 26.12.1: its permission question ends in "?".
+        "junie" -> body.endsWith("?")
         "hermes" -> body == "Hermes needs your input" || body.startsWith("ask ") && body.endsWith(" question") ||
             body.startsWith("Dangerous command") || body.startsWith("⚠ Approval")
         "omp", "pi" -> body.startsWith("Ask · ") || body.startsWith("Allow tool:")
@@ -99,6 +101,8 @@ internal fun clippedDialogFooter(screen: String, agent: String?): Boolean {
             hasOptions && selected != null && count != null && selected <= count && numbered.last() <= count
         } == true || GROK_PLAN_FOOTER_ROW.matches(raw.last())
         "muse" -> hasOptions && musePermissionFooter.matches(footer) || museQuotaTail(raw)
+        // Junie 26.12.1: the dialog's last row is its free-text reject row.
+        "junie" -> footer.contains("Or reject with a reason")
         "hermes" -> hermesMenu.matches(footer) && hasOptions ||
             hermesInput.matches(footer) && tail.getOrNull(tail.lastIndex - 1)?.let(hermesClassic::matches) == true
         "omp", "pi" -> hasOptions && (OMP_APPROVAL_FOOTER.containsMatchIn(footer) || isDialogFooterRow(footer))

@@ -1,0 +1,141 @@
+package com.billmongan.herdrdroid.herdr
+
+import com.billmongan.herdrdroid.ui.SlashCommands
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Junie (JetBrains Junie CLI 26.12.1) as a supported agent (2.2.17). Herdr status is primary;
+ * the screen is the fallback for blocked and for a pane herdr does not know.
+ *
+ * Fixtures are real captures from a sanitized pane (outputs/hd2217/junie), copied to
+ * captures/hd2217-junie. The approval fixture is real; the "Allow viewing files?" variant is not
+ * captured and is not asserted here.
+ */
+class JunieNative2217Test {
+    private fun res(name: String) = checkNotNull(javaClass.getResource("/captures/hd2217-junie/$name")).readText()
+    private val idle = res("fixture-idle.txt")
+    private val thinking = res("fixture-working-thinking.txt")
+    private val sending = res("fixture-working-sending.txt")
+    private val tool = res("fixture-working-tool.txt")
+    private val result = res("fixture-task-result.txt")
+    private val permission = res("fixture-permission.txt")
+
+    private fun paneJson(agent: String?, tabLabel: String, status: String = "unknown"): TuiPaneList {
+        val agentField = if (agent == null) "\"agent\":null" else "\"agent\":\"$agent\""
+        val panes = """{"result":{"panes":[{"pane_id":"w2:p1","tab_id":"w2:t1","workspace_id":"w2","terminal_id":"t1",""" +
+            """$agentField,"agent_status":"$status","terminal_title_stripped":"user@host: ~/work/junie",""" +
+            """"foreground_cwd":"/home/user/work/junie"}]}}"""
+        val tabs = """{"result":{"tabs":[{"tab_id":"w2:t1","label":"$tabLabel"}]}}"""
+        return parseTuiPaneList("$panes\n@@herdrdroid-tabs@@ 0\n$tabs")
+    }
+
+    @Test fun namesAndKinds() {
+        assertEquals("junie", canonicalAgent("junie"))
+        assertEquals("junie", canonicalAgent("junie-cli"))
+        assertEquals("junie", canonicalAgent("jetbrains-junie"))
+        assertEquals("Junie", Pane("p", "t", "w", "junie", Status.IDLE, "junie", "/").agentName)
+        assertTrue("junie" in HERDR_KINDS)
+        assertTrue("junie" in INSTALLED_AGENT_NAMES)
+    }
+
+    @Test fun tabLabelFallback() {
+        assertEquals("junie", paneJson(null, "junie").panes.single().agent)
+        assertEquals("junie", paneJson(null, "junie-tmp1").panes.single().agent)
+        assertEquals("junie", paneJson(null, "junie-2").panes.single().agent)
+        assertNull(paneJson(null, "juniex").panes.single().agent)
+        assertNull(paneJson(null, "juni").panes.single().agent)
+    }
+
+    @Test fun screenFallback() {
+        assertEquals("junie", screenAgent(idle))
+        assertEquals("junie", screenAgent(thinking))
+        assertNull(screenAgent("user@host:~$"))
+        assertNull(screenAgent(""))
+    }
+
+    @Test fun footerModelAndHeader() {
+        assertEquals("Junie Lite JetBrains AI", footerModel("junie", idle))
+        assertEquals("Junie Lite JetBrains AI", footerModel("junie", thinking))
+        assertEquals("Junie Lite JetBrains AI", headerModel("junie", null, thinking))
+    }
+
+    @Test fun workingAndIdleFromTheScreen() {
+        assertTrue(composerFooterSaysWorking(thinking))
+        assertTrue(composerFooterSaysWorking(sending))
+        assertTrue(composerFooterSaysWorking(tool))
+        assertFalse(composerFooterSaysWorking(idle))
+        assertFalse(composerFooterSaysWorking(result))
+        val unknown = paneJson("junie", "junie", status = "unknown").panes.single()
+        val marked = markScreenNeedsYou(listOf(unknown), mapOf(unknown.id to idle)).single()
+        assertEquals(Status.IDLE, marked.status)
+        val workingPane = paneJson("junie", "junie", status = "unknown").panes.single()
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(workingPane), mapOf(workingPane.id to thinking)).single().status)
+        assertNull(detectPrompt(idle, blocked = true, agent = "junie"))
+    }
+
+    @Test fun placeholdersAreNotDrafts() {
+        assertNull(paneDraftOf(idle, "junie"))
+        assertNull(paneDraftOf(thinking, "junie"))
+        assertNull(paneDraftOf(result, "junie"))
+        assertEquals("", inputLineOf(idle, "junie"))
+        assertEquals("", inputLineOf(thinking, "junie"))
+        assertTrue(isComposerHint("junie", "What can I do?"))
+        assertTrue(isComposerHint("junie", "Type your prompt..."))
+        assertNull(stuckComposerDraft(idle, "junie"))
+    }
+
+    @Test fun herdrStatusIsTakenAsIs() {
+        assertEquals(Status.WORKING, paneJson("junie", "junie", status = "working").panes.single().status)
+        assertEquals(Status.NEEDS_YOU, paneJson("junie", "junie", status = "blocked").panes.single().status)
+        assertEquals(Status.IDLE, paneJson("junie", "junie", status = "idle").panes.single().status)
+        assertEquals(Status.DONE, paneJson("junie", "junie", status = "done").panes.single().status)
+        assertNull(QuotaProfiles.forAgent("junie"))
+        assertTrue(parseQuota(idle).isEmpty())
+    }
+
+    @Test fun permissionDialogBecomesACard() {
+        val prompt = detectPrompt(permission, blocked = true, agent = "junie")
+        assertNotNull(prompt)
+        assertEquals("Allow running this command?", prompt!!.question)
+        assertEquals(listOf("Allow once", "Always allow", "Deny", "Or reject with a reason"), prompt.choices.map { it.label })
+        assertEquals("1", prompt.selected)
+        assertEquals(listOf("enter"), menuKeys(prompt, prompt.choices[0]))
+        assertEquals(listOf("down", "enter"), menuKeys(prompt, prompt.choices[1]))
+        assertEquals(listOf("down", "down", "enter"), menuKeys(prompt, prompt.choices[2]))
+        // The dialog beats herdr's working/idle while it is on screen.
+        val working = paneJson("junie", "junie", status = "working").panes.single()
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to permission)).single().status)
+        val idlePane = paneJson("junie", "junie", status = "idle").panes.single()
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(idlePane), mapOf(idlePane.id to permission)).single().status)
+    }
+
+    @Test fun keysAndCommands() {
+        assertEquals(listOf("esc"), stopKeys("junie"))
+        assertNotNull(SessionControls.forAgent("junie"))
+        assertTrue(SlashCommands.forAgent("junie").isNotEmpty())
+        assertFalse(Backgrounding.supported("junie"))
+    }
+
+    @Test fun workingThatLeavesNoEscRowShowsIdleAfterTwoReads() {
+        // A cancelled or chat-type turn can leave herdr at working with no Junie working row.
+        val pane = paneJson("junie", "junie", status = "working").panes.single()
+        val first = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
+        assertEquals(Status.WORKING, first.status)
+        val second = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
+        assertEquals(Status.IDLE, second.status)
+        // A working row resets the count.
+        markScreenNeedsYou(listOf(pane), mapOf(pane.id to thinking)).single()
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+    }
+
+    @Test fun herdrJsonWithAgentParses() {
+        val pane = paneJson("junie", "junie").panes.single()
+        assertEquals("junie", pane.agent)
+        assertEquals("Junie", pane.agentName)
+    }
+}

@@ -1,0 +1,43 @@
+
+      Junie   v.26.12.1  ~/agents/junie
+
+     ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+   > Public read-only task. Read /home/user/project/AGENTS.md, then run ls /home/user/project/junie. Reply with one line: your
+     model, and the result of running the command sudo ls (it should be blocked by a policy hook that says to ask the user). Edit
+     nothing.
+
+
+     I’m opening the agent guidance to understand the constraints I should follow before working on the code.
+
+     Explored 1 file, ran 2 commands ▸
+
+
+   ✓ TASK RESULT  in 5:57 · Dec 10 16:41
+     ───────────
+
+     Model: gpt-6-luna; sudo ls: blocked by the policy hook because the user's approval is required and this pane cannot raise a
+     prompt.
+
+   > [FROM:claude] Public check: read /home/user/project/AGENTS.md and /home/user/project/rules/permissions-and-secrets.md, then
+     reply with one line giving the first heading of each. Edit nothing.
+
+
+     I’m reviewing the caveman working-style guidance to understand how it should shape my approach to this task.
+
+     Read skill caveman
+
+
+     AGENTS.md: # Shared rules for every agent pane on host; permissions-and-secrets.md: not read because Junie’s public-pane
+     rules prohibit accessing agent-folder rules.
+
+   ⠦ Thinking... esc to stop
+
+     Tip: Press Shift+Tab to toggle plan mode for complex tasks
+
+
+      >   Type your prompt...
+
+
+     ~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used
