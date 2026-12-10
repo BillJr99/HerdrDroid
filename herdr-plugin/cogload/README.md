@@ -6,7 +6,7 @@ The plugin does not type into a pane and does not call a model.
 
 To link manually from the repository root on each server:
 
-`herdr plugin link --enabled ./herdr-plugin/cogload`
+`herdr plugin link ./herdr-plugin/cogload`
 
 Then check for the enabled `herdrdroid.cogload` entry in `herdr plugin list --json`.
 

@@ -171,7 +171,7 @@ herdr-bridge plugin adds the note in the chat ("Approved once from herdr").
 ## Install
 
 ```sh
-herdr plugin link --enabled ./herdr-plugin/hermes-telegram
+herdr plugin link ./herdr-plugin/hermes-telegram
 herdr plugin action invoke open --plugin herdrdroid.hermes-telegram
 ```
 
