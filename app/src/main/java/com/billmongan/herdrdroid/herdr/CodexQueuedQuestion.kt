@@ -213,3 +213,28 @@ internal object CodexQueuedQuestion {
         return null
     }
 }
+
+private val CODEX_NOTES_FOOTER = Regex("""tab or esc to clear notes""", RegexOption.IGNORE_CASE)
+private val CODEX_NOTES_HEAD = Regex("""^Question\s+\d+/\d+\b""")
+private val CODEX_NOTES_OPTION = Regex("""^[› ]?\s*\d{1,2}\.\s+\S""")
+
+/**
+ * Verifies that after pressing Tab on a Codex request_user_input question, the live viewport still
+ * shows the same question with its notes box open ("› Add notes" above "tab or esc to clear notes"),
+ * so typed text never lands in a closed, replaced, or un-opened modal.
+ */
+internal fun codexNotesOpenFor(raw: String, shown: Prompt): Boolean {
+    val plain = stripAnsi(stripUntrustedAnsi(raw))
+    val rows = plain.lines().takeLast(80).map { it.trimEnd() }
+    val head = rows.indexOfLast { CODEX_NOTES_HEAD.containsMatchIn(it.trim()) }
+    if (head < 0) return false
+    val footer = (head + 1..rows.lastIndex).lastOrNull { CODEX_NOTES_FOOTER.containsMatchIn(rows[it]) } ?: return false
+    val firstOpt = (head + 1 until footer).firstOrNull { CODEX_NOTES_OPTION.containsMatchIn(rows[it].trim()) } ?: return false
+    val q = rows.subList(head + 1, firstOpt).map { it.trim() }
+        .takeWhile { it.isNotBlank() && !CODEX_NOTES_OPTION.containsMatchIn(it) }
+        .joinToString(" ").replace(Regex("""\s+"""), " ").trim()
+    val want = shown.question.trim().replace(Regex("""\s+"""), " ")
+    if (q.isBlank() || q != want) return false
+    val lastNonBlank = rows.subList(firstOpt, footer).map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return false
+    return lastNonBlank == "› Add notes" || lastNonBlank.startsWith("› Add notes ")
+}

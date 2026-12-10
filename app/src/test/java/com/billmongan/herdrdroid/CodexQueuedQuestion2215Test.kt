@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.codexNotesOpenFor
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.isCardTypedRow
 import com.billmongan.herdrdroid.herdr.shownChoices
@@ -231,5 +232,146 @@ class CodexQueuedQuestion2215Test {
         drainWithTime { !vm.answerInFlight("p1") }
         assertTrue(sent.isEmpty())
         assertNotNull(card)
+    }
+
+    @Test fun escOnQueuedCardRefusesWithoutSendingKeys() = withFixture {
+        val card = chat()
+        var said: String? = null
+        vm.answerCardKey(checkNotNull(vm.paneTextTarget), card, "esc", "Pressed Esc", feedback = { said = it })
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(CodexQueuedQuestion.USAGE, said)
+        assertTrue("Esc on collapsed queued card must send nothing: $sent", sent.isEmpty())
+    }
+
+    @Test fun escOnOpenPickerSendsNothingWhenModalReplacedOrOccupantChanged() {
+        val picker = res("picker.txt")
+        val f = SuccessiveCardAnswerTest.Fixture("codex", picker)
+        try {
+            f.status(Status.NEEDS_YOU)
+            repeat(3) { f.readSelectedPane() }
+            val card = checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), "Codex"))
+            val occ = checkNotNull(f.vm.paneTextTarget?.pane)
+            assertTrue(card.terminalReview)
+            // Replaced modal: sends nothing.
+            f.frame = res("probe-picker.txt")
+            f.vm.sendCardReviewKey("p1", card, "esc", occ)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("replaced modal sends nothing: ${f.sent}", f.sent.isEmpty())
+            // Closed modal: sends nothing.
+            f.frame = res("after.txt")
+            f.vm.sendCardReviewKey("p1", card, "esc", occ)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("closed modal sends nothing: ${f.sent}", f.sent.isEmpty())
+            // Changed occupant on same picker text: sends nothing.
+            f.frame = picker
+            f.terminal = "replacement"
+            f.vm.sendCardReviewKey("p1", card, "esc", occ)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("changed occupant sends nothing: ${f.sent}", f.sent.isEmpty())
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun otherFailsClosedWhenOccupantChangesDuringPicker() = withFixture {
+        val card = chat()
+        afterKeys = { keys ->
+            if (keys == "shift+left") {
+                terminal = "replacement"
+                res("picker.txt")
+            } else null
+        }
+        var delivered = false
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, card.choices[2], "Rotate it but keep a copy", null) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("shift+left"), sent)
+        assertFalse(delivered)
+    }
+
+    private fun codexCapture(name: String) =
+        checkNotNull(javaClass.getResource("/captures/hd2214-keys/codex/$name")) { name }.readText()
+
+    @Test fun codexRenderedOtherVerifiesNotesOpenAndSendsText() {
+        val onNone = codexCapture("08-on-none.ansi")
+        val notesOpen = codexCapture("09-tab-notes.ansi")
+        val typedNote = codexCapture("10-typed-note.ansi")
+        val otherQ = codexCapture("02-question.ansi")
+        val f = SuccessiveCardAnswerTest.Fixture("codex", onNone)
+        try {
+            f.status(Status.NEEDS_YOU)
+            repeat(3) { f.readSelectedPane() }
+            val card = checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), "Codex"))
+            assertTrue(codexNotesOpenFor(notesOpen, card))
+            assertFalse(codexNotesOpenFor(onNone, card))
+            assertFalse(codexNotesOpenFor(typedNote, card))
+            assertFalse(codexNotesOpenFor(otherQ, card))
+
+            val none = card.choices.single { it.label == "None of the above" }
+            f.afterKeys = { keys -> if (keys == "tab") notesOpen else null }
+            f.afterText = typedNote
+            var delivered = false
+            f.vm.answerTyped(checkNotNull(f.vm.paneTextTarget), card, none, "a tiger") { delivered = true }
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("tab", "text:a tiger"), f.sent)
+            assertTrue(delivered)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun codexRenderedOtherFailsClosedWhenNotesDoNotOpenOrModalReplaced() {
+        val onNone = codexCapture("08-on-none.ansi")
+        val otherQ = codexCapture("02-question.ansi")
+        for (afterTab in listOf(onNone, otherQ, res("after.txt"))) {
+            val f = SuccessiveCardAnswerTest.Fixture("codex", onNone)
+            try {
+                f.status(Status.NEEDS_YOU)
+                repeat(3) { f.readSelectedPane() }
+                val card = checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), "Codex"))
+                val none = card.choices.single { it.label == "None of the above" }
+                f.afterKeys = { keys -> if (keys == "tab") afterTab else null }
+                var delivered = false
+                f.vm.answerTyped(checkNotNull(f.vm.paneTextTarget), card, none, "a tiger") { delivered = true }
+                f.drainWithTime { !f.vm.answerInFlight("p1") }
+                assertEquals(listOf("tab"), f.sent)
+                assertFalse("draft must be preserved when notes did not open", delivered)
+            } finally {
+                f.vm.clearForTest()
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
+    }
+
+    @Test fun codexRenderedEscSendsOnceOnLiveModalAndNothingOnStaleOrChangedOccupant() {
+        val q1 = codexCapture("02-question.ansi")
+        val q2 = codexCapture("08-on-none.ansi")
+        val f = SuccessiveCardAnswerTest.Fixture("codex", q1)
+        try {
+            f.status(Status.NEEDS_YOU)
+            repeat(3) { f.readSelectedPane() }
+            val card = checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), "Codex"))
+            val target = checkNotNull(f.vm.paneTextTarget)
+            // Replaced modal sends nothing.
+            f.frame = q2
+            f.vm.answerCardKey(target, card, "esc", "Pressed Esc")
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("replaced modal sends nothing: ${f.sent}", f.sent.isEmpty())
+            // Changed occupant sends nothing.
+            f.frame = q1
+            f.terminal = "replacement"
+            f.vm.answerCardKey(target, card, "esc", "Pressed Esc")
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("changed occupant sends nothing: ${f.sent}", f.sent.isEmpty())
+            // Matching live modal and occupant sends Esc once.
+            f.terminal = target.pane.terminalId ?: "t1"
+            f.vm.answerCardKey(target, card, "esc", "Pressed Esc")
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("esc"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 }
