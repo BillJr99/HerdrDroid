@@ -35,16 +35,8 @@ import com.billmongan.herdrdroid.herdr.TmpOpenState
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.approvedAgents
 
-/** Verified target handed to the S5 send-mode caller once open + inventory match succeeds. */
-internal data class TmpSendTarget(
-    val agent: String,
-    val model: String?,
-    val card: String,
-    val tabId: String,
-    val paneId: String,
-)
-
-private data class PendingTmpSend(
+/** Latched selection handed once to the S5 send-mode caller so it owns the single open and send. */
+internal data class TmpSendSelection(
     val agent: String,
     val model: String?,
     val card: String,
@@ -54,14 +46,12 @@ private data class PendingTmpSend(
  * S3 New temporary pane sheet (PLAN 3.1, picker selection) and S5 send-mode sheet (PLAN 3.4):
  * the approved agents from the pinned probe (excluded ones never appear), a model override only
  * where the agent takes a launch model, an optional card, and Create (or Open and send when
- * [onSend] is provided), which starts exactly one open through the existing VM. The default
- * agent is the live pane's agent when approved, else pi, else the first approved. Create / Open
- * and send is enabled only for a selected approved agent in an explicit new-attempt state
- * (Idle or Refused): while Opening, Unknown (Check status reconciles read-only), Starting,
- * AgentFailed, Ready or Found it stays disabled and sends nothing. Ready and Found transition
- * to the verified pane's chat (or invoke [onSend] once with the latched selection and verified
- * tab/pane IDs) and reset the state so a future open works; if the pane is not yet in inventory
- * they stay visible and Open pane retries read-only. The sheet never invents a result.
+ * [onOpenAndSend] is provided). In create mode, Create starts one open through the VM and
+ * Ready/Found transition to the verified pane's chat (or stay visible for read-only Open pane
+ * retry). In send mode, Open and send latches locally and invokes [onOpenAndSend] once with the
+ * normalized [TmpSendSelection] without calling `vm.openTmpPane`, and Ready/Found or cached
+ * inventory never trigger [onOpenAndSend] or auto-dismiss; the caller owns the flow, outcome, and
+ * dismissal while read-only Open pane / Check status recovery remains available.
  */
 @Composable
 internal fun NewTmpPaneDialog(
@@ -69,14 +59,14 @@ internal fun NewTmpPaneDialog(
     serverId: String,
     serverLabel: String,
     sendPreview: String? = null,
-    onSend: ((TmpSendTarget) -> Unit)? = null,
+    onOpenAndSend: ((TmpSendSelection) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     LaunchedEffect(serverId) { if (vm.tmpProbeFor(serverId) !is TmpProbeResult.Supported) vm.refreshTmpProbe(serverId) }
     val probe = vm.tmpProbeFor(serverId)
     val agents = (probe as? TmpProbeResult.Supported)?.probe?.approvedAgents().orEmpty()
     val state = vm.tmpOpenStateFor(serverId)
-    val sendMode = onSend != null
+    val sendMode = onOpenAndSend != null
     val currentAgent = (vm.screen as? Screen.Agent)?.paneId?.let { vm.pane(it)?.agent }
     val defaultAgent = listOfNotNull(
         currentAgent?.takeIf { n -> agents.any { it.name == n } },
@@ -87,47 +77,34 @@ internal fun NewTmpPaneDialog(
     val agent = pickedAgent ?: defaultAgent
     var model by remember(serverId) { mutableStateOf("") }
     var card by remember(serverId) { mutableStateOf("") }
-    var pendingSend by remember(serverId) { mutableStateOf<PendingTmpSend?>(null) }
-    var sendDelivered by remember(serverId) { mutableStateOf(false) }
+    var latchedSend by remember(serverId) { mutableStateOf<TmpSendSelection?>(null) }
     // A model override only applies to the agent it was typed for: clear it on any agent change.
     LaunchedEffect(agent) { model = "" }
     // Clear a refused send-mode attempt so the user can adjust fields and retry.
-    LaunchedEffect(state) { if (state is TmpOpenState.Refused) pendingSend = null }
+    LaunchedEffect(state) { if (state is TmpOpenState.Refused) latchedSend = null }
     val modelFlag = agents.firstOrNull { it.name == agent }?.modelFlag == true
     val approved = agent != null && agents.any { it.name == agent }
     val busy = state is TmpOpenState.Opening
     val writable = state is TmpOpenState.Idle || state is TmpOpenState.Refused
     val canCreate = probe is TmpProbeResult.Supported && (probe.probe.launcher) && approved && !busy && writable && vm.sessionBusy == null
-    val canOpenAndSend = canCreate && pendingSend == null && !sendDelivered
-    val sessionsForSend = if (sendMode && pendingSend != null) vm.sessions() else null
+    val canOpenAndSend = canCreate && latchedSend == null
     var navTick by remember(serverId) { mutableIntStateOf(0) }
-    // Ready/Found: go to the chat (or hand off to onSend in send mode) only for a pane verified on
-    // the pinned target server (tab IDs are reused across servers, and Ready also pins the exact
-    // pane ID). If no such pane is in the target server's inventory yet, stay on the visible result:
-    // nothing resets, nothing dismisses, and Open pane retries (send mode also retries automatically
-    // when vm.sessions() updates).
-    LaunchedEffect(state, navTick, sessionsForSend) {
+    // Create mode auto-navigates on verified Ready/Found; send mode never calls onOpenAndSend or
+    // auto-dismisses from Ready/Found or cached inventory, while an explicit Open pane tap (navTick > 0)
+    // still performs read-only navigation recovery in either mode.
+    LaunchedEffect(state, navTick) {
+        if (sendMode && navTick == 0) return@LaunchedEffect
         val tab = when (state) {
             is TmpOpenState.Ready -> state.tab
             is TmpOpenState.Found -> state.tab
             else -> null
         } ?: return@LaunchedEffect
         val paneId = (state as? TmpOpenState.Ready)?.pane
-        val sessions = sessionsForSend ?: vm.sessions()
-        val target = com.billmongan.herdrdroid.herdr.tmpNavigationTarget(sessions, serverId, tab, paneId)
+        val target = com.billmongan.herdrdroid.herdr.tmpNavigationTarget(vm.sessions(), serverId, tab, paneId)
         if (target != null) {
-            if (onSend != null) {
-                val pending = pendingSend ?: return@LaunchedEffect
-                if (sendDelivered) return@LaunchedEffect
-                sendDelivered = true
-                onSend(TmpSendTarget(pending.agent, pending.model, pending.card, tab, target.pane.id))
-                vm.clearTmpOpenState(serverId)
-                onDismiss()
-            } else {
-                vm.switchTo(serverId, target.pane.id)
-                vm.clearTmpOpenState(serverId)
-                onDismiss()
-            }
+            vm.switchTo(serverId, target.pane.id)
+            vm.clearTmpOpenState(serverId)
+            onDismiss()
         }
     }
     AlertDialog(
@@ -139,7 +116,7 @@ internal fun NewTmpPaneDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("On $serverLabel", color = Palette.Muted, fontSize = 12.sp)
                 if (sendMode) {
-                    val locked = pendingSend
+                    val locked = latchedSend
                     val shownAgent = locked?.agent ?: agent.orEmpty()
                     val shownModel = if (locked != null) locked.model else if (modelFlag) model.trim().ifBlank { null } else null
                     val shownCard = locked?.card ?: card.trim().ifBlank { "-" }
@@ -180,7 +157,7 @@ internal fun NewTmpPaneDialog(
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .background(if (on) Palette.BlueSoft else Palette.Ground, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = pendingSend == null) { pickedAgent = a.name }
+                                        .clickable(enabled = latchedSend == null) { pickedAgent = a.name }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                         .testTag("tmpagent-${a.name}"),
                                 ) {
@@ -191,7 +168,7 @@ internal fun NewTmpPaneDialog(
                         if (modelFlag) {
                             OutlinedTextField(
                                 model, { model = it }, singleLine = true,
-                                enabled = pendingSend == null,
+                                enabled = latchedSend == null,
                                 label = { Text("Model") },
                                 placeholder = { Text("Default (the launcher's model)") },
                                 modifier = Modifier.fillMaxWidth().testTag("tmp-model"),
@@ -199,7 +176,7 @@ internal fun NewTmpPaneDialog(
                         }
                         OutlinedTextField(
                             card, { card = it }, singleLine = true,
-                            enabled = pendingSend == null,
+                            enabled = latchedSend == null,
                             label = { Text("Card (optional)") },
                             modifier = Modifier.fillMaxWidth().testTag("tmp-card"),
                         )
@@ -219,17 +196,19 @@ internal fun NewTmpPaneDialog(
                 Button(
                     enabled = canOpenAndSend,
                     onClick = {
-                        // Semantics activation bypasses `enabled`; re-verify the writable state
-                        // at click time so Ready/Found/Unknown never latch or open from here.
-                        if (!canOpenAndSend || pendingSend != null || sendDelivered) return@Button
+                        // Semantics activation bypasses `enabled`; re-verify the writable state and
+                        // local latch at click time so Ready/Found/Unknown or rapid duplicate clicks
+                        // never invoke onOpenAndSend or call vm.openTmpPane.
+                        if (!canOpenAndSend || latchedSend != null) return@Button
                         val chosenAgent = agent ?: return@Button
                         val normalizedModel = if (modelFlag) model.trim().ifBlank { null } else null
                         val normalizedCard = card.trim().ifBlank { "-" }
-                        pendingSend = PendingTmpSend(chosenAgent, normalizedModel, normalizedCard)
-                        vm.openTmpPane(serverId, chosenAgent, normalizedModel, "bill", normalizedCard)
+                        val selection = TmpSendSelection(chosenAgent, normalizedModel, normalizedCard)
+                        latchedSend = selection
+                        onOpenAndSend?.invoke(selection)
                     },
                     modifier = Modifier.testTag("tmp-send-button"),
-                ) { Text(if (busy || pendingSend != null) "Opening…" else "Open and send") }
+                ) { Text(if (busy || latchedSend != null) "Opening…" else "Open and send") }
             } else {
                 Button(
                     enabled = canCreate,
