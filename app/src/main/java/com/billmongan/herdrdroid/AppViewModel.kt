@@ -14574,13 +14574,7 @@ class AppViewModel internal constructor(
 
     init { loadDrafts() }
 
-    /** The next (or previous) agent pane in the list, for swiping between agents. */
-    fun neighbor(paneId: String, step: Int): String? {
-        val list = panes.filter { it.agent != null }
-        val i = list.indexOfFirst { it.id == paneId }
-        if (i < 0 || list.isEmpty()) return null
-        return list[(i + step + list.size) % list.size].id
-    }
+    fun neighbor(paneId: String, step: Int): String? = neighborPaneId(panes, paneId, step)
 
     // -- Files ------------------------------------------------------------------------------------
 
