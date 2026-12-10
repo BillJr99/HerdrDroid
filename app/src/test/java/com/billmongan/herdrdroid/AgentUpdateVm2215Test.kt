@@ -82,6 +82,41 @@ class AgentUpdateVm2215Test {
         assertNotNull(com.billmongan.herdrdroid.herdr.AgentUpdates.offer("vibe", card))
     }
 
+    /**
+     * U1 Vibe V3 (stages 1-2): accepted Update now enters UPDATING on a non-shell screen; when
+     * the terminal is replaced before restart (even with a shell prompt visible), the follow fails
+     * closed with the exact replaced-terminal note and sends no restart launch.
+     */
+    @Test fun vibeReplacedTerminalDuringUpdateFailsWithoutRestart() =
+        withFixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"), Status.NEEDS_YOU) {
+            vm.updatePollMs = 10
+            val card = chatCard(this, "Vibe")
+            val target = checkNotNull(vm.paneTextTarget)
+            afterKeys = { keys ->
+                assertEquals("enter", keys)
+                status(Status.WORKING)
+                "Upgrading mistral-vibe..."
+            }
+            vm.answerChoice("p1", card, card.choices.single { it.label == "Update now" }, target = target)
+            drainWithTime { !vm.answerInFlight("p1") && vm.updateRunFor("p1")?.phase == UpdatePhase.UPDATING }
+            assertEquals(listOf("enter"), sent)
+            assertEquals(0, submits)
+            assertEquals(UpdatePhase.UPDATING, vm.updateRunFor("p1")?.phase)
+            assertEquals(target.pane.terminalId, vm.updateRunFor("p1")?.terminalId)
+
+            terminal = "replacement-term"
+            frame = "user@host:~/w$"
+            status(Status.DONE)
+            drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.FAILED }
+            repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+            val failed = checkNotNull(vm.updateRunFor("p1"))
+            assertEquals(UpdatePhase.FAILED, failed.phase)
+            assertTrue(failed.needsYou)
+            assertEquals("The pane now shows another terminal. Nothing more was sent.", failed.note)
+            assertEquals(listOf("enter"), sent)
+            assertEquals(0, submits)
+        }
+
     private fun idleWith(footer: String) = (1..12).joinToString("\n") { "earlier output $it" } + "\n\n" + footer
 
     private fun noticeShows(agent: String, footer: String, restartToApply: Boolean) =
