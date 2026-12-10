@@ -14467,7 +14467,7 @@ class AppViewModel internal constructor(
             flashNote("Close the open panel before using Send as subagent.")
             return ComposerRoute.NONE
         }
-        val pendingAttach = uploading || attachedPath?.let { it.serverId == displayedServer && it.paneId == pane.id } == true
+        val pendingAttach = uploading || attachedPath?.let { it.serverId == (displayedServer ?: current?.id) && it.paneId == pane.id } == true
         val why = com.billmongan.herdrdroid.herdr.SubagentTemplates.blockedReason(
             rawText,
             hasPendingAttachment = pendingAttach,

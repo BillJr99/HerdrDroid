@@ -46,6 +46,11 @@ class SubagentTemplatesTest {
         assertTrue(t.all { it.isLetterOrDigit() })
         val draws = ArrayDeque(listOf("COLLIDES", "COLLIDES", "FRESH123"))
         assertEquals("FRESH123", SubagentTemplates.token("my COLLIDES text") { draws.removeFirst() })
+
+        var collisions = 60
+        assertEquals("FRESH123", SubagentTemplates.token("my COLLIDES text") {
+            if (collisions-- > 0) "COLLIDES" else "FRESH123"
+        })
         val wrapped = SubagentTemplates.wrap("claude", "10 KB " + "x".repeat(10_000))
         assertEquals(2, Regex("id [A-Z0-9]{8}\\)").findAll(wrapped).count())
         assertTrue(wrapped.contains("x".repeat(10_000)))
