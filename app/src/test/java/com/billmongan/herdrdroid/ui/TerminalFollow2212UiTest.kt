@@ -673,11 +673,37 @@ class TerminalFollow2212UiTest {
      * The wiring under test is AgentScreen's `press`/`chord` latch, exercised here through the
      * real KeyPad with the same Hold semantics; no live keys are pressed.
      */
+    /**
+     * M2 table coverage over the real chord(): every modifier combination in production order,
+     * with each Hold state composed before any reset (the pure name builder). The latch/reset
+     * and locked-persistence semantics are proven by the clicked tests below on the real KeyPad
+     * and the full AgentScreen fake wire; this table only pins the names.
+     */
+    @Test fun chordNamesEveryModifierCombination() {
+        val off = Hold.OFF; val once = Hold.ONCE; val locked = Hold.LOCKED
+        val cases = listOf(
+            Triple(off, off, off) to "left",
+            Triple(once, off, once) to "ctrl+shift+left",
+            Triple(off, once, once) to "alt+shift+left",
+            Triple(locked, locked, locked) to "ctrl+alt+shift+left",
+            Triple(off, off, once) to "shift+left",
+            Triple(once, once, off) to "ctrl+alt+left",
+            Triple(locked, off, off) to "ctrl+left",
+            Triple(off, locked, off) to "alt+left",
+        )
+        for ((holds, expected) in cases) {
+            assertEquals("$holds", expected, chord(holds.first, holds.second, holds.third, "left"))
+        }
+    }
+
     @Test fun shiftLatchesForOneArrowThenResets() {
         val sent = mutableListOf<String>()
-        var shiftState = Hold.OFF
-        var ctrlState = Hold.OFF
-        var altState = Hold.OFF
+        // Compose state so ModifierKey recomposes on tap (locked shows "Shift ●"). The guarded
+        // wire path is proven by TerminalSendUi2215Test.shiftThenLeft...; this test pins latch
+        // names and ONCE reset through the real KeyPad.
+        var shiftState by mutableStateOf(Hold.OFF)
+        var ctrlState by mutableStateOf(Hold.OFF)
+        var altState by mutableStateOf(Hold.OFF)
         // The exact latch AgentScreen.press applies after a send: the chord is recorded through
         // the real chord() helper BEFORE the one-shot reset, so a cleared latch cannot eat it.
         fun press(key: String) {
@@ -704,5 +730,46 @@ class TerminalFollow2212UiTest {
         rule.onNodeWithText("←").performClick()
         assertEquals(listOf("shift+left", "left"), sent)
         assertEquals(Hold.OFF, shiftState)
+    }
+
+    /**
+     * M2 locked Shift: long-press latches Shift held ("Shift ●"), and it persists across two
+     * keys through the same press latch (only ONCE clears). The guarded wire proof for the
+     * one-shot path is TerminalSendUi2215Test.shiftThenLeft...; this pins locked persistence
+     * on the real KeyPad.
+     */
+    @Test fun lockedShiftPersistsAcrossTwoKeys() {
+        val sent = mutableListOf<String>()
+        var shiftState by mutableStateOf(Hold.OFF)
+        var ctrlState by mutableStateOf(Hold.OFF)
+        var altState by mutableStateOf(Hold.OFF)
+        fun press(key: String) {
+            sent += chord(ctrlState, altState, shiftState, key)
+            if (ctrlState == Hold.ONCE) ctrlState = Hold.OFF
+            if (altState == Hold.ONCE) altState = Hold.OFF
+            if (shiftState == Hold.ONCE) shiftState = Hold.OFF
+        }
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                KeyPad(
+                    ctrl = ctrlState, alt = altState, shift = shiftState,
+                    onCtrl = { ctrlState = it }, onAlt = { altState = it },
+                    onShift = { shiftState = it },
+                    onKey = ::press, onCtrlC = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("key-shift").assertIsDisplayed()
+        rule.onNodeWithText("Shift").performTouchInput { longClick() }
+        rule.waitForIdle()
+        assertEquals(Hold.LOCKED, shiftState)
+        rule.onNodeWithText("Shift ●").assertIsDisplayed()
+        rule.onNodeWithText("←").performClick()
+        rule.waitForIdle()
+        assertEquals(Hold.LOCKED, shiftState)
+        rule.onNodeWithText("→").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("shift+left", "shift+right"), sent)
+        assertEquals(Hold.LOCKED, shiftState)
     }
 }
