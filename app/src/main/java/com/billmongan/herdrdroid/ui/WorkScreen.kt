@@ -551,7 +551,7 @@ private fun SubagentView(vm: AppViewModel, s: Screen.Work) {
                     itemTimes = times,
                     working = false, workingLabel = "", agentName = "Subagent", pending = emptyList(), more = more,
                     size = vm.current?.textSize ?: 12.5f, family = vm.readingFont.family,
-                    actions = ChatActions(onQuote = {}, onStop = null, onForward = null),
+                    actions = ChatActions(onQuote = {}, onForward = null),
                     header = {}, footer = {}, state = rememberLazyListState(), modifier = Modifier.fillMaxSize(),
                 )
             }

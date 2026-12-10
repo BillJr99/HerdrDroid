@@ -198,9 +198,13 @@ fun ChatComposer(
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
         val label = if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        // The split surface shows for a working draft whenever it can carry Stop (an agent pane,
+        // or Hermes): the steer label when there is one, and the chevron menu always offers Stop
+        // there. Without it a working draft in Hermes or a non-steer chat would have no Stop at all.
+        val showSplit = working && value.isNotBlank() && onStop != null && (label != null || onQueueWhenIdle != null)
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
-        if (label != null && onQueueWhenIdle != null) {
+        if (showSplit) {
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -213,11 +217,12 @@ fun ChatComposer(
                                 onClickLabel = "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                         Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
                         Box(
-                            Modifier.size(48.dp).clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
+                            // Stop must stay reachable even when Send itself cannot go right now.
+                            Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
                                 onClick = { sendOptions = true }),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -231,11 +236,14 @@ fun ChatComposer(
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                    if (onQueueWhenIdle != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                        enabled = canSend,
                         onClick = { sendOptions = false; onQueueWhenIdle() })
-                    // The split Send is only here while the draft is non-blank, so the square Stop
-                    // (blank draft) is hidden: offer the same guarded Stop here, never both.
+                    // The split surface is only here while the draft is non-blank, so the square
+                    // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
+                    // It stays enabled even when Send cannot go right now: stopping is always allowed.
                     if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
+                        enabled = true,
                         onClick = { sendOptions = false; onStop() })
                 }
             }
@@ -247,7 +255,9 @@ fun ChatComposer(
                 containerColor = if (stopMode) Palette.Ink else Palette.Blue,
                 disabledContainerColor = Palette.Gray,
             ),
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(40.dp).then(
+                if (stopMode) Modifier.semantics { contentDescription = "Stop" } else Modifier
+            ),
         ) {
             if (stopMode) {
                 Box(Modifier.size(12.dp).background(Palette.Ground, RoundedCornerShape(2.dp)))

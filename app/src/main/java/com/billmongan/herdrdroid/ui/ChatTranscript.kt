@@ -101,7 +101,6 @@ import kotlinx.coroutines.launch
 /** What the chat needs from its screen. */
 class ChatActions(
     val onQuote: (String) -> Unit,
-    val onStop: (() -> Unit)?,
     /** Sends a reply on to another agent (opens it with the reply in its message box). */
     val onForward: ((String) -> Unit)? = null,
     /** Reads the part of the log before what is shown, and adds it at the top. */

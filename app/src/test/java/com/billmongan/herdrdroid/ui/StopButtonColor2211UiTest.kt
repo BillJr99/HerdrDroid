@@ -91,6 +91,7 @@ class StopButtonColor2211UiTest {
     /** The square Stop is kept exactly as before for a blank draft while working. */
     @Test fun workingBlankDraftKeepsTheSquareStop() {
         var stops = 0
+        var sent = 0
         rule.setContent {
             HerdrTheme(dark = false) {
                 ChatComposer(
@@ -98,22 +99,105 @@ class StopButtonColor2211UiTest {
                     onValueChange = {},
                     placeholder = "Message",
                     canSend = false,
-                    onSend = {},
+                    onSend = { sent++ },
                     working = true,
                     onStop = { stops++ },
                 )
             }
         }
-        // No Steer surface and no menu Stop: the square itself is the only Stop.
+        // No Steer surface and no menu Stop: the square itself is the only Stop, and it works
+        // even though Send cannot go (canSend is false here).
         rule.onNodeWithContentDescription("Send options").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Send").assertExists()
+        rule.onNodeWithContentDescription("Send").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Stop").assertIsDisplayed().performClick()
+        assertEquals(1, stops)
+        assertEquals(0, sent)
     }
 
-    @Test fun stopUsesTheStopTokens() = everyPalette { where ->
-        assertEquals(where, Palette.StopSoft, Palette.StopSoft)
-        assertEquals(where, Palette.StopEdge, Palette.StopEdge)
-        assertEquals(where, Palette.StopInk, Palette.StopInk)
-        // Not the question cards' colors.
+    /**
+     * H1: a working draft with no steer label and no queue-when-idle (the Hermes shape, and a
+     * non-steer agent chat) still reaches Stop through the split menu, exactly once.
+     */
+    @Test fun workingDraftWithoutSteerOrQueueStillOffersMenuStop() {
+        var stops = 0
+        var sent = 0
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                ChatComposer(
+                    value = "draft text",
+                    onValueChange = {},
+                    placeholder = "Message Hermes",
+                    canSend = true,
+                    onSend = { sent++ },
+                    working = true,
+                    onStop = { stops++ },
+                    steerLabel = null,
+                    onQueueWhenIdle = null,
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("Send options").assertExists().performClick()
+        rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
+        assertEquals(1, stops)
+        assertEquals(0, sent)
+        rule.onNodeWithText("Send when idle").assertDoesNotExist()
+    }
+
+    /**
+     * M1: with a draft present, Stop stays reachable from the Send menu even when Send itself
+     * cannot go (canSend false): the chevron opens, Stop fires once, Send never does.
+     */
+    @Test fun workingDraftMenuStopWorksWhenSendCannotGo() {
+        var stops = 0
+        var sent = 0
+        var queued = 0
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                ChatComposer(
+                    value = "draft text",
+                    onValueChange = {},
+                    placeholder = "Message",
+                    canSend = false,
+                    onSend = { sent++ },
+                    working = true,
+                    onStop = { stops++ },
+                    steerLabel = "Steer",
+                    onQueueWhenIdle = { queued++ },
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("Send options").assertExists().performClick()
+        rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
+        assertEquals(1, stops)
+        assertEquals(0, sent)
+        assertEquals(0, queued)
+    }
+
+    /** Normal Send is untouched: with no work running, Send goes out and Stop never appears. */
+    @Test fun normalSendStillSendsAndShowsNoStop() {
+        var stops = 0
+        var sent = 0
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                ChatComposer(
+                    value = "hello",
+                    onValueChange = {},
+                    placeholder = "Message",
+                    canSend = true,
+                    onSend = { sent++ },
+                    working = false,
+                    onStop = { stops++ },
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
+        assertEquals(1, sent)
+        assertEquals(0, stops)
+    }
+
+    @Test fun stopTokensStayApartFromTheQuestionCards() = everyPalette { where ->
+        // The tokens themselves are pinned by stopValuesArePinkRed; here only the separation
+        // from the question cards' orange is asserted, in every palette.
         assertNotEquals(where, Palette.OrangeSoft, Palette.StopSoft)
         assertNotEquals(where, Palette.OrangeEdge, Palette.StopEdge)
         assertNotEquals(where, Palette.Orange, Palette.StopEdge)
