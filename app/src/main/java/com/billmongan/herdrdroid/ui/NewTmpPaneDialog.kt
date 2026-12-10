@@ -56,10 +56,10 @@ internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: S
         "pi".takeIf { n -> agents.any { it.name == n } },
         agents.firstOrNull()?.name,
     ).firstOrNull()
-    var agent by remember(serverId) { mutableStateOf<String?>(null) }
+    var pickedAgent by remember(serverId) { mutableStateOf<String?>(null) }
+    val agent = pickedAgent ?: defaultAgent
     var model by remember(serverId) { mutableStateOf("") }
     var card by remember(serverId) { mutableStateOf("") }
-    LaunchedEffect(defaultAgent) { if (agent == null) agent = defaultAgent }
     // A model override only applies to the agent it was typed for: clear it on any agent change.
     LaunchedEffect(agent) { model = "" }
     val modelFlag = agents.firstOrNull { it.name == agent }?.modelFlag == true
@@ -107,7 +107,7 @@ internal fun NewTmpPaneDialog(vm: AppViewModel, serverId: String, serverLabel: S
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .background(if (on) Palette.BlueSoft else Palette.Ground, RoundedCornerShape(10.dp))
-                                        .clickable { agent = a.name }
+                                        .clickable { pickedAgent = a.name }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                         .testTag("tmpagent-${a.name}"),
                                 ) {
