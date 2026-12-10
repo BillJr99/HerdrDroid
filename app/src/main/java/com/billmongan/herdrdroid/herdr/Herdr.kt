@@ -1619,6 +1619,9 @@ class Herdr internal constructor(
         run(cmd("tab", "rename", tabId, label))
     }
 
+    /** Renames one session; a tab holding other panes keeps its name. */
+    suspend fun renameSession(pane: Pane, label: String, panesInTab: Int) = renameTab(pane.tabId, label)
+
     /**
      * Which agent programs this computer has, by `command -v` in a login shell: what the New
      * session sheet offers. Nothing is installed or changed.
