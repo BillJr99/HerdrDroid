@@ -122,6 +122,63 @@ class AgentUpdateVm2215Test {
         }
     }
 
+    /**
+     * U1 V3 uncertain restart: the one guarded `vibe --continue` write loses its
+     * acknowledgement (exit -2, exactly what Herdr.submitUpdateRestart maps to
+     * DeliveryUncertain). The run moves to RESTARTING with the uncertain note and is NEVER
+     * replayed by automatic follow polls while the shell stays up: one attempt, no second
+     * write, across deterministic poll ticks. Synthetic screens only; no live keys.
+     */
+    @Test fun vibeUncertainRestartIsNeverReplayedByFollowPolls() {
+        val f = SuccessiveCardAnswerTest.Fixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"))
+        try {
+            with(f) {
+                vm.updatePollMs = 10
+                status(Status.NEEDS_YOU)
+                repeat(3) { readSelectedPane() }
+                val card = chatCard(f, "Vibe")
+                assertTrue(card.updateAvailable)
+                val target = checkNotNull(vm.paneTextTarget)
+                val shell = "user@host:~/w$"
+                // Arm the uncertainty BEFORE the restart can happen; BACK never arrives because
+                // the shell stays up (no agent comes back on screen in this fixture).
+                failNextRunUncertain = true
+                afterKeys = { keys ->
+                    assertEquals("enter", keys)
+                    status(Status.DONE)
+                    "Updating Vibe…"
+                }
+                vm.answerChoice("p1", card, card.choices.first { it.label == "Update now" }, target = target)
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals(listOf("enter"), sent)
+                drainWithTime { vm.updateRunFor("p1") != null }
+                assertEquals(UpdatePhase.UPDATING, vm.updateRunFor("p1")?.phase)
+
+                // The shell appears: the follow attempts the restart exactly once, uncertainly.
+                frame = shell
+                drainWithTime {
+                    vm.updateRunFor("p1")?.phase == UpdatePhase.RESTARTING &&
+                        vm.updateRunFor("p1")?.note == "The restart may have gone through. Waiting for Vibe."
+                }
+                assertEquals("one uncertain restart attempt, then Enter",
+                    listOf("enter", "text:vibe --continue", "enter"), sent)
+                assertEquals(1, submits)
+
+                // The shell stays up across further polls: RESTARTING waits for the agent and
+                // never replays the write.
+                repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+                assertEquals(UpdatePhase.RESTARTING, vm.updateRunFor("p1")?.phase)
+                assertEquals("The restart may have gone through. Waiting for Vibe.", vm.updateRunFor("p1")?.note)
+                assertEquals("no replay may be attempted: $sent",
+                    listOf("enter", "text:vibe --continue", "enter"), sent)
+                assertEquals(1, submits)
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     @Test fun codexOfferIsAChatUpdateCard() = withFixture("codex", offer, Status.NEEDS_YOU) {
         val card = chatCard(this, "Codex")
         assertTrue("root cause: the reads never confirmed Codex's update prompt", card.updateAvailable)
