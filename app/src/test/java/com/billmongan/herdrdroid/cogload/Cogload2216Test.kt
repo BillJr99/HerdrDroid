@@ -141,7 +141,7 @@ class Cogload2216Test {
         initialVersion: String? = null,
         initialRoot: String? = null,
         private val hasInitAction: Boolean = false,
-        private val rejectLinkEnabledFlag: Boolean = false,
+        private val linkLeavesDisabled: Boolean = false,
         private val failLink: Boolean = false,
         private val failUploadFile: String? = null,
         private val forceVerifyMismatch: Boolean = false,
@@ -182,25 +182,14 @@ class Cogload2216Test {
                     }
                     ExecResult(0, JSONObject().put("result", JSONObject().put("plugins", plugins)).toString(), "")
                 }
-                "plugin link --enabled" in command -> {
-                    if (rejectLinkEnabledFlag) {
-                        ExecResult(2, "", "error: unexpected argument '--enabled' found")
-                    } else if (failLink) {
+                // Real herdr 0.9.5 output: any option before the path is rejected and the path is named.
+                "plugin link --" in command -> ExecResult(2, "", "unknown option: " + command.substringAfterLast(' ').trim('\''))
+                "plugin link " in command -> {
+                    if (failLink) {
                         ExecResult(1, "", "permission denied linking plugin")
                     } else {
                         installed = true
-                        enabled = true
-                        root = "/home/fixture/.local/share/herdrdroid/plugins/cogload"
-                        version = uploaded["herdr-plugin.toml"]?.toString(Charsets.UTF_8)?.let(::parseBundledCogloadVersion) ?: "1.0.0"
-                        ExecResult(0, "linked", "")
-                    }
-                }
-                "plugin link " in command -> {
-                    if (failLink) {
-                        ExecResult(1, "", "link failed")
-                    } else {
-                        installed = true
-                        enabled = false
+                        enabled = !linkLeavesDisabled
                         root = "/home/fixture/.local/share/herdrdroid/plugins/cogload"
                         version = uploaded["herdr-plugin.toml"]?.toString(Charsets.UTF_8)?.let(::parseBundledCogloadVersion) ?: "1.0.0"
                         ExecResult(0, "linked", "")
@@ -263,8 +252,8 @@ class Cogload2216Test {
         }
     }
 
-    @Test fun installPluginFallsBackWithoutEnabledFlagAndInvokesInitialize() = runBlocking {
-        val fake = FakeInstallCommands(hasInitAction = true, rejectLinkEnabledFlag = true)
+    @Test fun installPluginLinksWithoutOptionEnablesIfNeededAndInvokesInitialize() = runBlocking {
+        val fake = FakeInstallCommands(hasInitAction = true, linkLeavesDisabled = true)
         val app = RuntimeEnvironment.getApplication()
         val files = loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
 
@@ -281,6 +270,21 @@ class Cogload2216Test {
         assertTrue((result as CogloadInstallResult.Success).initialized)
         assertTrue(fake.commands.any { "plugin' 'enable'" in it })
         assertTrue(fake.commands.any { "action' 'invoke' 'initialize'" in it })
+        assertFalse(fake.commands.any { "plugin link --" in it })
+    }
+
+    @Test fun installPluginNeverPassesOptionBeforeLinkPathAndShowsRealLinkError() = runBlocking {
+        val fake = FakeInstallCommands()
+        val app = RuntimeEnvironment.getApplication()
+        val files = loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
+        val ok = installCogloadPlugin(fake.client(), fake.connection!!, files, "1.0.0", { true }, {})
+        assertTrue(ok is CogloadInstallResult.Success)
+        assertTrue(fake.commands.any { Regex("plugin link [^-]").containsMatchIn(it) })
+        assertFalse(fake.commands.any { "plugin link --" in it })
+        val failFake = FakeInstallCommands(failLink = true)
+        val bad = installCogloadPlugin(failFake.client(), failFake.connection!!, files, "1.0.0", { true }, {})
+        assertTrue(bad is CogloadInstallResult.Failure)
+        assertTrue((bad as CogloadInstallResult.Failure).message.contains("permission denied linking plugin"))
     }
 
     @Test fun updatePluginReplacesExistingFilesAndPreservesLink() = runBlocking {
