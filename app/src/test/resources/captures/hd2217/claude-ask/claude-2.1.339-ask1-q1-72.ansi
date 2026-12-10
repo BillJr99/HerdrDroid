@@ -1,0 +1,45 @@
+  [0m[38;2;255;193;7m· use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* remote -v*) [0m
+  [0m[38;2;255;193;7mallows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager remote -v*) [0m
+  [0m[38;2;255;193;7mallows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* stash list*) allows any [0m
+  [0m[38;2;255;193;7moption at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* stash list*) allows any option at its [0m
+  [0m[38;2;255;193;7m* · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* stash list*) [0m
+  [0m[38;2;255;193;7mallows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager stash list*) [0m
+  [0m[38;2;255;193;7mallows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* worktree list*) allows [0m
+  [0m[38;2;255;193;7many option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* worktree list*) allows any option at [0m
+  [0m[38;2;255;193;7mits * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* worktree [0m
+  [0m[38;2;255;193;7mlist*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager worktree [0m
+  [0m[38;2;255;193;7mlist*) allows any option at its * · use an exact value[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mCall the AskUserQuestion tool (the built-in multiple-choice question [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mtool of this harness) with the questions given as JSON in [0m[48;2;55;55;55m            [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m/home/user/Documents/workspace/active/claude-hd2217-qcap/ask1.json. [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mRead the file first, then pass its strings EXACTLY unchanged. Do not [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55manswer it yourself and do nothing else until I answer.[0m[48;2;55;55;55m                [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m[38;2;153;153;153m · [0mTasks
+
+  How should Tasks task data be classed for pane routing?
+  [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mPrivate: subscription only (Recommended)[0m
+       [0m[38;2;153;153;153mTreat Tasks like the other account connectors: subscription [0m
+       [0m[38;2;153;153;153mpanes or own-API models only.[0m
+    [0m[38;2;153;153;153m2. [0mPublic if task is public
+       [0m[38;2;153;153;153mLet free panes take Tasks tasks whose content is already [0m
+       [0m[38;2;153;153;153mpublic, such as course website work.[0m
+    [0m[38;2;153;153;153m3. [0mLeave as is
+       [0m[38;2;153;153;153mKeep the current rules unchanged and decide case by case.[0m
+    [0m[38;2;153;153;153m4. Type something else[0m
+
+  [0m[38;2;153;153;153m↑/↓ to navigate · Enter to select · Esc to cancel[0m
