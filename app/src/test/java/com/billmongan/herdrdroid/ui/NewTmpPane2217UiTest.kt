@@ -128,9 +128,9 @@ class NewTmpPane2217UiTest {
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         val open = wire.openCommands()[0]
-        assertTrue(open.contains("--agent 'pi'"), open)
-        assertTrue(open.contains("--card 'c1'"), open)
-        assertTrue(open.contains("--owner 'bill'"), open)
+        assertTrue(open, open.contains("--agent 'pi'"))
+        assertTrue(open, open.contains("--card 'c1'"))
+        assertTrue(open, open.contains("--owner 'bill'"))
         // Ready transitions to the verified pane's chat (exact pane ID, not the same-tab decoy) and
         // dismisses the sheet: no duplicate tap is possible.
         rule.onNodeWithText("New temporary pane").assertDoesNotExist()
