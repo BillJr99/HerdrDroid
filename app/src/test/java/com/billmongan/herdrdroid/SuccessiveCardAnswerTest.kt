@@ -3727,6 +3727,36 @@ class SuccessiveCardAnswerTest {
             }
         }
 
+    /**
+     * U1 K1 idle arrival: a late tap on the captured migration card after the same terminal
+     * has advanced to a fresh idle composer (a newer read applied, no send in between) sends
+     * nothing. Distinct from the replaced-terminal case (same terminal throughout) and both
+     * K2 cases (approval spend and a delayed read): here the screen itself moved on.
+     */
+    @Test fun kiroMigrationTapAfterIdleArrivalSendsNothing() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+
+            // Same terminal, no send: the pane advances on its own to the verified idle composer,
+            // and a newer read applies it (paneText is the idle screen, no card parses).
+            frame = "❯ ask a question or describe a task ↵"
+            readSelectedPane()
+            assertEquals(frame, vm.paneText)
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
+            assertTrue(sent.isEmpty())
+
+            // The late tap on the captured card/target is refused by the fresh-read guard:
+            // zero keys to the original terminal, and no card is resurrected.
+            answer(card, target)
+            assertTrue("late migration tap after idle arrival must send nothing: $sent", sent.isEmpty())
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
+        }
+
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
         val f = Fixture(agent, frame)
         try {
