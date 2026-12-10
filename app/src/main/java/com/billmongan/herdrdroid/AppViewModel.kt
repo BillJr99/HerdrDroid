@@ -11838,12 +11838,16 @@ class AppViewModel internal constructor(
      * startup check when the watcher has not reached that server yet.
      */
     fun sessions(): List<Session> {
-        val pins = prefs.pinnedSessions.lines().toSet()
+        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        val pins = (servers.map { it.id }).fold(saved) { acc, id ->
+            com.billmongan.herdrdroid.store.Pins.migrate(acc, id, if (id == current?.id) panes else serverPanes[id].orEmpty())
+        }
+        if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter { it.agent != null }.forEach { p ->
             val shown = if (link == Link.CONNECTED) p else p.copy(quotaReading = null)
-            out += Session(cur, shown, shownStatus(p), "${cur.id}|${p.tabLabel}" in pins, true)
+            out += Session(cur, shown, shownStatus(p), com.billmongan.herdrdroid.store.Pins.isPinned(pins, cur.id, p), true)
         }
         for (s in servers) {
             if (s.id == cur?.id) continue
@@ -11852,7 +11856,7 @@ class AppViewModel internal constructor(
                 if (watched.server.paneQuotaCommand == s.paneQuotaCommand) panes
                 else panes.map { it.copy(quotaReading = null) }
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
-            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), "${s.id}|${p.tabLabel}" in pins, false) }
+            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), com.billmongan.herdrdroid.store.Pins.isPinned(pins, s.id, p), false) }
         }
         val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
         return out.map { session ->
@@ -11905,10 +11909,8 @@ class AppViewModel internal constructor(
         private set
 
     fun togglePin(server: Server, pane: Pane) {
-        val key = "${server.id}|${pane.tabLabel}"
-        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toMutableSet()
-        if (!pins.add(key)) pins.remove(key)
-        prefs.pinnedSessions = pins.joinToString("\n")
+        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins, server.id, pane).joinToString("\n")
         pinVersion++
     }
     /** Bumped when pins change, so the drawer redraws. */
@@ -12041,6 +12043,8 @@ class AppViewModel internal constructor(
         clientFor(serverId)?.canRename ?: (servers.firstOrNull { it.id == serverId }?.backend != "core")
 
     fun renameSession(serverId: String, pane: Pane, label: String) {
+        // Re-key a pin made under the old label before the label changes.
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, listOf(pane)).joinToString("\n")
         viewModelScope.launch {
             val h = clientFor(serverId) ?: return@launch
             runCatching { h.renameSession(pane, label, (if (serverId == current?.id) panes else serverPanes[serverId].orEmpty()).count { it.tabId == pane.tabId }) }.onFailure { error = "Couldn't rename it: ${it.message}" }
