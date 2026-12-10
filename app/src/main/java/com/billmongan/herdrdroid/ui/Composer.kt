@@ -233,6 +233,10 @@ fun ChatComposer(
                 ) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
                         onClick = { sendOptions = false; onQueueWhenIdle() })
+                    // The split Send is only here while the draft is non-blank, so the square Stop
+                    // (blank draft) is hidden: offer the same guarded Stop here, never both.
+                    if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
+                        onClick = { sendOptions = false; onStop() })
                 }
             }
         } else FilledIconButton(

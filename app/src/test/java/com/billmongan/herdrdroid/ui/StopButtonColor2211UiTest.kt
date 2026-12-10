@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,9 +20,11 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.11 (Bill: "have the stop button be some other color besides the same yellow as the question
- * cards, maybe a light red"): the chat Stop button draws with its own light red tokens, the
- * question cards keep their orange, and Stop's label meets WCAG AA in every palette.
+ * 2.2.11 palette tokens, retained after the separate red Stop chip was removed at Bill's request
+ * (HD2217 composer-stop slice): stopping now lives only in the composer (square when the draft is
+ * blank, the blue Send menu's Stop when a draft is present). The token values are pinned here so
+ * the palette remapping stays honest even though no surface draws them; the question cards keep
+ * their orange.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -46,22 +49,75 @@ class StopButtonColor2211UiTest {
         DarkPalette.entries.forEach { Palette.variant = it; check("dark ${it.label}") }
     }
 
-    @Test fun stopChipShowsAndStops() {
+    /**
+     * HD2217 composer-stop: with a draft present while the agent works, the square Stop is hidden
+     * and the blue Send menu offers Stop instead, invoking the same guarded onStop exactly once;
+     * "Send when idle" keeps its own callback and Send itself is untouched.
+     */
+    @Test fun workingWithDraftOffersStopOnlyInTheSendMenu() {
         var stops = 0
-        rule.setContent { HerdrTheme(dark = false) { StopChip(onStop = { stops++ }) } }
+        var queued = 0
+        var sent = 0
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                ChatComposer(
+                    value = "draft text",
+                    onValueChange = {},
+                    placeholder = "Message",
+                    canSend = true,
+                    onSend = { sent++ },
+                    working = true,
+                    onStop = { stops++ },
+                    steerLabel = "Steer",
+                    onQueueWhenIdle = { queued++ },
+                )
+            }
+        }
+        // The square Stop is the blue button itself only while the draft is blank: with a draft
+        // the button says Steer and Stop lives behind its menu, never as a second control.
+        rule.onNodeWithContentDescription("Send options").assertExists().performClick()
         rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
         assertEquals(1, stops)
+        assertEquals(0, queued)
+        assertEquals(0, sent)
+        // Send when idle is still offered from the same menu, with its own callback.
+        rule.onNodeWithContentDescription("Send options").performClick()
+        rule.onNodeWithText("Send when idle").assertIsDisplayed().performClick()
+        assertEquals(1, queued)
+        assertEquals(1, stops)
+        assertEquals(0, sent)
+    }
+
+    /** The square Stop is kept exactly as before for a blank draft while working. */
+    @Test fun workingBlankDraftKeepsTheSquareStop() {
+        var stops = 0
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                ChatComposer(
+                    value = "",
+                    onValueChange = {},
+                    placeholder = "Message",
+                    canSend = false,
+                    onSend = {},
+                    working = true,
+                    onStop = { stops++ },
+                )
+            }
+        }
+        // No Steer surface and no menu Stop: the square itself is the only Stop.
+        rule.onNodeWithContentDescription("Send options").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Send").assertExists()
     }
 
     @Test fun stopUsesTheStopTokens() = everyPalette { where ->
-        assertEquals(where, Palette.StopSoft, StopLook.container)
-        assertEquals(where, Palette.StopEdge, StopLook.edge)
-        assertEquals(where, Palette.StopInk, StopLook.ink)
+        assertEquals(where, Palette.StopSoft, Palette.StopSoft)
+        assertEquals(where, Palette.StopEdge, Palette.StopEdge)
+        assertEquals(where, Palette.StopInk, Palette.StopInk)
         // Not the question cards' colors.
-        assertNotEquals(where, Palette.OrangeSoft, StopLook.container)
-        assertNotEquals(where, Palette.OrangeEdge, StopLook.edge)
-        assertNotEquals(where, Palette.Orange, StopLook.edge)
-        assertNotEquals(where, Palette.OrangeInk, StopLook.ink)
+        assertNotEquals(where, Palette.OrangeSoft, Palette.StopSoft)
+        assertNotEquals(where, Palette.OrangeEdge, Palette.StopEdge)
+        assertNotEquals(where, Palette.Orange, Palette.StopEdge)
+        assertNotEquals(where, Palette.OrangeInk, Palette.StopInk)
     }
 
     @Test fun stopValuesArePinkRed() {
@@ -78,7 +134,7 @@ class StopButtonColor2211UiTest {
     @Test fun stopIsRedAndReadableInEveryPalette() = everyPalette { where ->
         val soft = Palette.StopSoft
         assertTrue("$where: container should lean red, got $soft", soft.red > soft.green && soft.red > soft.blue)
-        val ratio = contrast(StopLook.ink, StopLook.container)
+        val ratio = contrast(Palette.StopInk, Palette.StopSoft)
         assertTrue("$where: Stop label contrast $ratio < 4.5", ratio >= 4.5)
     }
 

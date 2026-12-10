@@ -216,7 +216,8 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             family = vm.readingFont.family,
             actions = if (external != null) ChatActions(onQuote = {}, onStop = null) else ChatActions(
                 onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
-                onStop = { chat.interrupt() },
+                // No transcript Stop: the Hermes composer below owns it (square/menu).
+                onStop = null,
             ),
             state = state,
             footer = {

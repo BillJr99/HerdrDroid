@@ -1010,7 +1010,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 size = liveSize,
                 family = family,
                 actions = ChatActions(
-                    onQuote = quote, onStop = pane?.let { p -> { vm.stopPane(p) } },
+                    // No transcript Stop: the composer owns it (square when blank, Send menu when
+                    // a draft is present), so no duplicate control is ever drawn.
+                    onQuote = quote, onStop = null,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
                     onOpen = { t -> opened = t },
