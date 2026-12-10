@@ -81,7 +81,7 @@ class MuseQuotaTest {
 
 /** 2.2.17 (Bill, 2026-12-10): Muse's quota warning with a "▸ " marker, contributor mode first, and herdr calling the pane done. */
 class MuseQuotaMarker2217Test {
-    private val d = "—"
+    private val d = "\u2014"
     private val x = "×"
     private val marked = checkNotNull(javaClass.classLoader?.getResource("screens/muse/captured-2026-12-10/quota-fast-contributor.txt")).readText()
 
