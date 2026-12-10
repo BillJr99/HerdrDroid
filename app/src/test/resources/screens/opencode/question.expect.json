@@ -1,0 +1,8 @@
+{
+  "agent": "opencode",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": ["Single column", "Two columns", "Stacked cards"],
+  "question_contains": "which layout should the lab pick"
+}
