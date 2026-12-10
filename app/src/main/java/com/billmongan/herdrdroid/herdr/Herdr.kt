@@ -388,7 +388,7 @@ class Herdr internal constructor(
         val panes = (0 until arr.length()).mapNotNull { i ->
             runCatching {
                 val p = arr.getJSONObject(i)
-                tuiPane(p, labels[p.optString("tab_id")].orEmpty())
+                tuiPane(p, p.optString("label").ifBlank { labels[p.optString("tab_id")].orEmpty() })
             }.getOrNull()
         }
         return TuiPaneList(panes, arr.length())
@@ -1620,7 +1620,10 @@ class Herdr internal constructor(
     }
 
     /** Renames one session; a tab holding other panes keeps its name. */
-    suspend fun renameSession(pane: Pane, label: String, panesInTab: Int) = renameTab(pane.tabId, label)
+    suspend fun renameSession(pane: Pane, label: String, panesInTab: Int) {
+        if (core || panesInTab <= 1) return renameTab(pane.tabId, label)
+        run(cmd("pane", "rename", pane.id, label))
+    }
 
     /**
      * Which agent programs this computer has, by `command -v` in a login shell: what the New

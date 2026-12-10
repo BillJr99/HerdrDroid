@@ -12043,7 +12043,7 @@ class AppViewModel internal constructor(
     fun renameSession(serverId: String, pane: Pane, label: String) {
         viewModelScope.launch {
             val h = clientFor(serverId) ?: return@launch
-            runCatching { h.renameTab(pane.tabId, label) }.onFailure { error = "Couldn't rename it: ${it.message}" }
+            runCatching { h.renameSession(pane, label, (if (serverId == current?.id) panes else serverPanes[serverId].orEmpty()).count { it.tabId == pane.tabId }) }.onFailure { error = "Couldn't rename it: ${it.message}" }
             if (serverId == current?.id) refreshPanes()
         }
     }
