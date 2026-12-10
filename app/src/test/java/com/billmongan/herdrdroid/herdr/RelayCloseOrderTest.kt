@@ -47,6 +47,11 @@ class RelayCloseOrderTest {
             events += "close $tabId"
             panes = panes.filter { it.tabId != tabId }
         }
+        override suspend fun tmpEntries(connection: Any): List<TmpPaneEntry>? = null
+        override suspend fun closeTmp(tabId: String, label: String, connection: Any) {
+            error("a generic close never runs the guarded route")
+        }
+        override suspend fun tmpStatusGone(label: String, tabId: String, connection: Any): Boolean = false
     }
 
     private val server = Server(listOf(pane, sibling))

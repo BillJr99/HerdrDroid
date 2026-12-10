@@ -29,6 +29,13 @@ import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
 import com.billmongan.herdrdroid.herdr.PromptRelay
+import com.billmongan.herdrdroid.herdr.tmpEntries
+import com.billmongan.herdrdroid.herdr.TmpOpenState
+import com.billmongan.herdrdroid.herdr.TmpOpener
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.TmpProbeStore
+import com.billmongan.herdrdroid.herdr.closeTmp
+import com.billmongan.herdrdroid.herdr.tmpStatusGone
 import com.billmongan.herdrdroid.board.BoardDetail
 
 import com.billmongan.herdrdroid.transcript.CachedChat
@@ -555,38 +562,12 @@ class AppViewModel internal constructor(
         private set
 
     /** Models seen in this agent's panes, now and before (newest first), for the model menu. */
-    fun knownModels(agent: String?): List<String> {
-        val a = agent?.lowercase() ?: return emptyList()
-        val stored = runCatching { org.json.JSONObject(prefs.seenModels).optJSONArray(a) }.getOrNull()
-        val before = (0 until (stored?.length() ?: 0)).map { stored!!.getString(it) }
-        val now = panes.filter { it.agent?.lowercase() == a }.mapNotNull { models[it.id] }
-        return (now + before).filter { it.isNotBlank() && !it.contains(' ') }.distinct().take(8)
-    }
+    fun knownModels(agent: String?): List<String> = knownModelsForAgent(agent, prefs.seenModels, panes, models)
 
-    private fun noteModels() {
-        runCatching {
-            val all = org.json.JSONObject(prefs.seenModels)
-            for (p in panes) {
-                val m = models[p.id]?.takeIf { it.isNotBlank() && !it.contains(' ') } ?: continue
-                val a = p.agent?.lowercase() ?: continue
-                val arr = all.optJSONArray(a) ?: org.json.JSONArray()
-                val list = listOf(m) + (0 until arr.length()).map { arr.getString(it) }.filter { it != m }
-                all.put(a, org.json.JSONArray(list.take(8)))
-            }
-            prefs.seenModels = all.toString()
-        }
-    }
+    private fun noteModels() { mergeSeenModelsJson(prefs.seenModels, panes, models)?.let { prefs.seenModels = it } }
 
     /** The model line for a card: the model, plus the effort when it isn't already part of it. */
-    fun modelLine(paneId: String): String? {
-        val m = models[paneId]
-        val e = efforts[paneId]
-        return when {
-            m == null -> e?.let { "$it effort" }
-            e == null || m.contains(e, ignoreCase = true) -> m
-            else -> "$m · $e"
-        }
-    }
+    fun modelLine(paneId: String): String? = formatModelLine(models[paneId], efforts[paneId])
     var paneText by mutableStateOf("")
         private set
     /** When the successful read that produced [paneText] happened (epoch millis); 0 when none. */
@@ -1905,6 +1886,27 @@ class AppViewModel internal constructor(
     private val writeGate = com.billmongan.herdrdroid.herdr.WriteGate()
     private val localPromptSend = LocalPromptSend(paneDispatch, writeGate)
     private val paneClose = PaneClose(paneDispatch, writeGate)
+
+    /** One-shot temporary-pane opening and pinned probe state (S3). */
+    private val tmpOpener = TmpOpener()
+    internal var tmpOpenState: TmpOpenState by mutableStateOf(TmpOpenState.Idle)
+        private set
+    private var tmpOpenTaggedServerId by mutableStateOf("")
+    private val tmpProbeStore = TmpProbeStore()
+    private var tmpProbeServerId by mutableStateOf("")
+    internal var tmpProbeResult: TmpProbeResult? by mutableStateOf<TmpProbeResult?>(null)
+        private set
+
+    init {
+        tmpOpener.listener = { sid, _, st ->
+            tmpOpenTaggedServerId = sid
+            tmpOpenState = st
+        }
+    }
+
+    /** The open state tagged to [serverId]'s operation, or Idle for any other server. */
+    internal fun tmpOpenStateFor(serverId: String): TmpOpenState =
+        if (tmpOpenTaggedServerId == serverId) tmpOpenState else TmpOpenState.Idle
 
     /**
      * Runs something the user tapped. While the link is down it waits in a queue and goes out once
@@ -11066,20 +11068,8 @@ class AppViewModel internal constructor(
     data class QuotaPoint(val at: Long, val used: Map<String, Double>)
 
     /** Keeps each agent's readings for eight days (at most 400) for the usage charts. */
-    private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) {
-        runCatching {
-            val all = org.json.JSONObject(prefs.quotaHistory)
-            val k = "$serverId|$agentKey"
-            val arr = all.optJSONArray(k) ?: org.json.JSONArray()
-            val prev = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optJSONObject("used") else null
-            if (prev != null) usageAlerts(serverId, agentKey, prev, r)
-            arr.put(org.json.JSONObject().put("at", r.at).put("used", org.json.JSONObject(r.items.associate { it.label to it.usedPercent })))
-            val cutoff = r.at - 8L * 24 * 3600 * 1000
-            val kept = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optLong("at") >= cutoff }.takeLast(400)
-            all.put(k, org.json.JSONArray(kept))
-            prefs.quotaHistory = all.toString()
-        }
-    }
+    private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
+        recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
 
     var alertUsage by mutableStateOf(prefs.alertUsage)
         private set
@@ -11089,43 +11079,9 @@ class AppViewModel internal constructor(
         prefs.alertUsage = on
     }
 
-    /**
-     * Compares a new reading with the one before for the same agent: a limit that went past 80% or
-     * 95% since, or that dropped back (a reset), gets one notification.
-     */
-    private fun usageAlerts(serverId: String, agentKey: String, prev: org.json.JSONObject, r: QuotaReading) {
-        if (!alertUsage) return
-        val server = servers.firstOrNull { it.id == serverId }?.label ?: ""
-        val name = Pane("", "", "", agentKey, Status.UNKNOWN, "", "").agentName
-        for (i in r.items) {
-            if (!prev.has(i.label)) continue
-            val was = prev.optDouble(i.label)
-            val now = i.usedPercent
-            when (com.billmongan.herdrdroid.herdr.usageChange(was, now)) {
-                is com.billmongan.herdrdroid.herdr.UsageChange.Crossed -> Notify.usage(getApplication(), serverId, agentKey, i.label,
-                    "$name is at ${now.toInt()}% · $server", "${i.label}: ${now.toInt()}% used" + (i.resets?.let { ", resets ${com.billmongan.herdrdroid.herdr.shortReset(it)}" } ?: ""))
-                com.billmongan.herdrdroid.herdr.UsageChange.Reset -> Notify.usage(getApplication(), serverId, agentKey, i.label,
-                    "$name's limit reset · $server", "${i.label}: back to ${now.toInt()}% used (was ${was.toInt()}%)")
-                null -> {}
-            }
-        }
-    }
-
     /** Every agent with readings on the open server: its latest reading and its history. */
-    fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> {
-        val sid = current?.id ?: return emptyList()
-        return quotas.entries.sortedBy { it.key }.map { (k, r) ->
-            val hist = runCatching {
-                val arr = org.json.JSONObject(prefs.quotaHistory).optJSONArray("$sid|$k") ?: org.json.JSONArray()
-                (0 until arr.length()).map { n ->
-                    val o = arr.getJSONObject(n)
-                    val u = o.getJSONObject("used")
-                    QuotaPoint(o.optLong("at"), u.keys().asSequence().associateWith { u.optDouble(it) })
-                }
-            }.getOrDefault(emptyList())
-            Triple(k, r, hist)
-        }
-    }
+    fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> =
+        buildUsageOverview(current?.id, quotas, prefs.quotaHistory)
 
     // -- Shared from other apps ----------------------------------------------------------------------
 
@@ -11987,22 +11943,66 @@ class AppViewModel internal constructor(
         }
     }
 
+    private suspend fun tmpScriptBytes(): ByteArray = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        getApplication<Application>().assets.open("tmp_pane.py").use { it.readBytes() }
+    }
+
     private fun mainWorkspace(): String? = panes.groupingBy { it.workspaceId }.eachCount().maxByOrNull { it.value }?.key
 
     /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
-    fun closeSession(serverId: String, pane: Pane) {
+    /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
+    fun closeSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = false)
+
+    /** The temporary-pane close: the guarded route only, never the generic one. */
+    fun closeTmpSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = true)
+
+    fun openTmpPane(
+        serverId: String, agent: String, model: String? = null, owner: String = "-", card: String = "-", workspace: String? = null,
+    ) {
+        val h = clientFor(serverId) ?: return
+        val connection = h.connectionIdentity ?: return
+        viewModelScope.launch {
+            tmpOpener.openOnce(tmpOpenerPort(h), connection, tmpScriptBytes(), agent, model, owner, card, workspace, serverId)
+        }
+    }
+
+    fun reconcileTmpPane(serverId: String) {
+        val h = clientFor(serverId) ?: return
+        val connection = h.connectionIdentity ?: return
+        viewModelScope.launch { tmpOpener.reconcile(tmpOpenerPort(h), connection, tmpScriptBytes(), serverId) }
+    }
+
+    fun clearTmpOpenState(serverId: String) { tmpOpener.resetIfFinished(serverId) }
+
+    fun refreshTmpProbe(serverId: String) = launchTmpProbeRefresh(
+        viewModelScope, serverId, tmpProbeStore, ::clientFor, ::tmpScriptBytes,
+    ) { sid, res -> tmpProbeServerId = sid; tmpProbeResult = res }
+
+    internal fun tmpProbeFor(serverId: String): TmpProbeResult? =
+        if (tmpProbeServerId == serverId) tmpProbeResult else null
+
+    private fun closeTabFlow(serverId: String, pane: Pane, guarded: Boolean) {
         // Pinned at the confirm tap: this client, its connection, and the tab's panes refuse new
         // sends from now on (2.0.1 finding 2).
         val h = clientFor(serverId) ?: return
         val connection = h.connectionIdentity ?: run { error = "Couldn't close it: not connected."; return }
         val known = if (serverId == current?.id) panes else fleetStates[serverId]?.panes.orEmpty()
-        val pending = paneClose.confirm(serverId, pane, connection, known)
+        val pending = if (guarded) paneClose.confirmTmp(serverId, pane, connection, known)
+            else paneClose.confirm(serverId, pane, connection, known)
         viewModelScope.launch {
             val port = object : PaneClose.Port {
                 override suspend fun panes(connection: Any) = h.panesOn(connection)
                 override suspend fun closeTab(tabId: String, connection: Any) = h.closeTabOn(tabId, connection)
+                override suspend fun tmpEntries(connection: Any) =
+                    h.tmpEntries(connection, tmpScriptBytes())
+                override suspend fun closeTmp(tabId: String, label: String, connection: Any) {
+                    val entries = tmpEntries(connection) ?: throw com.billmongan.herdrdroid.herdr.TmpCloseAmbiguous(Exception("registry unknown"))
+                    h.closeTmp(tabId, label, connection, tmpScriptBytes(), entries)
+                }
+                override suspend fun tmpStatusGone(label: String, tabId: String, connection: Any) =
+                    h.tmpStatusGone(label, tabId, connection, tmpScriptBytes())
             }
-            val result = paneClose.run(pending, port)
+            val result = if (guarded) paneClose.runGuarded(pending, port) else paneClose.run(pending, port)
             when (result.outcome) {
                 PaneClose.Outcome.CLOSED -> {
                     com.billmongan.herdrdroid.ui.clearClosedDrafts(this@AppViewModel, pending.marked)
