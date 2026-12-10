@@ -93,6 +93,8 @@ class AgentTmpSendHost2217UiTest {
 
     private fun vmWith(wire: QuietWire): AppViewModel =
         rule.runOnUiThread {
+            com.billmongan.herdrdroid.DraftSeal.seal = { it }
+            com.billmongan.herdrdroid.DraftSeal.open = { it }
             AppViewModel(app).also { v ->
                 field(v, "herdr").set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
                 state(v, "current", server)
@@ -100,6 +102,7 @@ class AgentTmpSendHost2217UiTest {
                 v.holdReconnectForTest()
                 state(v, "panes", listOf(Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1")))
                 v.openPane("p1")
+                v.setComposerDraft("p1", "please run the audit")
             }
         }.also { vm = it }
 
@@ -124,6 +127,7 @@ class AgentTmpSendHost2217UiTest {
             )
         }
         rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported }
         rule.onNodeWithTag("tmp-send-button").assertIsDisplayed().assertIsEnabled().performClick()
         waitCondition { calls.isNotEmpty() }
         rule.waitForIdle()
@@ -159,32 +163,102 @@ class AgentTmpSendHost2217UiTest {
         assertTrue(refused.any { it.contains("origin pane changed") })
     }
 
-    @Test fun refusedAndUncertainRefusalsStayOpenAndSurfaceOnce() {
-        for ((outcome, why) in listOf(
-            TmpSendOutcome.Refused("origin server not current") to "origin server not current",
-            TmpSendOutcome.Uncertain(ready, target) to "may have gone through",
-        )) {
-            val wire = QuietWire()
-            val v = vmWith(wire)
-            val refused = mutableListOf<String>()
-            var dismissed = 0
-            rule.setContent {
-                AgentTmpSendHost(
-                    vm = v,
-                    origin = origin,
-                    onSend = { _, _ -> outcome },
-                    onDismiss = { dismissed++ },
-                    onRefused = { refused += it },
-                )
-            }
-            rule.waitForIdle()
-            rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
-            waitCondition { refused.isNotEmpty() }
-            rule.waitForIdle()
-            assertEquals(0, dismissed)
-            assertEquals(1, refused.size)
-            assertTrue(refused.single(), refused.single().contains(why))
-            assertEquals("please run the audit", v.composerDraft("p1"))
+    @Test fun refusedOutcomeStaysOpenSurfacesOnceAndKeepsDraft() {
+        val wire = QuietWire()
+        val v = vmWith(wire)
+        val refused = mutableListOf<String>()
+        var dismissed = 0
+        rule.setContent {
+            AgentTmpSendHost(
+                vm = v,
+                origin = origin,
+                onSend = { _, _ -> TmpSendOutcome.Refused("origin server not current") },
+                onDismiss = { dismissed++ },
+                onRefused = { refused += it },
+            )
         }
+        rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported }
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
+        waitCondition { refused.isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(listOf("origin server not current"), refused)
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
+    @Test fun uncertainOutcomeStaysOpenSurfacesOnceAndKeepsDraft() {
+        val wire = QuietWire()
+        val v = vmWith(wire)
+        val refused = mutableListOf<String>()
+        var dismissed = 0
+        rule.setContent {
+            AgentTmpSendHost(
+                vm = v,
+                origin = origin,
+                onSend = { _, _ -> TmpSendOutcome.Uncertain(ready, target) },
+                onDismiss = { dismissed++ },
+                onRefused = { refused += it },
+            )
+        }
+        rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported }
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
+        waitCondition { refused.isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(1, refused.size)
+        assertTrue(refused.single(), refused.single().contains("may have gone through"))
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
+    /**
+     * Mid-flight origin swap: an in-flight send whose origin changes mid-await is cancelled by
+     * the keyed scope and must touch neither the new sheet (no dismiss, no clear, no refusal
+     * text) nor leave anything to replay.
+     */
+    @Test fun originSwapCancelsInFlightSendWithoutTouchingNewSheet() {
+        val wire = QuietWire()
+        val v = vmWith(wire)
+        val secondOrigin = origin.copy(text = "a newer draft")
+        val sendOrigin = androidx.compose.runtime.mutableStateOf(origin)
+        val calls = mutableListOf<TmpSendOrigin>()
+        val refused = mutableListOf<String>()
+        var dismissed = 0
+        var cancelled = false
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val never = kotlinx.coroutines.CompletableDeferred<TmpSendOutcome>()
+        rule.setContent {
+            AgentTmpSendHost(
+                vm = v,
+                origin = sendOrigin.value,
+                onSend = { o, _ ->
+                    calls += o
+                    started.complete(Unit)
+                    try {
+                        never.await()
+                    } catch (c: kotlinx.coroutines.CancellationException) {
+                        cancelled = true
+                        throw c
+                    }
+                },
+                onDismiss = { dismissed++ },
+                onRefused = { refused += it },
+            )
+        }
+        rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported }
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
+        waitCondition { started.isCompleted }
+        assertEquals(listOf(origin), calls)
+
+        // Swap the origin mid-flight: the keyed scope cancels the suspended send.
+        rule.runOnUiThread { sendOrigin.value = secondOrigin }
+        waitCondition { cancelled }
+        rule.waitForIdle()
+        assertEquals("cancellation must not dismiss or refuse on the new sheet", 0, dismissed)
+        assertTrue("cancellation must not surface a refusal on the new sheet: $refused", refused.isEmpty())
+        assertEquals(listOf(origin), calls)
+        assertEquals("please run the audit", v.composerDraft("p1"))
     }
 }

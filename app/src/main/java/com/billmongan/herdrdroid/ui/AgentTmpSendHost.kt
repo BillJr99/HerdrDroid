@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.TmpSendOutcome
+import com.billmongan.herdrdroid.herdr.TmpOpenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -42,7 +43,8 @@ internal data class TmpSendOrigin(
  * The sibling send sheet for [origin], keyed so each origin starts with fresh dialog state.
  *
  * [onSend] is the typed, injectable flow invocation `(origin, selection) -> outcome`; it runs in
- * the host's composition scope and its coroutine is cancelled when the host leaves composition.
+ * a scope remembered inside `key(origin)`, so changing the origin (or leaving composition)
+ * cancels an in-flight send before its outcome can touch the newer sheet.
  * [onRefused] receives the flow's refusal text (or a short local reason for a stale origin) for
  * the eventual production caller to render; this host itself draws no notice.
  */
@@ -54,9 +56,9 @@ internal fun AgentTmpSendHost(
     onDismiss: () -> Unit,
     onRefused: (String) -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
-    var launching by remember(origin) { mutableStateOf(false) }
     key(origin) {
+        val scope = rememberCoroutineScope()
+        var launching by remember { mutableStateOf(false) }
         NewTmpPaneDialog(
             vm = vm,
             serverId = origin.serverId,
@@ -87,7 +89,7 @@ internal fun AgentTmpSendHost(
                         }
                         is TmpSendOutcome.StaleOrigin -> onDismiss()
                         is TmpSendOutcome.Refused -> onRefused(outcome.why)
-                        is TmpSendOutcome.NotReady -> onRefused("Not ready: ${outcome.state}")
+                        is TmpSendOutcome.NotReady -> onRefused(tmpNotReadyText(outcome.state))
                         is TmpSendOutcome.StaleTarget -> onRefused(outcome.why ?: "The ready target could not be verified.")
                         is TmpSendOutcome.Uncertain -> onRefused("The send may have gone through. Waiting for ${outcome.target.agentName}.")
                         TmpSendOutcome.Busy -> onRefused("Another send is already running.")
@@ -97,4 +99,17 @@ internal fun AgentTmpSendHost(
             onDismiss = onDismiss,
         )
     }
+}
+
+/** Human-readable refusal for a non-Ready open state; never the data-class toString. */
+private fun tmpNotReadyText(state: TmpOpenState): String = when (state) {
+    TmpOpenState.Idle -> "The temporary pane is not open yet."
+    TmpOpenState.Opening -> "The temporary pane is still opening."
+    TmpOpenState.Unsupported -> "Temporary panes are not set up on this computer."
+    TmpOpenState.Unknown -> "The last attempt is unsure; check its status before trying again."
+    is TmpOpenState.Ready -> "Opened ${state.label}."
+    is TmpOpenState.Starting -> "Opening ${state.label}… (still starting)"
+    is TmpOpenState.AgentFailed -> "${state.label} could not start; its tab and row were kept."
+    is TmpOpenState.Refused -> "Refused: ${state.why}"
+    is TmpOpenState.Found -> "Found ${state.label}; open it to inspect before sending."
 }
