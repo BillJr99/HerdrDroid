@@ -239,6 +239,18 @@
         "77c77640ca50ac2e"
       ],
       "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
+    },
+    {
+      "paths": [
+        "app/src/main/assets/tmp_pane.py"
+      ],
+      "rules": [
+        "private-pattern"
+      ],
+      "lines": [
+        "aa17f087231f901a"
+      ],
+      "reason": "the never-open deny list names the reserved agent labels by design; the entries refuse those agents before any tab is created"
     }
   ]
 }
