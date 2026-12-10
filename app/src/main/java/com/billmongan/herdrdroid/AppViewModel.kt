@@ -51,6 +51,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.activePiQuestion
 import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.backgroundSupport
+import com.billmongan.herdrdroid.herdr.ClaudeOffer
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.openCodePermissionRan
 import com.billmongan.herdrdroid.herdr.openCodeEmptyComposer
