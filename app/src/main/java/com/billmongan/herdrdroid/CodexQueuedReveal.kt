@@ -25,11 +25,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
  * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.
  */
-/**
- * Builds the reveal coordinator from the view model itself, so AppViewModel carries no wiring
- * beyond the property and the one feed call. Admission and timing are unchanged: the same
- * guarded `sendCheckedCardInput` with `shift+left`, the same re-read and feed refresh.
- */
 internal fun codexQueuedReveal(vm: AppViewModel): CodexQueuedReveal = CodexQueuedReveal(
     vm, vm.paneDispatch, vm.writeGate,
     mayRead = { vm.foreground && !vm.locked },
