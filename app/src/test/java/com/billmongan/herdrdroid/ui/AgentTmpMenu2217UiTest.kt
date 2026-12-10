@@ -104,6 +104,9 @@ class AgentTmpMenu2217UiTest {
                     .set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
                 vmState<Server?>(v, "current").value = server
                 vmState<Link>(v, "link").value = link
+                // The rendered composer uses a fake wire. Context and work polling still use SSH directly.
+                vmState<Boolean>(v, "foreground").value = false
+                AppViewModel::class.java.getDeclaredField("lastContextTry").apply { isAccessible = true }.setLong(v, Long.MAX_VALUE)
                 vmState<Boolean>(v, "uploading").value = uploading
                 v.holdReconnectForTest()
                 vmState<List<Pane>>(v, "panes").value = listOf(Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"))
