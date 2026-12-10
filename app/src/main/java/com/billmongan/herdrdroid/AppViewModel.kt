@@ -9525,7 +9525,7 @@ class AppViewModel internal constructor(
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 } else {
-                    if (retainedDraft == null) feedback?.invoke(CURRENT_CARD_NOTE)
+                    if (retainedDraft == null || shown.codexQueued || shown.codexQuestion) currentCardNote(feedback)
                     cardUpdated(target.server, id)
                     if (target.isCurrent(h)) readAfter(target.server, id)
                 }
@@ -10221,6 +10221,10 @@ class AppViewModel internal constructor(
 
     /** A short note on the screen that goes by itself after 5 seconds (1.4.3). */
     @Volatile private var flashCount = 0
+
+    private fun currentCardNote(feedback: ((String) -> Unit)?) {
+        if (feedback != null) feedback.invoke(CURRENT_CARD_NOTE) else flash(CURRENT_CARD_NOTE)
+    }
 
     private fun flash(text: String) {
         flashCount++
