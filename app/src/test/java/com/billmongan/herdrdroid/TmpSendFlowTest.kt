@@ -239,6 +239,37 @@ class TmpSendFlowTest {
         assertTrue(deps.registry.cardsFor("srv-1", "p1").isEmpty())
     }
 
+    /**
+     * Post-read pin regression: the connection swaps WHILE the fresh inventory read is in
+     * flight, but the read itself returns a valid complete snapshot bound to the ORIGINAL
+     * pinned connection. The post-read re-check must still refuse as StaleOrigin: one open,
+     * one read on the original connection, no send, draft unchanged, no clear, no register.
+     */
+    @Test fun connectionSwappedDuringReadRefusesStaleOriginWithoutSend() = runBlocking {
+        val deps = FakeDeps()
+        val original = deps.conn
+        deps.onRead = { sid, c ->
+            deps.conn = Any() // reconnect lands while the pinned read is in flight
+            TmpPinnedSnapshot(
+                serverId = sid,
+                connection = c,
+                snapshot = PaneSnapshot(listOf(originPane(), targetPane()), complete = true),
+                fresh = true,
+            )
+        }
+        val outcome = TmpSendFlow(deps).send(req())
+        assertTrue("expected StaleOrigin, got $outcome", outcome is TmpSendOutcome.StaleOrigin)
+        assertEquals(1, deps.openCalls.size)
+        assertSame(original, deps.openCalls.single().second)
+        assertEquals(1, deps.readCalls.size)
+        assertSame(original, deps.readCalls.single().second)
+        assertTrue("no send may go out on a replaced connection", deps.sendCalls.isEmpty())
+        assertEquals("please run the audit", deps.draftText)
+        assertTrue(deps.clearCalls.isEmpty())
+        assertEquals(0, deps.registerCalls)
+        assertTrue(deps.registry.cardsFor("srv-1", "p1").isEmpty())
+    }
+
     @Test fun replacedOriginDraftIsPreservedWhileAcknowledgedSendStillRegistersOffer() = runBlocking {
         val deps = FakeDeps()
         deps.onSend = { _, _, _, delivered ->
