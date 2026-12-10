@@ -54,7 +54,10 @@ class SendNowMenu227Test {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, "", "")
     }
 
-    @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() {
+    private fun withClaudeScreen(
+        setup: (AppViewModel, Pane) -> Unit,
+        test: (AppViewModel, Quiet, (Link) -> Unit) -> Unit,
+    ) {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
         val claude = Pane("p1", "tab", "w1", "claude", Status.WORKING, "", "/fixture", terminalId = "t1")
@@ -77,9 +80,17 @@ class SendNowMenu227Test {
                 // A read that gets past the fake marks the link lost; no real reconnect may follow it.
                 vm.holdReconnectForTest()
                 vm.openPane("p1")
-                vm.enqueue("p1", "a queued hello")
+                setup(vm, claude)
             }
             rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            test(vm, commands) { link -> rule.runOnUiThread { state<Link>("link").value = link } }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() =
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
             rule.onNodeWithText("Queued until idle").assertExists()
             // 2.2.8 (Bill): the row's own button sends as soon as the pane accepts input.
             rule.onNodeWithText("Send when ready").assertExists()
@@ -90,7 +101,7 @@ class SendNowMenu227Test {
             rule.onNodeWithText("Copy").assertExists()
             // Some reads (agent versions, quotas) still go past the fake to a connection that is
             // refused and mark the link lost; the dialog only needs the link up when Send now is tapped.
-            rule.runOnUiThread { state<Link>("link").value = Link.CONNECTED }
+            link(Link.CONNECTED)
             rule.onNodeWithText("Send now").performClick()
             // Claude is working and its screen shows no background hint: the Force Send question.
             rule.onNodeWithText("Force send?").assertExists()
@@ -101,10 +112,39 @@ class SendNowMenu227Test {
                 assertEquals(listOf("a queued hello"), vm.queued.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
-        } finally {
-            rule.runOnUiThread { vm.clearForTest() }
         }
-    }
+
+    @Test fun unconfirmedDeliveryOffersResendButReconnectRowsDoNot() =
+        withClaudeScreen(setup = { vm, claude ->
+            val unconfirmed = AppViewModel.PendingSend(
+                1, claude.id, "message to check", System.currentTimeMillis(), 0,
+                undelivered = true, serverId = "fixture", recipient = claude,
+            )
+            val waiting = unconfirmed.copy(id = 2, text = "waiting message", awaitingLink = true)
+            val pending = AppViewModel::class.java.getDeclaredField("pendingSends\$delegate")
+            pending.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(unconfirmed, waiting)
+        }) { vm, commands, link ->
+            rule.onNodeWithText("Delivery not confirmed").assertExists()
+            rule.onNodeWithText("Waiting to reconnect").assertExists()
+            rule.onNodeWithText("Resend").assertExists()
+            link(Link.CONNECTED)
+            rule.onNodeWithText("Resend").performClick()
+            rule.onNodeWithText("Send it again?").assertExists()
+            rule.onNodeWithText("Send again").assertExists()
+            rule.runOnIdle {
+                assertEquals(1L, checkNotNull(vm.pendingResend).id)
+                assertTrue(commands.writes.isEmpty())
+            }
+            rule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+            rule.onNodeWithText("Send it again?").assertDoesNotExist()
+            rule.runOnIdle {
+                assertNull(vm.pendingResend)
+                assertEquals(listOf(1L, 2L), vm.pendingSends.map { it.id })
+                assertTrue(commands.writes.isEmpty())
+            }
+        }
 
     @Test fun anUnsentMessagesMenuHasNoSendNow() {
         rule.setContent {
