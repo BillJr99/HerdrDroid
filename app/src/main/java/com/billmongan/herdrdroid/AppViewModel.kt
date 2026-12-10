@@ -9046,8 +9046,9 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null,
     ) {
         if (prompt.guardedShortcutApproval || prompt.hermesClarify && key != "ctrl+c") return
+        if (prompt.codexQueued && key != "ctrl+c") { val m = com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.USAGE; flash(m); feedback?.invoke(m); return }
         // OpenCode's question dialog (2.1.2): Esc dismisses it; no other key goes in from the card.
-        if (prompt.openCodeQuestionFrame != null && key != "esc") { flash("The current answer field could not be verified. Wait for the card to refresh and try again."); feedback?.invoke("The current answer field could not be verified. Wait for the card to refresh and try again."); return }
+        if (prompt.openCodeQuestionFrame != null && key != "esc") { val m = "The current answer field could not be verified. Wait for the card to refresh and try again."; flash(m); feedback?.invoke(m); return }
         if (prompt.clipped && key == "ctrl+f") {
             autoExpandClippedGrok(target, prompt)
             return
@@ -10363,6 +10364,7 @@ class AppViewModel internal constructor(
                     val (paneNow, occNow) = h.cardPaneGuarded(id, t.connection) ?: return@answerCardInput false
                     if (!t.pane.sameCardOccupant(paneNow) || paneNow.scrollOffset != 0) return@answerCardInput false
                     val afterTabRaw = h.readStyledViewport(id, t.connection).takeUnless { it.isBlank() } ?: return@answerCardInput false
+                    if (!com.billmongan.herdrdroid.herdr.codexNotesOpenFor(afterTabRaw, prompt)) return@answerCardInput false
                     guard = occNow?.let {
                         CardGuard(it, com.billmongan.herdrdroid.herdr.cardScreenDigest(afterTabRaw, paneNow.agent))
                     }
