@@ -313,7 +313,7 @@ class CodexQueuedQuestion2215Test {
             var delivered = false
             f.vm.answerTyped(checkNotNull(f.vm.paneTextTarget), card, none, "a tiger") { delivered = true }
             f.drainWithTime { !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("tab", "text:a tiger"), f.sent)
+            assertEquals(listOf("tab", "text:a tiger", "enter"), f.sent)
             assertTrue(delivered)
         } finally {
             f.vm.clearForTest()
