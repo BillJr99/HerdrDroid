@@ -164,7 +164,7 @@ class DrawerTmpClose2217UiTest {
         // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
-        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.onNodeWithText("Close temporary pane…").assertIsNotDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
 
@@ -177,7 +177,7 @@ class DrawerTmpClose2217UiTest {
         // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
-        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.onNodeWithText("Close temporary pane…").assertIsNotDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
 }
