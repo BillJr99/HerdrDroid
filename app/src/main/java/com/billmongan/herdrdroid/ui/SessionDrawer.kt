@@ -83,7 +83,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
     LaunchedEffect(opening) {
         if (opening) while (true) {
             kotlinx.coroutines.delay(15_000)
-            activityNowMs = System.currentTimeMillis()
+            activityNowMs += 15_000
         }
     }
     val all = vm.sessions()
@@ -133,7 +133,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
-                        lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs),
+                        lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         chatDraft = s.pending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },

@@ -560,7 +560,7 @@ class AppViewModel internal constructor(
 
     /** "active 4m ago" / "idle 2h ago" for a drawer row, or null while its last change is unknown. */
     fun lastActivityText(serverId: String, pane: Pane, nowMs: Long = System.currentTimeMillis(), shownStatus: Status = pane.status): String? =
-        com.billmongan.herdrdroid.herdr.lastActivityText(pane.status, lastActivity.at(serverId, pane.id), nowMs)
+        com.billmongan.herdrdroid.herdr.lastActivityText(shownStatus, lastActivity.at(serverId, pane.id), nowMs)
 
     var panes by mutableStateOf<List<Pane>>(emptyList())
         private set
@@ -2128,7 +2128,9 @@ class AppViewModel internal constructor(
             movedToBackground = movedToBackground.filterKeys { it in unchanged }
             rawWorkPanes = fresh
             maintainChats(before, fresh)
-            applyWorkStatus()
+            // A partial poll (the parser dropped a pane) must not forget stamps for panes it
+            // did not read, the same completeness the notice path below uses.
+            applyWorkStatus(complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection)
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
             current?.let { s -> noticeChanges(s.id, s.label, fresh,
                 complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection) { herdr } }
@@ -13099,7 +13101,7 @@ class AppViewModel internal constructor(
         // 2.2.17: stamp pane changes here, where the shown list settles; screen hashes come
         // from the screens the app has read for this server.
         current?.let { s ->
-            noteLastActivity(s.id, panes, workScreens.mapValues { com.billmongan.herdrdroid.herdr.sha256Hex(it.value.toByteArray()) })
+            noteLastActivity(s.id, panes, workScreens.mapValues { com.billmongan.herdrdroid.herdr.sha256Hex(it.value.toByteArray()) }, complete = complete)
         }
         invalidateUnboundCarry()
         dropExpiredHermesResumes()
