@@ -3963,8 +3963,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent.equals("junie", true)) {
             val t = tail ?: return@map p
-            if (detectJuniePermission(stripAnsi(t)) != null) {
-                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
+            val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null
+            if (junieDialog) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission or trust dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
                 return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
             // Herdr status is primary; the screen decides only when herdr does not know the pane, and
@@ -5893,8 +5894,10 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     // 2.2.15: Grok's ask dialog is the screen's bottom (its own bottom row last), so a working row above it
     // ("◆ Waiting for answers ...") does not hide it.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
-    // Junie 26.12.1's permission dialog ("Allow running this command?"), read whole from its rows.
+    // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
+    // ("Do you trust the contents of this project?"), read whole from their rows.
     if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }

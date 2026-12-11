@@ -15,6 +15,9 @@ private val JUNIE_PERMISSION_ROW = Regex("""^\s*(→|>)\s+(.+?)\s*$""")
 private val JUNIE_PERMISSION_LABELS = listOf("Allow once", "Always allow", "Deny")
 private const val JUNIE_REJECT_LABEL = "Or reject with a reason"
 
+private val JUNIE_TRUST_QUESTION = Regex("""^\s*(Do you trust the contents of this project\?)\s*$""")
+private val JUNIE_TRUST_ROW = Regex("""^\s*(→)?\s*(Trust this project|Trust all projects in \S.*|Keep untrusted)\s*$""")
+
 /** Junie's permission dialog as a card, or null when the screen does not show one. */
 internal fun detectJuniePermission(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
@@ -45,6 +48,34 @@ internal fun detectJuniePermission(plain: String): Prompt? {
 }
 
 /**
+ * Junie 26.12.1's trust prompt (fixture-trust): a question row, an optional path row, then the
+ * choices with the focus marked by an arrow. The "Trust all projects in <dir>" label is dynamic;
+ * its directory is part of the label, never a key.
+ */
+internal fun detectJunieTrust(plain: String): Prompt? {
+    val rows = plain.lines().map { it.trimEnd() }
+    val question = rows.indexOfLast { JUNIE_TRUST_QUESTION.containsMatchIn(it) }
+    if (question < 0) return null
+    data class Row(val marker: Boolean, val text: String)
+    val found = mutableListOf<Row>()
+    for (i in question + 1 until rows.size) {
+        if (found.size >= 3) break
+        if (rows[i].isBlank()) continue
+        val m = JUNIE_TRUST_ROW.matchEntire(rows[i]) ?: continue
+        found.add(Row(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim()))
+    }
+    if (found.size < 3) return null
+    val choices = mutableListOf<Choice>()
+    var selected: String? = null
+    for ((n, r) in found.withIndex()) {
+        choices.add(Choice(r.text, (n + 1).toString(), pressEnter = true))
+        if (r.marker) selected = (n + 1).toString()
+    }
+    val text = JUNIE_TRUST_QUESTION.find(rows[question])?.groupValues?.get(1) ?: return null
+    return Prompt(text, choices, selected = selected ?: "1")
+}
+
+/**
  * Junie's herdr status can stick at working after a cancelled or chat-type turn. Two consecutive
  * reads with no "esc to stop" row show it idle; a working row or a permission dialog resets the
  * count. Keyed by pane id, so a pane that changes occupant starts clean.
@@ -52,7 +83,9 @@ internal fun detectJuniePermission(plain: String): Prompt? {
 private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
 internal fun junieStuckWorking(paneId: String, screen: String): Boolean {
-    if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null) {
+    if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null ||
+        detectJunieTrust(stripAnsi(screen)) != null
+    ) {
         junieNoStopReads.remove(paneId)
         return false
     }

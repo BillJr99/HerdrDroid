@@ -12,7 +12,7 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
     // Junie 26.12.1's permission dialog; its hooks never report blocked, so the screen is read.
-    "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Or reject with a reason)"""
+    "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Do you trust the contents of this project\?|Or reject with a reason)"""
     else -> null
 }
 
@@ -57,7 +57,11 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
         }
         // 2.2.15: the box whole and live at the bottom of the screen ([ompToolApproval]), never a footer alone.
         "omp" -> "a tool approval is open".takeIf { ompToolApproval(stripAnsi(screen)) != null }
-        "junie" -> "a permission dialog is open".takeIf { detectJuniePermission(stripAnsi(screen)) != null }
+        "junie" -> when {
+            detectJuniePermission(stripAnsi(screen)) != null -> "a permission dialog is open"
+            detectJunieTrust(stripAnsi(screen)) != null -> "a trust dialog is open"
+            else -> null
+        }
         "pi" -> "a command approval is open".takeIf {
             "Run this shell command?" in text && hasPiDirectoryFooter(lower) &&
                 detectPrompt(screen, blocked = false, agent = agent) != null
