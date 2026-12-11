@@ -115,6 +115,7 @@ class LastActivityDrawer2217UiTest {
             // The drawer closes and two minutes pass; reopening must show the real age,
             // not the age frozen when the drawer was closed.
             rule.runOnUiThread { opening = false }
+            rule.runOnIdle { }
             fakeNow += 120_000
             rule.runOnUiThread { opening = true }
             rule.runOnIdle { }
