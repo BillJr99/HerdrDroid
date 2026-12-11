@@ -5747,6 +5747,8 @@ class AppViewModel internal constructor(
         val onDropped: ((String?) -> Unit)? = null,
         /** 2.2.17: notified when a post-check write failure leaves delivery uncertain. */
         val onUncertain: (() -> Unit)? = null,
+        /** A freshly opened target can precede inventory refresh. The pinned occupant must still be re-read. */
+        internal val freshUnlistedTarget: Boolean = false,
     )
 
     /** A bound message found another occupant in its pane: back into the message box (unless non-draft), with the note; never sent. */
@@ -5786,7 +5788,7 @@ class AppViewModel internal constructor(
     private fun boundMoved(bound: BoundSend?, paneId: String): Boolean =
         bound != null && (
             (bound.connection != null && herdr?.connectionIdentity !== bound.connection) ||
-            pane(paneId)?.let { bound.occupant.sameCardOccupant(it) } != true
+            (pane(paneId)?.let { !bound.occupant.sameCardOccupant(it) } ?: !bound.freshUnlistedTarget)
         )
 
     /**
@@ -6017,9 +6019,11 @@ class AppViewModel internal constructor(
                     )
                 if (retryOf != null && !uncertain && e !is CancellationException) keepRetry(friendly(e))
                 if (bound != null && !bound.restoreDraft && e !is CancellationException) {
-                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                     if (uncertain) bound.onUncertain?.invoke()
-                    else bound.onDropped?.invoke("the send was refused")
+                    else {
+                        pendingSends = pendingSends.filterNot { it.id == pendingId }
+                        bound.onDropped?.invoke("the send was refused")
+                    }
                 }
                 if (failed != null && e !is CancellationException && bound?.restoreDraft != false) {
                     // Removed first, so a replay of this action after a reconnect finds nothing to send.

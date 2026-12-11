@@ -149,6 +149,7 @@ internal class TmpSendFlow(private val deps: Deps) {
                 text = req.text,
                 restoreDraft = false,
                 connection = conn,
+                freshUnlistedTarget = true,
                 onDropped = { why ->
                     dropped = true
                     droppedWhy = why

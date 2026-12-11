@@ -60,7 +60,7 @@ class TmpSendVm2217Test {
 
     private class FakeWire(
         var openReply: suspend (String) -> ExecResult = {
-            ExecResult(0, """{"ok":true,"phase":"ready","label":"pi-tmp2","tab":"w2:t102","pane":"w2:p102"}""", "")
+            ExecResult(0, """{"ok":true,"state":"ready","label":"pi-tmp2","tab":"w2:t102","pane":"w2:p102"}""", "")
         },
         var statusReply: suspend (Int) -> ExecResult = {
             ExecResult(0, """{"ok":true,"tmp":[]}""", "")
@@ -78,15 +78,19 @@ class TmpSendVm2217Test {
         override suspend fun bulk(command: String): ExecResult = ExecResult(0, panesJson, "")
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if ("pane list" in command) {
+            if ("'pane' 'list'" in command) {
                 paneListCount += 1
                 onPaneList?.invoke()
                 return ExecResult(0, panesJson, "")
             }
-            if ("pane read" in command || "capture-pane" in command || "recent" in command || "pane get" in command) {
+            if (command.endsWith("'pane' 'get' 'w2:p102'")) {
+                val pane = org.json.JSONObject(panesJson).getJSONObject("result").getJSONArray("panes").getJSONObject(0)
+                return ExecResult(0, """{"result":{"pane":$pane}}""", "")
+            }
+            if ("'pane' 'read'" in command || "capture-pane" in command || "recent" in command) {
                 return ExecResult(0, "pi idle ready\n", "")
             }
-            if ("pane send" in command || "OCCUPANT_PASSED" in command || "herdr-occupant-ok" in command || "send" in command) {
+            if (com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK in command) {
                 writeCount += 1
                 writes += command
                 return ExecResult(0, "herdr-occupant-ok\n", "")
@@ -224,7 +228,7 @@ class TmpSendVm2217Test {
             openReply = {
                 openStarted.complete(Unit)
                 releaseOpen.await()
-                ExecResult(0, """{"ok":true,"phase":"ready","label":"pi-tmp2","tab":"w2:t102","pane":"w2:p102"}""", "")
+                ExecResult(0, """{"ok":true,"state":"ready","label":"pi-tmp2","tab":"w2:t102","pane":"w2:p102"}""", "")
             },
         )
         val v = vmWith(wire)
