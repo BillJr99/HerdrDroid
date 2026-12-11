@@ -73,13 +73,12 @@ Fields:
 3. Write `<name>.expect.json` from the fields above. Run the corpus test once: a mismatch
    prints the options or question the parser actually found, which is the point of the
    corpus. If that output is wrong, the parser has a bug to fix, not an expect file to bend.
-4. Run the test and check the scrub:
+4. Run the corpus test through your build host's container runner, then check the scrub:
 
    ```sh
-   bill-dockrun --copy . -- ./gradlew :app:testDebugUnitTest --tests "*ScreenCorpusTest*"
    grep -rIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.' \
        app/src/test/resources/screens/<agent>/<name>.ansi
    ```
 
-   The grep must print nothing. Builds run on buildhost through `bill-dockrun`, never on
-   buildhost2.
+   The grep must print nothing. Run the unit tests through your build host's container
+   runner; never run Gradle directly on the agent host.
