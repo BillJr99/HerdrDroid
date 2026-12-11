@@ -1,0 +1,60 @@
+# Contributing to HerdrDroid
+
+Bug reports and pull requests are welcome. The [README](README.md#contributing) says what makes a useful bug report. This file describes how a change is checked and merged.
+
+## Checks and merge process
+
+Every change goes through the same steps, in this order. The full test suite always runs before anything is merged or released. The faster steps only find problems sooner.
+
+### 1. Precheck, before you hand in a change
+
+Run a fast check on your own machine first:
+
+- Compile the app and the test sources: `bash tools/docker-test/docker-test.sh compile`, or `./gradlew compileDebugUnitTestKotlin` with a local Android SDK.
+- Run the test classes your change adds or touches: `bash tools/docker-test/docker-test.sh tests '*.ui.CardBodyTest'`, or `./gradlew testDebugUnitTest --tests '*CardBodyTest'`.
+- Run the commit checks: `python3 -I tools/repo-checks/repo_checks.py --all`.
+
+The precheck takes a few minutes. It catches compile errors and broken tests before the full gate spends half an hour on them.
+
+### 2. Gate: the full suite
+
+The gate is the `build` workflow (`.github/workflows/build.yml`). It runs on every pushed branch and every pull request, and by hand with `workflow_dispatch`. Its jobs run at the same time:
+
+- **repo-checks**: the leak and house-style checks and the refusal registry.
+- **lint**: Android lint, which fails only when the error count rises above the baseline.
+- **build**: the reader and plugin tests, the release APK, and the DEX register check.
+- **unit tests shard 0 to 3**: every unit test and Robolectric Compose test, split into four shards (see below).
+- **unit tests summary**: adds the shards up and fails if any shard failed.
+- **ui-emulator**: the Compose UI tests again on an Android emulator.
+
+A change passes the gate when every job passes. A test that already fails on the base branch is reported as known, not charged to the change.
+
+### 3. Test shards
+
+The unit tests run in four shards at once, so the suite takes about a quarter of the time it took in one job.
+
+- `tools/test-shards/shards.py` finds every top-level test class in `app/src/test` and `app/src/sharedTest`, sorts them by full name, and deals them out in turn. Class 0 goes to shard 0, class 1 to shard 1, and so on. Every class runs in exactly one shard.
+- Each shard passes its classes to Gradle as `--tests` filters and uploads its JUnit XML as `test-results-shard-N`.
+- The **unit tests summary** job first checks the split: `shards.py check` fails if a file with `@Test` has no class it could place, or if a shard is empty. It then downloads every shard's XML and prints one line with the totals, for example `TESTS total=3737 failures=0 errors=0 skipped=38 shards=4 classes=464`. It fails if any shard failed or uploaded nothing, if a class ran in two shards, or if no test ran at all. It uploads the merged results as `test-results`.
+- To see which classes a shard runs: `python3 -I tools/test-shards/shards.py list --shard 2 --of 4`. To run its tests: `python3 -I tools/test-shards/test_shards.py`.
+- Each shard runs its classes in a separate JVM, so a class no longer runs after every class that sorts before it. The test-order rules in the README's [Test-order hazard](README.md#test-order-hazard) section still apply to every new test class.
+
+To change the number of shards, change the `shard` matrix and `SHARDS` in both the `unit-tests` and `unit-tests summary` jobs.
+
+### 4. Review order
+
+1. A quick, low-cost review starts at the same time as the gate.
+2. Once the quick review says SHIP, a full first review reads the whole change.
+3. Later reviews read only what changed since the last reviewed commit.
+
+A change may be merged only when the gate passed and every review said SHIP, all on the same commit. A new commit needs a new gate and a review of the new part.
+
+### 5. Merge queue
+
+Changes are merged one at a time:
+
+1. Merge the current default branch into the change's branch.
+2. If the merge is clean and the default branch touched none of the change's files (changelog files such as `CHANGES*.md` excepted), run the full gate again and merge when it passes.
+3. If the merge has code conflicts, the change goes back to its author to resolve them, then through the gate and review again.
+
+Nothing merges while the gate is red.

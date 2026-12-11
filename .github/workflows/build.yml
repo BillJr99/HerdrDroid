@@ -1,25 +1,34 @@
-# Tests HerdrDroid on every pull request: the unit tests, the Compose UI tests under
-# Robolectric and the SSH-over-WebSocket end-to-end test in one job, and the same Compose UI tests
-# on an Android emulator in a second job. Then it builds the APK. With the signing secrets set it is signed with the sideload key, so it installs
-# over the app; without them it is built unsigned, with a warning. A v* tag attaches it to a release.
+# Tests HerdrDroid: the unit tests, the Compose UI tests under Robolectric and the SSH-over-WebSocket
+# end-to-end test in four test shards that run at once, a summary job that adds the shards up, and the
+# same Compose UI tests on an Android emulator. A separate job builds the APK at the same time. With the
+# signing secrets set it is signed with the sideload key, so it installs over the app; without them it is
+# built unsigned, with a warning. A v* tag attaches it to a release once the build and the tests pass.
 #
 # The secrets (KEYSTORE_B64, SIGNING_PROPERTIES) come from keystore/push-signing-secrets.sh, run by
 # the owner from the folder that holds the key.
 #
-# One run per release (Bill, 2026-11-22: "reduce the number of CI runs"): a pull request runs it, a
-# commit that only adds a release APK (release/*.apk, the file CI itself built and the owner checked)
-# does not, and a push to main does not, since the pull request already tested that code (main is
-# changed only by merging a tested pull request). release-apk.yml still publishes the APK after the
-# merge, a v* tag still builds, and workflow_dispatch still runs it by hand.
+# CI on every push (Bill, 2026-12-11: GitHub CI is primary for public repos): every pushed branch
+# and every merge to main runs it, a push and its pull request share one concurrency group so a new
+# push cancels the older run, and a commit that only adds a release APK (release/*.apk, the file CI
+# itself built and the owner checked) does not run it. release-apk.yml still publishes the APK after
+# the merge, a v* tag still builds, and workflow_dispatch still runs it by hand. Agents read the run
+# for a pushed commit with gh run list --commit SHA.
 name: build
 
 on:
   push:
+    branches: ["**"]
     tags: ["v*"]
+    paths-ignore:
+      - "release/*.apk"
   pull_request:
     paths-ignore:
       - "release/*.apk"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -54,6 +63,49 @@ jobs:
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
+  # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
+  # fails only when the count rises above that baseline. Runs in parallel with the build job.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: lintDebug
+        run: ./gradlew --no-daemon --console=plain lintDebug || true
+
+      - name: Lint error count against the baseline
+        run: |
+          f=app/build/reports/lint-results-debug.txt
+          [ -f "$f" ] || { echo "::error::no lint report"; exit 1; }
+          n=$(sed -nE 's/^([0-9]+) errors?, .*/\1/p' "$f" | head -1)
+          n=${n:-0}
+          echo "lint errors: $n (baseline 29)"
+          [ "$n" -le 29 ]
+
+      - name: Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -87,6 +139,75 @@ jobs:
             echo "::warning::No signing secrets: the APK is built unsigned (it won't install over the signed app)."
           fi
 
+      - name: Transcript reader tests
+        run: |
+          python3 -I tools/transcript-tests/test_vibe_reader.py
+          python3 -I tools/transcript-tests/test_claude_questions.py
+          python3 -I tools/transcript-tests/test_bg_task_viewer.py
+          python3 -I tools/tmp-pane/test_tmp_pane.py
+
+      - name: Hermes Telegram plugin tests
+        working-directory: herdr-plugin/hermes-telegram/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
+      - name: APK
+        run: |
+          ./gradlew --no-daemon --console=plain assembleRelease
+          v=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          mkdir -p out
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            cp app/build/outputs/apk/release/app-release.apk "out/HerdrDroid-$v.apk"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "out/HerdrDroid-$v.apk" | head -2
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "out/HerdrDroid-$v-unsigned.apk"
+          fi
+          sha256sum out/*.apk
+          # 2.2.12: the phone's ART verifier rejected a method over 255 dex registers; unit tests can't see it.
+          bash tools/dex-register-check.sh out/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HerdrDroid-apk
+          path: out/*.apk
+
+      - name: Clean up
+        if: always()
+        run: |
+          rm -rf keystore/herdrdroid-sideload.jks keystore/signing.properties
+
+  # The unit tests and the Compose UI tests (src/sharedTest) under Robolectric, split into four shards
+  # that run at once. tools/test-shards/shards.py sorts the test classes by name and deals them out in
+  # turn, so every class runs in exactly one shard; each shard passes its classes to Gradle as --tests
+  # filters and uploads its JUnit XML. The unit tests summary job below adds the shards up. To change
+  # the shard count, change the matrix and SHARDS in both jobs.
+  unit-tests:
+    name: unit tests shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      SHARDS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
       # A throwaway sshd behind websockify, for the SSH-over-WebSocket end-to-end test.
       - name: WebSocket test server
         run: |
@@ -117,63 +238,113 @@ jobs:
           echo "HD_HC_KEY=$PWD/e2e/hckeys/id" >> "$GITHUB_ENV"
           echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
 
-      - name: Transcript reader tests
-        run: |
-          python3 -I tools/transcript-tests/test_vibe_reader.py
-          python3 -I tools/transcript-tests/test_claude_questions.py
-          python3 -I tools/transcript-tests/test_bg_task_viewer.py
-          python3 -I tools/tmp-pane/test_tmp_pane.py
-
-      - name: Hermes Telegram plugin tests
-        working-directory: herdr-plugin/hermes-telegram/tests
-        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
+      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
+      # and the test step retries once so a transient fetch error does not fail the build.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
 
       - name: Tests
-        # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
-
-      - name: APK
         run: |
-          ./gradlew --no-daemon --console=plain assembleRelease
-          v=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
-          mkdir -p out
-          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "out/HerdrDroid-$v.apk"
-            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "out/HerdrDroid-$v.apk" | head -2
-          else
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "out/HerdrDroid-$v-unsigned.apk"
-          fi
-          sha256sum out/*.apk
-          # 2.2.12: the phone's ART verifier rejected a method over 255 dex registers; unit tests can't see it.
-          bash tools/dex-register-check.sh out/*.apk
+          python3 -I tools/test-shards/shards.py list --shard ${{ matrix.shard }} --of "$SHARDS" > shard-classes.txt
+          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < shard-classes.txt) test classes"
+          args=()
+          while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
+          ./gradlew --no-daemon --console=plain testDebugUnitTest "${args[@]}" || {
+            echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
+            sleep 20
+            ./gradlew --no-daemon --console=plain testDebugUnitTest "${args[@]}"
+          }
+
+      - name: Test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-shard-${{ matrix.shard }}
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
 
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports
+          name: test-reports-shard-${{ matrix.shard }}
           path: app/build/reports/tests/
           if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HerdrDroid-apk
-          path: out/*.apk
-
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # A tag whose release release-apk.yml already made (with the locally signed APK) is left as it is.
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "release $GITHUB_REF_NAME exists; not replacing its APK"; exit 0; fi
-          gh release create "$GITHUB_REF_NAME" out/*.apk --title "HerdrDroid ${GITHUB_REF_NAME#v}" --notes "Built by CI from $GITHUB_SHA."
 
       - name: Clean up
         if: always()
         run: |
-          docker rm -f hdws-srv >/dev/null 2>&1 || true
-          rm -rf e2e keystore/herdrdroid-sideload.jks keystore/signing.properties
+          docker rm -f hdws-srv hc-e2e-srv >/dev/null 2>&1 || true
+          rm -rf e2e
+
+  # Adds up the shards: checks the split, sums tests, failures, errors and skipped tests from every
+  # shard's JUnit XML, prints one TESTS line, and uploads the merged results. It fails when a shard
+  # failed or uploaded nothing, when a class ran in two shards, or when no test ran at all.
+  unit-tests-summary:
+    name: unit tests summary
+    needs: unit-tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SHARDS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Shard split check
+        run: |
+          python3 -I tools/test-shards/test_shards.py
+          python3 -I tools/test-shards/shards.py check --of "$SHARDS"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-shard-*
+          path: shard-results
+
+      - name: Totals
+        env:
+          SHARD_RESULT: ${{ needs.unit-tests.result }}
+        run: |
+          python3 -I tools/test-shards/shards.py aggregate shard-results --of "$SHARDS"
+          if [ "$SHARD_RESULT" != success ]; then echo "FAILED shard jobs: $SHARD_RESULT"; exit 1; fi
+
+      - name: Merged test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: shard-results/
+          if-no-files-found: ignore
+
+  # A v* tag attaches the APK to a release once the build and every test shard have passed.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, unit-tests-summary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HerdrDroid-apk
+          path: out
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # A tag whose release release-apk.yml already made (with the locally signed APK) is left as it is.
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "release $GITHUB_REF_NAME exists; not replacing its APK"; exit 0; fi
+          gh release create "$GITHUB_REF_NAME" out/*.apk --title "HerdrDroid ${GITHUB_REF_NAME#v}" --notes "Built by CI from $GITHUB_SHA."
 
   # The Compose UI tests again, on a real Android emulator (instrumented).
   ui-emulator:
