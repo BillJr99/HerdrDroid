@@ -420,6 +420,11 @@ captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | D
 captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2216/claude/passage2-single-question-capture-1207	CARD	CIE100 handout, Passage 2: its last sentence matches the pub	Keep it, marked unverified | Cut it | Type something else	
+captures/hd2217-freehand/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-freehand/fixture-trust	CARD	Either way, commands run with your permissions: Freehand has	Yes, I trust this folder · its AGENTS.md and project skills are loaded | No · its AGENTS.md and project skills are left out	
+captures/hd2217-freehand/fixture-undo	CARD	Undo these changes?	No, keep them | Yes, restore these files	
+captures/hd2217-freehand/fixture-working	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217/claude/tabbar-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type something else	
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
