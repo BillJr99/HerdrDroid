@@ -1,5 +1,5 @@
 
-  ~/agents/grok                                                                                            33k / 256k │ [Dashboard]
+  ~/demo                                                                                                   33k / 256k │ [Dashboard]
 
      Deny rule `NotebookEdit(~/scratch/**)` in /home/user/.claude/settings.json isn't enforced: Grok has no NotebookEdit tool,
      but `Edit(~/scratch/**)` covers its edits. Fix or remove it.
