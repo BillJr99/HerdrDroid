@@ -133,6 +133,7 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
+        rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
         rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
@@ -158,6 +159,7 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
+        rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
@@ -168,6 +170,7 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
+        rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
