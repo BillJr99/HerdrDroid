@@ -554,13 +554,13 @@ class AppViewModel internal constructor(
     var lastActivityVersion by mutableStateOf(0)
         private set
 
-    private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>) {
-        if (lastActivity.observeAll(serverId, list, hashes)) lastActivityVersion++
+    private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>, complete: Boolean = true) {
+        if (lastActivity.observeAll(serverId, list, hashes, complete)) lastActivityVersion++
     }
 
-    /** "active 4m ago" / "idle 2h" for a drawer row, or null while its last change is unknown. */
-    fun lastActivityText(serverId: String, pane: Pane): String? =
-        com.billmongan.herdrdroid.herdr.lastActivityText(pane.status, lastActivity.at(serverId, pane.id), System.currentTimeMillis())
+    /** "active 4m ago" / "idle 2h ago" for a drawer row, or null while its last change is unknown. */
+    fun lastActivityText(serverId: String, pane: Pane, nowMs: Long = System.currentTimeMillis()): String? =
+        com.billmongan.herdrdroid.herdr.lastActivityText(pane.status, lastActivity.at(serverId, pane.id), nowMs)
 
     var panes by mutableStateOf<List<Pane>>(emptyList())
         private set
@@ -11217,7 +11217,7 @@ class AppViewModel internal constructor(
             credentials = { s -> credentialsFor(s, savedPassword(s)) },
             keystoreKey = SshKeyVault::provider,
             onSeen = { st ->
-                noteLastActivity(st.server.id, st.panes, emptyMap())
+                noteLastActivity(st.server.id, st.panes, emptyMap(), complete = st.complete)
                 trackDone(st.server.id, st.panes)
                 discoverBoard(st.server.id)
                 noticeChanges(st.server.id, st.server.label, st.panes, complete = st.complete) { fleet?.herdr(st.server.id) }
