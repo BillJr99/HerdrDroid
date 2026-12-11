@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
@@ -2292,7 +2293,28 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            } else if (offersUnboundTypedAnswer(p)) {
+                TextButton(
+                    onClick = onTypeAnswer, 
+                    enabled = !sending, 
+                    modifier = Modifier.fillMaxWidth().testTag("question-type-different")
+                ) { 
+                    Text("Type a different answer") 
+                }
+            } else {
+                // 2.2.17: fallback for harnesses with no proven typed row (Hermes excluded, others get fallback)
+                val agentLower = agent.lowercase()
+                val hasTypedRow = p.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+                if (!hasTypedRow && TypedFallback.freeTextPlan(agentLower, p, "test") != null) {
+                    TextButton(
+                        onClick = onTypeAnswer, 
+                        enabled = !sending, 
+                        modifier = Modifier.fillMaxWidth().testTag("question-type-different")
+                    ) { 
+                        Text("Type a different answer") 
+                    }
+                }
+            }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +

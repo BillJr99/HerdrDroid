@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.herdr.sameKeyOccupant
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.herdr.tmpEntries
 import com.billmongan.herdrdroid.herdr.TmpOpenState
@@ -10420,7 +10421,17 @@ class AppViewModel internal constructor(
                 sendSpendingEnter(h, t.server, id, typed.first, enterProof, t.connection, spent)
                 return@answerCardInput true
             }
-            sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            // 2.2.17: for harnesses with no typed row, use TypedFallback key sequence if available
+            val agentName = t.pane.agent.lowercase()
+            val typedPlan = if (choice == null) {
+                TypedFallback.freeTextPlan(agentName, live, text)
+            } else null
+            if (typedPlan != null) {
+                // Send the fallback key sequence (navigates to typed row, then text, then enter)
+                sendCheckedCardInput(h, t.server, id, live, CardInput.Keys(typedPlan), guard, t.connection, remembered = false)
+            } else {
+                sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            }
             true
         }
     }
