@@ -10,6 +10,8 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ui.SlashCommands
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +35,7 @@ class JunieNative2217Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private val server = Server(id = "fixture-junie", name = "Lab", host = "127.0.0.1", port = 1, user = "fixj", herdrPath = "/fixture/herdr")
+    private val herdr = Herdr(HerdrSsh("127.0.0.1", 1, "fixj", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, null)
     private fun res(name: String) = checkNotNull(javaClass.getResource("/captures/hd2217-junie/$name")).readText()
     private val idle = res("fixture-idle.txt")
     private val thinking = res("fixture-working-thinking.txt")
@@ -53,6 +56,15 @@ class JunieNative2217Test {
         Pane("w2:pNative", "w2:t1", "w2", "junie", statusOf(status), "junie", "/home/user/work/junie",
             tabLabel = "junie", sessionId = null, terminalId = "t1")
 
+    private fun paneJson(agent: String?, tabLabel: String, status: String = "unknown"): TuiPaneList {
+        val agentField = if (agent == null) "\"agent\":null" else "\"agent\":\"$agent\""
+        val panes = """{"result":{"panes":[{"pane_id":"w2:p1","tab_id":"w2:t1","workspace_id":"w2","terminal_id":"t1",""" +
+            """$agentField,"agent_status":"$status","terminal_title_stripped":"user@host: ~/work/junie",""" +
+            """"foreground_cwd":"/home/user/work/junie"}]}}"""
+        val tabs = """{"result":{"tabs":[{"tab_id":"w2:t1","label":"$tabLabel"}]}}"""
+        return herdr.parseTuiPaneList("$panes\n@@herdrdroid-tabs@@ 0\n$tabs")
+    }
+
     @Test fun namesAndKinds() {
         assertEquals("junie", canonicalAgent("junie"))
         assertEquals("junie", canonicalAgent("junie-cli"))
@@ -69,6 +81,21 @@ class JunieNative2217Test {
         assertNull(agentFromTabLabel("juniex"))
         assertNull(agentFromTabLabel("juni"))
         assertEquals("vibe", agentFromTabLabel("vibe"))
+    }
+
+    @Test fun tabLabelFallbackThroughPaneList() {
+        assertEquals("junie", paneJson(null, "junie").panes.single().agent)
+        assertEquals("junie", paneJson(null, "junie-tmp1").panes.single().agent)
+        assertEquals("junie", paneJson(null, "junie-2").panes.single().agent)
+        assertNull(paneJson(null, "juniex").panes.single().agent)
+        assertNull(paneJson(null, "juni").panes.single().agent)
+    }
+
+    @Test fun herdrStatusMappingThroughPaneList() {
+        assertEquals(Status.WORKING, paneJson("junie", "junie", "working").panes.single().status)
+        assertEquals(Status.NEEDS_YOU, paneJson("junie", "junie", "blocked").panes.single().status)
+        assertEquals(Status.IDLE, paneJson("junie", "junie", "idle").panes.single().status)
+        assertEquals(Status.DONE, paneJson("junie", "junie", "done").panes.single().status)
     }
 
     @Test fun screenFallback() {

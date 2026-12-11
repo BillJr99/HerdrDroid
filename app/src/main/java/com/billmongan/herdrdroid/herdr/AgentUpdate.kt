@@ -101,9 +101,9 @@ internal object AgentUpdates {
             quitCommand = "/quit",
         ),
         // Junie 26.12.1: no update offer is known, but a restart resumes by the session id herdr
-        // reports in tokens.bill_session, through the host launcher (bill-junie-start --resume).
+        // reports in tokens.bill_session, through the host launcher (`junie --resume`).
         Spec(
-            "junie", "junie", "bill-junie-start",
+            "junie", "junie", "junie",
             resumeLast = listOf("--resume"),
             resumeById = { listOf("--resume", "--session-id=$it") },
             approve = Regex("""^$"""),
@@ -113,8 +113,10 @@ internal object AgentUpdates {
 
     fun spec(agent: String?): Spec? = specs[ruleAgent(agent)]
 
-    /** The harnesses whose update the app follows and restarts after. */
-    val followed: Set<String> get() = specs.keys
+    /** The harnesses whose update the app follows and restarts after: one with an approving choice
+     *  (Codex, Vibe) or a restart-to-apply notice (Claude, Grok). Junie has only a restart-only spec
+     *  (no offer and no notice), so it is not followed. */
+    val followed: Set<String> get() = specs.filter { it.value.approve.pattern != "^$" || it.value.quitCommand != null }.keys
 
     /** An offer as the update card shows it: who, from which version to which, and the approving choice. */
     data class Offer(val harness: String, val from: String?, val to: String?, val approve: Choice)

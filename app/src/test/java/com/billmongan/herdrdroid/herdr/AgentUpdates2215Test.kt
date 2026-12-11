@@ -244,7 +244,7 @@ class AgentUpdates2215Test {
         assertEquals("vibe --continue", run.restartCommand)
     }
 
-    // ---- 12-harness AgentVersions policy matrix (captured offers vs synthetic notices) ----
+    // ---- 13-harness AgentVersions policy matrix (captured offers vs synthetic notices) ----
 
     private val syntheticNoticeRows = mapOf(
         "claude" to "  ? for shortcuts                         Update installed · restart to apply",
@@ -254,16 +254,16 @@ class AgentUpdates2215Test {
         "hermes" to "⚠ update available",
     )
 
-    @Test fun allTwelveAgentVersionsHarnessesMatchExplicitUpdatePolicyMatrix() {
+    @Test fun allThirteenAgentVersionsHarnessesMatchExplicitUpdatePolicyMatrix() {
         val approval = setOf("codex", "vibe")
         val restart = setOf("claude", "grok")
         val terminalOnly = setOf("omp", "pi", "hermes")
-        val unsupported = setOf("agy", "copilot", "kiro", "muse", "opencode")
+        val unsupported = setOf("agy", "copilot", "junie", "kiro", "muse", "opencode")
 
         val allBuckets = listOf(approval, restart, terminalOnly, unsupported)
-        assertEquals(12, AgentVersions.programs.size)
+        assertEquals(13, AgentVersions.programs.size)
         assertEquals(AgentVersions.programs.keys, allBuckets.flatten().toSet())
-        assertEquals(12, allBuckets.sumOf { it.size })
+        assertEquals(13, allBuckets.sumOf { it.size })
         assertEquals(approval + restart, AgentUpdates.followed)
 
         // Captured approval dialogs: codex and vibe only.
@@ -301,7 +301,10 @@ class AgentUpdates2215Test {
 
         // Explicitly unsupported harnesses: safe non-action across offers and synthetic notices.
         for (h in unsupported) {
-            assertNull("$h must have no update spec", AgentUpdates.spec(h))
+            // Junie keeps a restart-only spec (its approve never matches, so there is no offer);
+            // every other unsupported harness has no spec at all.
+            val spec = AgentUpdates.spec(h)
+            assertTrue("$h must have no update offer", spec == null || spec.approve.pattern == "^$")
             assertFalse("$h must not be followed", h in AgentUpdates.followed)
             assertNull("$h must ignore captured Codex offer", AgentUpdates.offer(h, codexCard))
             assertNull("$h must ignore captured Vibe offer", AgentUpdates.offer(h, vibeCard))
@@ -314,7 +317,7 @@ class AgentUpdates2215Test {
         }
     }
 
-    @Test fun crossHarnessSpoofedNoticesAreRejectedAcrossAllTwelveHarnesses() {
+    @Test fun crossHarnessSpoofedNoticesAreRejectedAcrossAllThirteenHarnesses() {
         for (harness in AgentVersions.programs.keys) {
             for ((owner, row) in syntheticNoticeRows) {
                 val parsed = AgentUpdates.notice(harness, screenWith(row))
