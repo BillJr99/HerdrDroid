@@ -94,7 +94,7 @@ class DrawerTmpClose2217UiTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             commands += command
             return when {
-                command.contains(" - status") || command.endsWith(" status") || " status " in command -> ExecResult(0, statusOut, "")
+                command.contains(" - status") || command.endsWith(" status") || " status " in command || command.contains("status") -> ExecResult(0, statusOut, "")
                 " close " in command -> {
                     closedPm = command
                     ExecResult(0, """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}""", "")
@@ -133,7 +133,9 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
+        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
         rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
         rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
@@ -159,7 +161,9 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
+        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
@@ -170,7 +174,9 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
+        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
