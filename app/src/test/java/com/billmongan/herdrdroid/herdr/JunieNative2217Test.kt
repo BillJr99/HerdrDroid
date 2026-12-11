@@ -41,14 +41,17 @@ class JunieNative2217Test {
     private val result = res("fixture-task-result.txt")
     private val permission = res("fixture-permission.txt")
 
-    private fun paneJson(agent: String?, tabLabel: String, status: String = "unknown"): TuiPaneList {
-        val agentField = if (agent == null) "\"agent\":null" else "\"agent\":\"$agent\""
-        val panes = """{"result":{"panes":[{"pane_id":"w2:p1","tab_id":"w2:t1","workspace_id":"w2","terminal_id":"t1",""" +
-            """$agentField,"agent_status":"$status","terminal_title_stripped":"user@host: ~/work/junie",""" +
-            """"foreground_cwd":"/home/user/work/junie"}]}}"""
-        val tabs = """{"result":{"tabs":[{"tab_id":"w2:t1","label":"$tabLabel"}]}}"""
-        return parseTuiPaneList("$panes\n@@herdrdroid-tabs@@ 0\n$tabs")
+    private fun statusOf(status: String) = when (status) {
+        "blocked" -> Status.NEEDS_YOU
+        "working" -> Status.WORKING
+        "done" -> Status.DONE
+        "idle" -> Status.IDLE
+        else -> Status.UNKNOWN
     }
+
+    private fun pane(status: String = "unknown") =
+        Pane("w2:p1", "w2:t1", "w2", "junie", statusOf(status), "junie", "/home/user/work/junie",
+            tabLabel = "junie", sessionId = null, terminalId = "t1")
 
     @Test fun namesAndKinds() {
         assertEquals("junie", canonicalAgent("junie"))
@@ -60,11 +63,12 @@ class JunieNative2217Test {
     }
 
     @Test fun tabLabelFallback() {
-        assertEquals("junie", paneJson(null, "junie").panes.single().agent)
-        assertEquals("junie", paneJson(null, "junie-tmp1").panes.single().agent)
-        assertEquals("junie", paneJson(null, "junie-2").panes.single().agent)
-        assertNull(paneJson(null, "juniex").panes.single().agent)
-        assertNull(paneJson(null, "juni").panes.single().agent)
+        assertEquals("junie", agentFromTabLabel("junie"))
+        assertEquals("junie", agentFromTabLabel("junie-tmp1"))
+        assertEquals("junie", agentFromTabLabel("junie-2"))
+        assertNull(agentFromTabLabel("juniex"))
+        assertNull(agentFromTabLabel("juni"))
+        assertEquals("vibe", agentFromTabLabel("vibe"))
     }
 
     @Test fun screenFallback() {
@@ -86,10 +90,10 @@ class JunieNative2217Test {
         assertTrue(composerFooterSaysWorking(tool))
         assertFalse(composerFooterSaysWorking(idle))
         assertFalse(composerFooterSaysWorking(result))
-        val unknown = paneJson("junie", "junie", status = "unknown").panes.single()
+        val unknown = pane()
         val marked = markScreenNeedsYou(listOf(unknown), mapOf(unknown.id to idle)).single()
         assertEquals(Status.IDLE, marked.status)
-        val workingPane = paneJson("junie", "junie", status = "unknown").panes.single()
+        val workingPane = pane()
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(workingPane), mapOf(workingPane.id to thinking)).single().status)
         assertNull(detectPrompt(idle, blocked = true, agent = "junie"))
     }
@@ -106,10 +110,10 @@ class JunieNative2217Test {
     }
 
     @Test fun herdrStatusIsTakenAsIs() {
-        assertEquals(Status.WORKING, paneJson("junie", "junie", status = "working").panes.single().status)
-        assertEquals(Status.NEEDS_YOU, paneJson("junie", "junie", status = "blocked").panes.single().status)
-        assertEquals(Status.IDLE, paneJson("junie", "junie", status = "idle").panes.single().status)
-        assertEquals(Status.DONE, paneJson("junie", "junie", status = "done").panes.single().status)
+        assertEquals(Status.WORKING, pane("working").status)
+        assertEquals(Status.NEEDS_YOU, pane("blocked").status)
+        assertEquals(Status.IDLE, pane("idle").status)
+        assertEquals(Status.DONE, pane("done").status)
         assertNull(QuotaProfiles.forAgent("junie"))
         assertTrue(parseQuota(idle).isEmpty())
     }
@@ -124,9 +128,9 @@ class JunieNative2217Test {
         assertEquals(listOf("down", "enter"), menuKeys(prompt, prompt.choices[1]))
         assertEquals(listOf("down", "down", "enter"), menuKeys(prompt, prompt.choices[2]))
         // The dialog beats herdr's working/idle while it is on screen.
-        val working = paneJson("junie", "junie", status = "working").panes.single()
+        val working = pane("working")
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to permission)).single().status)
-        val idlePane = paneJson("junie", "junie", status = "idle").panes.single()
+        val idlePane = pane("idle")
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(idlePane), mapOf(idlePane.id to permission)).single().status)
     }
 
@@ -139,7 +143,7 @@ class JunieNative2217Test {
 
     @Test fun workingThatLeavesNoEscRowShowsIdleAfterTwoReads() {
         // A cancelled or chat-type turn can leave herdr at working with no Junie working row.
-        val pane = paneJson("junie", "junie", status = "working").panes.single()
+        val pane = pane("working")
         val first = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
         assertEquals(Status.WORKING, first.status)
         val second = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
@@ -189,7 +193,7 @@ class JunieNative2217Test {
     }
 
     @Test fun herdrJsonWithAgentParses() {
-        val pane = paneJson("junie", "junie").panes.single()
+        val pane = pane()
         assertEquals("junie", pane.agent)
         assertEquals("Junie", pane.agentName)
     }

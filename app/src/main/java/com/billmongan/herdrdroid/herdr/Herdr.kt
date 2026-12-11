@@ -401,8 +401,7 @@ class Herdr internal constructor(
     }?.tabLabel.orEmpty()): Pane {
         val agent = p.optString("agent").takeIf { !p.isNull("agent") && it.isNotBlank() }?.let(::canonicalAgent)
             ?: titleAgent(p.optString("terminal_title_stripped"))
-            ?: "vibe".takeIf { Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) }
-            ?: "junie".takeIf { Regex("""^junie(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) }
+            ?: agentFromTabLabel(tabLabel)
         return Pane(
             id = p.getString("pane_id"),
             tabId = p.optString("tab_id"),
@@ -7212,6 +7211,13 @@ val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "g
  */
 fun titleAgent(title: String): String? =
     if (Regex("""^vibe(\b|$)""", RegexOption.IGNORE_CASE).containsMatchIn(title.trim())) "vibe" else null
+
+/** The agent a pane's tab label names, when herdr reports none (Vibe, Junie). */
+internal fun agentFromTabLabel(tabLabel: String): String? = when {
+    Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) -> "vibe"
+    Regex("""^junie(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) -> "junie"
+    else -> null
+}
 
 /** Junie's own banner or footer, used only when herdr reports no agent and the tab label and title give nothing. */
 internal fun screenAgent(screen: String): String? {

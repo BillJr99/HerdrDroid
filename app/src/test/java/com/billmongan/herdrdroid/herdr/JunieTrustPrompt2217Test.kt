@@ -20,14 +20,17 @@ class JunieTrustPrompt2217Test {
     private val trust = res("fixture-trust.txt")
     private val permission = res("fixture-permission.txt")
 
-    private fun paneJson(agent: String?, tabLabel: String, status: String = "unknown"): TuiPaneList {
-        val agentField = if (agent == null) "\"agent\":null" else "\"agent\":\"$agent\""
-        val panes = """{"result":{"panes":[{"pane_id":"w2:p1","tab_id":"w2:t1","workspace_id":"w2","terminal_id":"t1",""" +
-            """$agentField,"agent_status":"$status","terminal_title_stripped":"user@host: ~/work/junie",""" +
-            """"foreground_cwd":"/home/user/work/junie"}]}}"""
-        val tabs = """{"result":{"tabs":[{"tab_id":"w2:t1","label":"$tabLabel"}]}}"""
-        return parseTuiPaneList("$panes\n@@herdrdroid-tabs@@ 0\n$tabs")
+    private fun statusOf(status: String) = when (status) {
+        "blocked" -> Status.NEEDS_YOU
+        "working" -> Status.WORKING
+        "done" -> Status.DONE
+        "idle" -> Status.IDLE
+        else -> Status.UNKNOWN
     }
+
+    private fun pane(status: String = "unknown") =
+        Pane("w2:p1", "w2:t1", "w2", "junie", statusOf(status), "junie", "/home/user/work/junie",
+            tabLabel = "junie", sessionId = null, terminalId = "t1")
 
     @Test fun trustPromptIsARealCardWithThreeChoices() {
         val p = detectPrompt(trust, blocked = true, agent = "junie")
@@ -67,12 +70,12 @@ class JunieTrustPrompt2217Test {
 
     @Test fun trustDialogBeatsHerdrWorkingOrIdle() {
         for (status in listOf("working", "idle", "done")) {
-            val pane = paneJson("junie", "junie", status = status).panes.single()
+            val pane = pane(status)
             assertEquals("herdr $status", Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf(pane.id to trust)).single().status)
         }
         // A pane with no dialog keeps herdr's status.
         val idle = res("fixture-idle.txt")
-        val pane = paneJson("junie", "junie", status = "working").panes.single()
+        val pane = pane("working")
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to idle)).single().status)
     }
 
