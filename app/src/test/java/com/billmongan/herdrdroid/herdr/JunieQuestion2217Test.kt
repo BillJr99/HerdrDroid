@@ -28,7 +28,7 @@ class JunieQuestion2217Test {
     }
 
     private fun pane(status: String = "unknown") =
-        Pane("w2:p1", "w2:t1", "w2", "junie", statusOf(status), "junie", "/home/user/work/junie",
+        Pane("w2:pQuestion", "w2:t1", "w2", "junie", statusOf(status), "junie", "/home/user/work/junie",
             tabLabel = "junie", sessionId = null, terminalId = "t1")
 
     @Test fun questionIsARealCardWithOptionsAndTheTypeOwnRow() {
