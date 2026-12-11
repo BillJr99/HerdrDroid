@@ -149,6 +149,17 @@ if [ "$WORKTREE" = 1 ]; then
            && git -C "$REPO" write-tree) \
     || { echo "could not stage the working tree" >&2; exit 2; }
 fi
+GRADLE_SLOT_MOUNT=()
+if [ "${DOCKRUN_SLOT:-0}" -gt 0 ]; then
+  SLOT_GRADLE="$CACHE/gradle-$DOCKRUN_SLOT"
+  if [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+    mkdir -p "$SLOT_GRADLE.tmp$$"
+    tar -C "$CACHE/gradle" --exclude=./daemon -cf - . | tar -C "$SLOT_GRADLE.tmp$$" -xf -
+    mv "$SLOT_GRADLE.tmp$$" "$SLOT_GRADLE"
+  fi
+  GRADLE_SLOT_MOUNT=(-v "$SLOT_GRADLE:/w/cache/gradle")
+fi
+
 echo "$MODE${*:+ ($*)} in $IMAGE; cache $CACHE; output $RUN${MIRROR:+; Robolectric from $MIRROR}"
 echo "source: $([ "$WORKTREE" = 1 ] && echo "working tree (tree $TREE)" || echo "HEAD $(git -C "$REPO" rev-parse --short HEAD)")"
 set +e
@@ -157,7 +168,7 @@ git -C "$REPO" archive --format=tar "$TREE" -- . "${EXCLUDE[@]}" |
     --user "$(id -u):$(id -g)" --tmpfs /w/home:exec,uid="$(id -u)",gid="$(id -g)" \
     -e MODE="$MODE" -e ROBOLECTRIC_REPO_URL="$MIRROR" -e HOME=/w/home \
     -e HD_TEST_KEEP_SRC="${HD_TEST_KEEP_SRC:-0}" -e HD_SDK_TOOLS_URL="${HD_SDK_TOOLS_URL:-}" \
-    -v "$CACHE:/w/cache" -v "$CACHE/m2:/w/home/.m2" -v "$RUN:/w/out" -v "$HERE/run.sh:/w/run.sh:ro" \
+    -v "$CACHE:/w/cache" ${GRADLE_SLOT_MOUNT[@]+"${GRADLE_SLOT_MOUNT[@]}"} -v "$CACHE/m2:/w/home/.m2" -v "$RUN:/w/out" -v "$HERE/run.sh:/w/run.sh:ro" \
     "$IMAGE" bash /w/run.sh "$@"
 RC=("${PIPESTATUS[@]}")
 set -e
