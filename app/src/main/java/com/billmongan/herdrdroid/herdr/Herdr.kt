@@ -52,6 +52,11 @@ data class Pane(
     val quotaReading: PaneQuotaReading? = null,
     /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
     val updatePrompt: Boolean = false,
+    /**
+     * 2.2.17: herdr says working but the screen has not changed for 10 minutes ([StaleStatus]).
+     * Display only: [status] stays herdr's own, so sends and waits use it unchanged.
+     */
+    val stale: Boolean = false,
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")

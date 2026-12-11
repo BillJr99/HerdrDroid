@@ -101,7 +101,7 @@ fun TabsScreen(vm: AppViewModel) {
     val serverId = vm.current?.id
     val pending = serverId?.let { vm.pendingMessagePaneIds(it) }.orEmpty()
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
-    val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> if (s != p.status) p.copy(status = s) else p } }
+    val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = p.id in vm.stalePanes) } }
         .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked) }, { it.id }))
     var confirmStopAll by remember { mutableStateOf(false) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
@@ -365,6 +365,7 @@ internal fun PaneCard(
                         )
                     }
                     if (attention != PaneAttention.PENDING) StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, blocked = blocked)
+                    if (p.stale) StaleBadge(Modifier.testTag("pane-stale-${p.id}"))
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }

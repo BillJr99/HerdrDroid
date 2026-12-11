@@ -754,6 +754,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             pane?.let { vm.warningFor(it) }?.let {
                 PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
             }
+            if (paneId in vm.stalePanes) StaleBadge(Modifier.padding(start = 6.dp).testTag("pane-title-stale"))
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"

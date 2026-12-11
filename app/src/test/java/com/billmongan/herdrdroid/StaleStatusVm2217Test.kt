@@ -1,0 +1,79 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/** 2.2.17: the stale mark reaches the drawer's pane, and herdr's own status is left unchanged. */
+@RunWith(AndroidJUnit4::class)
+class StaleStatusVm2217Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    private val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+    private val server = Server(id = "fixture-d", name = "FixtureD", host = "127.0.0.1", port = 1, user = "fixd", herdrPath = "/fixture/herdr")
+
+    @After fun close() {
+        vm.clearForTest()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    @Test fun theStaleMarkReachesThePaneAndKeepsHerdrStatusWorking() {
+        install(Fake())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val row = vm.sessions().single { it.pane.id == "c1" }
+        assertEquals(Status.WORKING, row.status)
+        assertFalse(row.pane.stale)
+
+        state("stalePanes", setOf("c1"))
+        val stale = vm.sessions().single { it.pane.id == "c1" }
+        assertTrue(stale.pane.stale)
+        assertEquals(Status.WORKING, stale.status)
+    }
+
+    private fun install(fake: Fake) {
+        field("herdr").set(vm, fake.client)
+        state("current", server)
+        field("lastWorkAt").setLong(vm, Long.MAX_VALUE)
+        field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
+        vm.viewModelScope.launch { runCatching { vm.refreshPanes() } }
+    }
+
+    private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+
+    private class Fake : Herdr.Commands {
+        val ssh = HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "/fixture/herdr", Backend.TUI, null, this)
+        override var connection: Any? = Any()
+
+        override suspend fun bulk(command: String): ExecResult = when {
+            "'pane' 'list'" in command -> ExecResult(0, """{"result":{"panes":[{"pane_id":"c1","workspace_id":"w1","tab_id":"t1","agent":"claude","agent_status":"working","cwd":"/fixture","terminal_id":"term1","scroll":{"offset_from_bottom":0}}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"t1","label":"claude"}]}}""", "")
+            "@@herdrdroid@@" in command -> ExecResult(0, "@@herdrdroid@@c1\n❯ \n", "")
+            else -> ExecResult(1, "", "not in the fake")
+        }
+
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
+            ExecResult(1, "", "not in the fake")
+    }
+}

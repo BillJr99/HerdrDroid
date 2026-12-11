@@ -289,6 +289,7 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
                     color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 s.pane.quotaReading?.let { PaneQuotaText(it) }
+                if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
             }
             if (chatDraft) {
                 ChatDraftBadge(

@@ -212,6 +212,26 @@ internal fun AppViewModel.pendingMessagePaneIds(serverId: String): Set<String> {
 /**
  * Non-color badge (pencil icon + label) with accessible [contentDescription] for unsent chat drafts.
  */
+/**
+ * 2.2.17: a working pane whose screen has not changed for 10 minutes. The herdr status is unchanged;
+ * this marker only says the screen looks stuck.
+ */
+@Composable
+internal fun StaleBadge(modifier: Modifier = Modifier) {
+    Text(
+        "stale",
+        color = Palette.OrangeInk,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .background(Palette.OrangeSoft, RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .semantics { contentDescription = "Stale: the screen has not changed" },
+    )
+}
+
 @Composable
 internal fun ChatDraftBadge(
     label: String,

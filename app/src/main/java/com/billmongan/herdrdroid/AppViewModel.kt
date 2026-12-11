@@ -550,6 +550,8 @@ class AppViewModel internal constructor(
         private set
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
     var paneDrafts by mutableStateOf<Set<String>>(emptySet())
+    /** 2.2.17: panes herdr calls working whose screen has not changed for 10 minutes. */
+    var stalePanes by mutableStateOf<Set<String>>(emptySet())
         private set
     /** 2.2.16: per-server panes with a stuck unsent composer draft for server-list attention state. */
     var serverPaneDrafts by mutableStateOf<Map<String, Set<String>>>(emptyMap())
@@ -2909,6 +2911,13 @@ class AppViewModel internal constructor(
                     .filter { footerModel(agent, it) == null }
                     .map { com.billmongan.herdrdroid.ui.cardLine(it) }.firstOrNull { it.isNotBlank() } ?: ""
             }
+            // 2.2.17: a working pane whose preview tail has not changed for 10 minutes is stale.
+            val stale = HashSet<String>()
+            peeks.forEach { (id, peek) ->
+                val p = panes.firstOrNull { it.id == id } ?: return@forEach
+                if (staleStatus.offer(id, p.status, peek.tail)) stale.add(id)
+            }
+            stalePanes = stale
             val detected = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { pane(it)?.agent }
             paneDrafts = detected
             serverPaneDrafts = serverPaneDrafts + (server to detected)
@@ -11222,6 +11231,7 @@ class AppViewModel internal constructor(
     private var pushJob: Job? = null
     private val statusPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
     private val backgroundPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
+    private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { System.currentTimeMillis() }
 
     /**
      * 2.1.4 (Bill: "maybe you can pull in the background a little more often or something like that
@@ -11842,7 +11852,7 @@ class AppViewModel internal constructor(
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter { it.agent != null }.forEach { p ->
-            val shown = if (link == Link.CONNECTED) p else p.copy(quotaReading = null)
+            val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = p.id in stalePanes)
             out += Session(cur, shown, shownStatus(p), "${cur.id}|${p.tabLabel}" in pins, true)
         }
         for (s in servers) {
