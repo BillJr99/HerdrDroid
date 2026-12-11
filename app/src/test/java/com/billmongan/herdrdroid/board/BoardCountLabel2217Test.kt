@@ -15,6 +15,12 @@ class BoardCountLabel2217Test {
         assertEquals("0 tasks", boardCountLabel(0, "task"))
     }
 
+    @Test fun boardColumnDescriptionUsesSingularForOneCard() {
+        assertEquals("Waiting column, 1 card", boardColumnDescription("Waiting", 1))
+        assertEquals("Review column, 0 cards", boardColumnDescription("Review", 0))
+        assertEquals("Doing column, 3 cards", boardColumnDescription("Doing", 3))
+    }
+
     @Test fun waitingChipNamesTheCardCount() {
         val card = BoardCard(JSONObject().put("id", "a").put("status", "waiting")
             .put("waiting_on", JSONArray().put("b").put("c").put("d")))

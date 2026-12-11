@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.boardColumnDescription
 import com.billmongan.herdrdroid.board.boardCountLabel
 import com.billmongan.herdrdroid.board.boardStatusLabel
 import com.billmongan.herdrdroid.board.BoardDetail
@@ -598,7 +599,7 @@ internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = 
                 Column(
                     Modifier.width(width).fillMaxHeight().background(Palette.BlueSoft, RoundedCornerShape(12.dp))
                         .padding(8.dp).testTag("board-column-$status")
-                        .semantics { contentDescription = "${statusLabel(status)} column, ${cards.size} cards" },
+                        .semantics { contentDescription = boardColumnDescription(statusLabel(status), cards.size) },
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(statusLabel(status), color = statusColor(status), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
