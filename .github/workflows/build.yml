@@ -6,20 +6,28 @@
 # The secrets (KEYSTORE_B64, SIGNING_PROPERTIES) come from keystore/push-signing-secrets.sh, run by
 # the owner from the folder that holds the key.
 #
-# One run per release (Bill, 2026-11-22: "reduce the number of CI runs"): a pull request runs it, a
-# commit that only adds a release APK (release/*.apk, the file CI itself built and the owner checked)
-# does not, and a push to main does not, since the pull request already tested that code (main is
-# changed only by merging a tested pull request). release-apk.yml still publishes the APK after the
-# merge, a v* tag still builds, and workflow_dispatch still runs it by hand.
+# CI on every push (Bill, 2026-12-11: GitHub CI is primary for public repos): every pushed branch
+# and every merge to main runs it, a push and its pull request share one concurrency group so a new
+# push cancels the older run, and a commit that only adds a release APK (release/*.apk, the file CI
+# itself built and the owner checked) does not run it. release-apk.yml still publishes the APK after
+# the merge, a v* tag still builds, and workflow_dispatch still runs it by hand. Agents read the run
+# for a pushed commit with gh run list --commit SHA.
 name: build
 
 on:
   push:
+    branches: ["**"]
     tags: ["v*"]
+    paths-ignore:
+      - "release/*.apk"
   pull_request:
     paths-ignore:
       - "release/*.apk"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -53,6 +61,49 @@ jobs:
 
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
+
+  # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
+  # fails only when the count rises above that baseline. Runs in parallel with the build job.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: lintDebug
+        run: ./gradlew --no-daemon --console=plain lintDebug || true
+
+      - name: Lint error count against the baseline
+        run: |
+          f=app/build/reports/lint-results-debug.txt
+          [ -f "$f" ] || { echo "::error::no lint report"; exit 1; }
+          n=$(sed -nE 's/^([0-9]+) errors?, .*/\1/p' "$f" | head -1)
+          n=${n:-0}
+          echo "lint errors: $n (baseline 29)"
+          [ "$n" -le 29 ]
+
+      - name: Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
 
   build:
     runs-on: ubuntu-24.04
@@ -127,9 +178,24 @@ jobs:
         working-directory: herdr-plugin/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
+      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
+      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
+      # and the test step retries once so a transient fetch error does not fail the build.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+        run: |
+          ./gradlew --no-daemon --console=plain testDebugUnitTest || {
+            echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
+            sleep 20
+            ./gradlew --no-daemon --console=plain testDebugUnitTest
+          }
 
       - name: APK
         run: |
