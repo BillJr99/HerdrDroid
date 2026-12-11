@@ -42,7 +42,7 @@ fun parseQuotaReport(json: String): List<QuotaHold> {
         for (i in 0 until windows.length()) {
             val window = windows.optJSONObject(i) ?: continue
             val percent = window.optDouble("used_percent", Double.NaN)
-            if (!percent.isFinite() || percent !in 0.0..100.0) continue
+            if (!percent.isFinite() || percent < 0.0) continue
             if (used == null || percent > used) used = percent
         }
         val value = used ?: continue

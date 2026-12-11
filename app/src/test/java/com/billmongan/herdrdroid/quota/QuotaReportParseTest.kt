@@ -26,4 +26,40 @@ class QuotaReportParseTest {
         assertEquals(listOf("copilot", "kiro", "vibe"), holds.filter { it.held }.map { it.pane })
         assertTrue(holds.none { it.pane == "longcat" || it.pane == "openmathmodel" })
     }
+
+    @Test
+    fun malformedJsonReturnsEmpty() {
+        assertEquals(emptyList<QuotaHold>(), parseQuotaReport("{not json"))
+    }
+
+    @Test
+    fun missingProvidersReturnsEmpty() {
+        assertEquals(emptyList<QuotaHold>(), parseQuotaReport("""{"observed_at":1}"""))
+    }
+
+    @Test
+    fun providerWithoutWindowsIsSkipped() {
+        val holds = parseQuotaReport(
+            """{"providers":{"claude":{"coverage":[]},"codex":{"windows":[{"used_percent":50.0}]}}}""",
+        )
+        assertEquals(listOf("codex"), holds.map { it.pane })
+        assertEquals(50.0, holds.single().usedPercent, 0.0001)
+    }
+
+    @Test
+    fun heldAt95AndNotAt94Point9() {
+        val holds = parseQuotaReport(
+            """{"providers":{"claude":{"windows":[{"used_percent":95.0}]},"codex":{"windows":[{"used_percent":94.9}]}}}""",
+        )
+        assertEquals(listOf("claude", "codex"), holds.map { it.pane })
+        assertTrue(holds.first { it.pane == "claude" }.held)
+        assertTrue(!holds.first { it.pane == "codex" }.held)
+    }
+
+    @Test
+    fun over100CountsAsUsedAndHeld() {
+        val holds = parseQuotaReport("""{"providers":{"claude":{"windows":[{"used_percent":104.0}]}}}""")
+        assertEquals(104.0, holds.single().usedPercent, 0.0001)
+        assertTrue(holds.single().held)
+    }
 }
