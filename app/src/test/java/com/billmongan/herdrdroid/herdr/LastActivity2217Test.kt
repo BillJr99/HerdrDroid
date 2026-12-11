@@ -55,6 +55,63 @@ class LastActivity2217Test {
         assertTrue(tracker.observeAll("s2", listOf(pane("p1", Status.WORKING)), emptyMap()))
     }
 
+    @Test fun reproH1_observingOneServerKeepsAnotherServersStamps() {
+        var now = 0L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.IDLE), null)
+        now = 50_000L
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), null)
+        tracker.observeAll("s2", listOf(pane("p1", Status.WORKING)), emptyMap())
+        assertEquals(50_000L, tracker.at("s1", "p1"))
+    }
+
+    @Test fun reproH2_aPollWithoutScreenHashKeepsTheEarlierHash() {
+        var now = 0L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), "h1")
+        now = 70_000L
+        assertNull(tracker.lastActivity("s1", pane("p1", Status.WORKING), null))
+    }
+
+    @Test fun paneDroppedFromOneServerIsForgottenWhileOtherServersStay() {
+        var now = 0L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.IDLE), null)
+        tracker.lastActivity("s2", pane("p1", Status.IDLE), null)
+        now = 40_000L
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), null)
+        tracker.lastActivity("s2", pane("p1", Status.WORKING), null)
+        tracker.observeAll("s1", emptyList(), emptyMap())
+        assertNull(tracker.at("s1", "p1"))
+        assertEquals(40_000L, tracker.at("s2", "p1"))
+    }
+
+    @Test fun partialPollKeepsUnlistedPanes() {
+        var now = 0L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.IDLE), null)
+        now = 30_000L
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), null)
+        tracker.observeAll("s1", emptyList(), emptyMap(), complete = false)
+        assertEquals(30_000L, tracker.at("s1", "p1"))
+        tracker.observeAll("s1", emptyList(), emptyMap())
+        assertNull(tracker.at("s1", "p1"))
+    }
+
+    @Test fun statusChangeWithNoScreenHashStillStamps() {
+        var now = 0L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), "h1")
+        now = 80_000L
+        assertEquals(80_000L, tracker.lastActivity("s1", pane("p1", Status.IDLE), null))
+    }
+
+    @Test fun textAgesAdvanceWithInjectedNow() {
+        assertEquals("idle 0s ago", lastActivityText(Status.IDLE, 0L, 0L))
+        assertEquals("idle 15s ago", lastActivityText(Status.IDLE, 0L, 15_000L))
+        assertEquals("idle 1m ago", lastActivityText(Status.IDLE, 0L, 90_000L))
+    }
+
     @Test fun formatterCoversSecondsMinutesHoursDaysAndUnknown() {
         val at = 1_000_000L
         assertNull(lastActivityText(Status.WORKING, null, at))
