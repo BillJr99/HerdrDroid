@@ -559,7 +559,7 @@ class AppViewModel internal constructor(
     }
 
     /** "active 4m ago" / "idle 2h ago" for a drawer row, or null while its last change is unknown. */
-    fun lastActivityText(serverId: String, pane: Pane, nowMs: Long = System.currentTimeMillis()): String? =
+    fun lastActivityText(serverId: String, pane: Pane, nowMs: Long = System.currentTimeMillis(), shownStatus: Status = pane.status): String? =
         com.billmongan.herdrdroid.herdr.lastActivityText(pane.status, lastActivity.at(serverId, pane.id), nowMs)
 
     var panes by mutableStateOf<List<Pane>>(emptyList())
@@ -13094,7 +13094,7 @@ class AppViewModel internal constructor(
     private var rawWorkPanes = emptyList<Pane>()
     private var workSweep = 0L
 
-    private fun applyWorkStatus() {
+    private fun applyWorkStatus(complete: Boolean = true) {
         panes = withBusy(rawWorkPanes, busyCounts)
         // 2.2.17: stamp pane changes here, where the shown list settles; screen hashes come
         // from the screens the app has read for this server.
