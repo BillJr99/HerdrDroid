@@ -121,9 +121,13 @@ internal fun screenChoicePromptReason(tail: String, agent: String?): String? {
 
 /** A model picker the user opened from the agent's own input, not a question waiting on you. */
 private fun isUserAgentPicker(tail: String, agent: String?): Boolean {
-    if (!agent.equals("codex", true)) return false
     val clean = { s: String -> s.trim().trim('│', '┃', '|', '╭', '╰', '╮', '╯', '─', ' ').trim() }
     val lines = stripAnsi(tail).lines()
-    return lines.any { clean(it) == "Select Model and Effort" } &&
-        lines.takeLast(3).any { clean(it) == "enter select · esc back" }
+    if (agent.equals("codex", true)) {
+        return lines.any { clean(it) == "Select Model and Effort" } &&
+            lines.takeLast(3).any { clean(it) == "enter select · esc back" }
+    }
+    // 2.2.17: Agy's "Switch Model" list is opened from its own input, not a question waiting on you.
+    if (agent.equals("agy", true)) return lines.any { clean(it) == "Switch Model" }
+    return false
 }
