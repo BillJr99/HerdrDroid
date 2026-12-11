@@ -32,44 +32,56 @@ object CrashReport {
         override fun initialValue() = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
     }
 
-    /** Installs the uncaught-exception handler. [agents] is read only when a crash happens. */
+    @Volatile private var installedHandler: Thread.UncaughtExceptionHandler? = null
+    @Volatile private var watchdog: Watchdog? = null
+
+    /** Installs the uncaught-exception handler once per process. [agents] is read only when a crash happens. */
     fun install(context: Context, agents: () -> String): Thread.UncaughtExceptionHandler? {
-        val app = context.applicationContext
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching { write(app, "crash", stack(thread, error), agents()) }
-            previous?.uncaughtException(thread, error)
+        synchronized(this) {
+            installedHandler?.let { return null }
+            val app = context.applicationContext
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            val ours = Thread.UncaughtExceptionHandler { thread, error ->
+                runCatching { write(app, "crash", stack(thread, error), runCatching { agents() }.getOrElse { "" }) }
+                previous?.uncaughtException(thread, error)
+            }
+            installedHandler = ours
+            Thread.setDefaultUncaughtExceptionHandler(ours)
+            return previous
         }
-        return previous
     }
 
-    /** Starts the freeze watchdog. The main thread beats once a second; a worker checks it. */
+    /** Starts the freeze watchdog once per process. The main thread beats once a second; a worker checks it. */
     fun startWatchdog(context: Context, agents: () -> String): Watchdog {
-        val app = context.applicationContext
-        val watchdog = Watchdog(FREEZE_AFTER_MS, mainThread = { Looper.getMainLooper().thread })
-        val handler = Handler(Looper.getMainLooper())
-        val beat = object : Runnable {
-            override fun run() {
-                watchdog.beat()
-                handler.postDelayed(this, BEAT_MS)
-            }
-        }
-        handler.post(beat)
-        val worker = Thread {
-            while (true) {
-                try {
-                    Thread.sleep(CHECK_MS)
-                } catch (_: InterruptedException) {
-                    break
+        synchronized(this) {
+            watchdog?.let { return it }
+            val app = context.applicationContext
+            val wd = Watchdog(FREEZE_AFTER_MS, mainThread = { Looper.getMainLooper().thread })
+            watchdog = wd
+            val handler = Handler(Looper.getMainLooper())
+            val beat = object : Runnable {
+                override fun run() {
+                    wd.beat()
+                    handler.postDelayed(this, BEAT_MS)
                 }
-                val stack = watchdog.check() ?: continue
-                runCatching { writeFreeze(app, stack, agents()) }
             }
+            handler.post(beat)
+            val worker = Thread {
+                while (true) {
+                    try {
+                        Thread.sleep(CHECK_MS)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    val stack = wd.check() ?: continue
+                    runCatching { writeFreeze(app, stack, runCatching { agents() }.getOrElse { "" }) }
+                }
+            }
+            worker.isDaemon = true
+            worker.name = "herdrdroid-watchdog"
+            worker.start()
+            return wd
         }
-        worker.isDaemon = true
-        worker.name = "herdrdroid-watchdog"
-        worker.start()
-        return watchdog
     }
 
     /** Writes a freeze report with the main thread's stack. */
@@ -97,7 +109,9 @@ object CrashReport {
         val body = buildString {
             appendLine("HerdrDroid ${BuildConfig.VERSION_NAME} $kind report")
             appendLine("app version: ${BuildConfig.VERSION_NAME}")
-            appendLine("agents: ${agents.ifBlank { "none" }}")
+            // L1: a server label can hold an address; drop a bare IP rather than the name itself.
+            val safeAgents = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""").replace(agents, "[address redacted]")
+            appendLine("agents: ${safeAgents.ifBlank { "none" }}")
             appendLine()
             appendLine(stack)
         }

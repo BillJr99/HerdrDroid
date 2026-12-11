@@ -10,8 +10,8 @@ class Watchdog(
     private val mainThread: () -> Thread? = { null },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    private var lastBeat = -1L
-    private var reported = false
+    @Volatile private var lastBeat = -1L
+    @Volatile private var reported = false
 
     /** The main thread is alive and handling turns. */
     fun beat() {

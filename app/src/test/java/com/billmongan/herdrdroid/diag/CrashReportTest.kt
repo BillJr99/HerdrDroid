@@ -56,4 +56,31 @@ class CrashReportTest {
         CrashReport.discard(report)
         assertTrue(CrashReport.pending(app).isEmpty())
     }
+
+    /** M1: a rotated or recreated activity installs again; one crash must still write one file. */
+    @Test fun aSecondInstallDoesNotWriteASecondFileForOneCrash() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.install(app) { "agents: claude" }
+        CrashReport.install(app) { "agents: claude" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), RuntimeException("boom"))
+        Thread.setDefaultUncaughtExceptionHandler(old)
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
+    /** M1: the watchdog is started once per process, however often the activity is recreated. */
+    @Test fun startingTheWatchdogTwiceRunsOneWorker() {
+        CrashReport.startWatchdog(app) { "agents: claude" }
+        CrashReport.startWatchdog(app) { "agents: claude" }
+        val workers = Thread.getAllStackTraces().keys.count { it.isAlive && it.name == "herdrdroid-watchdog" }
+        assertEquals(1, workers)
+    }
+
+    /** L1: a server label can hold an address; the report must not carry one. */
+    @Test fun aServerLabelWithAnAddressIsNotInTheReport() {
+        CrashReport.write(app, "crash", "stack", "Home 10.0.0.19, Lab 192.168.1.4")
+        val text = CrashReport.pending(app).single().text
+        assertFalse(text, text.contains("10.0.0.19"))
+        assertFalse(text, text.contains("192.168.1.4"))
+    }
 }
