@@ -285,11 +285,10 @@ class NewTmpPane2217UiTest {
         rule.onNodeWithText("New temporary pane").assertDoesNotExist()
     }
 
-    @Test fun sendModeOpensOnceNormalizesFieldsLatchesSecondTapAndDeliversReadyTarget() {
+    @Test fun sendModeInvokesOnOpenAndSendOnceLatchesRapidDuplicateAndNeverCallsVmOpen() {
         val wire = TmpWire(probeReply(mixedAgents))
-        // Target pane is not in the inventory yet: verifies late arrival via vm.sessions() triggers handoff.
         val v = vmWith(wire)
-        val sent = mutableListOf<TmpSendTarget>()
+        val selections = mutableListOf<TmpSendSelection>()
         var dismissed = 0
         rule.setContent {
             NewTmpPaneDialog(
@@ -297,7 +296,7 @@ class NewTmpPane2217UiTest {
                 serverId = server.id,
                 serverLabel = server.label,
                 sendPreview = "line 1\nline 2\nline 3\nline 4",
-                onSend = { sent += it },
+                onOpenAndSend = { selections += it },
             ) { dismissed += 1 }
         }
         rule.waitForIdle()
@@ -309,7 +308,7 @@ class NewTmpPane2217UiTest {
         rule.onNodeWithText("Agent: pi").assertIsDisplayed()
         rule.onNodeWithText("Model: Default").assertIsDisplayed()
         rule.onNodeWithText("Card: -").assertIsDisplayed()
-        rule.onNodeWithTag("tmp-send-button").assertIsDisplayed()
+        rule.onNodeWithTag("tmp-send-button").assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("Open and send").assertIsDisplayed()
         rule.onNodeWithTag("tmp-create").assertDoesNotExist()
 
@@ -317,7 +316,7 @@ class NewTmpPane2217UiTest {
         rule.onNodeWithTag("tmp-send-preview").performClick()
         rule.waitForIdle()
         assertEquals(0, wire.openCommands().size)
-        assertTrue(sent.isEmpty())
+        assertTrue(selections.isEmpty())
 
         // Trimmed model and whitespace-only card normalize identically to Create.
         rule.onNodeWithTag("tmp-model").performTextInput("  m2  ")
@@ -326,24 +325,25 @@ class NewTmpPane2217UiTest {
         rule.onNodeWithText("Model: m2").assertIsDisplayed()
         rule.onNodeWithText("Card: -").assertIsDisplayed()
 
-        // First tap opens once and latches; second tap and post-open agent change cannot re-open or mutate selection.
-        rule.onNodeWithTag("tmp-send-button").performClick()
+        // First tap latches locally and calls onOpenAndSend once without calling vm.openTmpPane.
+        val button = rule.onNodeWithTag("tmp-send-button").fetchSemanticsNode()
+        val action = checkNotNull(button.config[SemanticsActions.OnClick].action)
+        rule.runOnUiThread {
+            action.invoke()
+            action.invoke() // rapid duplicate click before recomposition
+        }
         rule.waitForIdle()
-        assertEquals(1, wire.openCommands().size)
-        val open = wire.openCommands()[0]
-        assertTrue(open, open.contains("--agent 'pi'"))
-        assertTrue(open, open.contains("--model 'm2'"))
-        assertTrue(open, open.contains("--card '-'"))
-        assertTrue(open, open.contains("--owner 'bill'"))
+        assertEquals(listOf(TmpSendSelection("pi", "m2", "-")), selections)
+        assertEquals("send mode must never call vm.openTmpPane directly", 0, wire.openCommands().size)
+        assertEquals("caller owns dismissal", 0, dismissed)
         rule.onNodeWithTag("tmp-send-button").assertIsNotEnabled()
         rule.onNodeWithTag("tmp-send-button").performClick()
         rule.onNodeWithTag("tmpagent-omp").performClick()
         rule.waitForIdle()
-        assertEquals(1, wire.openCommands().size)
-        assertTrue(sent.isEmpty())
-        assertEquals(0, dismissed)
+        assertEquals(listOf(TmpSendSelection("pi", "m2", "-")), selections)
+        assertEquals(0, wire.openCommands().size)
 
-        // When the Ready pane arrives in sessions, send mode delivers the latched selection + verified IDs once.
+        // Cached inventory updates never re-invoke onOpenAndSend or auto-dismiss.
         rule.runOnUiThread {
             state(v, "panes", listOf(
                 Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"),
@@ -351,46 +351,9 @@ class NewTmpPane2217UiTest {
             ))
         }
         rule.waitForIdle()
-        assertEquals(listOf(TmpSendTarget("pi", "m2", "-", "w2:t102", "w2:p102")), sent)
-        assertEquals(1, dismissed)
-        assertEquals(TmpOpenState.Idle, v.tmpOpenStateFor(server.id))
-        assertEquals(1, wire.openCommands().size)
-    }
-
-    @Test fun sendModeFoundAfterReconcileResolvesUniqueTabTargetAndInvokesOnce() {
-        val wire = TmpWire(probeReply(mixedAgents))
-        wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
-        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"-","live":true}]}"""
-        wire.statusReplies.addAll(listOf(
-            ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
-            ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
-            ExecResult(0, found, ""),
-        ))
-        val v = vmWith(wire, listOf(tmpPane("w2:p102", "w2:t102")))
-        val sent = mutableListOf<TmpSendTarget>()
-        var dismissed = 0
-        rule.setContent {
-            NewTmpPaneDialog(
-                vm = v,
-                serverId = server.id,
-                serverLabel = server.label,
-                sendPreview = "run check",
-                onSend = { sent += it },
-            ) { dismissed += 1 }
-        }
-        rule.waitForIdle()
-        // Leave model and card blank; Open and send uses null model and "-" card.
-        rule.onNodeWithTag("tmp-send-button").performClick()
-        rule.waitForIdle()
-        assertEquals(1, wire.openCommands().size)
-        assertTrue(sent.isEmpty())
-        rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed().performClick()
-        rule.waitForIdle()
-        // Found resolves the unique pane on tab w2:t102 and invokes onSend once without reopening.
-        assertEquals(1, wire.openCommands().size)
-        assertEquals(listOf(TmpSendTarget("pi", null, "-", "w2:t102", "w2:p102")), sent)
-        assertEquals(1, dismissed)
-        assertEquals(TmpOpenState.Idle, v.tmpOpenStateFor(server.id))
+        assertEquals(listOf(TmpSendSelection("pi", "m2", "-")), selections)
+        assertEquals(0, dismissed)
+        assertEquals(0, wire.openCommands().size)
     }
 
     /**
@@ -399,7 +362,7 @@ class NewTmpPane2217UiTest {
      */
     private fun setContentSeedThenSend(
         v: AppViewModel,
-        sent: MutableList<TmpSendTarget>,
+        selections: MutableList<TmpSendSelection>,
         sendMode: MutableState<Boolean>,
         seed: @androidx.compose.runtime.Composable () -> Unit,
     ) {
@@ -411,7 +374,7 @@ class NewTmpPane2217UiTest {
                         serverId = server.id,
                         serverLabel = server.label,
                         sendPreview = "run check",
-                        onSend = { sent += it },
+                        onOpenAndSend = { selections += it },
                     ) {}
                 }
             } else {
@@ -421,18 +384,15 @@ class NewTmpPane2217UiTest {
     }
 
     /**
-     * M1: semantics activation of a disabled Open and send must not latch or open. A fresh
-     * send-mode sheet already showing an unresolved Ready (pane not yet in inventory) invokes
-     * the button's OnClick action directly; no second open, no handoff, no latch.
+     * Ready (including when the matching pane later enters cached inventory) never triggers
+     * onOpenAndSend or a second open, and read-only Open pane recovery still navigates safely.
      */
     @Test fun sendModeSemanticsClickInUnresolvedReadyOpensNothing() {
         val wire = TmpWire(probeReply(mixedAgents))
         val v = vmWith(wire)
-        val sent = mutableListOf<TmpSendTarget>()
+        val selections = mutableListOf<TmpSendSelection>()
         val sendMode = mutableStateOf(false)
-        // Seed the unresolved Ready through the create-mode sheet FIRST, so this send sheet is
-        // fresh (pendingSend and sendDelivered both false) when the semantics click lands.
-        setContentSeedThenSend(v, sent, sendMode) { NewTmpPaneDialog(v, server.id, server.label) {} }
+        setContentSeedThenSend(v, selections, sendMode) { NewTmpPaneDialog(v, server.id, server.label) {} }
         rule.waitForIdle()
         rule.onNodeWithTag("tmp-create").performClick()
         waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Ready }
@@ -440,21 +400,37 @@ class NewTmpPane2217UiTest {
         assertEquals(1, wire.openCommands().size)
         rule.runOnUiThread { sendMode.value = true }
         rule.waitForIdle()
-        // The button is disabled while Ready shows; semantics activation must still do nothing:
-        // no latch was ever set on this fresh sheet, so only the re-verified gate can refuse it.
         rule.onNodeWithTag("tmp-send-button").assertIsNotEnabled()
         val button = rule.onNodeWithTag("tmp-send-button").fetchSemanticsNode()
         val action = checkNotNull(button.config[SemanticsActions.OnClick].action) { "disabled button must still carry its OnClick action" }
         rule.runOnUiThread { action.invoke() }
         rule.waitForIdle()
         assertEquals("semantics click must not reopen while Ready is visible", 1, wire.openCommands().size)
-        assertTrue("no handoff may fire from the semantics click", sent.isEmpty())
+        assertTrue("Ready must never invoke onOpenAndSend", selections.isEmpty())
         assertTrue(v.tmpOpenStateFor(server.id) is TmpOpenState.Ready)
+
+        // Even when the pane enters cached inventory, send mode never invokes onOpenAndSend;
+        // explicit read-only Open pane navigates without calling onOpenAndSend or reopening.
+        rule.runOnUiThread {
+            state(v, "panes", listOf(
+                Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"),
+                tmpPane("w2:p102", "w2:t102"),
+            ))
+        }
+        rule.waitForIdle()
+        assertTrue("cached inventory arrival must not trigger onOpenAndSend", selections.isEmpty())
+        assertTrue(v.tmpOpenStateFor(server.id) is TmpOpenState.Ready)
+        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
+        rule.waitForIdle()
+        assertTrue(selections.isEmpty())
+        assertEquals(1, wire.openCommands().size)
+        assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })
     }
 
     /**
-     * M1, Found twin: a fresh send-mode sheet in an unresolved Found (no matching pane yet)
-     * must not latch or hand off when the disabled Open and send is activated by semantics.
+     * Found (including after Check status reconcile and with matching pane in cached inventory)
+     * never invokes onOpenAndSend or reopens, while read-only Open pane recovery still works.
      */
     @Test fun sendModeSemanticsClickInUnresolvedFoundOpensNothing() {
         val wire = TmpWire(probeReply(mixedAgents))
@@ -466,11 +442,9 @@ class NewTmpPane2217UiTest {
             ExecResult(0, found, ""),
         ))
         val v = vmWith(wire)
-        val sent = mutableListOf<TmpSendTarget>()
+        val selections = mutableListOf<TmpSendSelection>()
         val sendMode = mutableStateOf(false)
-        // Seed the unresolved Found through the create-mode sheet FIRST (open, then the
-        // read-only reconcile), so the send sheet below is fresh at the semantics click.
-        setContentSeedThenSend(v, sent, sendMode) { NewTmpPaneDialog(v, server.id, server.label) {} }
+        setContentSeedThenSend(v, selections, sendMode) { NewTmpPaneDialog(v, server.id, server.label) {} }
         rule.waitForIdle()
         rule.onNodeWithTag("tmp-create").performClick()
         waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
@@ -482,15 +456,32 @@ class NewTmpPane2217UiTest {
         assertEquals(1, wire.openCommands().size)
         rule.runOnUiThread { sendMode.value = true }
         rule.waitForIdle()
-        assertTrue(sent.isEmpty())
+        assertTrue(selections.isEmpty())
         rule.onNodeWithTag("tmp-send-button").assertIsNotEnabled()
         val button = rule.onNodeWithTag("tmp-send-button").fetchSemanticsNode()
         val action = checkNotNull(button.config[SemanticsActions.OnClick].action) { "disabled button must still carry its OnClick action" }
         rule.runOnUiThread { action.invoke() }
         rule.waitForIdle()
         assertEquals("semantics click must not reopen while Found is visible", 1, wire.openCommands().size)
-        assertTrue("no handoff may fire from the semantics click", sent.isEmpty())
+        assertTrue("Found must never invoke onOpenAndSend", selections.isEmpty())
         assertTrue(v.tmpOpenStateFor(server.id) is TmpOpenState.Found)
+
+        // Matching pane in cached inventory still never triggers onOpenAndSend; Open pane navigates read-only.
+        rule.runOnUiThread {
+            state(v, "panes", listOf(
+                Pane("p1", "w2:t2", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"),
+                tmpPane("w2:p102", "w2:t102"),
+            ))
+        }
+        rule.waitForIdle()
+        assertTrue(selections.isEmpty())
+        assertTrue(v.tmpOpenStateFor(server.id) is TmpOpenState.Found)
+        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
+        rule.waitForIdle()
+        assertTrue(selections.isEmpty())
+        assertEquals(1, wire.openCommands().size)
+        assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })
     }
 
     @Test fun createModeLeavesSendUiHiddenAndOpensNormally() {
