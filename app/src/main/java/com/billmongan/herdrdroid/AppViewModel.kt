@@ -544,6 +544,24 @@ class AppViewModel internal constructor(
     var queuedCount by mutableStateOf(0)
         private set
 
+    /**
+     * 2.2.17: when each pane last changed (status or screen), for the drawer's last-activity
+     * line. Client-side per server session; the first poll of a pane only takes its baseline,
+     * so nothing shows until a change has been seen. [lastActivityVersion] moves when a stamp
+     * does, so the drawer re-reads the labels.
+     */
+    private val lastActivity = com.billmongan.herdrdroid.herdr.LastActivityTracker { System.currentTimeMillis() }
+    var lastActivityVersion by mutableStateOf(0)
+        private set
+
+    private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>) {
+        if (lastActivity.observeAll(serverId, list, hashes)) lastActivityVersion++
+    }
+
+    /** "active 4m ago" / "idle 2h" for a drawer row, or null while its last change is unknown. */
+    fun lastActivityText(serverId: String, pane: Pane): String? =
+        com.billmongan.herdrdroid.herdr.lastActivityText(pane.status, lastActivity.at(serverId, pane.id), System.currentTimeMillis())
+
     var panes by mutableStateOf<List<Pane>>(emptyList())
         private set
     var previews by mutableStateOf<Map<String, String>>(emptyMap())
@@ -11199,6 +11217,7 @@ class AppViewModel internal constructor(
             credentials = { s -> credentialsFor(s, savedPassword(s)) },
             keystoreKey = SshKeyVault::provider,
             onSeen = { st ->
+                noteLastActivity(st.server.id, st.panes, emptyMap())
                 trackDone(st.server.id, st.panes)
                 discoverBoard(st.server.id)
                 noticeChanges(st.server.id, st.server.label, st.panes, complete = st.complete) { fleet?.herdr(st.server.id) }
@@ -13077,6 +13096,11 @@ class AppViewModel internal constructor(
 
     private fun applyWorkStatus() {
         panes = withBusy(rawWorkPanes, busyCounts)
+        // 2.2.17: stamp pane changes here, where the shown list settles; screen hashes come
+        // from the screens the app has read for this server.
+        current?.let { s ->
+            noteLastActivity(s.id, panes, workScreens.mapValues { com.billmongan.herdrdroid.herdr.sha256Hex(it.value.toByteArray()) })
+        }
         invalidateUnboundCarry()
         dropExpiredHermesResumes()
         current?.let {
