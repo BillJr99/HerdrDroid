@@ -12,7 +12,7 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
     // Junie 26.12.1's permission dialog; its hooks never report blocked, so the screen is read.
-    "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Do you trust the contents of this project\?|Or reject with a reason)"""
+    "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Do you trust the contents of this project\?|Or reject with a reason|Or type your own answer…)"""
     else -> null
 }
 
@@ -60,6 +60,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
         "junie" -> when {
             detectJuniePermission(stripAnsi(screen)) != null -> "a permission dialog is open"
             detectJunieTrust(stripAnsi(screen)) != null -> "a trust dialog is open"
+            detectJunieQuestion(stripAnsi(screen)) != null -> "a question is open"
             else -> null
         }
         "pi" -> "a command approval is open".takeIf {

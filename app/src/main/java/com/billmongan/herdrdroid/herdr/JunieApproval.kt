@@ -18,6 +18,11 @@ private const val JUNIE_REJECT_LABEL = "Or reject with a reason"
 private val JUNIE_TRUST_QUESTION = Regex("""^\s*(Do you trust the contents of this project\?)\s*$""")
 private val JUNIE_TRUST_ROW = Regex("""^\s*(→)?\s*(Trust this project|Trust all projects in \S.*|Keep untrusted)\s*$""")
 
+private val JUNIE_QUESTION_FOOTER = Regex("""^\s*enter / space to select\s*$""")
+private val JUNIE_QUESTION_ESC = Regex("""^\s*esc to cancel\s*$""")
+private val JUNIE_QUESTION_OPTION = Regex("""^\s*(→)?\s*○\s+(.+?)\s*$""")
+private val JUNIE_QUESTION_TYPE = Regex("""^\s*>\s+(Or type your own answer…)\s*$""")
+
 /** Junie's permission dialog as a card, or null when the screen does not show one. */
 internal fun detectJuniePermission(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
@@ -76,6 +81,45 @@ internal fun detectJunieTrust(plain: String): Prompt? {
 }
 
 /**
+ * Junie 26.12.1's own ask_user question (fixture-question-single): a prose line, the question,
+ * then "○ Label" rows with an indented description, then "> Or type your own answer…", a rule,
+ * "Chat about this" and the footer "enter / space to select" / "esc to cancel". The focus row
+ * starts with "→". "Chat about this" is not offered. Multi-select is not captured and not parsed.
+ */
+internal fun detectJunieQuestion(plain: String): Prompt? {
+    val rows = plain.lines().map { it.trimEnd() }
+    val footer = rows.indexOfLast { JUNIE_QUESTION_FOOTER.containsMatchIn(it) }
+    if (footer < 0 || rows.none { JUNIE_QUESTION_ESC.containsMatchIn(it) }) return null
+    data class Opt(val marker: Boolean, val label: String, val desc: String?)
+    val opts = mutableListOf<Opt>()
+    var firstOption = -1
+    for (i in 0 until footer) {
+        val m = JUNIE_QUESTION_OPTION.matchEntire(rows[i]) ?: continue
+        if (firstOption < 0) firstOption = i
+        val desc = rows.getOrNull(i + 1)?.takeIf { it.startsWith("       ") && it.isNotBlank() }?.trim()
+        opts.add(Opt(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim(), desc))
+    }
+    if (opts.size !in 2..20) return null
+    val question = (if (firstOption < 0) -1 else firstOption - 1 downTo 0)
+        .map { rows[it].trim() }
+        .firstOrNull { it.endsWith("?") && it.isNotEmpty() }
+        ?: rows.take(firstOption).lastOrNull { it.isNotBlank() }?.trim()
+        ?: "Choose one"
+    val choices = mutableListOf<Choice>()
+    var selected: String? = null
+    for ((n, o) in opts.withIndex()) {
+        choices.add(Choice(o.label, (n + 1).toString(), pressEnter = true, description = o.desc))
+        if (o.marker) selected = (n + 1).toString()
+    }
+    val typeAt = rows.indexOfFirst { JUNIE_QUESTION_TYPE.matchEntire(it) != null }
+    if (typeAt in 0 until footer) {
+        val label = JUNIE_QUESTION_TYPE.matchEntire(rows[typeAt])!!.groupValues[1]
+        choices.add(Choice(label, (opts.size + 1).toString(), pressEnter = true))
+    }
+    return Prompt(question, choices, selected = selected ?: "1")
+}
+
+/**
  * Junie's herdr status can stick at working after a cancelled or chat-type turn. Two consecutive
  * reads with no "esc to stop" row show it idle; a working row or a permission dialog resets the
  * count. Keyed by pane id, so a pane that changes occupant starts clean.
@@ -84,7 +128,7 @@ private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, In
 
 internal fun junieStuckWorking(paneId: String, screen: String): Boolean {
     if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null ||
-        detectJunieTrust(stripAnsi(screen)) != null
+        detectJunieTrust(stripAnsi(screen)) != null || detectJunieQuestion(stripAnsi(screen)) != null
     ) {
         junieNoStopReads.remove(paneId)
         return false

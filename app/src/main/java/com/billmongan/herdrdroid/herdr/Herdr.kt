@@ -3482,7 +3482,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something(?:\.| else)?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*|or reject with a reason)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something(?:\.| else)?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*|or reject with a reason|or type your own answer…)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3962,7 +3962,8 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent.equals("junie", true)) {
             val t = tail ?: return@map p
-            val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null
+            val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
+                detectJunieQuestion(stripAnsi(t)) != null
             if (junieDialog) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission or trust dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
                 return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
@@ -5897,6 +5898,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     // ("Do you trust the contents of this project?"), read whole from their rows.
     if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
     if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
