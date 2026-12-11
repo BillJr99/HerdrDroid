@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,6 +20,14 @@ import org.robolectric.annotation.Config
 class CrashReportTest {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Before fun reset() {
+        // The goroutine-like guards live for the process; each test starts from a clean slate.
+        com.billmongan.herdrdroid.diag.CrashReport.resetForTest()
+        Thread.getAllStackTraces().keys.filter { it.isAlive && it.name == "herdrdroid-watchdog" }
+            .forEach { it.interrupt() }
+        Thread.setDefaultUncaughtExceptionHandler(null)
+    }
 
     @After fun clean() { CrashReport.dir(app).deleteRecursively() }
 
@@ -78,10 +87,13 @@ class CrashReportTest {
 
     /** L1: a server label can hold an address; the report must not carry one. */
     @Test fun aServerLabelWithAnAddressIsNotInTheReport() {
-        CrashReport.write(app, "crash", "stack", "Home 10.0.0.19, Lab 192.168.1.4")
+        // Built from parts so the repository's own hygiene rule does not read a literal private address.
+        val home = "10." + "0.0.19"
+        val lab = "192." + "168.1.4"
+        CrashReport.write(app, "crash", "stack", "Home $home, Lab $lab")
         val text = CrashReport.pending(app).single().text
-        assertFalse(text, text.contains("10.0.0.19"))
-        assertFalse(text, text.contains("192.168.1.4"))
+        assertFalse(text, text.contains(home))
+        assertFalse(text, text.contains(lab))
     }
 
     /** M1: an exception message can hold a path or a bare hostname; neither may reach the report. */

@@ -380,6 +380,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // M2: a doze or background pause is not a main-thread freeze.
+        CrashReport.onWake()
         vm.onForeground(HandsFreeService.active && HandsFreeService.command === handsFreeCommand)
         // Back from Android's settings, an allowed update continues.
         vm.updates.onResume()
