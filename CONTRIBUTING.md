@@ -31,13 +31,13 @@ A change passes the gate when every job passes. A test that already fails on the
 
 ### 3. Test shards
 
-The unit tests run in four shards at once, so the suite takes about a quarter of the time it took in one job.
+The unit tests run in four shards at once. On the 2.2.17 base, the test step took about 13 minutes in one job; in four shards, the slowest shard took about 6 minutes, compile included.
 
 - `tools/test-shards/shards.py` finds every top-level test class in `app/src/test` and `app/src/sharedTest`, sorts them by full name, and deals them out in turn. Class 0 goes to shard 0, class 1 to shard 1, and so on. Every class runs in exactly one shard.
 - Each shard passes its classes to Gradle as `--tests` filters and uploads its JUnit XML as `test-results-shard-N`.
-- The **unit tests summary** job first checks the split: `shards.py check` fails if a file with `@Test` has no class it could place, or if a shard is empty. It then downloads every shard's XML and prints one line with the totals, for example `TESTS total=3737 failures=0 errors=0 skipped=38 shards=4 classes=464`. It fails if any shard failed or uploaded nothing, if a class ran in two shards, or if no test ran at all. It uploads the merged results as `test-results`.
+- The **unit tests summary** job first checks the split: `shards.py check` fails if a file with `@Test` has no class it could place, or if a shard is empty. It then downloads every shard's XML and prints one line with the totals, for example `TESTS total=4071 failures=0 errors=0 skipped=15 shards=4 classes=462`. It fails if any shard failed or uploaded nothing, if a class ran in two shards, or if no test ran at all. It uploads the merged results as `test-results`.
 - To see which classes a shard runs: `python3 -I tools/test-shards/shards.py list --shard 2 --of 4`. To run its tests: `python3 -I tools/test-shards/test_shards.py`.
-- Each shard runs its classes in a separate JVM, so a class no longer runs after every class that sorts before it. The test-order rules in the README's [Test-order hazard](README.md#test-order-hazard) section still apply to every new test class.
+- Each shard runs its classes in a separate JVM, so a class no longer runs after every class that sorts before it. The test-order rules in the README's [Test-order hazard](README.md#test-order-hazard) section still apply to every new test class. A test that leaves a coroutine running after it ends can now fail a different test than it did in one job, because the next class in its shard is a different one.
 
 To change the number of shards, change the `shard` matrix and `SHARDS` in both the `unit-tests` and `unit-tests summary` jobs.
 
