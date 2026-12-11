@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,9 +47,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.quota.QuotaHold
+import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -92,6 +96,9 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
+    val quotaHolds by produceState<List<QuotaHold>>(emptyList(), opening, vm.link, vm.current?.id) {
+        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: emptyList() else emptyList()
+    }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("HerdrDroid", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.weight(1f))
@@ -189,6 +196,11 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                     )
                 }
             }
+            if (quotaHolds.isNotEmpty()) item(key = "quota-holds") {
+                HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
+                GroupLabel("Quota holds")
+                for (hold in quotaHolds) QuotaHoldRow(hold)
+            }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
             }
@@ -255,6 +267,28 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
 @Composable
 private fun GroupLabel(text: String) {
     Text(text.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun QuotaHoldRow(hold: QuotaHold) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(percentText(hold.usedPercent), color = Palette.Muted, fontSize = 13.sp)
+        Text(
+            if (hold.held) "yes" else "no",
+            color = if (hold.held) Palette.OrangeInk else Palette.Muted,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+private fun percentText(percent: Double): String {
+    val format = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+    return format.format(percent) + "%"
 }
 
 @Composable
