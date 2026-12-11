@@ -1,0 +1,203 @@
+# Lane gate for HerdrDroid: runs the build.yml checks on any commit by sha, using THIS workflow file
+# from main. `gh workflow run build.yml --ref LANE` uses the lane's own (possibly old) build.yml, so
+# lanes cut before a CI fix never get it; this workflow always runs main's current steps.
+#
+#   gh workflow run lane-gate.yml --ref main -f sha=<lane sha> -f label=<lane>
+#   gh run list --workflow lane-gate.yml --json databaseId,displayTitle,status,conclusion
+#
+# Jobs run in parallel: repo-checks, lint (29-error baseline) and gate (Robolectric jar cache and
+# retry, transcript and plugin tests, unit and Compose tests, assembleDebug, DEX register check).
+name: lane-gate
+run-name: lane-gate ${{ inputs.label }} ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to check"
+        required: true
+      label:
+        description: "Lane name, shown in the run title"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lane-gate-${{ inputs.sha }}
+  cancel-in-progress: true
+
+jobs:
+  repo-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: repo-checks unit tests
+        run: python3 -I tools/repo-checks/test_repo_checks.py
+
+      - name: repo-checks on the tree
+        run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
+
+      - name: refusal registry unit tests
+        run: python3 -I tools/refusal-registry/test_check_refusals.py
+
+      - name: refusal registry
+        run: python3 -I tools/refusal-registry/check_refusals.py
+
+  # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
+  # fails only when the count rises above that baseline. Runs in parallel with the gate job.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: lintDebug
+        run: ./gradlew --no-daemon --console=plain lintDebug || true
+
+      - name: Lint error count against the baseline
+        run: |
+          f=app/build/reports/lint-results-debug.txt
+          [ -f "$f" ] || { echo "::error::no lint report"; exit 1; }
+          n=$(sed -nE 's/^([0-9]+) errors?, .*/\1/p' "$f" | head -1)
+          n=${n:-0}
+          echo "lint errors: $n (baseline 29)"
+          [ "$n" -le 29 ]
+
+      - name: Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # A throwaway sshd behind websockify, for the SSH-over-WebSocket end-to-end test.
+      - name: WebSocket test server
+        run: |
+          docker build -q -t hdws-test tools/ws-test-server
+          docker run -d --name hdws-srv -p 8080:8080 hdws-test
+          sleep 3
+          mkdir -p e2e
+          docker cp hdws-srv:/tmp/good e2e/good
+          docker cp hdws-srv:/tmp/bad e2e/bad
+          echo "HD_WS_URL=ws://127.0.0.1:8080/" >> "$GITHUB_ENV"
+          echo "HD_WS_KEY=$PWD/e2e/good" >> "$GITHUB_ENV"
+          echo "HD_WS_BADKEY=$PWD/e2e/bad" >> "$GITHUB_ENV"
+          echo "HD_WS_FP=$(docker exec hdws-srv ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)" >> "$GITHUB_ENV"
+          echo "HD_WS_USER=node" >> "$GITHUB_ENV"
+          echo "HD_WS_HERDR=/home/node/.local/bin/herdr" >> "$GITHUB_ENV"
+
+      # A throwaway SSH server running both the herdr TUI and herdr-core (the Herdr App's server),
+      # for the backend end-to-end test.
+      - name: herdr test server
+        run: |
+          docker build -q -t hc-e2e tools/hc-e2e
+          mkdir -p e2e/hckeys && chmod 777 e2e/hckeys
+          docker run -d --name hc-e2e-srv -p 2222:22 -v "$PWD/e2e/hckeys:/keys" hc-e2e
+          for i in $(seq 1 30); do docker logs hc-e2e-srv 2>&1 | grep -q ready && break; sleep 2; done
+          sleep 5
+          echo "HD_HC_HOST=127.0.0.1" >> "$GITHUB_ENV"
+          echo "HD_HC_PORT=2222" >> "$GITHUB_ENV"
+          echo "HD_HC_KEY=$PWD/e2e/hckeys/id" >> "$GITHUB_ENV"
+          echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
+
+      - name: Transcript reader tests
+        run: |
+          python3 -I tools/transcript-tests/test_vibe_reader.py
+          python3 -I tools/transcript-tests/test_claude_questions.py
+          python3 -I tools/transcript-tests/test_bg_task_viewer.py
+
+      - name: Hermes Telegram plugin tests
+        working-directory: herdr-plugin/hermes-telegram/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
+      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
+      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
+      # and the test step retries once so a transient fetch error does not fail the build.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
+      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
+      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
+      # and the test step retries once so a transient fetch error does not fail the build.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
+      - name: Tests
+        # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
+        run: |
+          ./gradlew --no-daemon --console=plain testDebugUnitTest || {
+            echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
+            sleep 20
+            ./gradlew --no-daemon --console=plain testDebugUnitTest
+          }
+
+      - name: Debug APK and DEX register check
+        run: |
+          ./gradlew --no-daemon --console=plain assembleDebug
+          bash tools/dex-register-check.sh app/build/outputs/apk/debug/*.apk
+
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -f hdws-srv hc-e2e-srv >/dev/null 2>&1 || true
+          rm -rf e2e
