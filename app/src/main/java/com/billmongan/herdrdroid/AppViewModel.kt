@@ -5105,7 +5105,14 @@ class AppViewModel internal constructor(
     private var hermesLiveStates by mutableStateOf<List<HermesLiveState>>(emptyList())
     private val hermesState: Status? get() = when {
         hermesLiveStates.any { it.status == "waiting" } -> Status.NEEDS_YOU
-        hermesLiveStates.any { it.status == "working" || it.status == "streaming" || it.status == "starting" } -> Status.WORKING
+        hermesLiveStates.any {
+            it.status == "working" || it.status == "streaming" ||
+                // 'starting' is an admission queued for that session and not yet claimed
+                // (gateway session_active_list._status). Only the open chat's own queued
+                // turn makes THIS pane working: another session's abandoned queue (a dead
+                // TUI holding a queued automation notice) kept every hermes pane WORKING.
+                (it.status == "starting" && it.id != null && it.id == hermes?.externalPromptSnapshotSession?.id)
+        } -> Status.WORKING
         else -> null
     }
     private var hermesPoll: Job? = null

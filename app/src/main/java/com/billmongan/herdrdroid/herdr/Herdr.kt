@@ -2765,7 +2765,20 @@ private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
     "kiro" to setOf("ask a question or describe a task ↵", "ask a question, or describe a task ↵"),
     "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
         // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
-        "type 1/2/3, or use ↑/↓ then Enter"),
+        "type 1/2/3, or use ↑/↓ then Enter",
+        // herdr-core reads are plain (hc read has no --format ansi), so on that backend the
+        // example prompts (locales/en.yaml placeholder p02..p10) must count here as well, or
+        // 9 of hermes's 11 launch slots hold every send as a draft. A user who literally typed
+        // one of these sentences on a core backend would read as an empty box; the alternative
+        // (never sending) is worse. The busy hints (placeholder_busy_*) are unambiguous.
+        "Summarize what's in this folder", "Draft a reply to the last email in my inbox",
+        "Plan a feature, then build it step by step", "Find and fix a failing test",
+        "Research this topic and write me a brief", "What changed in this repo recently?",
+        "Turn these notes into a to-do list", "Explain this error and how to fix it",
+        "Set a reminder or schedule a recurring task",
+        "type to steer this turn · Tab queues it for after",
+        "type to redirect this turn · Tab queues it for after",
+        "type to queue a message for after this turn"),
 )
 
 /**
