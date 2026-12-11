@@ -83,4 +83,53 @@ class CrashReportTest {
         assertFalse(text, text.contains("10.0.0.19"))
         assertFalse(text, text.contains("192.168.1.4"))
     }
+
+    /** M1: an exception message can hold a path or a bare hostname; neither may reach the report. */
+    @Test fun aPathAndHostnameInAMessageIsNotInTheReport() {
+        val e = RuntimeException("open /home/bill/project/screen.txt on nas-box failed")
+        CrashReport.write(app, "crash", CrashReport.stackText(Thread.currentThread(), e), "agents: claude")
+        val text = CrashReport.pending(app).single().text
+        assertFalse(text, text.contains("/home/bill"))
+        assertFalse(text, text.contains("nas-box"))
+        assertTrue(text, text.contains("RuntimeException"))
+        assertTrue(text, text.contains("CrashReportTest"))
+    }
+
+    /** M3: after a rotation the newest activity's agent list is the one reported. */
+    @Test fun aReinstallUsesTheNewActivitysAgentList() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.resetForTest()
+        CrashReport.install(app) { "agents: first-activity" }
+        CrashReport.install(app) { "agents: second-activity" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), RuntimeException("boom"))
+        Thread.setDefaultUncaughtExceptionHandler(old)
+        val text = CrashReport.pending(app).single().text
+        assertTrue(text, text.contains("second-activity"))
+        assertFalse(text, text.contains("first-activity"))
+    }
+
+    /** L1: a reset seam, so the once-per-process guards do not leak between tests. */
+    @Test fun theGuardsCanBeResetForTests() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.install(app) { "agents: one" }
+        CrashReport.resetForTest()
+        CrashReport.install(app) { "agents: two" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), RuntimeException("boom"))
+        Thread.setDefaultUncaughtExceptionHandler(old)
+        assertTrue(CrashReport.pending(app).single().text.contains("two"))
+    }
+
+    /** L2: a share that cannot prepare its copy keeps the report, so the next start offers it again. */
+    @Test fun aFailedCopyKeepsTheReport() {
+        CrashReport.write(app, "crash", "stack", "agents")
+        val report = CrashReport.pending(app).single()
+        val shared = java.io.File(app.cacheDir, "shared").apply { mkdirs() }
+        report.file.delete()
+        val sent = com.billmongan.herdrdroid.ui.shareCrashReport(app, report)
+        assertFalse(sent)
+        assertTrue("the report stays for a retry", CrashReport.pending(app).isEmpty())
+        shared.deleteRecursively()
+    }
 }

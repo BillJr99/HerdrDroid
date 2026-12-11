@@ -61,7 +61,7 @@ private fun CrashReportDialog(report: PendingCrashReport, onDone: (PendingCrashR
         },
         confirmButton = {
             TextButton(
-                onClick = { send(context, report); CrashReport.discard(report); onDone(report) },
+                onClick = { if (shareCrashReport(context, report)) { CrashReport.discard(report); onDone(report) } },
                 modifier = Modifier.testTag("crash-send"),
             ) { Text("Send crash report") }
         },
@@ -74,16 +74,18 @@ private fun CrashReportDialog(report: PendingCrashReport, onDone: (PendingCrashR
     )
 }
 
-private fun send(context: Context, report: PendingCrashReport) {
+internal fun shareCrashReport(context: Context, report: PendingCrashReport): Boolean {
     // The share sheet reads the attachment after this returns, so share a copy in the app's shared
     // cache and delete the report itself now (one file per event, deleted after send).
     val shared = File(context.cacheDir, "shared").apply { mkdirs() }
     shared.listFiles()?.forEach { it.delete() }
     val copy = File(shared, report.file.name)
-    runCatching { report.file.copyTo(copy, overwrite = true) }
-    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", copy)
+    // L2: a copy or a provider lookup that fails keeps the report for the next start.
+    if (runCatching { report.file.copyTo(copy, overwrite = true) }.isFailure) return false
+    val uri = runCatching { FileProvider.getUriForFile(context, context.packageName + ".files", copy) }.getOrElse { return false }
     val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { context.startActivity(Intent.createChooser(intent, "Send crash report")) }
+    val opened = runCatching { context.startActivity(Intent.createChooser(intent, "Send crash report")) }.isSuccess
+    return opened
 }

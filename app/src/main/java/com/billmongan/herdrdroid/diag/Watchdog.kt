@@ -1,20 +1,32 @@
 package com.billmongan.herdrdroid.diag
 
+import android.os.SystemClock
+
 /**
  * Detects a main-thread freeze. The main thread calls [beat] on every turn of its loop, and [check]
  * returns the main thread's stack once the beats have stopped for [freezeAfterMs]. Pure, so a test
  * can drive it with a fake clock and a chosen thread.
+ *
+ * The clock is uptime, not wall time: [SystemClock.uptimeMillis] does not advance while the device
+ * sleeps, so a doze pause never reads as a busy main thread. A process freeze in the background is
+ * covered by [onWake], called when the app returns to the foreground.
  */
 class Watchdog(
     private val freezeAfterMs: Long = CrashReport.FREEZE_AFTER_MS,
     private val mainThread: () -> Thread? = { null },
-    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val clock: () -> Long = { SystemClock.uptimeMillis() },
 ) {
     @Volatile private var lastBeat = -1L
     @Volatile private var reported = false
 
     /** The main thread is alive and handling turns. */
     fun beat() {
+        lastBeat = clock()
+        reported = false
+    }
+
+    /** M2: the app is back in the foreground after sleep or a process freeze; re-base, do not report. */
+    fun onWake() {
         lastBeat = clock()
         reported = false
     }
