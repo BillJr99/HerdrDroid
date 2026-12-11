@@ -124,13 +124,13 @@ class BlockedOnPrompt2217Test {
     @Test fun aPromptGoneFromTheScreenLeavesThePaneIdleAgain() {
         // The same pane, re-read after the answer: the mark follows the screen, never the last prompt.
         for ((agent, question, after) in listOf(
-            "agy" to "/captures/hd2215/agy/30-narrow-question.txt" to "/captures/hd2215/agy/32-narrow-after.txt",
-            "claude" to "/captures/hd2215/claude/20-reask-1.txt" to "/captures/hd2215/claude/22-reask-done.txt",
-            "codex" to "/captures/hd2215/codex/32-narrow-question.txt" to "/captures/hd2215-tall/codex/after-esc.recent.txt",
-            "hermes" to "/captures/hd2215/hermes/20-approval-try.txt" to "/captures/hd2215/hermes/23-after-deny.txt",
-            "opencode" to "/captures/hd2215/opencode/30-narrow-question.txt" to "/captures/hd2215/opencode/32-narrow-after.txt",
-            "freehand" to "/screens/freehand/fixture-trust.txt" to "/screens/freehand/fixture-idle.txt",
-            "junie" to "/screens/junie/fixture-permission.txt" to "/screens/junie/fixture-idle.txt",
+            Triple("agy", "/captures/hd2215/agy/30-narrow-question.txt", "/captures/hd2215/agy/32-narrow-after.txt"),
+            Triple("claude", "/captures/hd2215/claude/20-reask-1.txt", "/captures/hd2215/claude/22-reask-done.txt"),
+            Triple("codex", "/captures/hd2215/codex/32-narrow-question.txt", "/captures/hd2215-tall/codex/after-esc.recent.txt"),
+            Triple("hermes", "/captures/hd2215/hermes/20-approval-try.txt", "/captures/hd2215/hermes/23-after-deny.txt"),
+            Triple("opencode", "/captures/hd2215/opencode/30-narrow-question.txt", "/captures/hd2215/opencode/32-narrow-after.txt"),
+            Triple("freehand", "/screens/freehand/fixture-trust.txt", "/screens/freehand/fixture-idle.txt"),
+            Triple("junie", "/screens/junie/fixture-permission.txt", "/screens/junie/fixture-idle.txt"),
         )) {
             val p = pane(agent, Status.DONE)
             val blocked = markScreenNeedsYou(listOf(p), mapOf(p.id to res(question))).single()
