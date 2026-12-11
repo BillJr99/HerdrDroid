@@ -78,6 +78,14 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
     @Suppress("UNUSED_VARIABLE") val pins = vm.pinVersion
     @Suppress("UNUSED_VARIABLE") val models = vm.modelsVersion
     @Suppress("UNUSED_VARIABLE") val activity = vm.lastActivityVersion
+    // 2.2.17 fix1: ages advance while the drawer stays open, even when nothing changes.
+    var activityNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(opening) {
+        if (opening) while (true) {
+            kotlinx.coroutines.delay(15_000)
+            activityNowMs = System.currentTimeMillis()
+        }
+    }
     val all = vm.sessions()
     val shown = all.filter { s ->
         (onlyServer == null || s.server.id == onlyServer) &&
@@ -125,7 +133,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
-                        lastActivity = vm.lastActivityText(s.server.id, s.pane),
+                        lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         chatDraft = s.pending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
