@@ -52,10 +52,9 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             else -> null
         }
         "kiro" -> "a workspace trust dialog is open".takeIf { hasCurrentKiroTrust(lower) }
-        "copilot" -> "a hook permission dialog is open".takeIf {
-            rows.any { it.contains("Hook permission request") } && "Do you want to allow this tool call?" in text &&
-                "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = "copilot") != null
-        }
+        // The box must be live at the bottom ([copilotNeedsYouReason]); an answered dialog scrolled above
+        // newer output still names its question and "esc to cancel" in the tail and must not promote.
+        "copilot" -> "a hook permission dialog is open".takeIf { copilotNeedsYouReason(screen) != null }
         // 2.2.15: the box whole and live at the bottom of the screen ([ompToolApproval]), never a footer alone.
         "omp" -> "a tool approval is open".takeIf { ompToolApproval(stripAnsi(screen)) != null }
         "pi" -> "a command approval is open".takeIf {
@@ -113,11 +112,27 @@ private val OPENCODE_CHOICE = Regex("""[1-9][0-9]*\. \S.*""")
  */
 internal fun screenChoicePromptReason(tail: String, agent: String?): String? {
     if (isUserAgentPicker(tail, agent)) return null
+    // pi's old select footer above newer output is not a live dialog ([activePiQuestion] already
+    // requires it live); a screen with no select footer at all is left to the generic read below.
+    if (agent.equals("pi", true) && piSelectHintStale(stripAnsi(tail))) return null
+    // OpenCode's horizontal permission row ("Allow once   Always allow   Reject") is its own control;
+    // [detectButtonRow] reads that shape for any agent, but another agent's screen never waits on it.
+    if (!isOpenCode(agent) && isOpenCodePermissionRow(tail)) return null
     val p = detectPrompt(tail, blocked = false, agent = agent) ?: return null
     if (p.choices.size < 2 || p.region != null) return null
     if (p.claudeModelControl || p.claudeExitControl || p.copilotPermissionControl) return null
     return "a choice prompt is open"
 }
+
+/** pi's select footer still on screen but no longer live under it; the old dialog is not waiting. */
+private fun piSelectHintStale(plain: String): Boolean =
+    plain.lines().any { PI_SELECT_FOOTER.matches(it.trim()) } && piLiveSelectHint(plain) < 0
+
+/** OpenCode's permission buttons, read as one row by [detectButtonRow]. */
+private val OPENCODE_PERMISSION_ROW = Regex("""Allow once\s{2,}Always allow\s{2,}Reject""")
+
+private fun isOpenCodePermissionRow(tail: String): Boolean =
+    OPENCODE_PERMISSION_ROW.containsMatchIn(stripAnsi(tail))
 
 /** A model picker the user opened from the agent's own input, not a question waiting on you. */
 private fun isUserAgentPicker(tail: String, agent: String?): Boolean {

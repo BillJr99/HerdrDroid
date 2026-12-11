@@ -4029,6 +4029,9 @@ internal fun claudeNeedsYouReason(tail: String): String? {
     val plain = withoutClaudeChromeUnderDialog(stripAnsi(tail))
     return when {
         claudeExitDialog(plain) != null -> "a background-work exit dialog is open"
+        // Claude's own /model picker and its switch confirmation are opened from its input, not a
+        // question waiting on you; its footer ("↑/↓ to navigate · ...") would otherwise read as one.
+        claudeModelCard(plain) != null -> null
         showsQuestionDialog(plain) -> "a question dialog is open"
         claudePermissionFooterAtBottom(tail) -> "a permission dialog is open"
         plain.contains("Quick safety check:") &&
@@ -4118,7 +4121,7 @@ internal fun codexNeedsYouReason(tail: String): String? {
     }
 }
 
-private val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
+internal val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
 
 /** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
 private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")

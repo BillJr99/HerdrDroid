@@ -54,10 +54,10 @@ class BlockedOnPrompt2217Test {
         Case("omp", "/captures/hd2215/omp/30-narrow-question.txt"),
         Case("omp", "/captures/omp-19.3-other/07-q2.txt"),
         Case("muse", "/screens/muse/captured-2.2.12-ci/trust-134.txt"),
-        Case("freehand", "/screens/freehand/fixture-trust.txt"),
-        Case("freehand", "/screens/freehand/fixture-undo.txt"),
-        Case("junie", "/screens/junie/fixture-trust.txt"),
-        Case("junie", "/screens/junie/fixture-permission.txt"),
+        Case("freehand", "/screens/freehand/captured-2.2.17/fixture-trust.txt"),
+        Case("freehand", "/screens/freehand/captured-2.2.17/fixture-undo.txt"),
+        Case("junie", "/screens/junie/captured-2.2.17/fixture-trust.txt"),
+        Case("junie", "/screens/junie/captured-2.2.17/fixture-permission.txt"),
     )
 
     /** Ordinary output, slash menus, user-opened model pickers and placeholders stay as they are. */
@@ -73,10 +73,10 @@ class BlockedOnPrompt2217Test {
         Case("claude", "/captures/claude-2214-composer/ordinary-after-cancel.txt"),
         Case("hermes", "/captures/hd2215/hermes/23-after-deny.txt"),
         Case("opencode", "/captures/hd2215/opencode/32-narrow-after.txt"),
-        Case("freehand", "/screens/freehand/fixture-idle.txt"),
-        Case("freehand", "/screens/freehand/fixture-working.txt"),
-        Case("freehand", "/screens/freehand/fixture-idle-placeholder.txt"),
-        Case("junie", "/screens/junie/fixture-idle.txt"),
+        Case("freehand", "/screens/freehand/captured-2.2.17/fixture-idle.txt"),
+        Case("freehand", "/screens/freehand/captured-2.2.17/fixture-working.txt"),
+        Case("freehand", "/screens/freehand/captured-2.2.17/fixture-idle-placeholder.txt"),
+        Case("junie", "/screens/junie/captured-2.2.17/fixture-idle.txt"),
     )
 
     @Test fun aRealChoicePromptBlocksWhateverHerdrSaysAndKeepsTheSendRoute() {
@@ -97,10 +97,10 @@ class BlockedOnPrompt2217Test {
     @Test fun theSharedHelperFiresForAnAgentWithNoPerAgentReason() {
         // Freehand and Junie have no per-agent mark; only the shared rule can promote them.
         for ((agent, fixture) in listOf(
-            "freehand" to "/screens/freehand/fixture-trust.txt",
-            "freehand" to "/screens/freehand/fixture-undo.txt",
-            "junie" to "/screens/junie/fixture-trust.txt",
-            "junie" to "/screens/junie/fixture-permission.txt",
+            "freehand" to "/screens/freehand/captured-2.2.17/fixture-trust.txt",
+            "freehand" to "/screens/freehand/captured-2.2.17/fixture-undo.txt",
+            "junie" to "/screens/junie/captured-2.2.17/fixture-trust.txt",
+            "junie" to "/screens/junie/captured-2.2.17/fixture-permission.txt",
         )) {
             val tail = res(fixture)
             val reason = screenChoicePromptReason(tail, agent)
@@ -129,8 +129,8 @@ class BlockedOnPrompt2217Test {
             Triple("codex", "/captures/hd2215/codex/32-narrow-question.txt", "/captures/hd2215-tall/codex/after-esc.recent.txt"),
             Triple("hermes", "/captures/hd2215/hermes/20-approval-try.txt", "/captures/hd2215/hermes/23-after-deny.txt"),
             Triple("opencode", "/captures/hd2215/opencode/30-narrow-question.txt", "/captures/hd2215/opencode/32-narrow-after.txt"),
-            Triple("freehand", "/screens/freehand/fixture-trust.txt", "/screens/freehand/fixture-idle.txt"),
-            Triple("junie", "/screens/junie/fixture-permission.txt", "/screens/junie/fixture-idle.txt"),
+            Triple("freehand", "/screens/freehand/captured-2.2.17/fixture-trust.txt", "/screens/freehand/captured-2.2.17/fixture-idle.txt"),
+            Triple("junie", "/screens/junie/captured-2.2.17/fixture-permission.txt", "/screens/junie/captured-2.2.17/fixture-idle.txt"),
         )) {
             val p = pane(agent, Status.DONE)
             val blocked = markScreenNeedsYou(listOf(p), mapOf(p.id to res(question))).single()
@@ -143,8 +143,8 @@ class BlockedOnPrompt2217Test {
 
     @Test fun theMarkedPaneReachesTheDrawerProvidersListAndNotificationOrder() {
         // The board, drawer and widget sort panes by paneAttention, so a promoted pane moves first.
-        val agy = pane("agy", Status.IDLE)
-        val idle = pane("claude", Status.IDLE)
+        val agy = pane("agy", Status.IDLE).copy(id = "w:p-agy")
+        val idle = pane("claude", Status.IDLE).copy(id = "w:p-idle")
         val marked = markScreenNeedsYou(
             listOf(idle, agy),
             mapOf(agy.id to res("/captures/hd2215/agy/30-narrow-question.txt"), idle.id to "> ordinary output\n"),
