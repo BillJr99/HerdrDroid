@@ -1813,7 +1813,8 @@ class AppViewModel internal constructor(
                     delay(1_000); waited += 1_000
                 }
                 backoff = waited
-                wait = if (cutShort) 1_000L else (wait * 2).coerceAtMost(8_000)
+                // 2.2.17: the waits are named in ui.ReconnectBackoff so the banner and this loop agree.
+                wait = com.billmongan.herdrdroid.ui.ReconnectBackoff.nextWaitMs(wait, cutShort)
             }
         }
     }
