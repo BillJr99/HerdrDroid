@@ -94,10 +94,12 @@ class DrawerTmpClose2217UiTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             commands += command
             return when {
-                command.contains(" - status") || command.endsWith(" status") || " status " in command || command.contains("status") -> ExecResult(0, statusOut, "")
-                " close " in command -> {
+                // Exact match for tmp_pane.py status command
+                command == "HERDR_BIN_PATH=$herdr $PY -I -B - status" -> ExecResult(0, statusOut, "")
+                // tmp_pane.py close command
+                " close " in command && " --tab " in command && " --label " in command -> {
                     closedPm = command
-                    ExecResult(0, """{"ok":true,"state":"closed","label":"pi-tmp1","tab":"w2:t101"}""", "")
+                    ExecResult(0, """{"ok":true,"state":"closed","label":"$tabLabel","tab":"$tabId"}""", "")
                 }
                 else -> ExecResult(0, "", "")
             }
