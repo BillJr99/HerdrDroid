@@ -100,7 +100,7 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
         opts.add(Opt(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim(), desc))
     }
     if (opts.size !in 2..20) return null
-    val question = (if (firstOption < 0) -1 else firstOption - 1 downTo 0)
+    val question = ((firstOption - 1) downTo 0)
         .map { rows[it].trim() }
         .firstOrNull { it.endsWith("?") && it.isNotEmpty() }
         ?: rows.take(firstOption).lastOrNull { it.isNotBlank() }?.trim()
