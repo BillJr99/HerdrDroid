@@ -178,9 +178,24 @@ jobs:
         working-directory: herdr-plugin/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
+      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
+      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
+      # and the test step retries once so a transient fetch error does not fail the build.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+        run: |
+          ./gradlew --no-daemon --console=plain testDebugUnitTest || {
+            echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
+            sleep 20
+            ./gradlew --no-daemon --console=plain testDebugUnitTest
+          }
 
       - name: APK
         run: |
