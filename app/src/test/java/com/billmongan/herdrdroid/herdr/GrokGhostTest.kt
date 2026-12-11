@@ -7,7 +7,6 @@ import org.junit.Test
 /** Test for grok ghost autocomplete text issue (hd2217). */
 class GrokGhostTest {
     private val e = "\u001B"
-    private val rule = "─".repeat(60)
 
     private fun grok(vararg rows: String) =
         (listOf("  ╭" + "─".repeat(58) + "╮") + rows.map { "  │ $it" + " ".repeat(60 - it.length) + "│" } +
@@ -52,6 +51,13 @@ class GrokGhostTest {
     @Test fun `grok typed text with ghost after it strips ghost`() {
         // Real text followed by ghost suggestion - only real text is draft
         val mixed = grok("❯ hello ${e}[2m world${e}[0m")
+        assertEquals("hello", composerDraftOf(mixed, "grok")?.text)
+        assertEquals("hello", paneDraftOf(mixed, "grok")?.text)
+    }
+
+    @Test fun `grok typed text with grey ghost after it strips ghost`() {
+        // Real text followed by a 128 grey ghost suggestion - only real text is draft
+        val mixed = grok("❯ hello ${e}[38;2;128;128;128m world${e}[0m")
         assertEquals("hello", composerDraftOf(mixed, "grok")?.text)
         assertEquals("hello", paneDraftOf(mixed, "grok")?.text)
     }
