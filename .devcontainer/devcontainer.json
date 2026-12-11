@@ -10,6 +10,8 @@
   "name": "HerdrDroid",
   "build": { "dockerfile": "Dockerfile" },
   "remoteUser": "vscode",
+  // `gh codespace ssh` and `gh codespace cp` need an SSH server in the container.
+  "features": { "ghcr.io/devcontainers/features/sshd:1": { "version": "latest" } },
   "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
   "postCreateCommand": "echo \"sdk.dir=$ANDROID_HOME\" > local.properties && java -version",
   "customizations": {
