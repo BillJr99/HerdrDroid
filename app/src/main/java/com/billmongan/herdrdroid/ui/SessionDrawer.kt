@@ -57,7 +57,7 @@ import com.billmongan.herdrdroid.store.Server
  * agent; a long press renames, pins, or closes it.
  */
 @Composable
-fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
+fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long = { System.currentTimeMillis() }) {
     val listState = rememberLazyListState()
     LaunchedEffect(opening) {
         if (opening) listState.scrollToItem(0)

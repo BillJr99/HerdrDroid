@@ -2,6 +2,9 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
@@ -75,6 +78,47 @@ class LastActivityDrawer2217UiTest {
             rule.mainClock.advanceTimeBy(16_000)
             rule.runOnIdle { }
             rule.onNodeWithText(Regex("(1[5-9]|[2-9][0-9])s ago")).assertExists()
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    /** A view model whose p1 was stamped by a baseline poll plus a status-change poll. */
+    private fun stampedVm(): AppViewModel {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val server = Server(id = "fixture-a", name = "FixtureA", host = "127.0.0.1", port = 1, user = "fixa", herdrPath = "herdr")
+        val fake = Fake(page(paneJson("p1", "idle")))
+        fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        fun state(name: String, value: Any?) {
+            (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+        }
+        field("herdr").set(vm, fake.client)
+        state("servers", listOf(server))
+        state("current", server)
+        state("link", Link.CONNECTED)
+        runBlocking { vm.refreshPanes() }
+        fake.reply = page(paneJson("p1", "working"))
+        runBlocking { vm.refreshPanes() }
+        return vm
+    }
+
+    @Test fun reopeningAfterMinutesClosedShowsTheRealAge() {
+        val vm = stampedVm()
+        try {
+            var fakeNow = System.currentTimeMillis()
+            var opening by mutableStateOf(true)
+            rule.mainClock.autoAdvance = false
+            rule.setContent { SessionDrawer(vm, opening = opening, clock = { fakeNow }) }
+            rule.runOnIdle { }
+            rule.onNodeWithText(Regex("\\d+s ago")).assertExists()
+            // The drawer closes and two minutes pass; reopening must show the real age,
+            // not the age frozen when the drawer was closed.
+            rule.runOnUiThread { opening = false }
+            fakeNow += 120_000
+            rule.runOnUiThread { opening = true }
+            rule.runOnIdle { }
+            rule.onNodeWithText("active 2m ago").assertExists()
         } finally {
             vm.clearForTest()
         }
