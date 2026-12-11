@@ -48,6 +48,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.EditServerScreen
@@ -77,6 +78,18 @@ class MainActivity : FragmentActivity() {
     private var handsFreeStartRequested = false
     private val command: (String) -> Unit = { dispatchVoice(it, handsFree = false) }
     private val handsFreeCommand: (String) -> Unit = { dispatchVoice(it, handsFree = true) }
+
+    /** The servers and the agents the crash report names; read only if a crash or freeze happens. */
+    private fun agentList(): String = buildString {
+        val current = vm.current
+        if (current != null) {
+            append(current.label)
+            val agents = vm.panes.mapNotNull { it.agent }.distinct().filter { it.isNotBlank() }
+            if (agents.isNotEmpty()) append(": ").append(agents.joinToString(","))
+            append("; ")
+        }
+        append(vm.servers.joinToString(",") { it.label })
+    }
 
     private fun dispatchVoice(text: String, handsFree: Boolean) {
         fun allowed() = voiceEnabled && !vm.locked && (!handsFree || HandsFreeService.active)
@@ -140,6 +153,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReport.install(this) { agentList() }
+        CrashReport.startWatchdog(this) { agentList() }
         voiceEnabled = voicePrefs.getBoolean("enabled", false)
         selectedVoiceRoute = voiceRoute(this)
         // An activity may resume its own session, but a replacement must not inherit one.
@@ -193,6 +208,8 @@ class MainActivity : FragmentActivity() {
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
                 com.billmongan.herdrdroid.ui.SendAnywayPrompt()
+                // The next start after a crash or freeze offers the report once.
+                com.billmongan.herdrdroid.ui.CrashReportOffer()
                 // 2.2.15: keep the coordinator typing hold fresh while the app is open.
                 LaunchedEffect(Unit) {
                     while (true) {

@@ -452,6 +452,7 @@ private fun Diagnostics() {
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
+    ReportProblemRow()
 }
 
 /**

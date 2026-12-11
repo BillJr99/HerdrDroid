@@ -1,0 +1,129 @@
+package com.billmongan.herdrdroid.diag
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.billmongan.herdrdroid.BuildConfig
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** One pending crash or freeze report file. */
+data class CrashReport(val file: File, val kind: String) {
+    val name: String get() = file.name
+    val text: String get() = runCatching { file.readText() }.getOrElse { "" }
+}
+
+/**
+ * Crash and freeze reports: an uncaught-exception handler and a main-thread watchdog, each writing
+ * one sanitized file per event under [DIR]. The files stay until the user sends or dismisses them.
+ * Nothing here reads a screen; a report is the stack, the app version and the agent list, with
+ * secrets taken out by [Redact].
+ */
+object CrashReport {
+    const val DIR = "crash"
+    const val MAX_FILES = 5
+    const val FREEZE_AFTER_MS = 5_000L
+    const val BEAT_MS = 1_000L
+    const val CHECK_MS = 1_000L
+
+    private val stamp = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
+    }
+
+    /** Installs the uncaught-exception handler. [agents] is read only when a crash happens. */
+    fun install(context: Context, agents: () -> String): Thread.UncaughtExceptionHandler? {
+        val app = context.applicationContext
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { write(app, "crash", stack(thread, error), agents()) }
+            previous?.uncaughtException(thread, error)
+        }
+        return previous
+    }
+
+    /** Starts the freeze watchdog. The main thread beats once a second; a worker checks it. */
+    fun startWatchdog(context: Context, agents: () -> String): Watchdog {
+        val app = context.applicationContext
+        val watchdog = Watchdog(FREEZE_AFTER_MS) { Looper.getMainLooper().thread }
+        val handler = Handler(Looper.getMainLooper())
+        val beat = object : Runnable {
+            override fun run() {
+                watchdog.beat()
+                handler.postDelayed(this, BEAT_MS)
+            }
+        }
+        handler.post(beat)
+        val worker = Thread {
+            while (true) {
+                try {
+                    Thread.sleep(CHECK_MS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                val stack = watchdog.check() ?: continue
+                runCatching { writeFreeze(app, stack, agents()) }
+            }
+        }
+        worker.isDaemon = true
+        worker.name = "herdrdroid-watchdog"
+        worker.start()
+        return watchdog
+    }
+
+    /** Writes a freeze report with the main thread's stack. */
+    fun writeFreeze(context: Context, mainStack: String, agents: String) {
+        write(context.applicationContext, "freeze", mainStack, agents)
+    }
+
+    /** The pending reports, oldest first. */
+    fun pending(context: Context): List<CrashReport> =
+        dir(context).listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }
+            ?.map { CrashReport(it, kindOf(it.name)) }.orEmpty()
+
+    /** Deletes one report after it was sent or dismissed, so the offer is shown once. */
+    fun discard(report: CrashReport) {
+        report.file.delete()
+    }
+
+    internal fun write(context: Context, kind: String, stack: String, agents: String) {
+        val dir = dir(context)
+        dir.mkdirs()
+        // Keep the newest [MAX_FILES]; an older report is dropped rather than growing without bound.
+        val kept = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+        kept.drop(MAX_FILES - 1).forEach { it.delete() }
+        val name = "$kind-${stamp.get()!!.format(Date())}.txt"
+        val body = buildString {
+            appendLine("HerdrDroid ${BuildConfig.VERSION_NAME} $kind report")
+            appendLine("app version: ${BuildConfig.VERSION_NAME}")
+            appendLine("agents: ${agents.ifBlank { "none" }}")
+            appendLine()
+            appendLine(stack)
+        }
+        File(dir, name).writeText(Redact.text(body))
+    }
+
+    fun dir(context: Context): File = File(context.cacheDir, DIR)
+
+    private fun kindOf(name: String) = if (name.startsWith("crash-")) "crash" else "freeze"
+
+    private fun stack(thread: Thread, error: Throwable): String {
+        val head = "thread ${thread.name}: ${error.javaClass.name}: ${error.message}"
+        val causes = StringBuilder()
+        var e = error.cause
+        var depth = 0
+        while (e != null && e !== error && depth < 4) {
+            causes.append("\ncaused by ${e.javaClass.name}: ${e.message}\n").append(stackTrace(e))
+            e = e.cause
+            depth++
+        }
+        return head + "\n" + stackTrace(error) + causes
+    }
+
+    private fun stackTrace(t: Throwable): String {
+        val sw = java.io.StringWriter()
+        t.printStackTrace(java.io.PrintWriter(sw))
+        return sw.toString()
+    }
+}
