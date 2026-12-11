@@ -1624,7 +1624,7 @@ class Herdr internal constructor(
      * session sheet offers. Nothing is installed or changed.
      */
     suspend fun installedAgents(): List<String> {
-        val names = listOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "vibe", "muse")
+        val names = listOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "vibe", "muse", "freehand", "junie")
         // A login shell finds most; the usual per-user install folders catch the rest.  The check
         // is by program name (Kiro's is kiro-cli); what comes back is the agent's name.
         val r = ssh.exec("bash -lc " + shq(names.joinToString("; ") {
@@ -5856,6 +5856,10 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
+    // 2.2.17 (hd2217): Freehand's and Junie's own pickers, which no herdr hook reports.
+    if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -7124,6 +7128,8 @@ private fun canonicalKind(n: String): String = when (n) {
     "kiro-cli", "kiro-cli-chat" -> "kiro"
     "vibe-rs", "mistral-vibe", "vibe-acp" -> "vibe"
     "muse-code", "meta-muse", "muse-cli" -> "muse"
+    "junie-cli", "jetbrains-junie", "junie_cli" -> "junie"
+    "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
     else -> n
 }
 
@@ -7158,7 +7164,7 @@ internal val TYPED_PROMPT_AGENTS = setOf("vibe")
 
 internal fun typedPromptFallback(agent: String?): Boolean = agent?.lowercase() in TYPED_PROMPT_AGENTS
 
-val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse")
+val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse", "freehand", "junie")
 
 /**
  * An agent herdr doesn't recognize, known by the title its program gives the terminal.  Mistral
@@ -7167,8 +7173,54 @@ val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "g
 fun titleAgent(title: String): String? =
     if (Regex("""^vibe(\b|$)""", RegexOption.IGNORE_CASE).containsMatchIn(title.trim())) "vibe" else null
 
+private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
+
+/**
+ * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
+ * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
+ * after two or more spaces is left off the card.
+ */
+internal fun detectFreehandPicker(text: String): Prompt? {
+    val lines = text.lines().map { it.trimEnd() }
+    val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
+    if (footer < 0) return null
+    val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
+    if (marked < 0) return null
+    val labelCol = lines[marked].indexOf("❯") + 1
+    fun labelAt(line: String): String? {
+        if (line.length <= labelCol) return null
+        val prefix = line.substring(0, labelCol)
+        if (prefix.any { !it.isWhitespace() && it != '❯' }) return null
+        val rest = line.substring(labelCol).trimStart()
+        if (rest.isEmpty()) return null
+        return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
+    }
+    val rows = mutableListOf<Pair<Int, String>>()
+    var up = marked
+    while (up >= 0) {
+        val label = labelAt(lines[up]) ?: break
+        rows.add(0, up to label)
+        up--
+    }
+    var down = marked + 1
+    while (down < footer) {
+        val label = labelAt(lines[down]) ?: break
+        rows.add(down to label)
+        down++
+    }
+    if (rows.size !in 2..20) return null
+    val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
+    // The question is the nearest line above the options that ends in a question mark, so a long
+    // warning line between the question and the list ("Either way, commands run with your
+    // permissions...") does not replace it. Without a question mark the nearest plain line is used.
+    val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
+    val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
+    return Prompt(question, choices, selected = "1")
+}
+
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
-private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse")
+private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand", "junie")
 
 /**
  * herdr-core's terminal list (`hc ls --json`) as panes. Each terminal is its own tab; there are no

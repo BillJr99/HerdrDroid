@@ -102,3 +102,25 @@ private val KIRO_TRUST_YES = Regex("""(?:❯\s*)?Trust, continue""")
 private val KIRO_TRUST_NO = Regex("""(?:❯\s*)?Don't trust, exit""")
 private val OPENCODE_TAB = Regex(""".+\s{2,}Submit""")
 private val OPENCODE_CHOICE = Regex("""[1-9][0-9]*\. \S.*""")
+
+/**
+ * 2.2.17 (hd2217): a real choice prompt any agent draws on its screen, whatever herdr says. Two or
+ * more choices and no fallback region, so a picker the user opened from the agent's own input (a
+ * slash menu, a model control) is left alone.
+ */
+internal fun screenChoicePromptReason(tail: String, agent: String?): String? {
+    if (isUserAgentPicker(tail, agent)) return null
+    val p = detectPrompt(tail, blocked = false, agent = agent) ?: return null
+    if (p.choices.size < 2 || p.region != null) return null
+    if (p.claudeModelControl || p.claudeExitControl || p.copilotPermissionControl) return null
+    return "a choice prompt is open"
+}
+
+/** A model picker the user opened from the agent's own input, not a question waiting on you. */
+private fun isUserAgentPicker(tail: String, agent: String?): Boolean {
+    if (!agent.equals("codex", true)) return false
+    val clean = { s: String -> s.trim().trim('│', '┃', '|', '╭', '╰', '╮', '╯', '─', ' ').trim() }
+    val lines = stripAnsi(tail).lines()
+    return lines.any { clean(it) == "Select Model and Effort" } &&
+        lines.takeLast(3).any { clean(it) == "enter select · esc back" }
+}

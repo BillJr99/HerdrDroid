@@ -1,0 +1,8 @@
+     Do you trust the contents of this project?
+     /home/user/Documents/workspace/active/junie-write-check
+   → Trust this project
+     Trust all projects in /home/user/Documents/workspace/active
+     Keep untrusted
+
+   ! Trusting a project loads its MCP servers, skills, commands and Junie configuration
+     If it is not trusted, the files will remain available, but the project configuration will not be loaded.
