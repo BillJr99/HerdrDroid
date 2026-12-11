@@ -46,7 +46,7 @@ object CrashReport {
     /** Starts the freeze watchdog. The main thread beats once a second; a worker checks it. */
     fun startWatchdog(context: Context, agents: () -> String): Watchdog {
         val app = context.applicationContext
-        val watchdog = Watchdog(FREEZE_AFTER_MS) { Looper.getMainLooper().thread }
+        val watchdog = Watchdog(FREEZE_AFTER_MS, mainThread = { Looper.getMainLooper().thread })
         val handler = Handler(Looper.getMainLooper())
         val beat = object : Runnable {
             override fun run() {
