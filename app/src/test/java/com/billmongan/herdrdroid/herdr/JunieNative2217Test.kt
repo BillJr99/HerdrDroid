@@ -1,12 +1,24 @@
 package com.billmongan.herdrdroid.herdr
 
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.SlashCommands
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * Junie (JetBrains Junie CLI 26.12.1) as a supported agent (2.2.17). Herdr status is primary;
@@ -16,7 +28,11 @@ import org.junit.Test
  * captures/hd2217-junie. The approval fixture is real; the "Allow viewing files?" variant is not
  * captured and is not asserted here.
  */
+@RunWith(AndroidJUnit4::class)
 class JunieNative2217Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private val server = Server(id = "fixture-junie", name = "Lab", host = "127.0.0.1", port = 1, user = "fixj", herdrPath = "/fixture/herdr")
     private fun res(name: String) = checkNotNull(javaClass.getResource("/captures/hd2217-junie/$name")).readText()
     private val idle = res("fixture-idle.txt")
     private val thinking = res("fixture-working-thinking.txt")
@@ -131,6 +147,45 @@ class JunieNative2217Test {
         // A working row resets the count.
         markScreenNeedsYou(listOf(pane), mapOf(pane.id to thinking)).single()
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+    }
+
+    @Test fun footerModelReadsTheChipFromTheTailItIsGiven() {
+        // The drawer reads a 12-line tail, not the whole screen: the chip is there when the footer is.
+        val toolTail = tool.lines().takeLast(12).joinToString("\n")
+        assertEquals("Junie Lite JetBrains AI", footerModel("junie", toolTail))
+        val idleTail = idle.lines().takeLast(12).joinToString("\n")
+        assertEquals("Junie Lite JetBrains AI", footerModel("junie", idleTail))
+        // A tail with no footer (the permission dialog) gives no chip, not a stale one.
+        val permissionTail = permission.lines().takeLast(12).joinToString("\n")
+        assertNull(footerModel("junie", permissionTail))
+    }
+
+    @Test fun drawerModelComesFromTheFooter() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            val pane = Pane("1", "w1:t1", "w1", "junie", Status.IDLE, "", "/fixture/junie", tabLabel = "junie", sessionId = "s1", terminalId = "t1")
+            state(vm, "servers", listOf(server))
+            state(vm, "current", server)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pane))
+            record(vm, pane, idle.lines().takeLast(12).joinToString("\n"), 1)
+            assertEquals("Junie Lite JetBrains AI", vm.modelFor(server.id, "1"))
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    private fun record(vm: AppViewModel, p: Pane, screen: String, sequence: Long) {
+        val m = AppViewModel::class.java.getDeclaredMethod("recordModelFooter", String::class.java, Pane::class.java,
+            String::class.java, Long::class.javaPrimitiveType).apply { isAccessible = true }
+        m.invoke(vm, server.id, p, screen, sequence)
+    }
+
+    private fun field(owner: Any, name: String) = owner.javaClass.getDeclaredField(name).apply { isAccessible = true }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun state(owner: Any, name: String, value: Any?) {
+        (field(owner, "$name\$delegate").get(owner) as MutableState<Any?>).value = value
     }
 
     @Test fun herdrJsonWithAgentParses() {
