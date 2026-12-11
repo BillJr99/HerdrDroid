@@ -65,8 +65,8 @@ class BoardColumnsUiTest {
     @Test fun columnsRenderWithCountsInPluginOrder() {
         show()
         rule.onNodeWithTag("board-columns").assertExists()
-        rule.onNodeWithTag("board-column-count-backlog").assertTextEquals("1")
-        rule.onNodeWithTag("board-column-count-doing").assertTextEquals("2")
+        rule.onNodeWithTag("board-column-count-backlog").assertTextEquals("1 card")
+        rule.onNodeWithTag("board-column-count-doing").assertTextEquals("2 cards")
         rule.onNodeWithText("Bravo").assertExists()
         rule.onAllNodesWithText("Do the next thing")[0].assertExists()
     }
@@ -74,7 +74,7 @@ class BoardColumnsUiTest {
     @Test fun scrollingSidewaysReachesTheLastColumn() {
         show()
         rule.onNodeWithTag("board-columns").performScrollToNode(hasTestTag("board-column-done"))
-        rule.onNodeWithTag("board-column-count-done").assertTextEquals("1")
+        rule.onNodeWithTag("board-column-count-done").assertTextEquals("1 card")
         rule.onNodeWithTag("board-card-e").assertIsDisplayed()
     }
 
