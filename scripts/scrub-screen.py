@@ -17,6 +17,9 @@ Patterns, applied in this order:
   email:      addresses and user@host strings (ssh style included)
   home-path:  /home/<user>/..., /Users/<user>/..., ~/... paths
   ip:         dotted-quad IPv4 addresses
+
+ANSI escape sequences are held out as sentinels while the patterns run, so a
+match can never swallow a colour code or leave a half sequence behind.
   hostname:   names ending .local, .lan, .internal, .intra or .home.arpa
   name:       the USER/LOGNAME environment values and any --name NAME given
   token:      remaining long letter-and-digit runs (base64-ish secrets)
@@ -42,9 +45,9 @@ RULES = [
     ("email", "[email]",
      re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+(?:\.[A-Za-z]{2,})?")),
     ("home-path", "[home]",
-     re.compile(r"(?:/home|/Users)/[A-Za-z0-9._\-]+(?:/[^\s\"'`:;<>\[\](){}]+)*")),
+     re.compile(r"(?:/home|/Users)/[A-Za-z0-9._\-]+(?:/[^\s\"'`:;<>\[\](){}\x00]+)*")),
     ("home-path", "[home]",
-     re.compile(r"~[A-Za-z0-9._\-]*/[^\s\"'`:;<>\[\](){}]+")),
+     re.compile(r"~[A-Za-z0-9._\-]*/[^\s\"'`:;<>\[\](){}\x00]+")),
     ("ip", "[ip]",
      re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
     ("hostname", "[host]",
@@ -53,9 +56,31 @@ RULES = [
      re.compile(r"(?=[A-Za-z0-9+/=_\-]{40,}\b)(?=[^\n]*[0-9])(?=[^\n]*[A-Za-z])[A-Za-z0-9+/=_\-]{40,}")),
 ]
 
+ANSI = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+
+
+def protect_ansi(text):
+    """Replace each escape sequence with a sentinel; returns (text, originals)."""
+    originals = []
+
+    def swap(match):
+        originals.append(match.group(0))
+        return f"\x00{len(originals) - 1}\x00"
+
+    return ANSI.sub(swap, text), originals
+
+
+def restore_ansi(text, originals):
+    return re.sub(
+        r"\x00(\d+)\x00",
+        lambda m: originals[int(m.group(1))],
+        text,
+    )
+
 
 def scrub(text, names):
     counts = {}
+    text, originals = protect_ansi(text)
     for category, replacement, pattern in RULES:
         text, n = pattern.subn(replacement, text)
         if n:
@@ -66,7 +91,7 @@ def scrub(text, names):
         text, n = re.subn(r"\b" + re.escape(name) + r"\b", "[name]", text, flags=re.I)
         if n:
             counts["name"] = counts.get("name", 0) + n
-    return text, counts
+    return restore_ansi(text, originals), counts
 
 
 def main(argv):

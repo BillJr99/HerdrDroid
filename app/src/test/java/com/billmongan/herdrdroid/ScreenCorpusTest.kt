@@ -42,7 +42,7 @@ class ScreenCorpusTest {
 
     @Test fun eachAgentHasAtLeastTwoFixtures() {
         val byAgent = fixtures().groupBy { it.first.parentFile.name }
-        for (agent in listOf("claude", "codex", "opencode")) {
+        for (agent in listOf("claude", "codex", "opencode", "grok", "agy", "vibe")) {
             val found = byAgent[agent].orEmpty()
             assertTrue(
                 "$agent has ${found.size} corpus fixtures, expected at least 2",

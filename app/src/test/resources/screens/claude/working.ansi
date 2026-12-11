@@ -1,10 +1,10 @@
 
 [0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.330[0m
 [0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mOpus 5.5 · Claude Ultra[0m
-[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m[home][0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m[home][0m
 
 [0m[38;2;153;153;153m  ⎿  [0m[38;2;255;107;128mSessionStart:startup hook failed[0m
-     [0m[38;2;153;153;153mrm guard: rm needs [name]'s OK in agent panes (AGENTS.md). Use git rm / git clean for tracked files, or mv the files into [home][0m
+     [0m[38;2;153;153;153mrm guard: rm needs [name]'s OK in agent panes (AGENTS.md). Use git rm / git clean for tracked files, or mv the files into [home][0m
      [0m[38;2;153;153;153minstead; after [name] approves an …[0m
 
 [0m[38;2;253;93;177m[48;2;65;60;65m! [0m[38;2;255;255;255m[48;2;65;60;65msleep 301[0m[48;2;65;60;65m                                                                                                                           [0m

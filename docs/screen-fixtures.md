@@ -5,8 +5,9 @@ agent pane screens, saved as ANSI so the parsers see the same styles the app see
 screen has a sibling `<name>.expect.json` saying what the app must make of it.
 `ScreenCorpusTest` walks `screens/`, runs the app's own parsers
 (`detectPrompt(forPhone(screen), blocked, agent)` and `paneDraftOf(screen, agent)`) over
-every corpus fixture, and compares the result with its expect file. Claude, Codex and
-OpenCode are covered now; other agents join the same way, two or more screens each.
+every corpus fixture, and compares the result with its expect file. Claude, Codex,
+OpenCode, Grok, Agy and Vibe are covered now, two or more screens each; other agents
+join the same way.
 
 Older captures live deeper, under `screens/<agent>/<version>/`, and stay covered by
 `ScreenLibraryTest`. The corpus here is the flat, scrubbed set a new capture joins.
