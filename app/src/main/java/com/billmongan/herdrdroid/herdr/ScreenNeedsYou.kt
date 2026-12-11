@@ -11,6 +11,9 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
+    // 2.2.17 (hd2217): Freehand's picker footer and Junie's trust and permission dialogs, which no herdr hook reports.
+    "freehand" -> """(?m)^\s*↑↓ move · enter select · esc cancel\s*$"""
+    "junie" -> """(?i)Do you trust the contents of this project\?|Allow running this command\?"""
     else -> null
 }
 

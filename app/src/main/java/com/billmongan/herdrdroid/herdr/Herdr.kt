@@ -3953,7 +3953,10 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             p.agent == "pi" -> activePiQuestion(tail, null)?.let { "a tool approval is open" }
                 ?: extraScreenNeedsYouReason(tail, p.agent)
             else -> extraScreenNeedsYouReason(tail, p.agent)
-        }
+            // 2.2.17 (hd2217): the shared rule, after every per-agent reason. Any askable pane whose screen
+            // tail holds a real choice prompt (two or more choices, no fallback region, not a picker the
+            // user opened) is shown as needs you whatever herdr says.
+        } ?: tail?.let { screenChoicePromptReason(it, p.agent) }
         when {
             why == null -> p
             isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
