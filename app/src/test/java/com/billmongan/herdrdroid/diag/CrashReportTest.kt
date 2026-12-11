@@ -28,7 +28,7 @@ class CrashReportTest {
         CrashReport.install(app) { "server: claude, pi" }
         Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(
             Thread.currentThread(),
-            RuntimeException("boom for alice@example.com token=ghp_abcdefghijklmnopqrstuvwxyz0123"),
+            RuntimeException("boom for alice@example.com token=abcdefghijklmnop"),
         )
         Thread.setDefaultUncaughtExceptionHandler(old)
 
@@ -39,7 +39,7 @@ class CrashReportTest {
         assertTrue(text, text.contains("server: claude, pi"))
         assertTrue(text, text.contains("RuntimeException"))
         assertFalse(text, text.contains("alice@example.com"))
-        assertFalse(text, text.contains("ghp_abcdefghijklmnopqrstuvwxyz0123"))
+        assertFalse(text, text.contains("abcdefghijklmnop"))
     }
 
     @Test fun aFreezeReportIsWrittenAndListed() {

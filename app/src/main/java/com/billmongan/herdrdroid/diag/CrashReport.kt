@@ -10,7 +10,7 @@ import java.util.Date
 import java.util.Locale
 
 /** One pending crash or freeze report file. */
-data class CrashReport(val file: File, val kind: String) {
+data class PendingCrashReport(val file: File, val kind: String) {
     val name: String get() = file.name
     val text: String get() = runCatching { file.readText() }.getOrElse { "" }
 }
@@ -78,12 +78,12 @@ object CrashReport {
     }
 
     /** The pending reports, oldest first. */
-    fun pending(context: Context): List<CrashReport> =
+    fun pending(context: Context): List<PendingCrashReport> =
         dir(context).listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }
-            ?.map { CrashReport(it, kindOf(it.name)) }.orEmpty()
+            ?.map { PendingCrashReport(it, kindOf(it.name)) }.orEmpty()
 
     /** Deletes one report after it was sent or dismissed, so the offer is shown once. */
-    fun discard(report: CrashReport) {
+    fun discard(report: PendingCrashReport) {
         report.file.delete()
     }
 

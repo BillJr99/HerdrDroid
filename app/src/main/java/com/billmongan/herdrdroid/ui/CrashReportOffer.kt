@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.core.content.FileProvider
 import com.billmongan.herdrdroid.diag.CrashReport
+import com.billmongan.herdrdroid.diag.PendingCrashReport
 import java.io.File
 
 /**
@@ -47,7 +48,7 @@ fun ReportProblemRow() {
 }
 
 @Composable
-private fun CrashReportDialog(report: CrashReport, onDone: (CrashReport) -> Unit) {
+private fun CrashReportDialog(report: PendingCrashReport, onDone: (PendingCrashReport) -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = { CrashReport.discard(report); onDone(report) },
@@ -73,7 +74,7 @@ private fun CrashReportDialog(report: CrashReport, onDone: (CrashReport) -> Unit
     )
 }
 
-private fun send(context: Context, report: CrashReport) {
+private fun send(context: Context, report: PendingCrashReport) {
     // The share sheet reads the attachment after this returns, so share a copy in the app's shared
     // cache and delete the report itself now (one file per event, deleted after send).
     val shared = File(context.cacheDir, "shared").apply { mkdirs() }
