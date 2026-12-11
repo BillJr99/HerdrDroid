@@ -4057,8 +4057,17 @@ private val COPILOT_BOTTOM_BORDER = Regex("""^╰─{3,}╯$""")
 internal fun copilotNeedsYouReason(tail: String): String? {
     val rows = stripAnsi(tail).lines().map { it.trim().trim('│').trim() }.filter { it.isNotBlank() }
     if (rows.size < 5 || !COPILOT_BOTTOM_BORDER.matches(rows.last())) return null
-    if (!COPILOT_NAV_HINT.matches(rows[rows.size - 2])) return null
-    val body = rows.dropLast(2)
+    // Narrow widths wrap the hint onto a second row ("... enter to" / "select · esc to cancel"), so read
+    // the last two rows above the border as one line, starting at the row that opens with the arrows.
+    // Only those two rows are considered: an answered box scrolled above newer output still shows its
+    // hint, but a row of the newer screen (the input box's ">") sits between it and the bottom border.
+    var hintStart = -1
+    for (i in maxOf(0, rows.size - 3) until rows.size - 1) {
+        if (rows[i].startsWith("↑/↓")) hintStart = i
+    }
+    if (hintStart < 0) return null
+    if (!COPILOT_NAV_HINT.matches(rows.subList(hintStart, rows.size - 1).joinToString(" "))) return null
+    val body = rows.subList(0, hintStart)
     var start = body.size
     while (start > 0 && COPILOT_CHOICE_ROW.matches(body[start - 1])) start--
     val choices = body.subList(start, body.size)
