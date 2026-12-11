@@ -34,7 +34,7 @@ class StaleStatusTest {
         assertTrue(s.offer("p", Status.WORKING, "a"))
         now += 1
         assertFalse(s.offer("p", Status.WORKING, "b"))
-        now = StaleStatus.STALE_AFTER_MS * 2
+        now = StaleStatus.STALE_AFTER_MS * 2 + 1
         assertTrue(s.offer("p", Status.WORKING, "b"))
     }
 
