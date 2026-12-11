@@ -20,7 +20,7 @@ internal object BugReport {
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
     // A dotted name of two or more labels whose last label is letters: a host name. A version
-    // number ("2.2.17") or an address ("192.0.2.19") ends in digits, so it does not match.
+    // number ("2.2.17") or an address ("192.0.2.1") ends in digits, so it does not match.
     private val HOST = Regex(
         """\b[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}\b""",
     )

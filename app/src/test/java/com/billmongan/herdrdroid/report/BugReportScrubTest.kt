@@ -26,7 +26,7 @@ class BugReportScrubTest {
     """.trimIndent()
 
     @Test fun reportTakesOutEmailHostnameIpAndToken() {
-        val report = BugReport.build("2.2.17", "buildhost2", "w2:pYC", log, 0L)
+        val report = BugReport.build("2.2.17", "server-a", "w2:pYC", log, 0L)
         assertFalse(report.body, report.body.contains(email))
         assertFalse(report.body, report.body.contains(hostname))
         assertFalse(report.body, report.body.contains(otherHost))
@@ -49,7 +49,7 @@ class BugReportScrubTest {
     }
 
     @Test fun reportKeepsTheOrdinaryLines() {
-        val report = BugReport.build("2.2.17", "buildhost2", "w2:pYC", log, 0L)
+        val report = BugReport.build("2.2.17", "server-a", "w2:pYC", log, 0L)
         assertTrue(report.body, report.body.contains("pane w2:pYC waited on a question with 2 choices"))
         assertTrue(report.body, report.body.contains("bug report"))
     }
