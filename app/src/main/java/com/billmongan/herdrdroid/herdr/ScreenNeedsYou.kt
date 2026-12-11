@@ -118,6 +118,12 @@ internal fun screenChoicePromptReason(tail: String, agent: String?): String? {
     // OpenCode's horizontal permission row ("Allow once   Always allow   Reject") is its own control;
     // [detectButtonRow] reads that shape for any agent, but another agent's screen never waits on it.
     if (!isOpenCode(agent) && isOpenCodePermissionRow(tail)) return null
+    // Copilot's hook permission box is [copilotNeedsYouReason]'s to read, live at the bottom only. An
+    // answered one scrolled above newer output still shows its numbered options, which the generic read
+    // below would take as a live choice prompt.
+    if (agent?.let(::canonicalAgent) == "copilot" && COPILOT_HOOK_PERMISSION_TITLE.containsMatchIn(stripAnsi(tail)) &&
+        copilotNeedsYouReason(tail) == null
+    ) return null
     val p = detectPrompt(tail, blocked = false, agent = agent) ?: return null
     if (p.choices.size < 2 || p.region != null) return null
     if (p.claudeModelControl || p.claudeExitControl || p.copilotPermissionControl) return null
@@ -130,6 +136,9 @@ private fun piSelectHintStale(plain: String): Boolean =
 
 /** OpenCode's permission buttons, read as one row by [detectButtonRow]. */
 private val OPENCODE_PERMISSION_ROW = Regex("""Allow once\s{2,}Always allow\s{2,}Reject""")
+
+/** The title row of Copilot's hook permission box, the dialog [copilotNeedsYouReason] reads. */
+private val COPILOT_HOOK_PERMISSION_TITLE = Regex("""Hook permission request""")
 
 private fun isOpenCodePermissionRow(tail: String): Boolean =
     OPENCODE_PERMISSION_ROW.containsMatchIn(stripAnsi(tail))
