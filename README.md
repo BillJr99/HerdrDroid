@@ -705,6 +705,8 @@ bash build-in-docker.sh /path/to/work-folder
 
 If you build for yourself without the project's key, use your own key (a standard Android keystore in the same folder layout). Your build will then install only on a phone without the released app, or after uninstalling it.
 
+**Dev container and GitHub Codespaces.** `.devcontainer/` holds an image with JDK 17 and the same Android SDK packages, for debug builds and tests in a GitHub codespace (4-core machine) or any editor that opens dev containers. Inside it, run `./gradlew testDebugUnitTest assembleDebug lintDebug`. It never signs a release: keep the sideload key, its passwords and any token out of a codespace.
+
 ## Tests
 
 - **Unit tests** (JUnit, with Robolectric for the Android parts) run in every build: the question parsers against real screens from every agent, the chat view, the usage parsers, the key migration and the kept-chat store interrupted at every step, the notification answer checks, SSH over a WebSocket against a local server, and more. `./gradlew testDebugUnitTest` runs them.
