@@ -69,6 +69,25 @@ class PaneDraftTest {
         assertEquals(ComposerDraft("fix it", false), composerDraftOf(tight, "codex"))
     }
 
+    @Test fun `codex empty box with styled footer and viewport padding is no draft`() {
+        val pad = " ".repeat(140)
+        fun screen(text: String, faint: Boolean) = listOf(
+            "• Waiting for background terminal (34s • esc to interrupt) · 2 background terminals running",
+            "",
+            "$e[0m$e[48;2;41;41;41m$pad$e[0m",
+            "$e[0m$e[1m$e[48;2;41;41;41m›$e[0m$e[48;2;41;41;41m $e[0m" +
+                (if (faint) "$e[2m$e[48;2;41;41;41m$text$e[0m" else "$e[48;2;41;41;41m$text$e[0m") +
+                "$e[48;2;41;41;41m$pad$e[0m",
+            "$e[0m$e[48;2;41;41;41m$pad$e[0m",
+            "  $e[0m$e[38;2;246;226;183mGPT-6.2-Sol default$e[0m$e[38;2;127;127;127m · $e[0m$e[38;2;171;223;167m~/work$e[0m$e[38;2;127;127;127m · $e[0m$e[38;2;137;180;250mSession title$e[0m",
+            "  $e[0m$e[1m$e[38;2;204;204;204m←$e[0m$e[38;2;127;127;127m for agents · $e[0m$e[1m$e[38;2;204;204;204m?$e[0m$e[38;2;127;127;127m for shortcuts$e[0m",
+            "",
+            "",
+        ).joinToString("\n")
+        assertNull(composerDraftOf(screen("Ask Codex to do anything", faint = true), "codex"))
+        assertEquals(ComposerDraft("fix the build", true), composerDraftOf(screen("fix the build", faint = false), "codex"))
+    }
+
     @Test fun `framed boxes are read to their bottom edge`() {
         val grok = "out\n╭$rule╮\n│ ❯ hello there        │\n│   second line        │\n╰$rule╯\n  Shift+Tab:mode"
         assertEquals(ComposerDraft("hello there\nsecond line", true), composerDraftOf(grok, "grok"))

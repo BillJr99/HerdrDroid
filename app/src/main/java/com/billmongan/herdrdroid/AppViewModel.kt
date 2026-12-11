@@ -1236,6 +1236,13 @@ class AppViewModel internal constructor(
         else if (watched != null) runCatching {
             com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
             val listed = watched.panes()
+            // 2.2.17: a pane whose status changed loses its Draft flag; the previews below
+            // re-peek the eligible panes, so a real draft comes back and an empty box stays cleared.
+            val oldStatus = (serverPanes[s.id].orEmpty()).associate { it.id to it.status }
+            val newStatus = listed.associate { it.id to it.status }
+            serverPaneDrafts = serverPaneDrafts + (
+                s.id to com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(serverPaneDrafts[s.id].orEmpty(), oldStatus, newStatus)
+            )
             val connection = watched.connectionIdentity
             val sequence = ++modelReadSequence
             val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
@@ -2109,6 +2116,35 @@ class AppViewModel internal constructor(
             workScreens = workScreens.filterKeys { it in unchanged }
             movedToBackground = movedToBackground.filterKeys { it in unchanged }
             rawWorkPanes = fresh
+            // 2.2.17: a pane whose status changed loses its Draft flag (a working pane has no
+            // unsent draft, and a stale flag from before a submit would show again on return).
+            val oldStatus = before.mapValues { it.value.status }
+            val newStatus = fresh.associate { it.id to it.status }
+            val prevDrafts = paneDrafts
+            paneDrafts = com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(prevDrafts, oldStatus, newStatus)
+            if (seenServer != null) serverPaneDrafts = serverPaneDrafts + (seenServer to paneDrafts)
+            // Re-peek only the panes that just changed and are idle or done again, so a real
+            // draft comes back at once and an empty box stays cleared.
+            val dropped = prevDrafts - paneDrafts
+            val repeek = fresh.filter {
+                it.id in dropped && it.status in setOf(Status.IDLE, Status.DONE) && it.agent != null && (it.scrollOffset ?: 0) == 0
+            }
+            if (repeek.isNotEmpty() && client != null && readConnection != null && seenServer != null) {
+                val h = client
+                val conn = readConnection
+                val sid = seenServer
+                viewModelScope.launch {
+                    val peeks = runCatching { h.previews(repeek.map { it.id }) }.getOrNull() ?: return@launch
+                    if (herdr !== h || current?.id != sid || h.connectionIdentity !== conn) return@launch
+                    val byId = fresh.associateBy { it.id }
+                    val detected = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { byId[it]?.agent }
+                    val next = (paneDrafts - repeek.map { it.id }.toSet()) + detected
+                    if (next != paneDrafts) {
+                        paneDrafts = next
+                        serverPaneDrafts = serverPaneDrafts + (sid to next)
+                    }
+                }
+            }
             maintainChats(before, fresh)
             applyWorkStatus()
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)

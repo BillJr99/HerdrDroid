@@ -3246,8 +3246,10 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val content = below.dropLastWhile { it.isBlank() }
         val footerRow = rawRows.getOrNull(c + content.size)?.trim()
         val nativeFooter = footerRow?.let {
-            it.startsWith("\u001B[1m←\u001B[0m for agents") ||
-                it == "\u001B[1mtab\u001B[0m to queue message"
+            // Codex draws the footer with an RGB colour and a leading reset, so read the
+            // stripped row rather than the exact escape bytes.
+            val plain = it.replace(ANSI_SEQ, "").trim()
+            plain.startsWith("← for agents") || plain == "tab to queue message"
         } == true
         val lastBlank = (if (nativeFooter) content else below).indexOfLast { it.isBlank() }
         val tail = below.drop(lastBlank + 1)
