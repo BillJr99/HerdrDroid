@@ -47,6 +47,9 @@ class Freehand2217Test {
     @Test fun footerModelAndHeader() {
         assertEquals("llmproxy/flagship__free · high", footerModel("freehand", idle))
         assertEquals("llmproxy/flagship__free · high", footerModel("freehand", working))
+        assertEquals("llmproxy/longcat · high", footerModel("freehand", "  llmproxy/longcat · high   ? for shortcuts"))
+        assertNull(footerModel("freehand", trust))
+        assertNull(footerModel("freehand", undo))
         assertEquals("llmproxy/flagship__free · high", headerModel("freehand", null, idle))
     }
 

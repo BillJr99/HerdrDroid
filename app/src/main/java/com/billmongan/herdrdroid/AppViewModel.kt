@@ -2279,7 +2279,7 @@ class AppViewModel internal constructor(
     }
 
     /** Only a footer that names a model can replace the current label. */
-    private fun recordModelFooter(server: String, pane: Pane, text: String, sequence: Long) {
+    internal fun recordModelFooter(server: String, pane: Pane, text: String, sequence: Long) {
         val model = footerModel(pane.agent, com.billmongan.herdrdroid.herdr.stripAnsi(text)) ?: return
         val key = server to pane.id
         val last = lastModelFooter[key]
