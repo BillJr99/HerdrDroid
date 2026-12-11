@@ -79,11 +79,16 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     @Suppress("UNUSED_VARIABLE") val models = vm.modelsVersion
     @Suppress("UNUSED_VARIABLE") val activity = vm.lastActivityVersion
     // 2.2.17 fix1: ages advance while the drawer stays open, even when nothing changes.
-    var activityNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(opening) {
-        if (opening) while (true) {
-            kotlinx.coroutines.delay(15_000)
-            activityNowMs += 15_000
+    // fix2: the remembered now follows the real clock on open and on each tick (never going
+    // backwards), so time spent closed or asleep does not leave ages frozen behind.
+    var activityNowMs by remember(clock) { mutableStateOf(clock()) }
+    LaunchedEffect(opening, clock) {
+        if (opening) {
+            activityNowMs = maxOf(clock(), activityNowMs)
+            while (true) {
+                kotlinx.coroutines.delay(15_000)
+                activityNowMs = maxOf(clock(), activityNowMs + 15_000)
+            }
         }
     }
     val all = vm.sessions()
