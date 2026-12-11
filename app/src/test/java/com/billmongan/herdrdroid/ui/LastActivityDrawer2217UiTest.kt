@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,13 +77,17 @@ class LastActivityDrawer2217UiTest {
             rule.mainClock.autoAdvance = false
             rule.setContent { SessionDrawer(vm) }
             rule.runOnIdle { }
-            rule.onNodeWithText(Regex("\\d+s ago")).assertExists()
+            rule.onNode(textMatches(Regex("\\d+s ago"))).assertExists()
             rule.mainClock.advanceTimeBy(16_000)
             rule.runOnIdle { }
-            rule.onNodeWithText(Regex("(1[5-9]|[2-9][0-9])s ago")).assertExists()
+            rule.onNode(textMatches(Regex("(1[5-9]|[2-9][0-9])s ago"))).assertExists()
         } finally {
             vm.clearForTest()
         }
+    }
+
+    private fun textMatches(re: Regex) = SemanticsMatcher("text matches $re") { n ->
+        n.config.getOrNull(SemanticsProperties.Text)?.any { re.matches(it.text) } == true
     }
 
     /** A view model whose p1 was stamped by a baseline poll plus a status-change poll. */
@@ -111,7 +118,7 @@ class LastActivityDrawer2217UiTest {
             rule.mainClock.autoAdvance = false
             rule.setContent { SessionDrawer(vm, opening = opening, clock = { fakeNow }) }
             rule.runOnIdle { }
-            rule.onNodeWithText(Regex("\\d+s ago")).assertExists()
+            rule.onNode(textMatches(Regex("\\d+s ago"))).assertExists()
             // The drawer closes and two minutes pass; reopening must show the real age,
             // not the age frozen when the drawer was closed.
             rule.runOnUiThread { opening = false }
