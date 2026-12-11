@@ -1,0 +1,5 @@
+{"sessionId":"session-1","createdAt":1000,"updatedAt":2000,"projectDir":"/home/user/project","taskName":"older task"}
+{"sessionId":"session-2","createdAt":1500,"updatedAt":3000,"projectDir":"/home/user/project","taskName":"newer task"}
+{"sessionId":"session-3","createdAt":1200,"updatedAt":4000,"projectDir":"/home/user/other","taskName":"other task"}
+{"sessionId":"session-4","createdAt":1100,"updatedAt":1000,"projectDir":"/home/user/project"}
+{"sessionId":"session-5","createdAt":1300,"updatedAt":5000,"projectDir":"/home/user/project"
