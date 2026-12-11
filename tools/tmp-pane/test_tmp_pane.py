@@ -76,7 +76,7 @@ if a[0] == "show":
 
 BASE_TABS = [{"tab_id": "w2:t%d" % i, "label": l, "workspace_id": "w2"}
              for i, l in enumerate(["claude", "codex", "pi", "omp", "hermes-telegram", "copilot"], 2)]
-CONFIG = {"herdr": "x", "workspace_root": "~/agents",
+CONFIG = {"herdr": "x", "workspace_root": "~/agents", "never_open": ["opencode-private"],
           "agents": {n: {"resume": ["x"], "fresh": ["x"]} for n in ["claude", "codex", "pi", "omp", "nomodel", "copilot", "hermes", "opencode-private"]}}
 
 
@@ -170,6 +170,25 @@ class Numbering(unittest.TestCase):
         cfg["agents"]["opencode"] = {"resume": ["x"], "fresh": ["x"]}
         (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
         self.assertEqual(self.open(e, "opencode")[1]["label"], "opencode-tmp1")
+
+    def test_never_open_comes_from_setup_file(self):
+        e = Env()
+        cfg = json.loads((e.home / ".config/herdr/agent-startup.json").read_text())
+        del cfg["never_open"]
+        (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
+        self.assertEqual(self.open(e, "opencode-private")[1]["label"], "opencode-private-tmp1")
+        for agent in ["copilot", "hermes"]:
+            rc, d = e.run("open", "--agent", agent)
+            self.assertEqual((rc, d["ok"]), (2, False), agent)
+
+    def test_never_open_ignores_a_malformed_list(self):
+        e = Env()
+        cfg = json.loads((e.home / ".config/herdr/agent-startup.json").read_text())
+        cfg["never_open"] = "opencode-private"
+        (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
+        rc, d = e.run("open", "--agent", "copilot")
+        self.assertEqual((rc, d["ok"]), (2, False))
+        self.assertEqual(self.open(e, "opencode-private")[1]["label"], "opencode-private-tmp1")
 
     def test_two_processes_at_once(self):
         e = Env()
