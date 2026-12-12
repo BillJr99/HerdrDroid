@@ -1,0 +1,67 @@
+package com.billmongan.herdrdroid.questions
+
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** 2.2.17 approvals inbox: order, recommended pick, allow/deny and risk. */
+class ApprovalsInbox2217Test {
+    private var now = 1_000_000L
+    private val agg = QuestionsAggregator { now }
+
+    private fun pane(id: String, agent: String = "claude") =
+        Pane(id, "tab-$id", "w1", agent, Status.NEEDS_YOU, "", "/work")
+
+    private fun source(serverId: String, label: String, current: Boolean = serverId == "open", id: String = "p-$serverId") =
+        QuestionSource(serverId, label, current, pane(id), candidate = false, connection = Any())
+
+    private fun prompt(question: String, vararg labels: String) =
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) })
+
+    @Test fun inboxEntriesOldestFirstAcrossServers() {
+        val late = source("open", "Open", current = true, id = "b")
+        val early = source("zeta", "Zeta", current = false, id = "a")
+        val mid = source("alpha", "Alpha", current = false, id = "c")
+        now = 1_000L
+        agg.update(listOf(late))
+        agg.applyRead(late, QuestionRead(prompt("Q?", "Yes"), Any()))
+        now = 2_000L
+        agg.update(listOf(late, early))
+        agg.applyRead(early, QuestionRead(prompt("Q?", "Yes"), Any()))
+        now = 3_000L
+        agg.update(listOf(late, early, mid))
+        agg.applyRead(mid, QuestionRead(prompt("Q?", "Yes"), Any()))
+        val inbox = agg.inboxEntries()
+        assertEquals(listOf("open|b", "zeta|a", "alpha|c"), inbox.map { it.key })
+        assertEquals(listOf(1_000L, 2_000L, 3_000L), inbox.map { it.since })
+    }
+
+    @Test fun recommendedChoicePicksTheSingleRecommendedRow() {
+        val p = prompt("Continue?", "Yes, proceed (Recommended)", "No, cancel")
+        assertEquals("Yes, proceed (Recommended)", recommendedChoice(p)?.label)
+        assertEquals("Yes, proceed (recommended)", recommendedChoice(prompt("Go?", "Yes, proceed (recommended)"))?.label)
+    }
+
+    @Test fun recommendedChoiceNullWhenNoneOrTwo() {
+        assertNull(recommendedChoice(prompt("Go?", "Yes", "No")))
+        assertNull(recommendedChoice(prompt("Go?", "Yes (Recommended)", "No (Recommended)")))
+    }
+
+    @Test fun approvalChoicesMapsAllowAndDeny() {
+        val c = approvalChoices(prompt("Run it?", "Yes, proceed", "No, reject"))
+        assertEquals("Yes, proceed", c.allow?.label)
+        assertEquals("No, reject", c.deny?.label)
+        assertNull(approvalChoices(prompt("Run it?", "Maybe", "Later")).allow)
+    }
+
+    @Test fun riskOfFlagsRemovePushAndPlainLs() {
+        assertEquals(Risk.HIGH, riskOf(prompt("Run?", "Delete the tree", "Cancel")))
+        assertEquals(Risk.HIGH, riskOf(prompt("Run?", "git push origin main", "Cancel")))
+        assertEquals(Risk.LOW, riskOf(prompt("Run?", "ls -la", "Cancel")))
+        assertEquals(Risk.LOW, riskOf(prompt("Run?", "Show me the files", "Cancel")))
+    }
+}

@@ -26,8 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +58,9 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.recommendedChoice
 import kotlinx.coroutines.delay
 
 /*
@@ -121,6 +126,10 @@ fun QuestionsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     var typing by remember { mutableStateOf<TypedAnswer?>(null) }
+    // 2.2.17: the READY inbox, for the top bar's Take all recommended and the confirm sheet.
+    val inbox = vm.questionsFeed.aggregator.inboxEntries()
+        .filterNot { vm.probePane(it.source.serverId, it.source.pane.id) }
+    var takeAll by remember { mutableStateOf(false) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
     LaunchedEffect(front) { if (!front) typing = null }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
@@ -128,6 +137,11 @@ fun QuestionsScreen(vm: AppViewModel) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Questions", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
+            TextButton(
+                onClick = { takeAll = true },
+                enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
+                modifier = Modifier.testTag("questions-take-all"),
+            ) { Text("Take all recommended") }
             IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
         }
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
@@ -197,6 +211,28 @@ fun QuestionsScreen(vm: AppViewModel) {
                         modifier = Modifier.testTag("bang-open")) { Text("Open ${card.agentName}'s chat") }
                 }
             },
+        )
+    }
+    if (takeAll) {
+        val picks = inbox.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { e to it } }
+        AlertDialog(
+            onDismissRequest = { takeAll = false },
+            title = { Text("Take all recommended?") },
+            text = {
+                Column {
+                    picks.forEach { (e, c) ->
+                        Text(
+                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}",
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.takeAllRecommended(inbox); takeAll = false }) { Text("Confirm") }
+            },
+            dismissButton = { TextButton(onClick = { takeAll = false }) { Text("Cancel") } },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -351,6 +387,39 @@ internal fun QuestionsList(
 
 @Composable
 private fun QuestionEntryCard(
+    e: QuestionEntry, now: Long, sending: Boolean,
+    carried: String?,
+    scanningTallAsk: Boolean = false,
+    onScanTallAsk: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
+    onOpen: () -> Unit, onPress: (Boolean) -> Unit,
+    onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
+    onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+) {
+    val choices = e.prompt?.let { approvalChoices(it) }
+    val allow = choices?.allow
+    val deny = choices?.deny
+    if (allow != null && deny != null) {
+        val state = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                when (value) {
+                    SwipeToDismissBoxValue.StartToEnd -> { onChoice(e.prompt!!, allow); true }
+                    SwipeToDismissBoxValue.EndToStart -> { onChoice(e.prompt!!, deny); true }
+                    else -> false
+                }
+            },
+        )
+        SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
+            QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+        }
+    } else {
+        QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+    }
+}
+
+@Composable
+private fun QuestionEntryCardContent(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
     scanningTallAsk: Boolean = false,

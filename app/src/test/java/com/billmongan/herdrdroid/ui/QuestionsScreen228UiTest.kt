@@ -10,6 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -128,6 +132,16 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithTag("card-carried").assertExists()
         rule.onNodeWithText("No", substring = false).performClick()
         rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
+    }
+
+    @Test fun swipeRightSendsTheAllowChoiceAndSwipeLeftTheDenyChoice() {
+        val allow = entry("laptop", "claude-1", current = true)
+        val deny = entry("laptop", "claude-2", current = true)
+        rule.setContent { list(listOf(allow, deny)) }
+        rule.onAllNodesWithTag("question-entry")[0].performTouchInput { swipeRight() }
+        rule.runOnIdle { assertEquals(listOf("choice:1"), events) }
+        rule.onAllNodesWithTag("question-entry")[1].performTouchInput { swipeLeft() }
+        rule.runOnIdle { assertEquals(listOf("choice:1", "choice:3"), events) }
     }
 
     private val events = mutableListOf<String>()

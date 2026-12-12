@@ -93,6 +93,15 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** How many questions are still open (an entry showing "Answered" doesn't count). */
     fun openCount(): Int = byKey.values.count { shown(it) && it.state != EntryState.ANSWERED }
 
+    /**
+     * The approvals inbox: every READY question on every server, oldest waiting first. The Questions
+     * screen shows these across servers; `entries()` still groups them by server for the per-server
+     * views.
+     */
+    fun inboxEntries(): List<QuestionEntry> = byKey.values
+        .filter { shown(it) && it.state == EntryState.READY }
+        .sortedBy { it.since }
+
     fun entry(key: String): QuestionEntry? = byKey[key]
 
     /** Every entry, those the list doesn't show yet included (candidates still being read). */

@@ -101,6 +101,8 @@ import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.HermesPromptOpenTokens
 import com.billmongan.herdrdroid.questions.HermesQuestionWatch
 import com.billmongan.herdrdroid.questions.hermesPromptAlerts
+import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.questions.mergeHermesPromptCards
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.Notify
@@ -8424,6 +8426,21 @@ class AppViewModel internal constructor(
         hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsShown().size
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
+
+    /**
+     * "Take all recommended": answers each entry's recommended choice through the same per-entry path
+     * [onChoice] uses. One at a time; a card that changed since the sheet opened is skipped.
+     */
+    internal fun takeAllRecommended(entries: List<QuestionEntry>) {
+        for (e in entries) {
+            val prompt = e.prompt ?: continue
+            val choice = recommendedChoice(prompt) ?: continue
+            val target = e.target as? CardTarget ?: continue
+            val current = questionsFeed.aggregator.entry(e.key) ?: continue
+            if (current.prompt != prompt || current.state != e.state) continue
+            answerChoice(e.source.pane.id, prompt, choice, target = target)
+        }
+    }
 
     internal fun probePane(serverId: String, paneId: String): Boolean =
         (if (serverId == current?.id) pane(paneId) else fleetStates[serverId]?.panes?.singleOrNull { it.id == paneId })

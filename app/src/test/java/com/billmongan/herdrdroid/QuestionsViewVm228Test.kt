@@ -195,12 +195,33 @@ class QuestionsViewVm228Test {
         assertTrue(vm.questionsFeed.entries.isEmpty())
     }
 
+    @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
+        val e = readEntry()
+        vm.takeAllRecommended(listOf(e))
+        settle()
+        assertFalse("the recommended choice was sent", sent.isEmpty())
+        // Change the card after the entry was read: the stale entry is skipped.
+        sent.clear()
+        frame = longRecommended().replace("Approve both (Recommended)", "Approve both + cache copy (Recommended)")
+        vm.questionsFeed.reread(e.key)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val changed = vm.questionsFeed.entries.single()
+        assertTrue("the card changed", e.prompt != changed.prompt)
+        vm.takeAllRecommended(listOf(e))
+        settle()
+        assertTrue("a changed card is skipped", sent.isEmpty())
+    }
+
     private fun claudeExit(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-exit-dialog/screen.txt"
     )).readText()
 
     private fun claudePicker(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
+    )).readText()
+
+    private fun longRecommended(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt"
     )).readText()
 
     private fun grokCapture(name: String): String = checkNotNull(javaClass.getResource("/captures/grok-4.7-2213/$name")).readText()
