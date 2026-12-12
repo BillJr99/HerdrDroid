@@ -34,6 +34,8 @@ object CrashReport {
 
     @Volatile private var installedHandler: Thread.UncaughtExceptionHandler? = null
     @Volatile private var watchdog: Watchdog? = null
+    /** Every handler this object installed, so a reinstall after [resetForTest] never chains to one of ours. */
+    private val installedHandlers = mutableSetOf<Thread.UncaughtExceptionHandler>()
     /** M3: the newest activity's provider, so a once-per-process handler never holds a dead activity. */
     @Volatile private var agentsProvider: () -> String = { "" }
 
@@ -44,11 +46,14 @@ object CrashReport {
             installedHandler?.let { return null }
             val app = context.applicationContext
             val previous = Thread.getDefaultUncaughtExceptionHandler()
+            // A reset leaves the old handler on the thread; never chain to it, or one crash writes twice.
+            val chain = if (previous in installedHandlers) null else previous
             val ours = Thread.UncaughtExceptionHandler { thread, error ->
                 runCatching { write(app, "crash", stack(thread, error), runCatching { agentsProvider() }.getOrElse { "" }) }
-                previous?.uncaughtException(thread, error)
+                chain?.uncaughtException(thread, error)
             }
             installedHandler = ours
+            installedHandlers.add(ours)
             Thread.setDefaultUncaughtExceptionHandler(ours)
             return previous
         }
