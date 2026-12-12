@@ -120,11 +120,14 @@ class LastActivityDrawer2217UiTest {
             rule.runOnIdle { }
             rule.onNode(textMatches(Regex("\\d+s ago"))).assertExists()
             // The drawer closes and two minutes pass; reopening must show the real age,
-            // not the age frozen when the drawer was closed.
+            // not the age frozen when the drawer was closed. With autoAdvance=false, each
+            // state change needs a frame advance to recompose.
             rule.runOnUiThread { opening = false }
+            rule.mainClock.advanceTimeByFrame()
             rule.runOnIdle { }
             fakeNow += 120_000
             rule.runOnUiThread { opening = true }
+            rule.mainClock.advanceTimeByFrame()
             rule.runOnIdle { }
             rule.onNodeWithText("active 2m ago").assertExists()
         } finally {
