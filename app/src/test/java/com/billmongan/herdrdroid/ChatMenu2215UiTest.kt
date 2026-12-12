@@ -154,6 +154,10 @@ class ChatMenu2215UiTest {
             command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
             else -> ExecResult(0, "", "")
         }
+        // The menu's temporary-close probe sends tmp_pane.py on stdin; this pane is not a
+        // registered temporary one, so the registry reads as unknown and no item is offered.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            ExecResult(0, "", "")
     }
 
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }

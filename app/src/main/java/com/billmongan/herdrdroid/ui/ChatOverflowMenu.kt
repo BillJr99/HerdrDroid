@@ -92,7 +92,8 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     add(ChatMenuItem(ChatMenuKeys.USAGE, "Usage history, all agents", 3))
     // S2 (PLAN 3.2): the guarded temporary close, only for a verified registered temporary pane.
     // The guarded route re-checks the registry before any write; this item is only an offer.
-    if (s.registeredTmp != null) add(ChatMenuItem(ChatMenuKeys.TMP_CLOSE, "Close temporary pane…", 3))
+    // A Hermes live session has no tab to close, so it stays out of the live menu's short list.
+    if (!s.live && s.registeredTmp != null) add(ChatMenuItem(ChatMenuKeys.TMP_CLOSE, "Close temporary pane…", 3))
 }
 
 /** The read-only mode line (agents with no mode menu) as the menu shows it, or null. */
