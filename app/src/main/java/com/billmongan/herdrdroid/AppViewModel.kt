@@ -541,7 +541,7 @@ class AppViewModel internal constructor(
         internal set
     /** 2.2.16: per-server panes with a stuck unsent composer draft for server-list attention state. */
     var serverPaneDrafts by mutableStateOf<Map<String, Set<String>>>(emptyMap())
-        private set
+        internal set
     /** The active model in each pane: read from the agent's footer, or for Claude from /status. */
     var models by mutableStateOf<Map<String, String>>(emptyMap())
         private set
@@ -2119,7 +2119,7 @@ class AppViewModel internal constructor(
             mapOf("raw" to raw, "parsed" to parsed, "shown" to panes.size, "visible" to visible, "backend" to client?.backend?.name?.lowercase()))
     }
 
-    private data class PanePreview(
+    internal data class PanePreview(
         val server: String, val client: Herdr, val connection: Any, val pane: Pane,
         val capturedAt: Long, val text: String,
     )
@@ -9400,7 +9400,7 @@ class AppViewModel internal constructor(
         if (!locked) startBackgroundChecks()
     }
 
-    private class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any) {
+    internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any) {
         var answeredAt: Long? = null
     }
     private val alertOrigins = LinkedHashMap<Pair<String, String>, AlertOrigin>()
@@ -11419,7 +11419,7 @@ class AppViewModel internal constructor(
      * herdr's agent prompt (on herdr-core an unforced `hc send`), never typed over a question.
      * Null when it went; otherwise why it didn't.
      */
-    internal suspend fun menuWrite(paneId: String, expected: Occupant, h: Herdr, connection: Any,
+    private suspend fun menuWrite(paneId: String, expected: Occupant, h: Herdr, connection: Any,
                                   server: String, input: MenuInput, check: ((String) -> String?)? = null): String? {
         if (hermesUnconfirmed(paneId)) return "Hermes has not confirmed that session yet"
         fun allowed() = current?.id == server && herdr === h && h.connectionIdentity === connection &&
