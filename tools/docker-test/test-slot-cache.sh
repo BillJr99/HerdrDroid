@@ -109,29 +109,20 @@ RACE="$ROOT/race"
 mkdir -p "$RACE/home1" "$RACE/home2" "$RACE/bin"
 cat > "$RACE/bin/flock" << 'SHIM'
 #!/usr/bin/env bash
-# fake flock: only the per-slot gradle lock is real (a mkdir lock on the file the fd names); the
-# script's per-user and per-cache locks are taken and ignored, so two runs can overlap.
+# fake flock: the per-slot gradle lock is the REAL flock (the script's fd 10 must actually block, or
+# the race is not a race); the per-user and per-cache locks are taken and ignored so two runs can
+# overlap. The fd argument is the last bare number in the argv, whatever its digit count.
 set -euo pipefail
 fd=""
-prev=""
 for a in "$@"; do
   case "$a" in
-    -w) prev="-w" ;;
-    [0-9]) [ "$prev" = "-w" ] && prev="" || fd="$a" ;;
-    *) prev="" ;;
+    [0-9]|[1-9][0-9]*) fd="$a" ;;
   esac
 done
 [ -n "$fd" ] || exit 0
 p=$(readlink -f "/dev/fd/$fd" 2>/dev/null || true)
 case "$p" in
-  */gradle-*.lock)
-    lock="$p.d"
-    for _ in $(seq 1 3000); do
-      if mkdir "$lock" 2>/dev/null; then echo $$ > "$lock/pid"; exit 0; fi
-      sleep 0.01
-    done
-    exit 1
-    ;;
+  */gradle-*.lock) exec /usr/bin/flock "$@" ;;
   *) exit 0 ;;
 esac
 SHIM
@@ -178,8 +169,9 @@ if [ -d "$CACHE/gradle-7/daemon" ]; then
   echo "FAIL [slot-race]: the seeded copy kept daemon/" >&2
   exit 1
 fi
-if [ -d "$CACHE/gradle-7/gradle-7" ]; then
+if ls -d "$CACHE/gradle-7"/gradle-7.tmp* >/dev/null 2>&1 || [ -d "$CACHE/gradle-7/gradle-7" ]; then
   echo "FAIL [slot-race]: a nested copy landed in the slot home" >&2
+  ls -d "$CACHE/gradle-7"/gradle-7* 2>/dev/null >&2
   exit 1
 fi
 for f in "$RACE/args1" "$RACE/args2"; do
