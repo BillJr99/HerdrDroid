@@ -17,48 +17,81 @@ class StaleStatusTest {
 
     @Test fun workingWithTheSameScreenForNMinutesIsStale() {
         now = 0
-        assertFalse(s.offer("p", Status.WORKING, "same screen"))
+        assertFalse(s.offer("srv", "p", Status.WORKING, "same screen"))
         now = StaleStatus.STALE_AFTER_MS - 1
-        assertFalse(s.offer("p", Status.WORKING, "same screen"))
+        assertFalse(s.offer("srv", "p", Status.WORKING, "same screen"))
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("p", Status.WORKING, "same screen"))
+        assertTrue(s.offer("srv", "p", Status.WORKING, "same screen"))
         // Still stale on later polls.
         now = StaleStatus.STALE_AFTER_MS * 2
-        assertTrue(s.offer("p", Status.WORKING, "same screen"))
+        assertTrue(s.offer("srv", "p", Status.WORKING, "same screen"))
     }
 
     @Test fun aChangeClearsIt() {
         now = 0
-        assertFalse(s.offer("p", Status.WORKING, "a"))
+        assertFalse(s.offer("srv", "p", Status.WORKING, "a"))
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("p", Status.WORKING, "a"))
+        assertTrue(s.offer("srv", "p", Status.WORKING, "a"))
         now += 1
-        assertFalse(s.offer("p", Status.WORKING, "b"))
+        assertFalse(s.offer("srv", "p", Status.WORKING, "b"))
         now = StaleStatus.STALE_AFTER_MS * 2 + 1
-        assertTrue(s.offer("p", Status.WORKING, "b"))
+        assertTrue(s.offer("srv", "p", Status.WORKING, "b"))
     }
 
     @Test fun aStatusChangeClearsIt() {
         now = 0
-        s.offer("p", Status.WORKING, "a")
+        s.offer("srv", "p", Status.WORKING, "a")
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("p", Status.WORKING, "a"))
+        assertTrue(s.offer("srv", "p", Status.WORKING, "a"))
         now += 1
-        assertFalse(s.offer("p", Status.IDLE, "a"))
+        assertFalse(s.offer("srv", "p", Status.IDLE, "a"))
         // Working again starts the wait over, even on the same screen.
         now = StaleStatus.STALE_AFTER_MS * 2
-        assertFalse(s.offer("p", Status.WORKING, "a"))
+        assertFalse(s.offer("srv", "p", Status.WORKING, "a"))
         now = StaleStatus.STALE_AFTER_MS * 3
-        assertTrue(s.offer("p", Status.WORKING, "a"))
+        assertTrue(s.offer("srv", "p", Status.WORKING, "a"))
     }
 
     @Test fun idleAndDoneAreNeverStale() {
         now = 0
-        assertFalse(s.offer("p", Status.IDLE, "a"))
+        assertFalse(s.offer("srv", "p", Status.IDLE, "a"))
         now = StaleStatus.STALE_AFTER_MS * 5
-        assertFalse(s.offer("p", Status.DONE, "a"))
-        assertFalse(s.offer("p", Status.IDLE, "a"))
-        assertFalse(s.offer("p", Status.UNKNOWN, "a"))
+        assertFalse(s.offer("srv", "p", Status.DONE, "a"))
+        assertFalse(s.offer("srv", "p", Status.IDLE, "a"))
+        assertFalse(s.offer("srv", "p", Status.UNKNOWN, "a"))
+    }
+
+    @Test fun aPaneIdReusedOnAnotherServerIsNotStaleAtOnce() {
+        now = 0
+        assertFalse(s.offer("a", "p", Status.WORKING, "same"))
+        now = StaleStatus.STALE_AFTER_MS
+        assertTrue(s.offer("a", "p", Status.WORKING, "same"))
+        // The pane leaves and a new pane on another server reuses the id with the same screen.
+        s.retain(setOf("b|p"))
+        now = StaleStatus.STALE_AFTER_MS * 2
+        assertFalse(s.offer("b", "p", Status.WORKING, "same"))
+    }
+
+    @Test fun aPaneIdReusedAfterPruneIsNotStaleAtOnce() {
+        now = 0
+        s.offer("a", "p", Status.WORKING, "same")
+        now = StaleStatus.STALE_AFTER_MS
+        assertTrue(s.offer("a", "p", Status.WORKING, "same"))
+        s.retain(emptySet())
+        now = StaleStatus.STALE_AFTER_MS * 2
+        assertFalse(s.offer("a", "p", Status.WORKING, "same"))
+    }
+
+    @Test fun aWallClockTimeInOutputIsContentNotChrome() {
+        assertNotEquals(StaleStatus.normalize("log 12:00"), StaleStatus.normalize("log 12:10"))
+        // The agent's own "done hh:mm" chrome still normalizes away.
+        assertEquals(StaleStatus.normalize("done 5:19 AM"), StaleStatus.normalize("done 5:20 AM"))
+    }
+
+    @Test fun aRewordedHintRowIsStillChrome() {
+        val a = fixture("reworded-hint.txt")
+        val b = a.replace("esc to interrupt (ctrl+c)", "esc to interrupt")
+        assertEquals(StaleStatus.normalize(a), StaleStatus.normalize(b))
     }
 
     @Test fun spinnerOnlyChangesNormalizeEqual() {

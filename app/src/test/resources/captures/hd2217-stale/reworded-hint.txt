@@ -1,0 +1,17 @@
+● Answered Claude's questions:
+  ⎿  · Which color do you prefer? → purple
+
+● Purple
+
+✻ Churned for 2s · done 5:19 AM
+
+❯ Use AskUserQuestion to ask which animal I prefer: cat, dog, fox. Reply with just the choice.
+
+● Answered Claude's questions:
+  ⎿  · Which animal do you prefer? → Dog
+
+● Dog
+
+✻ Churned for 2s · done 5:19 AM
+
+esc to interrupt (ctrl+c)

@@ -2912,11 +2912,16 @@ class AppViewModel internal constructor(
                     .map { com.billmongan.herdrdroid.ui.cardLine(it) }.firstOrNull { it.isNotBlank() } ?: ""
             }
             // 2.2.17: a working pane whose preview tail has not changed for 10 minutes is stale.
+            // Keyed per server, and pruned to the panes present, so a reused id cannot inherit an old mark.
             val stale = HashSet<String>()
+            val keys = HashSet<String>()
             peeks.forEach { (id, peek) ->
                 val p = panes.firstOrNull { it.id == id } ?: return@forEach
-                if (staleStatus.offer(id, p.status, peek.tail)) stale.add(id)
+                val key = "$server|$id"
+                keys += key
+                if (staleStatus.offer(server, id, p.status, peek.tail)) stale.add(key)
             }
+            staleStatus.retain(keys)
             stalePanes = stale
             val detected = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { pane(it)?.agent }
             paneDrafts = detected
@@ -11852,7 +11857,7 @@ class AppViewModel internal constructor(
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter { it.agent != null }.forEach { p ->
-            val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = p.id in stalePanes)
+            val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = "${cur.id}|${p.id}" in stalePanes)
             out += Session(cur, shown, shownStatus(p), "${cur.id}|${p.tabLabel}" in pins, true)
         }
         for (s in servers) {

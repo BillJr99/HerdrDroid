@@ -101,7 +101,7 @@ fun TabsScreen(vm: AppViewModel) {
     val serverId = vm.current?.id
     val pending = serverId?.let { vm.pendingMessagePaneIds(it) }.orEmpty()
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
-    val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = p.id in vm.stalePanes) } }
+    val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
         .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked) }, { it.id }))
     var confirmStopAll by remember { mutableStateOf(false) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }

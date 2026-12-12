@@ -42,7 +42,7 @@ class StaleStatusVm2217Test {
         assertEquals(Status.WORKING, row.status)
         assertFalse(row.pane.stale)
 
-        state("stalePanes", setOf("c1"))
+        state("stalePanes", setOf("fixture-d|c1"))
         val stale = vm.sessions().single { it.pane.id == "c1" }
         assertTrue(stale.pane.stale)
         assertEquals(Status.WORKING, stale.status)

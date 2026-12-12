@@ -16,27 +16,33 @@ internal class StaleStatus(private val now: () -> Long) {
     private val seen = HashMap<String, Seen>()
 
     /**
-     * Offers one poll's screen for [pane]. True when the pane is working and its normalized screen has
-     * been the same since [STALE_AFTER_MS] ago. A status other than working, a new status, or a changed
-     * screen clears the mark and returns false.
+     * Offers one poll's screen for [pane] on [server]. True when the pane is working and its normalized
+     * screen has been the same since [STALE_AFTER_MS] ago. A status other than working, a new status, or a
+     * changed screen clears the mark and returns false.
      */
-    @Synchronized fun offer(pane: String, status: Status, screen: String): Boolean {
+    @Synchronized fun offer(server: String, pane: String, status: Status, screen: String): Boolean {
+        val key = key(server, pane)
         if (status != Status.WORKING) {
-            seen.remove(pane)
+            seen.remove(key)
             return false
         }
         val hash = normalize(screen).hashCode()
         val at = now()
-        val old = seen[pane]
+        val old = seen[key]
         if (old == null || old.status != status || old.hash != hash) {
-            seen[pane] = Seen(hash, at, status)
+            seen[key] = Seen(hash, at, status)
             return false
         }
         return at - old.since >= STALE_AFTER_MS
     }
 
     /** Drops a pane (it closed, or its occupant changed). */
-    @Synchronized fun forget(pane: String) { seen.remove(pane) }
+    @Synchronized fun forget(server: String, pane: String) { seen.remove(key(server, pane)) }
+
+    /** Drops every pane not in [keys], so a reused id cannot inherit an old mark. */
+    @Synchronized fun retain(keys: Set<String>) { seen.keys.retainAll(keys) }
+
+    private fun key(server: String, pane: String) = "$server|$pane"
 
     companion object {
         /** Ten minutes without a screen change while working, the one place the default lives. */
@@ -45,7 +51,7 @@ internal class StaleStatus(private val now: () -> Long) {
         private val BRAILLE = Regex("[\u2800-\u28FF]")
         private val TIMER = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:ms|s|m|h)\\b")
         private val RATE = Regex("\\b\\d+(?:\\.\\d+)?\\s*tok/s\\b")
-        private val CLOCK = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:AM|PM)?\\b", RegexOption.IGNORE_CASE)
+        private val CLOCK = Regex("\\bdone\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:AM|PM)?\\b", RegexOption.IGNORE_CASE)
         private val SPINNER = Regex("[\\u273B\\u273A\\u273D\\u23F8\\u23F5\\u23EF\\u23F9]")
 
         /** The screen without the parts that move while an agent works, one line per row, for hashing. */
@@ -65,7 +71,7 @@ internal class StaleStatus(private val now: () -> Long) {
         /** A row that is only the agent's key hints or status chrome, never a content change. */
         private fun isChrome(line: String): Boolean {
             val t = line.trim()
-            return t == "esc to interrupt" ||
+            return t.startsWith("esc to interrupt") ||
                 t.startsWith("tab to add notes") ||
                 t.startsWith("ctrl+f fullscreen") ||
                 t.startsWith("Press ctrl+b to move running work") ||
