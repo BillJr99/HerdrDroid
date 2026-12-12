@@ -67,9 +67,108 @@ run_case() {
 
 # seed a base gradle cache so slot copy has something to copy
 mkdir -p "$CACHE/gradle/wrapper/dists"
+# a stale daemon directory: the seed must leave it out, so no copied slot home carries daemon locks
+mkdir -p "$CACHE/gradle/daemon/9.0"
+printf 'lock\n' > "$CACHE/gradle/daemon/9.0/registry.bin.lock"
 
 run_case "slot-unset" unset none
 run_case "slot-zero" 0 none
 run_case "slot-two" 2 2
+
+# L2: the seeded slot home excludes the daemon directory (the seed's one content rule).
+if [ -e "$CACHE/gradle-2/daemon" ]; then
+  echo "FAIL [slot-seed-daemon]: the seeded copy kept daemon/" >&2
+  exit 1
+fi
+
+# M1: two same-slot starters at once. docker-test.sh's per-user and per-cache locks serialize whole
+# runs, so this runs the real script twice with the same slot, a fake flock that locks only the
+# per-slot lock (the other locks are taken, then no-op), and a fake docker. Before the fix both
+# starters run the check-then-copy with no slot lock: both copy and both move onto the target, so
+# one move fails under set -e. With the fix the second waits on the slot lock, then sees the marker.
+RACE="$ROOT/race"
+mkdir -p "$RACE/home1" "$RACE/home2" "$RACE/bin"
+cat > "$RACE/bin/flock" << 'SHIM'
+#!/usr/bin/env bash
+# fake flock: only the per-slot gradle lock is real (a mkdir lock on the file the fd names); the
+# script's per-user and per-cache locks are taken and ignored, so two runs can overlap.
+set -euo pipefail
+fd=""
+prev=""
+for a in "$@"; do
+  case "$a" in
+    -w) prev="-w" ;;
+    [0-9]) [ "$prev" = "-w" ] && prev="" || fd="$a" ;;
+    *) prev="" ;;
+  esac
+done
+[ -n "$fd" ] || exit 0
+p=$(readlink -f "/dev/fd/$fd" 2>/dev/null || true)
+case "$p" in
+  */gradle-*.lock)
+    lock="$p.d"
+    for _ in $(seq 1 3000); do
+      if mkdir "$lock" 2>/dev/null; then echo $$ > "$lock/pid"; exit 0; fi
+      sleep 0.01
+    done
+    exit 1
+    ;;
+  *) exit 0 ;;
+esac
+SHIM
+chmod +x "$RACE/bin/flock"
+cat > "$RACE/bin/fake-docker" << 'RACE'
+#!/usr/bin/env bash
+set -euo pipefail
+cat >/dev/null || true
+printf '%s\n' "$@" > "${HD_TEST_ARGS_LOG:?}"
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-v" ]; then
+    case "$a" in *:/w/out) out=${a%:/w/out} ;; esac
+  fi
+  prev="$a"
+done
+[ -n "$out" ] && printf 'exit=0\n' > "$out/summary.txt"
+exit 0
+RACE
+chmod +x "$RACE/bin/fake-docker"
+R1=0; R2=0
+env PATH="$RACE/bin:$PATH" HOME="$RACE/home1" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args1" DOCKRUN_SLOT=7 \
+  bash "$HERE/docker-test.sh" compile >"$RACE/log1" 2>&1 & P1=$!
+env PATH="$RACE/bin:$PATH" HOME="$RACE/home2" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args2" DOCKRUN_SLOT=7 \
+  bash "$HERE/docker-test.sh" compile >"$RACE/log2" 2>&1 & P2=$!
+wait $P1 || R1=$?
+wait $P2 || R2=$?
+if [ "$R1" != 0 ] || [ "$R2" != 0 ]; then
+  echo "FAIL [slot-race]: a same-slot starter failed: rc $R1 $R2" >&2
+  cat "$RACE/log1" "$RACE/log2" >&2
+  exit 1
+fi
+if [ ! -d "$CACHE/gradle-7/wrapper" ] || [ ! -f "$CACHE/gradle-7/.herdrdroid-seeded" ]; then
+  echo "FAIL [slot-race]: gradle-7 not seeded" >&2
+  exit 1
+fi
+if ls -d "$CACHE/gradle-7".tmp* >/dev/null 2>&1; then
+  echo "FAIL [slot-race]: leftover temp seed dir" >&2
+  ls -d "$CACHE/gradle-7".tmp* >&2
+  exit 1
+fi
+if [ -d "$CACHE/gradle-7/daemon" ]; then
+  echo "FAIL [slot-race]: the seeded copy kept daemon/" >&2
+  exit 1
+fi
+if [ -d "$CACHE/gradle-7/gradle-7" ]; then
+  echo "FAIL [slot-race]: a nested copy landed in the slot home" >&2
+  exit 1
+fi
+for f in "$RACE/args1" "$RACE/args2"; do
+  if ! grep -Fq "$CACHE/gradle-7:/w/cache/gradle" "$f"; then
+    echo "FAIL [slot-race]: $f has no gradle-7 mount" >&2
+    cat "$f" >&2
+    exit 1
+  fi
+done
 
 echo "ok"
