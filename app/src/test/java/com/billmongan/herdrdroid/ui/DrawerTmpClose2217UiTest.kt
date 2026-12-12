@@ -56,7 +56,9 @@ class DrawerTmpClose2217UiTest {
     private class TmpWire(var statusOut: String, var paneJson: String = "", var tabId: String = "", var tabLabel: String = "") : Herdr.Commands {
         override val connection: Any? = Any()
         val commands = mutableListOf<String>()
-        var closedPm: String? = null
+        /** Seen from the test thread while the status read runs on Dispatchers.IO. */
+        val statusReads = java.util.concurrent.atomic.AtomicInteger(0)
+        @Volatile var closedPm: String? = null
 
         override suspend fun bulk(command: String): ExecResult {
             commands += command
@@ -96,7 +98,10 @@ class DrawerTmpClose2217UiTest {
             commands += command
             return when {
                 // Exact match for tmp_pane.py status command
-                command == "HERDR_BIN_PATH=$herdr $PY -I -B - status" -> ExecResult(0, statusOut, "")
+                command == "HERDR_BIN_PATH=$herdr $PY -I -B - status" -> {
+                    statusReads.incrementAndGet()
+                    ExecResult(0, statusOut, "")
+                }
                 // tmp_pane.py close command
                 " close " in command && " --tab " in command && " --label " in command -> {
                     closedPm = command
@@ -166,7 +171,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText(name).performTouchInput { longClick() }
         // The item never appears here, so wait for the status read the refresh makes, then prove it
         // stayed off the open menu.
-        rule.waitUntil(5_000) { wire.commands.any { it.endsWith(" status") } }
+        rule.waitUntil(5_000) { wire.statusReads.get() > 0 }
         rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
@@ -180,7 +185,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText(name).performTouchInput { longClick() }
         // The item never appears here, so wait for the status read the refresh makes, then prove it
         // stayed off the open menu.
-        rule.waitUntil(5_000) { wire.commands.any { it.endsWith(" status") } }
+        rule.waitUntil(5_000) { wire.statusReads.get() > 0 }
         rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
