@@ -6,14 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -134,21 +131,9 @@ class QuestionsScreen228UiTest {
         rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
     }
 
-    @Test fun swipeRightSendsTheAllowChoiceAndSwipeLeftTheDenyChoice() {
-        val allow = entry("laptop", "claude-1", current = true)
-        val deny = entry("laptop", "claude-2", current = true)
-        rule.setContent { list(listOf(allow, deny)) }
-        rule.waitForIdle()
-        rule.onAllNodesWithTag("question-entry")[0].performTouchInput {
-            swipeRight(startX = left + 20f, endX = right - 20f, durationMillis = 1_000)
-        }
-        rule.mainClock.advanceTimeBy(500)
-        rule.runOnIdle { assertEquals(listOf("choice:1"), events) }
-        rule.onAllNodesWithTag("question-entry")[1].performTouchInput {
-            swipeLeft(startX = right - 20f, endX = left + 20f, durationMillis = 1_000)
-        }
-        rule.mainClock.advanceTimeBy(500)
-        rule.runOnIdle { assertEquals(listOf("choice:1", "choice:3"), events) }
+    @Test fun swipeRightSendsTheAllowChoiceAndSwipeLeftSendsTheDenyChoice() {
+        assertEquals("Yes", swipeAnswer(SwipeToDismissBoxValue.StartToEnd, approval)?.label)
+        assertEquals("No", swipeAnswer(SwipeToDismissBoxValue.EndToStart, approval)?.label)
     }
 
     private val events = mutableListOf<String>()

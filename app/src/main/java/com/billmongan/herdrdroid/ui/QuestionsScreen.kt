@@ -385,6 +385,16 @@ internal fun QuestionsList(
     }
 }
 
+/** The choice a swipe sends: right (start-to-end) is the allow answer, left (end-to-start) the deny answer. */
+internal fun swipeAnswer(value: SwipeToDismissBoxValue, prompt: Prompt): Choice? {
+    val choices = approvalChoices(prompt)
+    return when (value) {
+        SwipeToDismissBoxValue.StartToEnd -> choices.allow
+        SwipeToDismissBoxValue.EndToStart -> choices.deny
+        else -> null
+    }
+}
+
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
@@ -403,11 +413,8 @@ private fun QuestionEntryCard(
     if (allow != null && deny != null) {
         val state = rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
-                when (value) {
-                    SwipeToDismissBoxValue.StartToEnd -> { onChoice(e.prompt!!, allow); true }
-                    SwipeToDismissBoxValue.EndToStart -> { onChoice(e.prompt!!, deny); true }
-                    else -> false
-                }
+                val answer = swipeAnswer(value, e.prompt!!)
+                if (answer != null) { onChoice(e.prompt!!, answer); true } else false
             },
         )
         SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
