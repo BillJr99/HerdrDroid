@@ -40,6 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.billmongan.herdrdroid.voice.LocalVoiceUi
@@ -198,9 +200,15 @@ fun ChatComposer(
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
         val label = if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        // The split surface shows for every working draft that carries Stop or a steer+queue
+        // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
+        // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
+        // accessible control: the square when blank, this menu when a draft is present.
+        val showSplit = working && value.isNotBlank() &&
+            (onStop != null || (label != null && onQueueWhenIdle != null))
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
-        if (label != null && onQueueWhenIdle != null) {
+        if (showSplit) {
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -213,11 +221,12 @@ fun ChatComposer(
                                 onClickLabel = "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                         Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
                         Box(
-                            Modifier.size(48.dp).clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
+                            // Stop must stay reachable even when Send itself cannot go right now.
+                            Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
                                 onClick = { sendOptions = true }),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -231,8 +240,15 @@ fun ChatComposer(
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                    if (onQueueWhenIdle != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                        enabled = canSend,
                         onClick = { sendOptions = false; onQueueWhenIdle() })
+                    // The split surface is only here while the draft is non-blank, so the square
+                    // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
+                    // It stays enabled even when Send cannot go right now: stopping is always allowed.
+                    if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
+                        enabled = true,
+                        onClick = { sendOptions = false; onStop() })
                 }
             }
         } else FilledIconButton(
@@ -243,7 +259,9 @@ fun ChatComposer(
                 containerColor = if (stopMode) Palette.Ink else Palette.Blue,
                 disabledContainerColor = Palette.Gray,
             ),
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(40.dp).then(
+                if (stopMode) Modifier.semantics { contentDescription = "Stop" } else Modifier
+            ),
         ) {
             if (stopMode) {
                 Box(Modifier.size(12.dp).background(Palette.Ground, RoundedCornerShape(2.dp)))

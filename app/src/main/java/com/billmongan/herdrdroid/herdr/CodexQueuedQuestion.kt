@@ -151,6 +151,28 @@ internal object CodexQueuedQuestion {
         return CardRegion(rows.lastIndex - block.bottom, block.bottom - block.top + 1)
     }
 
+    /**
+     * 2.2.17 (Bill: "Please fix herdrdroid so it renders those hidden questions"): the three-row
+     * indicator when it is whole, exactly one question is queued, no picker is open, and the question
+     * block above cannot be read whole. That is the one screen where a single `shift+left` may reveal
+     * the picker. The guard is these three rows only: the live working clock above them can tick
+     * without changing this digest, and a whole block or the 2.2.8 edit-queue form is never this case.
+     */
+    fun revealRegion(raw: String): CardRegion? {
+        val rows = viewportRows(raw)
+        val title = rows.indexOfLast { it == TITLE }
+        if (title < 0) return null
+        val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
+        val m = COUNT.matchEntire(rows[count]) ?: return null
+        if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
+        if (m.groupValues[1].toIntOrNull() != 1) return null
+        if (pickerAt(rows, title) != null) return null
+        val block = blockAbove(rows, title)
+        if (block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
+            block.options.none { it.isBlank() }) return null
+        return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
+    }
+
     /** The picker has its own static title-to-footer region, below the live working clock. */
     fun pickerRegion(raw: String): CardRegion? {
         val rows = viewportRows(raw)
@@ -212,4 +234,29 @@ internal object CodexQueuedQuestion {
         io.send(CardInput.Keys(listOf("enter")), g)
         return null
     }
+}
+
+private val CODEX_NOTES_FOOTER = Regex("""tab or esc to clear notes""", RegexOption.IGNORE_CASE)
+private val CODEX_NOTES_HEAD = Regex("""^Question\s+\d+/\d+\b""")
+private val CODEX_NOTES_OPTION = Regex("""^[› ]?\s*\d{1,2}\.\s+\S""")
+
+/**
+ * Verifies that after pressing Tab on a Codex request_user_input question, the live viewport still
+ * shows the same question with its notes box open ("› Add notes" above "tab or esc to clear notes"),
+ * so typed text never lands in a closed, replaced, or un-opened modal.
+ */
+internal fun codexNotesOpenFor(raw: String, shown: Prompt): Boolean {
+    val plain = stripAnsi(stripUntrustedAnsi(raw))
+    val rows = plain.lines().takeLast(80).map { it.trimEnd() }
+    val head = rows.indexOfLast { CODEX_NOTES_HEAD.containsMatchIn(it.trim()) }
+    if (head < 0) return false
+    val footer = (head + 1..rows.lastIndex).lastOrNull { CODEX_NOTES_FOOTER.containsMatchIn(rows[it]) } ?: return false
+    val firstOpt = (head + 1 until footer).firstOrNull { CODEX_NOTES_OPTION.containsMatchIn(rows[it].trim()) } ?: return false
+    val q = rows.subList(head + 1, firstOpt).map { it.trim() }
+        .takeWhile { it.isNotBlank() && !CODEX_NOTES_OPTION.containsMatchIn(it) }
+        .joinToString(" ").replace(Regex("""\s+"""), " ").trim()
+    val want = shown.question.trim().replace(Regex("""\s+"""), " ")
+    if (q.isBlank() || q != want) return false
+    val lastNonBlank = rows.subList(firstOpt, footer).map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return false
+    return lastNonBlank == "› Add notes" || lastNonBlank.startsWith("› Add notes ")
 }

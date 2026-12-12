@@ -101,7 +101,7 @@ fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
                     more = more,
                     size = vm.current?.textSize ?: 12.5f,
                     family = vm.readingFont.family,
-                    actions = ChatActions(onQuote = {}, onStop = null, onForward = null),
+                    actions = ChatActions(onQuote = {}, onForward = null),
                     header = {},
                     footer = {},
                     state = rememberLazyListState(),

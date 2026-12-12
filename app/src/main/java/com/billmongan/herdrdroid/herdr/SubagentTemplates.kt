@@ -57,8 +57,7 @@ object SubagentTemplates {
     /** An 8-character id that does not occur in [message]. [draw] is replaceable for tests. */
     fun token(message: String, draw: () -> String = ::randomToken): String {
         var t = draw()
-        var tries = 0
-        while (t in message && tries++ < 50) t = draw()
+        while (t in message) t = draw()
         return t
     }
 

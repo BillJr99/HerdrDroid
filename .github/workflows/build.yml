@@ -122,6 +122,7 @@ jobs:
           python3 -I tools/transcript-tests/test_vibe_reader.py
           python3 -I tools/transcript-tests/test_claude_questions.py
           python3 -I tools/transcript-tests/test_bg_task_viewer.py
+          python3 -I tools/tmp-pane/test_tmp_pane.py
 
       - name: Hermes Telegram plugin tests
         working-directory: herdr-plugin/hermes-telegram/tests

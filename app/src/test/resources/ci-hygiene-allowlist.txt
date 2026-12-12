@@ -74,6 +74,10 @@ em-dash | app/src/test/resources/screens/muse/derived-2.1.0/quota-fast-full.txt 
 em-dash | app/src/test/resources/screens/muse/derived-2.1.0/quota-fast-full.txt | 8 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/muse/derived-2.1.0/quota-fast-full.txt | 10 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/muse/live-2026-11-20-composer/empty.ansi | 6 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/muse/captured-2026-12-10/quota-fast-contributor.expect | 4 | 3 | Expected option label verbatim from captured external agent CLI screen
+em-dash | app/src/test/resources/screens/muse/captured-2026-12-10/quota-fast-contributor.txt | 3 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/muse/captured-2026-12-10/quota-fast-contributor.txt | 5 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/muse/captured-2026-12-10/quota-fast-contributor.txt | 7 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/omp/live-2026-11-26-tall/replacement-recent.ansi | 8 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/omp/live-2026-11-26-tall/replacement-visible.ansi | 8 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/omp/live-2026-11-28-ask/lab-2q-unnumbered.txt | 8 | 1 | Captured OMP CLI tip banner output preserved verbatim for form tests
