@@ -41,9 +41,14 @@ class TileLockscreen2217Test {
     private fun prompt(question: String, vararg labels: String) =
         Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) })
 
+    private val sources = mutableListOf<QuestionSource>()
+
     private fun add(id: String, question: String, vararg labels: String) {
         val src = source(id)
-        agg.update(listOf(src))
+        sources += src
+        // The aggregator's update takes the whole list each time; a single-source update would retire
+        // the previous panes as gone.
+        agg.update(sources)
         agg.applyRead(src, QuestionRead(prompt(question, *labels), Any()))
     }
 
