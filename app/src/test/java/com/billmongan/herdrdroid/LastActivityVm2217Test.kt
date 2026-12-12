@@ -83,10 +83,17 @@ class LastActivityVm2217Test {
         val pane = vm.panes.single { it.id == "p1" }
         val before = vm.lastActivityText(server.id, pane, nowMs = 1_700_000_000_000L)
         assertNotNull("p1 should have a stamp after its change", before)
-        // A partial read: one good pane and one entry the parser drops, so the poll is
-        // incomplete and p1 is not listed at all this time.
-        fake.reply = page(paneJson("p2", "idle"), """{"bogus":1}""")
+        // A partial read: one good pane (shell-only so refreshWorkCounts needs no SSH exec) and
+        // one entry the parser drops, so the poll is incomplete and p1 is not listed at all.
+        val shellP3 = """{"pane_id":"p3","workspace_id":"w1","tab_id":"tab-p3","agent_status":"idle","cwd":"/fixture","terminal_id":"t-p3"}"""
+        fake.reply = page(shellP3, """{"bogus":1}""")
         vm.refreshPanes()
+        assertEquals(before, vm.lastActivityText(server.id, pane, nowMs = 1_700_000_000_000L))
+        // A subsequent work-count refresh on that partial subset must not prune p1's stamp.
+        vm.refreshWorkCounts()
+        assertEquals(before, vm.lastActivityText(server.id, pane, nowMs = 1_700_000_000_000L))
+        // Saving a changed quota command while rawWorkPanes is partial must not prune p1's stamp.
+        vm.saveServer(server.copy(paneQuotaCommand = "quota-cmd"))
         assertEquals(before, vm.lastActivityText(server.id, pane, nowMs = 1_700_000_000_000L))
     }
 
