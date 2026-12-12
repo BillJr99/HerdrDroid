@@ -3249,10 +3249,10 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val content = below.dropLastWhile { it.isBlank() }
         val footerRow = rawRows.getOrNull(c + content.size)?.trim()
         val nativeFooter = footerRow?.let {
-            // Codex draws the footer with an RGB colour and a leading reset, so read the
-            // stripped row rather than the exact escape bytes.
-            val plain = it.replace(ANSI_SEQ, "").trim()
-            plain.startsWith("← for agents") || plain == "tab to queue message"
+            // Codex draws the footer's "tab" in bold. A plain "tab to queue message" row is
+            // draft text (the withoutFooter fixture), not the native footer.
+            it.contains("\u001B[1mtab\u001B[0m") ||
+                it.replace(ANSI_SEQ, "").trim().startsWith("← for agents")
         } == true
         val lastBlank = when {
             footerAt >= 0 -> below.take(footerAt).indexOfLast { it.isBlank() }
