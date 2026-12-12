@@ -27,8 +27,9 @@ internal fun showsDraft(status: Status, draft: Boolean): Boolean =
 /**
  * 2.2.17: a pane's Draft flag is dropped when its status changes (a working pane has no unsent
  * draft, and a stale flag from before the submit would otherwise show again when the pane returns
- * to idle). The caller re-peeks the pane when it is idle or done, so a real draft comes back and
- * an empty box stays cleared. A pane that did not change and is idle or done keeps its flag.
+ * to idle). The caller re-peeks every pane that lost its flag on the next pass, so a real draft
+ * comes back and an empty box stays cleared. A pane that did not change and is idle or done keeps
+ * its flag.
  */
 internal fun draftsAfterPaneUpdate(
     prev: Set<String>,

@@ -1240,9 +1240,13 @@ class AppViewModel internal constructor(
             // re-peek the eligible panes, so a real draft comes back and an empty box stays cleared.
             val oldStatus = (serverPanes[s.id].orEmpty()).associate { it.id to it.status }
             val newStatus = listed.associate { it.id to it.status }
-            serverPaneDrafts = serverPaneDrafts + (
-                s.id to com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(serverPaneDrafts[s.id].orEmpty(), oldStatus, newStatus)
-            )
+            // A cold start has no previous status for this server; leave the flags alone and let the
+            // preview pass below read the real screens.
+            if (oldStatus.isNotEmpty()) {
+                serverPaneDrafts = serverPaneDrafts + (
+                    s.id to com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(serverPaneDrafts[s.id].orEmpty(), oldStatus, newStatus)
+                )
+            }
             val connection = watched.connectionIdentity
             val sequence = ++modelReadSequence
             val eligible = listed.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
@@ -2123,11 +2127,12 @@ class AppViewModel internal constructor(
             val prevDrafts = paneDrafts
             paneDrafts = com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(prevDrafts, oldStatus, newStatus)
             if (seenServer != null) serverPaneDrafts = serverPaneDrafts + (seenServer to paneDrafts)
-            // Re-peek only the panes that just changed and are idle or done again, so a real
-            // draft comes back at once and an empty box stays cleared.
+            // Re-peek every pane that just lost its flag, whatever its new status: the preview reads
+            // the real screen, so a genuine draft comes back at once (and stays hidden while working)
+            // and an empty box stays cleared.
             val dropped = prevDrafts - paneDrafts
             val repeek = fresh.filter {
-                it.id in dropped && it.status in setOf(Status.IDLE, Status.DONE) && it.agent != null && (it.scrollOffset ?: 0) == 0
+                it.id in dropped && it.agent != null && (it.scrollOffset ?: 0) == 0
             }
             if (repeek.isNotEmpty() && client != null && readConnection != null && seenServer != null) {
                 val h = client
