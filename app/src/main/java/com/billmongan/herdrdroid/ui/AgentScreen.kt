@@ -199,6 +199,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
+    var claudeViewMenu by remember { mutableStateOf(false) }
     /** Find in chat: what to look for, and which match is showing. */
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
@@ -804,6 +805,38 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 statusLine = if (vm.link == Link.CONNECTED) null else ({ LinkLabel(vm, "") }),
             )
+            // 2.2.17: which Claude Code view input goes to (main or a named helper), and a menu to switch.
+            if (pane?.agent == "claude") {
+                val views = remember(screenText) { com.billmongan.herdrdroid.herdr.claudeViews(screenText) }
+                val active = remember(screenText) { com.billmongan.herdrdroid.herdr.claudeActiveView(screenText) }
+                if (views.isNotEmpty() && active != null) {
+                    Box {
+                        TextButton(
+                            onClick = { claudeViewMenu = true },
+                            modifier = Modifier.testTag("claude-view-chip"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                "Input: $active",
+                                color = if (active == "main") Palette.Ink else Palette.OrangeInk,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        DropdownMenu(expanded = claudeViewMenu, onDismissRequest = { claudeViewMenu = false }) {
+                            views.sortedBy { it.row }.forEach { view ->
+                                DropdownMenuItem(
+                                    text = { Text((if (view.selected) "✓ " else "") + view.name) },
+                                    onClick = {
+                                        claudeViewMenu = false
+                                        val keys = com.billmongan.herdrdroid.herdr.claudeSwitchKeys(views, view.row)
+                                        if (keys != null) vm.sendKeys(paneId, *keys.toTypedArray())
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
