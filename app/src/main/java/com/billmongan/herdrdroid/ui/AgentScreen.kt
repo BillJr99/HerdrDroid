@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.semantics
 import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
