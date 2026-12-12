@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,31 @@ class ClaudeMultiSelect2217Test {
 
     @Test fun clippedQ2TabKeepsVisibleCheckboxesAndSubmit() {
         assertQ2Card(card("q2-clipped"), selected = "2", titleOnScreen = false)
+    }
+
+    @Test fun focusedSubmitClippedMultiSelectIsNotAReview() {
+        val frame = listOf(
+            "│ Choose which deployment targets to enable now.",
+            "  1. [ ] Alpha",
+            "  2. [x] Beta",
+            "❯ Next",
+            "────────────────────────────────────────────────────",
+            "  3. Chat about this",
+            "",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        )
+        assertNull(
+            "a visibly focused Next stays on the live answerable path, never a review",
+            claudeClippedCheckboxCard(frame),
+        )
+        val rowFocused = frame.mapIndexed { i, row ->
+            when (i) {
+                2 -> "  $row"
+                1 -> "❯$row"
+                else -> row
+            }
+        }
+        assertNotNull("row focus keeps the clipped-checkbox review", claudeClippedCheckboxCard(rowFocused))
     }
 
     @Test fun checkboxAndActionKeysMatchTheFocus() {
