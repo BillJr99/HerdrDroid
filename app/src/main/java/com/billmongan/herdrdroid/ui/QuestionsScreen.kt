@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,6 +57,10 @@ import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.HttpPolicyProposer
+import com.billmongan.herdrdroid.questions.PolicyScope
+import com.billmongan.herdrdroid.questions.proposalFor
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 /*
@@ -349,6 +354,56 @@ internal fun QuestionsList(
     }
 }
 
+
+/**
+ * hd2217-always-allow: propose an always-allow rule for this approval.
+ * Hidden while no endpoint URL is configured. The confirm dialog shows
+ * the exact pattern and scope; on success the text reads "Sent to
+ * Telegram for approval". The app only proposes; it never writes policy.
+ */
+@Composable
+private fun AlwaysAllowButton(vm: AppViewModel, prompt: Prompt, pane: com.billmongan.herdrdroid.herdr.Pane) {
+    val proposer = remember(vm.policyProposalUrl) {
+        HttpPolicyProposer(url = vm.policyProposalUrl, tokenProvider = { vm.policyToken() })
+    }
+    if (proposer.hidden()) return
+    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = sessionName(pane), scope = PolicyScope.Pane) ?: return
+    var confirm by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    OutlinedButton(
+        onClick = { confirm = true },
+        modifier = Modifier.testTag("always-allow-button"),
+    ) { Text("Always allow this") }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Always allow this?") },
+            text = {
+                Column {
+                    Text("Pattern: ${proposal.pattern}", fontSize = 13.sp)
+                    Spacer(Modifier.padding(vertical = 2.dp))
+                    Text("Scope: this pane", fontSize = 13.sp)
+                    Text("Sample: ${proposal.sample}", fontSize = 13.sp, color = Palette.Muted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    scope.launch {
+                        val r = proposer.propose(proposal)
+                        if (r.isSuccess) sent = true else failed = true
+                    }
+                }, modifier = Modifier.testTag("always-allow-confirm")) { Text("Send proposal") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+    if (sent) Text("Sent to Telegram for approval", color = Palette.Green, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-sent"))
+    if (failed) Text("Could not send the proposal. Nothing was changed.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-failed"))
+}
+
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
@@ -426,6 +481,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
+                    AlwaysAllowButton(vm, p, pane)
                 }
             }
         }

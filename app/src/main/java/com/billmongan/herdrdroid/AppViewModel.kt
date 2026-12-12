@@ -233,6 +233,18 @@ class AppViewModel internal constructor(
     var agentMessagingEnabled by mutableStateOf(prefs.agentMessagingEnabled)
         private set
 
+    /** hd2217-always-allow: proposal endpoint URL (empty hides the action). Token stays in prefs only. */
+    var policyProposalUrl by mutableStateOf(prefs.policyProposalUrl)
+        private set
+
+    fun changePolicyProposalUrl(url: String) {
+        policyProposalUrl = url
+        prefs.policyProposalUrl = url
+    }
+
+    /** Bearer token for the proposal endpoint; never shown in the UI. */
+    fun policyToken(): String = prefs.policyProposalToken
+
     fun changeAgentMessaging(on: Boolean) {
         agentMessagingEnabled = on
         updateAgentMessagingSession()

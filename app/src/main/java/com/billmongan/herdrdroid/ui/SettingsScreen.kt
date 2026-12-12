@@ -223,6 +223,20 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Always allow proposals") {
+                var url by remember { mutableStateOf(vm.policyProposalUrl) }
+                androidx.compose.material3.OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it; vm.changePolicyProposalUrl(it) },
+                    label = { Text("Proposal endpoint URL") },
+                    modifier = Modifier.fillMaxWidth().testTag("settings-policy-url"),
+                    singleLine = true,
+                )
+                Text(
+                    "Approval cards can propose an always-allow rule to this endpoint; nothing is written until you approve it in Telegram. Leave empty to hide the action.",
+                    color = Palette.Muted, fontSize = 13.sp,
+                )
+            }
             Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->
