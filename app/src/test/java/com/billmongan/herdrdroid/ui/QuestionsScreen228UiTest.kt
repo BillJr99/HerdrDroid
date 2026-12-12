@@ -138,9 +138,16 @@ class QuestionsScreen228UiTest {
         val allow = entry("laptop", "claude-1", current = true)
         val deny = entry("laptop", "claude-2", current = true)
         rule.setContent { list(listOf(allow, deny)) }
-        rule.onAllNodesWithTag("question-entry")[0].performTouchInput { swipeRight() }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("question-entry")[0].performTouchInput {
+            swipeRight(startX = left + 20f, endX = right - 20f, durationMillis = 1_000)
+        }
+        rule.mainClock.advanceTimeBy(500)
         rule.runOnIdle { assertEquals(listOf("choice:1"), events) }
-        rule.onAllNodesWithTag("question-entry")[1].performTouchInput { swipeLeft() }
+        rule.onAllNodesWithTag("question-entry")[1].performTouchInput {
+            swipeLeft(startX = right - 20f, endX = left + 20f, durationMillis = 1_000)
+        }
+        rule.mainClock.advanceTimeBy(500)
         rule.runOnIdle { assertEquals(listOf("choice:1", "choice:3"), events) }
     }
 
