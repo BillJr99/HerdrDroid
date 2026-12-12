@@ -389,12 +389,32 @@ internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
 
 internal fun claudeAskFooterAt(rows: List<String>, index: Int): Boolean = claudeAskFooterSpan(rows, index) > 0
 
+private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean =
+    (0 until before).any { i ->
+        val r = rows[i]
+        claudeAskTab(r) ||
+            r.trimStart().startsWith("│ ") ||
+            CLAUDE_TABBED_CHECKBOX.containsMatchIn(r) ||
+            CLAUDE_CARD_UNNUMBERED_CHAT.matches(r.trim()) ||
+            CLAUDE_PREVIEW_OPTION.matchEntire(r)?.groupValues?.get(1)?.let {
+                isClaudeTypeSomethingLabel(it) || it.equals("Chat about this", ignoreCase = true)
+            } == true
+    }
+
 internal fun claudeAskFooterStart(rows: List<String>): Int {
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last < 0) return -1
     for (start in last downTo maxOf(0, last - 2)) {
         val span = claudeAskFooterSpan(rows, start)
-        if (span > 0 && start + span - 1 == last) return start
+        if (span > 0 && start + span - 1 == last) {
+            val footer = rows.subList(start, last + 1).joinToString(" ").lowercase()
+            // Narrow Ask footers drop "to navigate" and look like a plain permission footer
+            // ("Enter to select · Esc to cancel"); require an Ask structural cue in that case.
+            if ("to navigate" in footer || "←/→ to switch" in footer || claudeAskHasAskCue(rows, start)) {
+                return start
+            }
+            return -1
+        }
     }
     return -1
 }
