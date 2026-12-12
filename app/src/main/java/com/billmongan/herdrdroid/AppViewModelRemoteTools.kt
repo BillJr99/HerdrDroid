@@ -99,7 +99,7 @@ internal suspend fun AppViewModel.readOpenPaneScreen(h: Herdr, paneId: String, l
     }
 
 /** Read fresh output for the card before accepting an answer. */
-internal suspend fun AppViewModel.readForCard(h: Herdr, paneId: String, lines: Int = 80): String? =
+private suspend fun AppViewModel.readForCard(h: Herdr, paneId: String, lines: Int = 80): String? =
     try { readPaneScreen(h, paneId, lines) } catch (_: HerdrError) { null }
 
 internal fun AppViewModel.answerInFlightImpl(paneId: String): Boolean = (current?.id to paneId) in answeringCards
@@ -176,11 +176,11 @@ internal fun AppViewModel.confirmBoardSetupImpl(row: com.billmongan.herdrdroid.u
     discoverBoard(server.id, manual = true)
 }
 
-internal suspend fun AppViewModel.boardSetupScript(): String = boardSetupScriptText ?: withContext(Dispatchers.IO) {
+private suspend fun AppViewModel.boardSetupScript(): String = boardSetupScriptText ?: withContext(Dispatchers.IO) {
     getApplication<Application>().assets.open("board_setup.py").bufferedReader().use { it.readText() }
 }.also { boardSetupScriptText = it }
 
-internal fun AppViewModel.boardSetupConnectionCurrent(target: BoardSetupTarget): Boolean =
+private fun AppViewModel.boardSetupConnectionCurrent(target: BoardSetupTarget): Boolean =
     target.server in servers && boardClient(target.server.id) === target.client &&
         target.client.connectionIdentity === target.identity
 
@@ -255,10 +255,10 @@ internal fun AppViewModel.openBoardImpl() {
 
 internal fun AppViewModel.leaveBoardImpl() { screen = boardBack }
 
-internal fun AppViewModel.boardClient(server: String): Herdr? = rawBoardClient(server)?.takeIf { it.backend != Backend.CORE }
+private fun AppViewModel.boardClient(server: String): Herdr? = rawBoardClient(server)?.takeIf { it.backend != Backend.CORE }
 
 /** The connected client for [server], whatever its backend (2.2.13: the Board page explains herdr-core). */
-internal fun AppViewModel.rawBoardClient(server: String): Herdr? {
+private fun AppViewModel.rawBoardClient(server: String): Herdr? {
     if (locked || !foreground) return null
     if (server == current?.id) return herdr?.takeIf { link == Link.CONNECTED }
     val saved = servers.firstOrNull { it.id == server } ?: return null
@@ -352,7 +352,7 @@ internal fun AppViewModel.discoverBoard(server: String, manual: Boolean = false)
     }.also { job -> boardProbeJobs[server] = job; job.start() }
 }
 
-internal fun AppViewModel.boardOperationFailed(server: String, endpoint: BoardEndpoint, failure: Exception, message: String) {
+private fun AppViewModel.boardOperationFailed(server: String, endpoint: BoardEndpoint, failure: Exception, message: String) {
     val source = boardConnections[server]?.takeIf { it.endpoint === endpoint } ?: return
     if (failure is BoardFailure && failure.code == "store_changed") {
         boardConnections[server] = source.copy(endpoint = null)
@@ -503,7 +503,7 @@ internal fun AppViewModel.clearCrossServerCards() {
     crossServerExpiry = null
 }
 
-internal fun AppViewModel.crossServerSourceNow(paneId: String): CardTarget? =
+private fun AppViewModel.crossServerSourceNow(paneId: String): CardTarget? =
     if (!agentMessagingEnabled || !agentMessagingForeground || locked) null
     else cardTarget(paneId)?.takeIf { it.client.backend == Backend.TUI &&
         it.pane.scrollOffset == 0 && hasStableOccupant(it.pane) }
@@ -541,7 +541,7 @@ internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: Stri
  * no choices), so the typed code only ever said "Choose a destination". A pending card with no
  * destination now takes the single match as soon as there is one.
  */
-internal fun AppViewModel.resolveCrossServerDestinations() {
+private fun AppViewModel.resolveCrossServerDestinations() {
     if (crossServerCards.none { it.state == CrossServerState.PENDING && it.choice == null }) return
     crossServerCards = crossServerCards.map { card ->
         if (card.state != CrossServerState.PENDING || card.choice != null) card
@@ -549,7 +549,7 @@ internal fun AppViewModel.resolveCrossServerDestinations() {
     }
 }
 
-internal fun AppViewModel.scheduleCrossServerExpiry() {
+private fun AppViewModel.scheduleCrossServerExpiry() {
     crossServerExpiry?.cancel()
     val next = crossServerCards.filter { it.state == CrossServerState.PENDING }.minOfOrNull { it.deadline } ?: return
     crossServerExpiry = viewModelScope.launch {
@@ -581,7 +581,7 @@ internal fun AppViewModel.crossServerReachableImpl(card: CrossServerCard): List<
     else sessions().filter { it.server.id != card.source.server && relayPort(it.server.id)?.connectionIdentity != null &&
         hasStableOccupant(it.pane) }
 
-internal fun AppViewModel.destinationKey(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+private fun AppViewModel.destinationKey(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
 
 internal fun AppViewModel.crossServerMatchesImpl(card: CrossServerCard): List<Session> {
     val reachable = crossServerReachable(card)
@@ -600,7 +600,7 @@ internal fun AppViewModel.crossServerChoicesImpl(card: CrossServerCard): List<Se
     }
 }
 
-internal fun AppViewModel.updateCrossServerCard(id: String, change: (CrossServerCard) -> CrossServerCard) {
+private fun AppViewModel.updateCrossServerCard(id: String, change: (CrossServerCard) -> CrossServerCard) {
     crossServerCards = crossServerCards.map { if (it.id == id) change(it) else it }
 }
 
@@ -675,7 +675,7 @@ internal fun AppViewModel.forceCrossServerImpl(approval: CrossServerApproval): B
  * code in this pane's chat. The code is spent before anything is sent, so a card delivers at
  * most once, and its message goes through the guarded relay.
  */
-internal fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, force: Boolean = false): Boolean {
+private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, force: Boolean = false): Boolean {
     if (!com.billmongan.herdrdroid.herdr.CrossServerCode.valid(code)) return false
     expireCrossServerCards()
     val card = crossServerCardsFor(paneId).firstOrNull { it.code == code } ?: return false
@@ -701,7 +701,7 @@ internal fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, f
  * up again by itself. Sent or uncertain keeps the code spent, so nothing can go twice; so does
  * a refusal that can't pass for this proposal (a different session in either pane).
  */
-internal fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayResult, why: RelayRefusal?, forced: Boolean = false) {
+private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayResult, why: RelayRefusal?, forced: Boolean = false) {
     val to = card.choice?.let { "${agentFacingName(it)} (pane ${it.pane.id})" } ?: "the destination"
     val how = if (forced) " (forced)" else ""
     if (why != null) com.billmongan.herdrdroid.diag.DiagLog.log("xserver",
@@ -730,7 +730,7 @@ internal fun AppViewModel.finishCrossServer(card: CrossServerCard, result: Relay
 }
 
 /** The relay with all its checks: the source unchanged, the destination the same occupant and idle, then PromptRelay's own (no draft, size and content). */
-internal suspend fun AppViewModel.deliverCrossServer(card: CrossServerCard, force: Boolean, refused: (RelayRefusal) -> Unit): RelayResult {
+private suspend fun AppViewModel.deliverCrossServer(card: CrossServerCard, force: Boolean, refused: (RelayRefusal) -> Unit): RelayResult {
     fun refuse(why: RelayRefusal): RelayResult { refused(why); return RelayResult.REFUSED }
     val chosen = card.choice ?: return refuse(RelayRefusal.UNREACHABLE)
     if (!crossServerSourceCurrent(card.source)) return refuse(RelayRefusal.SOURCE_CHANGED)
@@ -760,7 +760,7 @@ internal suspend fun AppViewModel.deliverCrossServer(card: CrossServerCard, forc
     }
 }
 
-internal fun AppViewModel.agentMessageDestinationCurrent(serverId: String, expected: Pane, force: Boolean = false): Boolean =
+private fun AppViewModel.agentMessageDestinationCurrent(serverId: String, expected: Pane, force: Boolean = false): Boolean =
     destinationRefusal(serverId, expected, force) == null
 
 /**
@@ -768,7 +768,7 @@ internal fun AppViewModel.agentMessageDestinationCurrent(serverId: String, expec
  * background work alone does not hold it). 2.2.2: each reason on its own, and [force] (Claude
  * Code only) skips only WORKING; the pane must still be there with the same occupant.
  */
-internal fun AppViewModel.destinationRefusal(serverId: String, expected: Pane, force: Boolean = false): RelayRefusal? {
+private fun AppViewModel.destinationRefusal(serverId: String, expected: Pane, force: Boolean = false): RelayRefusal? {
     val now = fleetStates[serverId]?.panes?.singleOrNull { it.id == expected.id } ?: return RelayRefusal.UNREACHABLE
     val forced = force && com.billmongan.herdrdroid.herdr.takesForcedInput(now.agent)
     return when {
@@ -863,7 +863,7 @@ internal fun AppViewModel.notePaneReadFrames(owner: CardTarget?, recent: String)
         trusted = { f -> !fromLog || (logged && com.billmongan.herdrdroid.herdr.replyHasReadFrame(items, f)) })
 }
 
-internal fun AppViewModel.noticeActive() = agentMessagingEnabled && crossServerNotice && agentMessagingForeground && !locked
+private fun AppViewModel.noticeActive() = agentMessagingEnabled && crossServerNotice && agentMessagingForeground && !locked
 
 /**
  * The notice loop runs only while cross-server messaging and the notice are both on, the app is
@@ -896,14 +896,14 @@ internal fun AppViewModel.tellAgentsNowImpl() {
 }
 
 /** Whether the notice can reach [s]: an identifiable agent on a connected server. */
-internal fun AppViewModel.noticeReachable(s: Session): Boolean = hasStableOccupant(s.pane) && if (s.current)
+private fun AppViewModel.noticeReachable(s: Session): Boolean = hasStableOccupant(s.pane) && if (s.current)
     s.server.id == current?.id && link == Link.CONNECTED && herdr?.let { it.backend != Backend.CORE && it.connectionIdentity != null } == true
 else relayPort(s.server.id)?.connectionIdentity != null
 
-internal fun AppViewModel.noticeRecipients(): List<Session> =
+private fun AppViewModel.noticeRecipients(): List<Session> =
     sessions().filter { !it.pane.isProbe && noticeReachable(it) }
 
-internal fun AppViewModel.noticeQuota(s: Session): QuotaReading? {
+private fun AppViewModel.noticeQuota(s: Session): QuotaReading? {
     val key = QuotaProfiles.key(s.pane.agent) ?: return null
     return (if (s.current) quotas else serverQuotas[s.server.id].orEmpty())[key]
 }
@@ -985,12 +985,12 @@ internal suspend fun AppViewModel.noticeTickImpl() {
 }
 
 /** The pane's screen for the summary of a held notice, or null when it can't be read now. */
-internal suspend fun AppViewModel.noticeScreen(s: Session): String? = try {
+private suspend fun AppViewModel.noticeScreen(s: Session): String? = try {
     if (!s.current) promptRelay.bind(s.server.id, s.pane)?.let { it.port.viewport(it.pane.id, it.connection) }
     else herdr?.let { h -> quietly(allowBackground = true) { if (it === h) it.readStyled(s.pane.id, sendReadLines(s.pane.agent)) else null } }
 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-internal suspend fun AppViewModel.noticeConfirmation(
+private suspend fun AppViewModel.noticeConfirmation(
     pane: Pane,
     text: String,
     current: suspend () -> Boolean,
@@ -1019,7 +1019,7 @@ internal suspend fun AppViewModel.noticeConfirmation(
 }
 
 /** Keep ambiguous writes deduplicated, and count only proven pre-input refusals against retry. */
-internal suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDelivery {
+private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDelivery {
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
@@ -1185,7 +1185,7 @@ internal suspend fun AppViewModel.readListedVoiceCardImpl(session: Session): Voi
     }
 }
 
-internal suspend fun AppViewModel.readVoiceViewport(pane: Pane, client: Herdr, connection: Any, version: String?,
+private suspend fun AppViewModel.readVoiceViewport(pane: Pane, client: Herdr, connection: Any, version: String?,
     current: () -> Boolean,
 ): VoiceCardRead? {
     if (!current() || client.backend != Backend.TUI || (pane.terminalId == null && pane.sessionId == null)) return null

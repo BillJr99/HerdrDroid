@@ -48,7 +48,7 @@ import com.billmongan.herdrdroid.AppViewModel.PaneDraftShown
 import com.billmongan.herdrdroid.AppViewModel.RecoveredTallAsk
 import com.billmongan.herdrdroid.AppViewModel.StyledCardRead
 
-internal fun AppViewModel.currentUsage(usage: OpenUsage): Boolean = foreground && canPoll && !locked &&
+private fun AppViewModel.currentUsage(usage: OpenUsage): Boolean = foreground && canPoll && !locked &&
     current?.id == usage.server && herdr === usage.client && paneVisit == usage.visit &&
     (screen as? Screen.Agent)?.paneId == usage.pane && pane(usage.pane)?.agent == usage.agent
 
@@ -67,7 +67,7 @@ internal fun AppViewModel.dismissUsageImpl(usage: OpenUsage) {
     // closes it the same checked way as one the app opened.
     com.billmongan.herdrdroid.herdr.claudeBtwOverlay(usage.overlay.visible)?.let { b ->
         recordBtw(usage.server, usage.pane, com.billmongan.herdrdroid.herdr.BtwRead(b.question, b.body, b.complete, b.more))
-        saveOpenedUsage(openedUsage + OpenedUsage(usage.server, usage.pane, usage.agent, System.currentTimeMillis(), btw = b.question))
+        saveOpenedUsageImpl(openedUsage + OpenedUsage(usage.server, usage.pane, usage.agent, System.currentTimeMillis(), btw = b.question))
         closeAppUsage(usage.pane, "Close", automatic = false)
         return
     }
@@ -112,14 +112,14 @@ internal fun AppViewModel.loadOpenedUsage(): List<OpenedUsage> = runCatching {
     }
 }.getOrDefault(emptyList())
 
-internal fun AppViewModel.saveOpenedUsage(list: List<OpenedUsage>) {
+internal fun AppViewModel.saveOpenedUsageImpl(list: List<OpenedUsage>) {
     openedUsage = list
     prefs.usageLeftOpen = org.json.JSONArray(list.map {
         org.json.JSONObject().put("server", it.server).put("pane", it.pane).put("agent", it.agent).put("at", it.at).put("failures", it.failures).putOpt("btw", it.btw)
     }).toString()
 }
 
-internal fun AppViewModel.openedUsageOf(server: String, paneId: String) = openedUsage.firstOrNull { it.server == server && it.pane == paneId }
+private fun AppViewModel.openedUsageOf(server: String, paneId: String) = openedUsage.firstOrNull { it.server == server && it.pane == paneId }
 
 internal fun AppViewModel.usageLeftOpenImpl(paneId: String): Boolean = current?.id?.let { openedUsageOf(it, paneId) } != null
 
@@ -158,10 +158,10 @@ internal fun AppViewModel.closeAppUsageImpl(paneId: String, why: String, automat
                 if (outcome.closed) "closed, ${outcome.escapes} Esc" else "not confirmed, ${outcome.why}")
             val now = openedUsageOf(sid, paneId)
             if (outcome.closed) {
-                saveOpenedUsage(openedUsage.filterNot { it.server == sid && it.pane == paneId })
+                saveOpenedUsageImpl(openedUsage.filterNot { it.server == sid && it.pane == paneId })
                 sendNotices = sendNotices.filterNot { it.serverId == sid && it.paneId == paneId && it.text.startsWith(USAGE_NOTICE) }
             } else if (now != null) {
-                saveOpenedUsage(openedUsage.map { if (it === now) it.copy(failures = it.failures + 1) else it })
+                saveOpenedUsageImpl(openedUsage.map { if (it === now) it.copy(failures = it.failures + 1) else it })
                 val what = if (rec.btw != null) "side-question panel" else "usage screen"
                 noteSendProblem(sid, paneId, "$USAGE_NOTICE $name's $what closed (${outcome.why}). Nothing will be typed into it " +
                     "until it is; close it with Esc in Terminal, or Dismiss.")
@@ -190,7 +190,7 @@ internal fun AppViewModel.panelHold(server: String?, p: Pane, screen: String): S
 }
 
 /** Bill opened the pane (2.2.1): a panel left open in it is closed once per visit. */
-internal fun AppViewModel.closePanelOnOpen(u: OpenUsage) {
+private fun AppViewModel.closePanelOnOpen(u: OpenUsage) {
     if (openedUsageOf(u.server, u.pane) != null) return // the app's own: its own flow closes it
     if (com.billmongan.herdrdroid.herdr.claudeBtwOverlay(u.overlay.visible) != null) return
     if (!panelOpenCloses.add("${u.server}/${u.pane}/${u.visit}")) return
@@ -237,7 +237,7 @@ internal fun AppViewModel.closeInfoPanelImpl(server: String, paneId: String, why
 internal fun AppViewModel.closingAppUsage(server: String?, paneId: String) = server != null && "$server/$paneId" in closingAppUsage
 
 /** The next check (2.1.4): usage dialogs the app left open on the open server are closed first. */
-internal fun AppViewModel.retryLeftOpenUsage() {
+internal fun AppViewModel.retryLeftOpenUsageImpl() {
     val sid = current?.id ?: return
     if (link != Link.CONNECTED) return
     openedUsage.filter { it.server == sid && usageViewPane != sid to it.pane }.forEach { closeAppUsage(it.pane, "a later check") }
@@ -247,7 +247,7 @@ internal fun AppViewModel.retryLeftOpenUsage() {
  * After the app typed a usage command, close the dialog when you leave its terminal view, the
  * pane or the app, or after [USAGE_OPEN_MAX_MS] at the most.
  */
-internal fun AppViewModel.watchOpenedUsage(sid: String, paneId: String) {
+private fun AppViewModel.watchOpenedUsage(sid: String, paneId: String) {
     viewModelScope.launch {
         val started = android.os.SystemClock.elapsedRealtime()
         delay(1_500)
@@ -274,7 +274,7 @@ internal fun AppViewModel.followOpened(rec: OpenedUsage) {
  * checks that it closed. The read runs in the pane's dispatch lane, so nothing else is typed in
  * meanwhile; the keeping and the close run whatever happens to the read (finally, NonCancellable).
  */
-internal fun AppViewModel.followBtw(rec: OpenedUsage) {
+private fun AppViewModel.followBtw(rec: OpenedUsage) {
     val h = herdr ?: return
     val connection = h.connectionIdentity ?: return
     viewModelScope.launch {
@@ -321,7 +321,7 @@ internal fun AppViewModel.recordBtwImpl(server: String, paneId: String, read: co
  * same, the part in view is kept in the chat. Nothing is pressed; it stays open with Close on its
  * banner, since you may be reading it there.
  */
-internal fun AppViewModel.noteSeenBtw(serverId: String?, paneId: String, live: OpenUsage?) {
+internal fun AppViewModel.noteSeenBtwImpl(serverId: String?, paneId: String, live: OpenUsage?) {
     if (serverId == null) return
     val k = "$serverId|$paneId"
     val b = live?.overlay?.visible?.let { com.billmongan.herdrdroid.herdr.claudeBtwOverlay(it) }
@@ -638,7 +638,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         paneViewSettled = verdict.show
         // Model labels can update while the conversation text is still settling.
         cardOwner?.takeIf { it.isCurrent(it.client) && it.pane.scrollOffset == 0 }?.let {
-            recordModelFooter(it.server, it.pane, text, modelSequence)
+            recordModelFooterForPaneRead(it.server, it.pane, text, modelSequence)
         }
         // 2.1.5: a cross-server frame the agent rendered in this chat becomes a card; nothing is sent.
         // A card, so never held by the settle gate (2.2.0).
@@ -654,11 +654,11 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         openingPanePreview = null
         paneReadProblem = null
         openUsage = liveUsage
-        noteSeenBtw(serverId, paneId, liveUsage)
+        noteSeenBtwImpl(serverId, paneId, liveUsage)
         // 2.2.1: a panel already open when you open the pane is closed; one you open from here stays.
         if (panelVisitsRead.size > 256) { panelVisitsRead.clear(); panelOpenCloses.clear() }
         if (panelVisitsRead.add("$serverId/$paneId/$visit")) liveUsage?.let { closePanelOnOpen(it) }
-        noteInputLine(paneId, text)
+        noteInputLineForPaneRead(paneId, text)
         clippedCardRead = clippedCard?.let { card -> cardOwner?.let { ClippedCardRead(it, text, card) } }
         styledCardRead = when {
             agent.equals("claude", true) && cardOwner != null && recoveredStyled != null ->
@@ -732,7 +732,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
  * the live viewport read with its styles, so a placeholder is never shown as a draft. Nothing is
  * read or shown otherwise, and nothing is ever typed from here.
  */
-internal suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, question: Prompt?, owner: CardTarget?, stillShown: () -> Boolean) {
+private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, question: Prompt?, owner: CardTarget?, stillShown: () -> Boolean) {
     val now = pane(paneId)
     val agent = now?.agent
     val stuckDraftOnScreen = agent != null && question == null &&
@@ -805,7 +805,7 @@ internal fun AppViewModel.sendPaneDraftImpl(shown: PaneDraftShown) = paneDraftAc
 
 internal fun AppViewModel.clearPaneDraftImpl(shown: PaneDraftShown) = paneDraftAct(shown, clear = true)
 
-internal fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean) {
+private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean) {
     // The card may have been redrawn since the tap; the action itself re-reads the pane and
     // acts only on the text that was shown.
     val target = shown.target
@@ -833,8 +833,8 @@ internal fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean) {
                 if (!allowed()) return false
                 return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, target.connection, permit, agent = target.pane.agent)
             }
-            override fun linkLost(error: LinkDown) {
-                if (herdr === h) this@paneDraftAct.linkLost(error)
+            override fun linkLostForPaneRead(error: LinkDown) {
+                if (herdr === h) this@paneDraftAct.linkLostForPaneRead(error)
             }
             override suspend fun pause(ms: Long) = delay(ms)
         }
@@ -872,12 +872,12 @@ internal fun AppViewModel.codexActivityViewportImpl(paneId: String): String? =
             paneReadProblem == null && pane(paneId)?.scrollOffset == 0 && target.isCurrent(target.client)
     }?.let { paneText }
 
-internal fun AppViewModel.cardStatus(pane: Pane): Status {
+private fun AppViewModel.cardStatus(pane: Pane): Status {
     val shown = shownStatus(pane)
     return if (shown == Status.NEEDS_YOU && (openCodeComposerIsCurrent(pane) || pane.id in paneDrafts)) Status.IDLE else shown
 }
 
-internal fun AppViewModel.styledCardText(paneId: String, text: String): String? =
+private fun AppViewModel.styledCardText(paneId: String, text: String): String? =
     styledCardRead?.takeIf {
         it.target.pane.id == paneId && it.text == text && it.target.isCurrent(it.target.client)
     }?.styled

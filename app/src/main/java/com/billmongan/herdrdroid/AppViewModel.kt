@@ -1739,7 +1739,9 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal fun linkLost(e: Exception?, reason: String? = null) {
+    internal fun linkLostForPaneRead(e: Exception?, reason: String? = null) = linkLost(e, reason)
+
+    private fun linkLost(e: Exception?, reason: String? = null) {
         if (herdr == null) return
         // 2.2.6: soon after sign-in, a drop may be large replies lost on the Wi-Fi; the reconnect
         // below then uses small packets (once per sign-in). Every caller has checked that the
@@ -1853,7 +1855,7 @@ class AppViewModel internal constructor(
     /** The last quiet failure logged, per stage and error class, to keep a polling failure to one line a minute (2.2.5). */
     private val quietFailLogged = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    private suspend fun <T> quietly(allowBackground: Boolean = false, block: suspend (Herdr) -> T): T? =
+    internal suspend fun <T> quietly(allowBackground: Boolean = false, block: suspend (Herdr) -> T): T? =
         quietly(allowBackground, null, block)
 
     private suspend fun <T> quietly(allowBackground: Boolean, stage: com.billmongan.herdrdroid.diag.LinkDiag.Stage?, block: suspend (Herdr) -> T): T? {
@@ -2011,7 +2013,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal fun enqueue(q: Queued) {
+    private fun enqueue(q: Queued) {
         q.pendingId?.let { id ->
             if (pendingSends.none { it.id == id }) return
             pendingSends = pendingSends.map { if (it.id == id) it.copy(awaitingLink = true) else it }
@@ -2140,7 +2142,7 @@ class AppViewModel internal constructor(
         lastWarningRefreshAt = null
     }
 
-    internal fun Pane.canPrefetch(client: Herdr) = agent != null &&
+    private fun Pane.canPrefetch(client: Herdr) = agent != null &&
         (client.backend == Backend.CORE || scrollOffset == 0)
 
     private fun PanePreview.matches(now: Long): Boolean = foreground && !locked && canPoll &&
@@ -2254,7 +2256,9 @@ class AppViewModel internal constructor(
     }
 
     /** Only a footer that names a model can replace the current label. */
-    internal fun recordModelFooter(server: String, pane: Pane, text: String, sequence: Long) {
+    internal fun recordModelFooterForPaneRead(server: String, pane: Pane, text: String, sequence: Long) = recordModelFooter(server, pane, text, sequence)
+
+    private fun recordModelFooter(server: String, pane: Pane, text: String, sequence: Long) {
         val model = footerModel(pane.agent, com.billmongan.herdrdroid.herdr.stripAnsi(text)) ?: return
         val key = server to pane.id
         val last = lastModelFooter[key]
@@ -2948,6 +2952,12 @@ class AppViewModel internal constructor(
     internal fun dismissUsage(usage: OpenUsage) = dismissUsageImpl(usage)
 
     // ---- 2.1.4: usage dialogs the app opened are closed, and checked closed -------------------
+
+    private fun saveOpenedUsage(list: List<OpenedUsage>) = saveOpenedUsageImpl(list)
+
+    private fun retryLeftOpenUsage() = retryLeftOpenUsageImpl()
+
+    private fun noteSeenBtw(serverId: String?, paneId: String, live: OpenUsage?) = noteSeenBtwImpl(serverId, paneId, live)
 
     /** A usage dialog the app opened (a /usage sent from the composer) and hasn't confirmed closed. */
     internal data class OpenedUsage(val server: String, val pane: String, val agent: String, val at: Long, val failures: Int = 0,
@@ -4719,7 +4729,9 @@ class AppViewModel internal constructor(
     private val typedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Notes the input line of a pane's screen as just read: any typing in it is remembered for 4 s. */
-    internal fun noteInputLine(paneId: String, screen: String) {
+    internal fun noteInputLineForPaneRead(paneId: String, screen: String) = noteInputLine(paneId, screen)
+
+    private fun noteInputLine(paneId: String, screen: String) {
         val now = com.billmongan.herdrdroid.herdr.inputLineOf(screen, pane(paneId)?.agent) ?: return
         // Typing is the line changing (1.4.6): text that stays the same from one read to the next
         // (a placeholder the plain read can't tell from typing, such as one of Codex's rotating
@@ -4752,7 +4764,9 @@ class AppViewModel internal constructor(
      */
     // 2.2.7: a message goes as the agent's prompt, which on Oh My Pi and Copilot clears the box with
     // their own Ctrl+U first ([Herdr.sendMessage]), so a blank box there is empty for it, as for a menu write.
-    internal fun holdReason(paneId: String, screen: String): String? = holdReasonFor(paneId, screen, menuWrite = true)
+    internal fun holdReasonForPaneRead(paneId: String, screen: String): String? = holdReason(paneId, screen)
+
+    private fun holdReason(paneId: String, screen: String): String? = holdReasonFor(paneId, screen, menuWrite = true)
 
     /** [holdReason], for a menu write when [menuWrite] (2.2.2: a blank Oh My Pi or Copilot box counts as empty there). */
     private fun holdReasonFor(paneId: String, screen: String, menuWrite: Boolean): String? {
@@ -6426,7 +6440,7 @@ class AppViewModel internal constructor(
                 samePane(it.pane, pane)
         } == true
 
-    internal suspend fun CardTarget.freshAnswer(h: Herdr, shown: Prompt): Prompt? = freshAnswerGuarded(h, shown)?.first
+    private suspend fun CardTarget.freshAnswer(h: Herdr, shown: Prompt): Prompt? = freshAnswerGuarded(h, shown)?.first
 
     internal data class TallAskScanCache(
         val serverId: String,
@@ -6868,7 +6882,7 @@ class AppViewModel internal constructor(
     }
 
     /** Reconstruct the exact live Claude menu again without sending against a scrollback frame. */
-    internal suspend fun CardTarget.recoverClaudeAsk(h: Herdr, raw: String, blocked: Boolean): String? {
+    private suspend fun CardTarget.recoverClaudeAsk(h: Herdr, raw: String, blocked: Boolean): String? {
         if (!com.billmongan.herdrdroid.herdr.hasStableOccupant(pane)) return null
         val digest = com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, "claude")
         val occ = Occupant.of(pane)
@@ -6889,7 +6903,7 @@ class AppViewModel internal constructor(
      * send"): the occupant and screen digests of the very reads the card was checked against.
      * The guard is null on herdr-core, which has no such reads.
      */
-    internal suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
+    private suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
         /** Whether the fresh card is still the one shown; the dialog's own rule for Oh My Pi's Submit steps. */
         /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
         onGone: () -> Unit = {},
@@ -7557,7 +7571,7 @@ class AppViewModel internal constructor(
     }
 
     /** Wait for Claude's native dialog to acknowledge an explicit Chat tap. Never send another key here. */
-    internal suspend fun CardTarget.readClaudeStepAnswer(h: Herdr, before: Prompt, choice: Choice, priorViewport: String,
+    private suspend fun CardTarget.readClaudeStepAnswer(h: Herdr, before: Prompt, choice: Choice, priorViewport: String,
         verifiedWriteIn: String? = null): Boolean {
         val tabs = before.shownParts().tabs
         val current = tabs.indexOfFirst { it.current }
@@ -7627,7 +7641,7 @@ class AppViewModel internal constructor(
     /** 2.2.15: the receipt's waits, on a background clock (the main thread's clock stands still in tests). */
     @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(ms) } }
 
-    internal suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
+    private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
         sentKeys: List<String>, before: String, agentName: String): String? {
         if (before.isEmpty() || !isCurrent(h)) return null
         val waiting = "$agentName still shows this question: the answer did not go through. Nothing more was sent; answer it again here or in Terminal."
@@ -11195,7 +11209,7 @@ class AppViewModel internal constructor(
             } == true
 
     /** The same pane for a session list: everything [sameCardOccupant] checks except the session id. */
-    internal fun Pane.sameListOccupant(other: Pane) = id == other.id && agent == other.agent &&
+    private fun Pane.sameListOccupant(other: Pane) = id == other.id && agent == other.agent &&
         terminalId == other.terminalId && tabId == other.tabId &&
         workspaceId == other.workspaceId && cwd == other.cwd
 
