@@ -10422,7 +10422,7 @@ class AppViewModel internal constructor(
                 return@answerCardInput true
             }
             // 2.2.17: for harnesses with no typed row, use TypedFallback text if available
-            val agentName = t.pane.agent.lowercase()
+            val agentName = t.pane.agent?.lowercase() ?: ""
             val typedText = if (choice == null) {
                 TypedFallback.freeTextPlan(agentName, live, text)
             } else null
