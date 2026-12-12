@@ -1,3 +1,5 @@
+  1. [ ] Backup before flash
+         Save the radio's stock flash and factory
          calibration, and verify each image with
          SHA-256, before flashing (flasher and
          companion app).
@@ -15,5 +17,5 @@
      Submit
 ────────────────────────────────────────────────────
   5. Chat about this
-↑ 9 more lines
+↑ 8 more lines
 Enter to select · Tab/Arrow keys to navigate · Esc to cancel

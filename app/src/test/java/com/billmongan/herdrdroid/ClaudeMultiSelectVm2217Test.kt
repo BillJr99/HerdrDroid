@@ -113,6 +113,7 @@ class ClaudeMultiSelectVm2217Test {
     }
 
     @Test fun downArrowOnClippedMultiSelectIsDelivered() = fixture(screen("q2-clipped")) {
+        vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
         val frame = checkNotNull(vm.terminalFrame("p1"))
         vm.sendTerminalKeys("p1", frame, "down")
@@ -123,6 +124,7 @@ class ClaudeMultiSelectVm2217Test {
     }
 
     @Test fun downArrowStillDeliveredAfterTallAskScan() = fixture(screen("q2-clipped")) {
+        vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
         assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
         val record = checkNotNull(vm.lastTallAskScan("p1"))

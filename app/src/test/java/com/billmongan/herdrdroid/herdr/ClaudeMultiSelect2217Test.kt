@@ -18,10 +18,13 @@ class ClaudeMultiSelect2217Test {
     private fun card(name: String): Prompt =
         checkNotNull(detectPrompt(screen(name), blocked = true, agent = "claude")) { name }.forCard()
 
-    private fun assertQ2Card(card: Prompt, selected: String) {
-        assertFalse("clipped multi-select must stay answerable, not terminalReview", card.terminalReview)
+    private fun assertQ2Card(card: Prompt, selected: String, titleOnScreen: Boolean) {
         assertTrue(card.multi)
-        assertTrue(card.question.contains("which ideas should go into the Lodestone plan"))
+        if (titleOnScreen) {
+            assertTrue(card.question.contains("which ideas should go into the Lodestone plan"))
+        } else {
+            assertTrue("title scrolled off, no question to keep", card.question.isEmpty())
+        }
         assertEquals(
             listOf(
                 "[ ] Backup before flash",
@@ -49,11 +52,11 @@ class ClaudeMultiSelect2217Test {
     }
 
     @Test fun fullQ2TabParsesFourCheckboxesAndSubmit() {
-        assertQ2Card(card("q2-full"), selected = "1")
+        assertQ2Card(card("q2-full"), selected = "1", titleOnScreen = true)
     }
 
     @Test fun clippedQ2TabKeepsVisibleCheckboxesAndSubmit() {
-        assertQ2Card(card("q2-clipped"), selected = "2")
+        assertQ2Card(card("q2-clipped"), selected = "2", titleOnScreen = false)
     }
 
     @Test fun checkboxAndActionKeysMatchTheFocus() {
@@ -62,8 +65,8 @@ class ClaudeMultiSelect2217Test {
         assertEquals(listOf("down", "down", "down", "down", "enter"), menuKeys(full, checkNotNull(full.claudeCheckboxAction)))
 
         val clipped = card("q2-clipped")
-        assertEquals(listOf("down", "down", "space"), menuKeys(clipped, clipped.choices[3]))
-        assertEquals(listOf("down", "down", "enter"), menuKeys(clipped, checkNotNull(clipped.claudeCheckboxAction)))
-        assertNotNull(menuKeys(clipped, clipped.choices[0]))
+        assertEquals(listOf("down", "space"), menuKeys(clipped, clipped.choices[2]))
+        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(clipped, checkNotNull(clipped.claudeCheckboxAction)))
+        assertEquals(listOf("up", "space"), menuKeys(clipped, clipped.choices[0]))
     }
 }

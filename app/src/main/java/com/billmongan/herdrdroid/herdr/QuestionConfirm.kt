@@ -1155,6 +1155,73 @@ internal fun claudeClippedCheckboxRows(frame: List<String>): List<String>? {
     return tail
 }
 
+/**
+ * A clipped viewport that still shows whole checkbox rows, their action, rule and chat builds
+ * an answerable card from the visible tail (2.2.17): the title scrolled off, but the rows on
+ * screen are exactly what the dialog shows, so the chat can render its toggles and Submit/Next.
+ * Null when the tail is not a complete ask from option 1 (it stays a terminal review).
+ */
+internal fun claudeClippedCheckboxCard(frame: List<String>): Prompt? {
+    if (claudeClippedCheckboxRows(frame) == null) return null
+    val rows = frame.filter { it.isNotBlank() }.map { it.trimEnd() }
+    val contentEnd = run {
+        val footer = claudeAskFooterStart(rows)
+        if (footer < 5) return null
+        if (CLAUDE_SINGLE_CLIP_COUNT.matches(rows[footer - 1].trim())) footer - 1 else footer
+    }
+    val chatMatch = CLAUDE_CLIPPED_CHAT.matchEntire(rows[contentEnd - 1]) ?: return null
+    if (!CLAUDE_DIALOG_TOP_RULE.matches(rows[contentEnd - 2])) return null
+    val actionMatch = CLAUDE_CLIPPED_ACTION.matchEntire(rows[contentEnd - 3]) ?: return null
+    if (CLAUDE_CLIPPED_TYPE.matches(rows[contentEnd - 4])) return null
+    val options = mutableListOf<ParsedAskOption>()
+    for ((index, row) in rows.withIndex()) {
+        if (index >= contentEnd - 3) break
+        val m = CLAUDE_CLIPPED_CHECKBOX.matchEntire(row)
+        if (m != null) {
+            val number = m.groupValues[2]
+            options += ParsedAskOption(
+                rowIndex = index, key = number, focused = m.groupValues[1].isNotEmpty(),
+                label = row.substringAfter("$number. ").trimEnd(),
+                lastLabelRowLen = row.trimEnd().length,
+            )
+            continue
+        }
+        val current = options.lastOrNull() ?: continue
+        if (!CLAUDE_SINGLE_DESCRIPTION.matches(row)) return null
+        if (isClaudeLabelContinuation(plainRow = row, styledRow = null, hasAnsi = false,
+                currentLabel = current.label, inDescription = current.inDescription,
+                prevRowLen = current.lastLabelRowLen, wrapWidth = claudeAskWrapWidth(rows))) {
+            current.label = current.label + " " + row.trim()
+            current.lastLabelRowLen = row.trimEnd().length
+        } else {
+            current.inDescription = true
+            current.descParts += row.trim()
+        }
+    }
+    if (options.size < 2 || options.count { isCheckbox(it.label) } < 2) return null
+    val numbers = options.mapNotNull { it.key.toIntOrNull() }
+    if (numbers != (1..options.size).toList()) return null
+    val chatNum = chatMatch.groupValues[2].toIntOrNull() ?: return null
+    if (chatNum != options.size + 1) return null
+    val actionFocused = actionMatch.groupValues[1].isNotEmpty()
+    val chatFocused = chatMatch.groupValues[1].isNotEmpty()
+    val focusedCount = options.count { it.focused } + (if (actionFocused) 1 else 0) + (if (chatFocused) 1 else 0)
+    if (focusedCount != 1) return null
+    val selectedKey = when {
+        actionFocused -> CLAUDE_CHECKBOX_ACTION
+        chatFocused -> chatNum.toString()
+        else -> options.single { it.focused }.key
+    }
+    val checkboxChoices = options.map { opt ->
+        Choice(opt.label, opt.key, false, description = opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() })
+    }
+    return Prompt("",
+        checkboxChoices + Choice("Chat about this", chatNum.toString(), false),
+        selected = selectedKey, multi = true,
+        claudeCheckboxAction = Choice(actionMatch.groupValues[2], CLAUDE_CHECKBOX_ACTION, false),
+        claudeAsk = true, topOffScreen = true, terminalReview = true)
+}
+
 /** Prove a focused native Next or Submit in a complete Ask whose generic parse has no selection. */
 internal fun claudeAskHasFocusedAction(rows: List<String>): Boolean {
     val visible = rows.filter { it.isNotBlank() }
@@ -1449,6 +1516,7 @@ internal fun claudeClippedAskReview(text: String): Prompt? {
     }
     val footerRows = rows.subList(footer, rows.size).dropLastWhile(String::isBlank)
     val above = rows.take(footer).dropWhile { it.isBlank() }
+    claudeClippedCheckboxCard(above + footerRows)?.let { return it }
     val body = claudeClippedCheckboxRows(above + footerRows) ?: claudeClippedSingleRows(above) ?: run {
         val first = CLAUDE_CLIPPED_OPTION.matchEntire(above.firstOrNull() ?: return null) ?: return null
         // An ordinary numbered message starts at one. A real tab or an older Ask footer
