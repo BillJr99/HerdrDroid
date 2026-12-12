@@ -1,15 +1,13 @@
 package com.billmongan.herdrdroid
 
-import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.Prompt
-import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.notify.Notify
+import com.billmongan.herdrdroid.notify.alertPlan
 import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.17 (card hd2217-question-free-text): test for Notify.alertPlan() with typed answer button
+ * 2.2.17 (card hd2217-question-free-text): test for alertPlan() with typed answer button
  * when prompt has options but no typed row, and when prompt already has a typed row.
  */
 class NotifyTypedAnswerTest {
@@ -24,7 +22,7 @@ class NotifyTypedAnswerTest {
     
     @Test fun alertPlanIncludesReplyButtonForPromptWithNoTypedRow() {
         val p = card("hermes", "20-approval-try") // Hermes has no typed row in captures
-        val plan = Notify.alertPlan(p, "hermes")
+        val plan = alertPlan(p, "hermes")
         
         assertNotNull(plan)
         val replyButton = plan.buttons.find { it.reply }
@@ -37,7 +35,7 @@ class NotifyTypedAnswerTest {
     
     @Test fun alertPlanKeepsOnlyOneButtonWhenPromptAlreadyHasTypedRow() {
         val p = card("claude", "20-reask-1") // Claude already has "Type something." row
-        val plan = Notify.alertPlan(p, "claude")
+        val plan = alertPlan(p, "claude")
         
         assertNotNull(plan)
         // Should have only one button since the prompt already has typed capability
@@ -50,7 +48,7 @@ class NotifyTypedAnswerTest {
     
     @Test fun alertPlanOverflowTextForTypedAnswer() {
         val p = card("hermes", "20-approval-try")
-        val plan = Notify.alertPlan(p, "hermes")
+        val plan = alertPlan(p, "hermes")
         
         assertNotNull(plan)
         val replyButton = plan.buttons.find { it.reply }
@@ -60,7 +58,7 @@ class NotifyTypedAnswerTest {
     
     @Test fun alertPlanIncludesReplyButtonForAgentWithTypedFallback() {
         val p = card("claude", "20-reask-1") // Claude has typed fallback
-        val plan = Notify.alertPlan(p, "claude")
+        val plan = alertPlan(p, "claude")
         
         assertNotNull(plan)
         val replyButton = plan.buttons.find { it.reply }

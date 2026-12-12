@@ -7,7 +7,6 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Server
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Choice
-import com.billmongan.herdrdroid.ui.QuestionsScreen.TypedAnswer
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -30,8 +29,8 @@ class QuestionsScreenTypedAnswerButtonTest {
             )
         )
         
-        val server = Server("server", "Test", "localhost", 1234)
-        val pane = Pane("pane", "session", "workspace", "tab", "terminal", "agent", null, null, null, null)
+        val server = Server(id = "server", name = "Test", host = "localhost", port = 1234, user = "user", herdrPath = "/fixture")
+        val pane = Pane(id = "pane", tabId = "session", workspaceId = "workspace", agent = "agent", status = com.billmongan.herdrdroid.herdr.Status.IDLE, title = "", cwd = "/fixture")
         val entry = QuestionEntry(
             source = QuestionEntry.Source(server, pane, null, null, null),
             target = null,
@@ -73,8 +72,8 @@ class QuestionsScreenTypedAnswerButtonTest {
             )
         )
         
-        val server = Server("server", "Test", "localhost", 1234)
-        val pane = Pane("pane", "session", "workspace", "tab", "terminal", "agent", null, null, null, null)
+        val server = Server(id = "server", name = "Test", host = "localhost", port = 1234, user = "user", herdrPath = "/fixture")
+        val pane = Pane(id = "pane", tabId = "session", workspaceId = "workspace", agent = "agent", status = com.billmongan.herdrdroid.herdr.Status.IDLE, title = "", cwd = "/fixture")
         val entry = QuestionEntry(
             source = QuestionEntry.Source(server, pane, null, null, null),
             target = null,
@@ -124,8 +123,8 @@ class QuestionsScreenTypedAnswerButtonTest {
             choices = listOf()
         )
         
-        val server = Server("server", "Test", "localhost", 1234)
-        val pane = Pane("pane", "session", "workspace", "tab", "terminal", "agent", null, null, null, null)
+        val server = Server(id = "server", name = "Test", host = "localhost", port = 1234, user = "user", herdrPath = "/fixture")
+        val pane = Pane(id = "pane", tabId = "session", workspaceId = "workspace", agent = "agent", status = com.billmongan.herdrdroid.herdr.Status.IDLE, title = "", cwd = "/fixture")
         val entry = QuestionEntry(
             source = QuestionEntry.Source(server, pane, null, null, null),
             target = null,
