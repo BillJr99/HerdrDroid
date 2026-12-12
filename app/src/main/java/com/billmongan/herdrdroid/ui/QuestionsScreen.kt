@@ -57,7 +57,7 @@ import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.bangCardsShown
-import com.billmongan.herdrdroid.questions.HttpPolicyProposer
+import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.PolicyScope
 import com.billmongan.herdrdroid.questions.proposalFor
 import kotlinx.coroutines.launch
@@ -138,7 +138,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
-            policyUrl = vm.policyProposalUrl, policyToken = vm.policyToken(),
+            policyProposer = { sid -> vm.policyProposerFor(sid) },
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -291,8 +291,7 @@ internal fun QuestionsList(
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
     /** hd2217-always-allow: endpoint + token for the Always allow proposal; empty URL hides it. */
-    policyUrl: String = "",
-    policyToken: String = "",
+    policyProposer: (String) -> PolicyProposer? = { null },
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -345,7 +344,7 @@ internal fun QuestionsList(
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
             items(rows, key = { it.key }) { e ->
-                QuestionEntryCard(e, now, sending(e), policyUrl = policyUrl, policyToken = policyToken, scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -366,11 +365,8 @@ internal fun QuestionsList(
  * Telegram for approval". The app only proposes; it never writes policy.
  */
 @Composable
-private fun AlwaysAllowButton(policyUrl: String, policyToken: String, prompt: Prompt, pane: com.billmongan.herdrdroid.herdr.Pane) {
-    val proposer = remember(policyUrl, policyToken) {
-        HttpPolicyProposer(url = policyUrl, tokenProvider = { policyToken })
-    }
-    if (proposer.hidden()) return
+private fun AlwaysAllowButton(proposer: PolicyProposer?, prompt: Prompt, pane: com.billmongan.herdrdroid.herdr.Pane) {
+    if (proposer == null || proposer.hidden()) return
     val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = sessionName(pane), scope = PolicyScope.Pane) ?: return
     var confirm by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
@@ -412,8 +408,7 @@ private fun AlwaysAllowButton(policyUrl: String, policyToken: String, prompt: Pr
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
-    policyUrl: String = "",
-    policyToken: String = "",
+    policyProposer: (String) -> PolicyProposer? = { null },
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -487,7 +482,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
-                    AlwaysAllowButton(policyUrl, policyToken, p, pane)
+                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane)
                 }
             }
         }

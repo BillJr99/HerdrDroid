@@ -242,8 +242,16 @@ class AppViewModel internal constructor(
         prefs.policyProposalUrl = url
     }
 
-    /** Bearer token for the proposal endpoint; never shown in the UI. */
-    fun policyToken(): String = prefs.policyProposalToken
+    /** hd2217-always-allow: the plugin proposer for one server, or null when its client is gone. */
+    fun policyProposerFor(serverId: String): com.billmongan.herdrdroid.questions.PluginPolicyProposer? {
+        val client = clientFor(serverId) ?: return null
+        val connection = client.connectionIdentity ?: return null
+        return com.billmongan.herdrdroid.questions.PluginPolicyProposer(exec = object : com.billmongan.herdrdroid.questions.PolicyExec {
+            override suspend fun installed(): Boolean = client.policyPluginInstalled(connection)
+            override suspend fun invoke(command: String, stdin: ByteArray): String =
+                client.policyPropose(connection, stdin)
+        })
+    }
 
     fun changeAgentMessaging(on: Boolean) {
         agentMessagingEnabled = on

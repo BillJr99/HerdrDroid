@@ -3,14 +3,7 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.redactCommandText
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 /** hd2217-always-allow: a proposed "always allow" policy rule for one approval. */
 data class PolicyProposal(
@@ -36,48 +29,48 @@ interface PolicyProposer {
 }
 
 /**
- * Posts one proposal as JSON to the configured endpoint. The endpoint
- * contract is owned by the policy helper (card perms-agent-level-allow-1211);
- * until it lands, the URL setting defaults to empty and the action is
- * hidden. Only pattern, scope, agent, pane label and a redacted sample
- * leave the phone; the bearer token is sent as an Authorization header
- * and is never logged.
+ * The plugin invocation seam: run one herdr command with stdin, return
+ * stdout. Production goes through the connected server's Herdr client;
+ * tests use a fake.
  */
-class HttpPolicyProposer(
-    private val url: String,
-    private val tokenProvider: () -> String,
-) : PolicyProposer {
-    override fun hidden(): Boolean = url.isBlank()
+interface PolicyExec {
+    /** True when the herdrdroid.policy plugin is installed and enabled. */
+    suspend fun installed(): Boolean
+    /** Run one command with the given stdin bytes; returns stdout text. */
+    suspend fun invoke(command: String, stdin: ByteArray): String
+}
 
-    override suspend fun propose(p: PolicyProposal): Result<Unit> = withContext(Dispatchers.IO) {
-        if (url.isBlank()) return@withContext Result.failure(IllegalStateException("no policy endpoint configured"))
-        try {
+/**
+ * Proposes via the `herdrdroid.policy` plugin action `propose` over the
+ * Herdr server API the app already uses (endpoint contract:
+ * outputs/hd2217/extras/always-allow-endpoint.md). No URL or token
+ * settings: the plugin runs bill-policy-propose on the server, which
+ * queues the proposal for Bill's Telegram approval. The action stays
+ * hidden while the plugin is not installed, so it never appears before
+ * Bill links the plugin. Only the contract fields leave the phone.
+ */
+class PluginPolicyProposer(private val exec: PolicyExec) : PolicyProposer {
+    private var installedCached: Boolean? = null
+
+    override fun hidden(): Boolean = installedCached == false
+
+    override suspend fun propose(p: PolicyProposal): Result<Unit> {
+        if (installedCached == null) installedCached = exec.installed()
+        if (installedCached != true) return Result.failure(IllegalStateException("policy plugin not installed"))
+        return try {
             val body = JSONObject()
+                .put("pane", p.paneLabel)
                 .put("pattern", p.pattern)
-                .put("scope", p.scope.wire)
-                .put("agent", p.agent)
-                .put("paneLabel", p.paneLabel)
-                .put("sample", p.sample)
+                .put("reason", "Always allow this")
+                .put("source", "herdrdroid")
                 .toString()
-            // Android's bundled org.json is present at compile time; the
-            // unit-test org.json jar shadows it there. Either way the
-            // five fields above are the whole wire contract.
-            val req = Request.Builder()
-                .url(url)
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .apply {
-                    val token = tokenProvider()
-                    if (token.isNotBlank()) header("Authorization", "Bearer $token")
-                }
-                .build()
-            val client = OkHttpClient.Builder()
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(5, TimeUnit.SECONDS)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(IllegalStateException("policy endpoint answered ${resp.code}"))
-            }
+            val out = exec.invoke(
+                "plugin action invoke propose --plugin herdrdroid.policy",
+                body.toByteArray(Charsets.UTF_8),
+            )
+            val reply = JSONObject(out)
+            if (reply.optBoolean("ok")) Result.success(Unit)
+            else Result.failure(IllegalStateException(reply.optString("error", "proposal refused")))
         } catch (e: Exception) {
             Result.failure(e)
         }
