@@ -4,13 +4,10 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
-import com.billmongan.herdrdroid.questions.HttpPolicyProposer
+import com.billmongan.herdrdroid.questions.PluginPolicyProposer
+import com.billmongan.herdrdroid.questions.PolicyExec
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.proposalFor
-import java.io.ByteArrayOutputStream
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.nio.charset.Charset
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -67,45 +64,47 @@ class AlwaysAllow2217Test {
         assertNull(proposalFor(prompt("   "), agent = "claude", paneLabel = "x", scope = com.billmongan.herdrdroid.questions.PolicyScope.Pane))
     }
 
-    @Test fun emptyUrlHidesTheAction() {
-        val http = HttpPolicyProposer(url = "", tokenProvider = { "t" })
-        assertTrue(http.hidden())
-    }
-
     @Test fun proposePostsExactlyTheProposalFields() = runBlocking {
-        val server = ServerSocket()
-        server.bind(InetSocketAddress("127.0.0.1", 0))
-        val port = server.localPort
-        val captured = ByteArrayOutputStream()
-        val thread = Thread {
-            val socket = server.accept()
-            val input = socket.getInputStream()
-            val buf = ByteArray(8192)
-            var n = input.read(buf)
-            captured.write(buf, 0, n)
-            socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".toByteArray(Charset.forName("UTF-8")))
-            socket.close()
-            server.close()
-        }
-        thread.start()
-        val http = HttpPolicyProposer(url = "http://127.0.0.1:$port/propose", tokenProvider = { "test-token" })
-        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = com.billmongan.herdrdroid.questions.PolicyScope.Pane)!!
-        val result: Result<Unit> = http.propose(p)
-        thread.join(5_000)
+        val fake = FakeExec()
+        val plugin = PluginPolicyProposer(exec = fake)
+        assertTrue(plugin.hidden()) // not installed yet: hidden, same as empty URL before
+        fake.installed = true
+        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = PolicyScope.Pane)!!
+        val result: Result<Unit> = plugin.propose(p)
         assertTrue("propose must succeed: $result", result.isSuccess)
-        val body = captured.toString(Charset.forName("UTF-8"))
-        val json = body.substringAfter("\r\n\r\n")
+        assertEquals(1, fake.calls.size)
+        assertTrue(fake.calls[0].command.contains("herdrdroid.policy"))
+        assertTrue(fake.calls[0].command.contains("propose"))
+        val json = String(fake.calls[0].stdin, Charsets.UTF_8)
         assertTrue(json, json.contains("\"pattern\":\"git status*\""))
-        assertTrue(json, json.contains("\"scope\":\"pane\""))
-        assertTrue(json, json.contains("\"agent\":\"claude\""))
-        assertTrue(json, json.contains("\"paneLabel\":\"claude\""))
-        assertTrue(json, body.contains("Authorization: Bearer test-token"))
+        assertTrue(json, json.contains("\"pane\":\"claude\""))
+        assertTrue(json, json.contains("\"source\":\"herdrdroid\""))
+        assertTrue(json, json.contains("\"reason\":\"Always allow this\""))
+        assertTrue(json, !json.contains("Authorization"))
     }
 
     @Test fun failureSendsNothingElse() = runBlocking {
-        val http = HttpPolicyProposer(url = "http://127.0.0.1:1/propose", tokenProvider = { "test-token" })
-        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = com.billmongan.herdrdroid.questions.PolicyScope.Pane)!!
-        val result: Result<Unit> = http.propose(p)
-        assertTrue("connection failure must surface as an error", result.isFailure)
+        val fake = FakeExec()
+        fake.installed = true
+        fake.reply = """{"ok": false, "error": "refused: secrets"}"""
+        val plugin = PluginPolicyProposer(exec = fake)
+        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = PolicyScope.Pane)!!
+        val result: Result<Unit> = plugin.propose(p)
+        assertTrue("plugin refusal must surface as an error", result.isFailure)
+        assertEquals("refused: secrets", result.exceptionOrNull()?.message)
     }
+
+    /** Records plugin invocations; installed=false answers like a missing plugin. */
+    private class FakeExec : PolicyExec {
+        var installed = false
+        var reply = """{"ok": true, "id": "pa-test1", "duplicate": false}"""
+        val calls = mutableListOf<Call>()
+        data class Call(val command: String, val stdin: ByteArray)
+        override suspend fun installed(): Boolean = installed
+        override suspend fun invoke(command: String, stdin: ByteArray): String {
+            calls += Call(command, stdin)
+            return reply
+        }
+    }
+
 }
