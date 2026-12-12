@@ -5,6 +5,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -137,7 +138,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText(name).performTouchInput { longClick() }
         // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Close temporary pane…").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
         rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
@@ -167,7 +168,7 @@ class DrawerTmpClose2217UiTest {
         // stayed off the open menu.
         rule.waitUntil(5_000) { wire.commands.any { it.endsWith(" status") } }
         rule.waitForIdle()
-        rule.onNodeWithText("Close temporary pane…").assertIsNotDisplayed()
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
 
@@ -181,7 +182,7 @@ class DrawerTmpClose2217UiTest {
         // stayed off the open menu.
         rule.waitUntil(5_000) { wire.commands.any { it.endsWith(" status") } }
         rule.waitForIdle()
-        rule.onNodeWithText("Close temporary pane…").assertIsNotDisplayed()
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
 }

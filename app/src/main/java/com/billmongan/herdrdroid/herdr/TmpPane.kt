@@ -154,7 +154,7 @@ internal suspend fun Herdr.tmpClose(
  * earlier, so a label registered or removed since then cannot be misread.
  */
 internal suspend fun Herdr.tmpEntries(connection: Any?, script: ByteArray): List<TmpPaneEntry>? =
-    tmpStatus(connection ?: this.connectionIdentity, script)
+    tmpStatus(connection, script)
 
 /**
  * The guarded close over the pinned connection. Transport exceptions propagate (an ambiguous
@@ -164,13 +164,12 @@ internal suspend fun Herdr.tmpEntries(connection: Any?, script: ByteArray): List
 internal suspend fun Herdr.closeTmp(
     tabId: String,
     label: String,
-    connection: Any?,
+    connection: Any,
     script: ByteArray,
     entries: List<TmpPaneEntry>,
 ): TmpCloseResult {
-    val actualConnection = connection ?: connectionIdentity
-    checkNotNull(actualConnection)
-    val outcome = tmpClose(entries, label, tabId, actualConnection, script)
+    checkNotNull(connectionIdentity)
+    val outcome = tmpClose(entries, label, tabId, connection, script)
     if (outcome != TmpCloseResult.CLOSED && outcome != TmpCloseResult.ALREADY_CLOSED) {
         throw TmpCloseAmbiguous(Exception("close outcome $outcome"))
     }
@@ -183,9 +182,8 @@ internal suspend fun Herdr.closeTmp(
  * after a confirmed close, and the status list is registry-derived), so the live tab list, read
  * over the pinned [connection], is the evidence: no live pane may still carry [tabId].
  */
-internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connection: Any?, script: ByteArray): Boolean {
-    val actualConnection = connection ?: connectionIdentity
-    checkNotNull(actualConnection)
-    val live = panesOn(actualConnection)
+internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connection: Any, script: ByteArray): Boolean {
+    checkNotNull(connectionIdentity)
+    val live = panesOn(connection)
     return live.none { it.tabId == tabId }
 }
