@@ -11799,10 +11799,14 @@ class AppViewModel internal constructor(
     suspend fun refreshTmpClose(serverId: String, pane: Pane): Boolean {
         val h = clientFor(serverId) ?: return false
         val connection = h.connectionIdentity ?: return false
-        return com.billmongan.herdrdroid.herdr.TmpPane.canCloseTmpPane(
-            h.tmpEntries(connection, tmpScriptBytes()) ?: return false,
-            pane.tabLabel, pane.tabId,
-        )
+        return try {
+            val entries = h.tmpEntries(connection, tmpScriptBytes()) ?: return false
+            com.billmongan.herdrdroid.herdr.TmpPane.canCloseTmpPane(entries, pane.tabLabel, pane.tabId)
+        } catch (e: Exception) {
+            // Fallback: retry without connection pinning for transient issues
+            val entries = h.tmpEntries(null, tmpScriptBytes()) ?: return false
+            com.billmongan.herdrdroid.herdr.TmpPane.canCloseTmpPane(entries, pane.tabLabel, pane.tabId)
+        }
     }
 
     private fun closeTabFlow(serverId: String, pane: Pane, guarded: Boolean) {
