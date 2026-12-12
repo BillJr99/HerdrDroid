@@ -825,7 +825,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
             if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) return true
-            return holdReason(fresh.id, viewport) != null
+            return holdReasonForPaneRead(fresh.id, viewport) != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) =
             h.sendPermitted(fresh, text, source.connection, permit)
@@ -834,7 +834,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
         if (n > 0) delay(2_500)
         if (!ok()) return "this chat changed before the message went (the file is in ~/.herdrdroid/inbox there)"
         val result = localPromptSend.send(source.server, Occupant.of(source.pane), text, ::ok, port)
-        (result.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
+        (result.failure as? LinkDown)?.let { if (herdr === h) linkLostForPaneRead(it) }
         when (result.outcome) {
             LocalPromptSend.Outcome.SENT -> return null
             LocalPromptSend.Outcome.REFUSED -> {}
@@ -1071,7 +1071,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
             if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) return true
-            return holdReason(fresh.id, viewport) != null
+            return holdReasonForPaneRead(fresh.id, viewport) != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) =
             h.sendPermitted(fresh, text, connection, permit)
@@ -1083,7 +1083,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
             h.relayPane(s.pane.id, connection)?.let { sameOccupant(it, s.pane) } == true
     }) { cursor -> h.noticeHistory(s.pane, cursor, transcriptScript, connection) }
     val result = localPromptSend.send(server, Occupant.of(s.pane), text, ::allowed, port)
-    (result.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
+    (result.failure as? LinkDown)?.let { if (herdr === h) linkLostForPaneRead(it) }
     if (result.failure?.let { com.billmongan.herdrdroid.herdr.promptTargetNotFound(it) } == true) {
         return NoticeDelivery(NoticeOutcome.REFUSED,
             com.billmongan.herdrdroid.herdr.RelayRefusal.AGENT_NOT_FOUND.why)
@@ -1114,7 +1114,7 @@ internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text
                 draftSeen = true
                 return true
             }
-            return line != "" || holdReason(fresh.id, viewport) != null
+            return line != "" || holdReasonForPaneRead(fresh.id, viewport) != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) =
             h.sendPermitted(fresh, text, target.connection, permit)
@@ -1122,7 +1122,7 @@ internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text
         override suspend fun upload(name: String, bytes: ByteArray) = h.uploadVerified(name, bytes)
     }
     val result = localPromptSend.send(target.server, target.occupant, text, ::allowedHere, port)
-    (result.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
+    (result.failure as? LinkDown)?.let { if (herdr === h) linkLostForPaneRead(it) }
     val o = result.outcome
     // 2.2.15 (B): queued (it still holds for a draft), not dropped.
     if (o != LocalPromptSend.Outcome.SENT && o != LocalPromptSend.Outcome.UNCERTAIN && target.server == current?.id && enqueue(target.pane, text)) return VOICE_QUEUED

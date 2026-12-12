@@ -833,7 +833,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean) {
                 if (!allowed()) return false
                 return h.sendCheckedDraftKeys(id, keys, viewport, bound.second, target.connection, permit, agent = target.pane.agent)
             }
-            override fun linkLostForPaneRead(error: LinkDown) {
+            override fun linkLost(error: LinkDown) {
                 if (herdr === h) this@paneDraftAct.linkLostForPaneRead(error)
             }
             override suspend fun pause(ms: Long) = delay(ms)
