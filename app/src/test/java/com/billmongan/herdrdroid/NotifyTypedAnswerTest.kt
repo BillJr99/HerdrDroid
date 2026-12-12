@@ -26,7 +26,6 @@ class NotifyTypedAnswerTest {
         val p = card("hermes", "20-approval-try") // Hermes has no typed row in captures
         val plan = Notify.alertPlan(p, "hermes")
         
-        // Should include a reply button since TypedFallback provides a fallback
         assertNotNull(plan)
         val replyButton = plan.buttons.find { it.reply }
         // Note: Hermes returns null from TypedFallback.freeTextPlan, so no reply button expected

@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import com.billmongan.herdrdroid.questions.QuestionsAggregator.QuestionEntry
+import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Server
 import com.billmongan.herdrdroid.herdr.Prompt
