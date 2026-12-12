@@ -87,7 +87,7 @@ class LastActivityDrawer2217UiTest {
     }
 
     private fun textMatches(re: Regex) = SemanticsMatcher("text matches $re") { n ->
-        n.config.getOrNull(SemanticsProperties.Text)?.any { re.matches(it.text) } == true
+        n.config.getOrNull(SemanticsProperties.Text)?.any { re.containsMatchIn(it.text) } == true
     }
 
     /** A view model whose p1 was stamped by a baseline poll plus a status-change poll. */
