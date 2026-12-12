@@ -1,3 +1,5 @@
+package com.billmongan.herdrdroid.herdr
+
 /**
  * 2.2.17 (card hd2217-question-free-text): fallback typed answer for harnesses
  * that don't have a built-in typed row but should offer a "Type a different answer" button.
