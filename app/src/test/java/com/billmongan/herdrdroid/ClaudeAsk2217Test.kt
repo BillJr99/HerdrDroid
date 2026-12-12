@@ -141,4 +141,12 @@ class ClaudeAsk2217Test {
         assertFalse(claudeAskFooter("Enter to submit · Esc to cancel"))
         assertFalse(claudeAskFooter("Press Enter to submit · to navigate · Esc to cancel"))
     }
+
+    @Test fun plainProceedPromptIsNotMarkedAsClaudeAsk() {
+        val s = " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Enter to select · Esc to cancel"
+        val plain = checkNotNull(detectPrompt(s, true))
+        val claude = checkNotNull(detectPrompt(s, true, "claude", "2.1.325"))
+        assertFalse("plain Yes/No permission prompt must not set claudeAsk", claude.claudeAsk)
+        assertEquals(plain, claude)
+    }
 }
