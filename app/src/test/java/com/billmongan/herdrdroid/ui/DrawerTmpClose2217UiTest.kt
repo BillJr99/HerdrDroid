@@ -56,6 +56,8 @@ class DrawerTmpClose2217UiTest {
     private class TmpWire(var statusOut: String, var paneJson: String = "", var tabId: String = "", var tabLabel: String = "") : Herdr.Commands {
         override val connection: Any? = Any()
         val commands = mutableListOf<String>()
+        /** The client this wire answers for, so the expected status command matches the runtime's own quoting. */
+        internal var client: Herdr? = null
         /** Seen from the test thread while the status read runs on Dispatchers.IO. */
         val statusReads = java.util.concurrent.atomic.AtomicInteger(0)
         @Volatile var closedPm: String? = null
@@ -98,7 +100,7 @@ class DrawerTmpClose2217UiTest {
             commands += command
             return when {
                 // Exact match for tmp_pane.py status command
-                command == "HERDR_BIN_PATH=$herdr $PY -I -B - status" -> {
+                command == "HERDR_BIN_PATH=${client?.herdr} ${client?.PY} -I -B - status" -> {
                     statusReads.incrementAndGet()
                     ExecResult(0, statusOut, "")
                 }
@@ -122,7 +124,9 @@ class DrawerTmpClose2217UiTest {
         wire.tabLabel = tabLabel
         return rule.runOnUiThread {
             AppViewModel(app).also { v ->
-                field(v, "herdr").set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire))
+                val h = Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire)
+                wire.client = h
+                field(v, "herdr").set(v, h)
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
