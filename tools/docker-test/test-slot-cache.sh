@@ -75,6 +75,25 @@ run_case "slot-unset" unset none
 run_case "slot-zero" 0 none
 run_case "slot-two" 2 2
 
+# M2: a non-numeric slot is refused with a clear message, not a bash arithmetic error.
+: > "$ARGS_LOG"
+if env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" \
+   DOCKRUN_SLOT=p bash "$HERE/docker-test.sh" compile >"$ROOT/slot-bad.log" 2>&1; then
+  echo "FAIL [slot-non-numeric]: a non-numeric slot was accepted" >&2
+  cat "$ROOT/slot-bad.log" >&2
+  exit 1
+fi
+if ! grep -qi "slot" "$ROOT/slot-bad.log"; then
+  echo "FAIL [slot-non-numeric]: no clear message, got:" >&2
+  cat "$ROOT/slot-bad.log" >&2
+  exit 1
+fi
+if grep -q "integer expression expected" "$ROOT/slot-bad.log"; then
+  echo "FAIL [slot-non-numeric]: a bash arithmetic error instead of a clear message" >&2
+  cat "$ROOT/slot-bad.log" >&2
+  exit 1
+fi
+
 # L2: the seeded slot home excludes the daemon directory (the seed's one content rule).
 if [ -e "$CACHE/gradle-2/daemon" ]; then
   echo "FAIL [slot-seed-daemon]: the seeded copy kept daemon/" >&2
@@ -170,5 +189,24 @@ for f in "$RACE/args1" "$RACE/args2"; do
     exit 1
   fi
 done
+
+# M1: a slot home left as an empty or incomplete directory by an interrupted seed is replaced, and
+# the seeded copy never nests a .tmp$$ folder inside itself.
+mkdir -p "$CACHE/gradle-9"
+env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" DOCKRUN_SLOT=9 \
+  bash "$HERE/docker-test.sh" compile >/dev/null 2>&1
+if [ ! -f "$CACHE/gradle-9/.herdrdroid-seeded" ]; then
+  echo "FAIL [slot-empty-home]: gradle-9 has no seed marker" >&2
+  exit 1
+fi
+if ls -d "$CACHE/gradle-9".tmp* >/dev/null 2>&1 || ls -d "$CACHE/gradle-9"/gradle-9* >/dev/null 2>&1; then
+  echo "FAIL [slot-empty-home]: a temp or nested copy landed inside gradle-9" >&2
+  ls -d "$CACHE/gradle-9".tmp* "$CACHE/gradle-9"/gradle-9* 2>/dev/null >&2
+  exit 1
+fi
+if [ "$(find "$CACHE/gradle-9" -maxdepth 1 -mindepth 1 | wc -l)" != "$(find "$CACHE/gradle" -maxdepth 1 -mindepth 1 | wc -l)" ]; then
+  echo "FAIL [slot-empty-home]: the seeded home does not hold one copy of the base cache" >&2
+  exit 1
+fi
 
 echo "ok"
