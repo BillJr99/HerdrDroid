@@ -68,3 +68,4 @@ class NotifyTypedAnswerTest {
         assertEquals("Type your own answer", replyButton.title)
     }
 }
+
