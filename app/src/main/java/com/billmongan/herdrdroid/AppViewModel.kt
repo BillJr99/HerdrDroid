@@ -4842,7 +4842,7 @@ class AppViewModel internal constructor(
      */
     /** hd2217-chat-queued: why the oldest held (never typed) send is waiting, or null. */
     fun heldNoteFor(paneId: String): String? {
-        val held = pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable && it.waiting }
+        val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
             .minByOrNull { it.at }
         return held?.held?.let { "Not sent yet: $it" }
     }
