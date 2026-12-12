@@ -47,7 +47,7 @@ class BoardDependencyModel2216Test {
             card("d", status = "review"),
         )
         val byId = cards.associateBy { it.id }
-        assertEquals("Waiting on 3: 2 waiting, 1 review", waitingChipText(cards.first(), byId))
+        assertEquals("Waiting on 3 cards: 2 waiting, 1 review", waitingChipText(cards.first(), byId))
         assertNull(waitingChipText(card("plain"), byId))
     }
 
