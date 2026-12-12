@@ -98,11 +98,11 @@ class CrashReportTest {
 
     /** M1: an exception message can hold a path or a bare hostname; neither may reach the report. */
     @Test fun aPathAndHostnameInAMessageIsNotInTheReport() {
-        val e = RuntimeException("open /home/bill/project/screen.txt on nas-box failed")
+        val e = RuntimeException("open /home/user/project/screen.txt on fixture-box failed")
         CrashReport.write(app, "crash", CrashReport.stackText(Thread.currentThread(), e), "agents: claude")
         val text = CrashReport.pending(app).single().text
-        assertFalse(text, text.contains("/home/bill"))
-        assertFalse(text, text.contains("nas-box"))
+        assertFalse(text, text.contains("/home/user"))
+        assertFalse(text, text.contains("fixture-box"))
         assertTrue(text, text.contains("RuntimeException"))
         assertTrue(text, text.contains("CrashReportTest"))
     }
