@@ -3255,7 +3255,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
             plain.startsWith("← for agents") || plain == "tab to queue message"
         } == true
         val lastBlank = when {
-            footerAt >= 0 -> footerAt - 1
+            footerAt >= 0 -> below.take(footerAt).indexOfLast { it.isBlank() }
             nativeFooter -> content.indexOfLast { it.isBlank() }
             else -> below.indexOfLast { it.isBlank() }
         }
