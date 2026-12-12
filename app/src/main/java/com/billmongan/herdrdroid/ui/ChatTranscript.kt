@@ -108,6 +108,8 @@ class ChatActions(
     val loadingEarlier: Boolean = false,
     /** Shown above pending messages while the agent works: they wait in its own queue. */
     val queuedNote: String? = null,
+    /** hd2217-chat-queued: a held (never typed) send reads "Not sent yet: ..."; wins over [queuedNote]. */
+    val heldNote: String? = null,
     /** Opens a message full screen, to read, copy, quote or share. */
     val onOpen: ((String) -> Unit)? = null,
     /** The row "Find in chat" is on: drawn with an outline. */
