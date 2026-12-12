@@ -163,9 +163,10 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
-        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
+        // The item never appears here, so wait for the status read the refresh makes, then prove it
+        // stayed off the open menu.
+        rule.waitUntil(5_000) { wire.commands.any { it.endsWith(" status") } }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
         rule.onNodeWithText("Close temporary pane…").assertIsNotDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
@@ -176,9 +177,10 @@ class DrawerTmpClose2217UiTest {
         rule.setContent { SessionDrawer(v) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
-        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
+        // The item never appears here, so wait for the status read the refresh makes, then prove it
+        // stayed off the open menu.
+        rule.waitUntil(5_000) { wire.commands.any { it.endsWith(" status") } }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onNodeWithText("Close temporary pane…").isFound() }
         rule.onNodeWithText("Close temporary pane…").assertIsNotDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
