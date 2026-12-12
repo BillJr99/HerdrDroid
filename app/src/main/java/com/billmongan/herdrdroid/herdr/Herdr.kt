@@ -2019,6 +2019,13 @@ data class Prompt(
     internal val codexQuestion: Boolean = false,
     /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
     internal val codexQueued: Boolean = false,
+    /**
+     * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
+     * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
+     * join into one run-on question in the generic read, so the card never confirmed and the chat showed the dark
+     * terminal region; this parser proves its frame itself.
+     */
+    internal val codexResumePicker: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
@@ -6082,6 +6089,45 @@ internal fun codexUpdatePrompt(text: String): Prompt? {
     }
 }
 
+/** Codex's resume-directory picker (2.2.17): its heading, four numbered options and footer. */
+private val CODEX_RESUME_HEAD = Regex("""^Working directory · resume$""")
+private val CODEX_RESUME_FOOTER = Regex("""^enter continue · esc use session · \^c quit$""")
+private val CODEX_RESUME_OPTION = Regex("""^(›\s*)?(\d)\.\s+(\S.*)$""")
+
+/**
+ * 2.2.17 (Bill: "codex update card says runs and then does black background text in the card"): after an update Codex
+ * asks which directory to resume in. Its exact heading, four options and footer as the screen's last row prove its own
+ * frame; the generic menu read finds no top edge above it (its header rows join into one run-on question), so the card
+ * never left "reading" and the chat showed the raw screen in its dark terminal box. This reads the heading whole.
+ */
+internal fun codexResumePickerPrompt(text: String): Prompt? {
+    val raw = stripAnsi(text).lines().takeLast(80)
+    val rows = raw.map { it.trim() }
+    val footer = rows.indexOfLast { it.isNotBlank() }
+    if (footer < 0 || !CODEX_RESUME_FOOTER.matches(rows[footer])) return null
+    data class Option(val at: Int, val key: String, val label: String, val marked: Boolean)
+    val options = (footer - 1 downTo maxOf(0, footer - 12)).mapNotNull { i ->
+        CODEX_RESUME_OPTION.matchEntire(rows[i])?.let { Option(i, it.groupValues[2], it.groupValues[3].trim(), it.groupValues[1].isNotEmpty()) }
+    }.sortedBy { it.at }
+    if (options.size != 4 || options.map { it.key } != listOf("1", "2", "3", "4") || options.count { it.marked } != 1) return null
+    val head = (options.first().at - 1 downTo maxOf(0, options.first().at - 12))
+        .lastOrNull { rows[it].isNotBlank() } ?: return null
+    if (!CODEX_RESUME_HEAD.matches(rows[head])) return null
+    val heading = rows[head]
+    val notes = rows.subList(head + 1, options.first().at).filter { it.isNotBlank() }
+    return Prompt(
+        heading,
+        options.map { Choice(it.label, it.key, false) },
+        selected = options.single { it.marked }.key,
+        parts = QuestionParts(emptyList(),
+            listOf(QBlock(QKind.HEADING, heading)) + notes.map { QBlock(QKind.TEXT, it) }),
+        codexResumePicker = true,
+    ).also { p ->
+        p.dialogRows = DialogRows(raw.subList(head, options.last().at + 1).map { cardRegionRow(it) },
+            options.map { it.at - head })
+    }
+}
+
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
 internal val GROK_EXPAND_HINT = Regex("""^(?:…|\.\.\.)\s*ctrl[-+]f to expand$""", RegexOption.IGNORE_CASE)
 private val GROK_RADIO_ROW = Regex("""^\s*[│┃|]?\s*\d{1,2}\s+\([○●]\)\s+\S""")
@@ -6332,6 +6378,7 @@ private fun detectPlainPrompt(
     if ((agent == null || agent.equals("claude", true)) && claudeBtwOverlay(text) != null) return null
     if (agent.equals("claude", true)) claudeBackgroundList(text)?.let { return it }
     if (agent.equals("codex", true)) codexUpdatePrompt(text)?.let { return it }
+    if (agent.equals("codex", true)) codexResumePickerPrompt(text)?.let { return it }
     if (agent.equals("codex", true)) {
         val rows = text.lines().takeLast(80)
         fun hints(row: String) = row.split('|').map(String::trim)
