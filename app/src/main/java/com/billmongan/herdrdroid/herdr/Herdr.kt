@@ -3642,7 +3642,11 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
-    if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    // 2.2.17: a clipped multi-select still shows whole verified rows and its Submit/Next action,
+    // so its rows stay answerable even though the title scrolled off (terminal review).
+    if ((prompt.terminalReview || prompt.historyReviewOnly) &&
+        !(prompt.topOffScreen && prompt.multi && prompt.claudeCheckboxAction != null)
+    ) return null
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
