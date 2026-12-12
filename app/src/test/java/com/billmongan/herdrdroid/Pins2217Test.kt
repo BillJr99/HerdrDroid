@@ -36,6 +36,14 @@ class Pins2217Test {
         assertEquals(emptySet<String>(), pins)
     }
 
+    @Test fun migratingOnePaneKeepsASiblingSharingTheOldLabel() {
+        val mine = pane("shared")
+        val sibling = pane("shared").copy(id = "w1:p3")
+        val migrated = Pins.migrate(setOf("s|shared"), "s", listOf(mine, sibling))
+        assertTrue(Pins.isPinned(migrated, "s", mine))
+        assertTrue(Pins.isPinned(migrated, "s", sibling))
+    }
+
     @Test fun otherPanesAreNotPinned() {
         val pins = Pins.toggle(emptySet(), "s", pane("a"))
         assertFalse(Pins.isPinned(pins, "s", pane("a").copy(id = "w1:p9")))

@@ -45,6 +45,14 @@ class RenamePane2217Test {
         assertTrue(f.commands[0], "'tab' 'rename' 'w1:t1' 'Mine'" in f.commands[0])
     }
 
+    @Test fun explicitNullLabelFallsBackToTheTabLabel() {
+        val both = """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","label":null}]}}
+@@herdrdroid-tabs@@ 0
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"Tab"}]}} """
+        val panes = Fake().client.parseTuiPaneList(both).panes
+        assertEquals(listOf("Tab"), panes.map { it.tabLabel })
+    }
+
     @Test fun aPanesOwnLabelBeatsItsTabLabel() {
         val both = """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1"},{"pane_id":"w1:p2","tab_id":"w1:t1","workspace_id":"w1","label":"Mine"}]}}
 @@herdrdroid-tabs@@ 0
