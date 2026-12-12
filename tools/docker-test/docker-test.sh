@@ -152,10 +152,35 @@ fi
 GRADLE_SLOT_MOUNT=()
 if [ "${DOCKRUN_SLOT:-0}" -gt 0 ]; then
   SLOT_GRADLE="$CACHE/gradle-$DOCKRUN_SLOT"
-  if [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+  # M1: the seed is check-then-copy, so two starters on one slot could both copy and both move onto
+  # the same target. The per-slot lock makes it one seed: the second waits, then sees the marker.
+  # L1: the seed's completeness is a marker written only after a full copy. `wrapper/` alone would
+  # miss a home whose wrapper was pruned or a first seed cut off after wrapper but before the caches.
+  if command -v flock >/dev/null; then
+    SLOT_LOCK="$CACHE/gradle-$DOCKRUN_SLOT.lock"
+    open_lock 10 "$SLOT_LOCK"
+    # -w 300: a copy of a full Gradle home can be slow; a dead holder leaves the lock to the OS.
+    flock -w 300 10 || { echo "timed out waiting for the gradle-$DOCKRUN_SLOT seed lock" >&2; exit 2; }
+    seeded=0
+    if [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+      mkdir -p "$SLOT_GRADLE.tmp$$"
+      tar -C "$CACHE/gradle" --exclude=./daemon -cf - . | tar -C "$SLOT_GRADLE.tmp$$" -xf -
+      : > "$SLOT_GRADLE.tmp$$/.herdrdroid-seeded"
+      # re-check under the lock: the winner may have published while this one copied. A superseded
+      # copy goes to this run's own folder, which is throwaway.
+      if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ]; then mv "$SLOT_GRADLE.tmp$$" "$RUN/seed-superseded-$$"
+      else mv "$SLOT_GRADLE.tmp$$" "$SLOT_GRADLE"; seeded=1; fi
+    fi
+    exec 10>&-
+    [ "$seeded" = 1 ] && echo "seeded the gradle cache for dockrun slot $DOCKRUN_SLOT"
+  elif [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+    echo "warning: flock not found; seeding gradle-$DOCKRUN_SLOT without a lock" >&2
     mkdir -p "$SLOT_GRADLE.tmp$$"
     tar -C "$CACHE/gradle" --exclude=./daemon -cf - . | tar -C "$SLOT_GRADLE.tmp$$" -xf -
-    mv "$SLOT_GRADLE.tmp$$" "$SLOT_GRADLE"
+    : > "$SLOT_GRADLE.tmp$$/.herdrdroid-seeded"
+    # the same re-check, for a starter that copied while another published
+    if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ]; then mv "$SLOT_GRADLE.tmp$$" "$RUN/seed-superseded-$$"
+    else mv "$SLOT_GRADLE.tmp$$" "$SLOT_GRADLE"; fi
   fi
   GRADLE_SLOT_MOUNT=(-v "$SLOT_GRADLE:/w/cache/gradle")
 fi
