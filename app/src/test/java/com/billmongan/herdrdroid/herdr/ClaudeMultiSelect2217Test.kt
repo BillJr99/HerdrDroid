@@ -44,7 +44,7 @@ class ClaudeMultiSelect2217Test {
         )
         val action = checkNotNull(card.claudeCheckboxAction) { "Submit/Next action missing" }
         assertEquals("Submit", action.label)
-        assertEquals(action, card.answerRows().last())
+        assertEquals(card.choices.take(4) + action + card.choices.takeLast(1), card.answerRows())
         assertEquals(selected, card.selected)
     }
 
