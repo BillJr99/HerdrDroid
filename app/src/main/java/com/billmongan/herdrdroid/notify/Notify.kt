@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.TypedFallback
+import com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL
 import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -192,7 +193,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
             it.keys != com.billmongan.herdrdroid.herdr.OmpAsk.SUBMIT &&
             !it.keys.startsWith("grok-privacy:")
     }.map { c ->
-        if (c == merged && reply) return@map AlertButton(com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, choice = c, typed = true)
+        if (c == merged && reply) return@map AlertButton(TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
         val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
         val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
@@ -326,7 +327,7 @@ object Notify {
             .putExtra("options", options).putExtra("identity", identity).putExtra("origin", origin)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
         val pi = PendingIntent.getBroadcast(ctx, code(serverId, paneId, 6), i, flags)
-        return NotificationCompat.Action.Builder(0, com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build()
+        return NotificationCompat.Action.Builder(0, TYPED_ANSWER_LABEL, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build()
     }
 
     fun channels(ctx: Context) {
