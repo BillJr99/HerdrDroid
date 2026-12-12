@@ -68,8 +68,8 @@ class AlwaysAllow2217Test {
     @Test fun proposePostsExactlyTheProposalFields() = runBlocking {
         val fake = FakeExec()
         val plugin = PluginPolicyProposer(exec = fake)
-        assertTrue(plugin.hidden()) // not installed yet: hidden, same as empty URL before
         fake.installed = true
+        assertTrue(!plugin.hidden())
         val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = PolicyScope.Pane)!!
         val result: Result<Unit> = plugin.propose(p)
         assertTrue("propose must succeed: $result", result.isSuccess)

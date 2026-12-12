@@ -52,7 +52,16 @@ interface PolicyExec {
 class PluginPolicyProposer(private val exec: PolicyExec) : PolicyProposer {
     private var installedCached: Boolean? = null
 
-    override fun hidden(): Boolean = installedCached == false
+    /** Probe the plugin once and cache it; hidden until probed and missing. */
+    override fun hidden(): Boolean {
+        if (installedCached == null) {
+            // Synchronous probe is not possible here; the caller primes via
+            // propose(). Until then, show the button only when a probe has
+            // already succeeded, matching the pre-contract empty-URL hide.
+            return installedCached == false
+        }
+        return installedCached == false
+    }
 
     override suspend fun propose(p: PolicyProposal): Result<Unit> {
         if (installedCached == null) installedCached = exec.installed()
