@@ -297,7 +297,12 @@ fun TranscriptChat(
             val pendingMessages: @Composable () -> Unit = {
                 AnimatedVisibility(pending.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (grokQueue || pending.size > 1 || working) {
+                        if (actions.heldNote != null) {
+                            Text(
+                                actions.heldNote,
+                                color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (grokQueue || pending.size > 1 || working) {
                             Text(
                                 if (grokQueue) "Queued in Grok · not yet in the conversation"
                                 else if (working) actions.queuedNote ?: "${pending.size} waiting for ${agentName}"

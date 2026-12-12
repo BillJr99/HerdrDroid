@@ -4840,6 +4840,13 @@ class AppViewModel internal constructor(
      * agent that is working takes them in turn, so they stay up to 15 minutes; the screen view
      * (agents without a log) shows only the last for 20 seconds.
      */
+    /** hd2217-chat-queued: why the oldest held (never typed) send is waiting, or null. */
+    fun heldNoteFor(paneId: String): String? {
+        val held = pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable && it.waiting }
+            .minByOrNull { it.at }
+        return held?.held?.let { "Not sent yet: $it" }
+    }
+
     fun pendingFor(paneId: String): List<Pair<String, Long>> {
         val now = System.currentTimeMillis()
         val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
