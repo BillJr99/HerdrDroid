@@ -1205,6 +1205,9 @@ internal fun claudeClippedCheckboxCard(frame: List<String>): Prompt? {
     if (chatNum != options.size + 1) return null
     val actionFocused = actionMatch.groupValues[1].isNotEmpty()
     val chatFocused = chatMatch.groupValues[1].isNotEmpty()
+    // A visibly focused Submit/Next stays on the live answerable path (m2): only a
+    // deferred submit (focus on a row) becomes the clipped-checkbox review.
+    if (actionFocused) return null
     val focusedCount = options.count { it.focused } + (if (actionFocused) 1 else 0) + (if (chatFocused) 1 else 0)
     if (focusedCount != 1) return null
     val selectedKey = when {
