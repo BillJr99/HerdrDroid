@@ -14,10 +14,10 @@ import org.junit.Test
 
 /**
  * 2.2.17 (card hd2217-question-free-text): Compose test for "Type a different answer" button
- * that appears when TypedFallback provides a fallback key sequence.
+ * that appears when TypedFallback provides a fallback text plan.
  */
 class QuestionsScreenTypedAnswerButtonTest {
-    
+
     @get:Rule val composeTestRule = createComposeRule()
     
     @Test fun typeDifferentAnswerButtonShownWhenFallbackAvailable() {
