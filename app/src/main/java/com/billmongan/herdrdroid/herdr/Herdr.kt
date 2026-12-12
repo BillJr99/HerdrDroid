@@ -388,7 +388,7 @@ class Herdr internal constructor(
         val panes = (0 until arr.length()).mapNotNull { i ->
             runCatching {
                 val p = arr.getJSONObject(i)
-                tuiPane(p, p.optString("label").ifBlank { labels[p.optString("tab_id")].orEmpty() })
+                tuiPane(p, (if (p.isNull("label")) "" else p.optString("label")).ifBlank { labels[p.optString("tab_id")].orEmpty() })
             }.getOrNull()
         }
         return TuiPaneList(panes, arr.length())
@@ -1617,12 +1617,6 @@ class Herdr internal constructor(
         // herdr-core keeps a terminal's name from `hc run --name`; `hc label name=` only adds a label.
         if (core) throw HerdrError("herdr-core can't rename a session.", 0)
         run(cmd("tab", "rename", tabId, label))
-    }
-
-    /** Renames one session; a tab holding other panes keeps its name. */
-    suspend fun renameSession(pane: Pane, label: String, panesInTab: Int) {
-        if (core || panesInTab <= 1) return renameTab(pane.tabId, label)
-        run(cmd("pane", "rename", pane.id, label))
     }
 
     /**

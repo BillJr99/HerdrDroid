@@ -163,6 +163,7 @@ import com.billmongan.herdrdroid.herdr.WritePermit
 import com.billmongan.herdrdroid.herdr.hasStableOccupant
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sameWorkIdentity
+import com.billmongan.herdrdroid.herdr.renameSession
 import com.billmongan.herdrdroid.ssh.AuthRejected
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -11840,7 +11841,7 @@ class AppViewModel internal constructor(
     fun sessions(): List<Session> {
         val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
         val pins = (servers.map { it.id }).fold(saved) { acc, id ->
-            com.billmongan.herdrdroid.store.Pins.migrate(acc, id, if (id == current?.id) panes else serverPanes[id].orEmpty())
+            com.billmongan.herdrdroid.store.Pins.migrate(acc, id, if (id == current?.id) panes else fleetStates[id]?.panes ?: serverPanes[id].orEmpty())
         }
         if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
         val out = mutableListOf<Session>()
@@ -12043,11 +12044,13 @@ class AppViewModel internal constructor(
         clientFor(serverId)?.canRename ?: (servers.firstOrNull { it.id == serverId }?.backend != "core")
 
     fun renameSession(serverId: String, pane: Pane, label: String) {
-        // Re-key a pin made under the old label before the label changes.
-        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, listOf(pane)).joinToString("\n")
+        // The server's live panes: current from `panes`, watched from fleet state (issue 44 H1).
+        val serverPanesNow = if (serverId == current?.id) panes else fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
+        // Re-key pins made under the old label before it changes; the full list keeps siblings' pins (L1).
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, serverPanesNow).joinToString("\n")
         viewModelScope.launch {
             val h = clientFor(serverId) ?: return@launch
-            runCatching { h.renameSession(pane, label, (if (serverId == current?.id) panes else serverPanes[serverId].orEmpty()).count { it.tabId == pane.tabId }) }.onFailure { error = "Couldn't rename it: ${it.message}" }
+            runCatching { h.renameSession(pane, label, serverPanesNow.count { it.tabId == pane.tabId }) }.onFailure { error = "Couldn't rename it: ${it.message}" }
             if (serverId == current?.id) refreshPanes()
         }
     }
