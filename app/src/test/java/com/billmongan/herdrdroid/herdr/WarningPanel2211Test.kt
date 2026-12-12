@@ -42,6 +42,35 @@ class WarningPanel2211Test {
         assertEquals(listOf("f2", "k"), transport.keys)
     }
 
+    @Test fun readsDiagnosticWhenTextFillsTheWarningPanel() = runBlocking {
+        // Simulated diagnostic using the v0.174.0 viewer snapshot shape, with no padding above the controls.
+        val details = "Codex couldn't save diagnostic logs to its local database."
+        val view = """
+            Earlier transcript
+
+              Warnings · 1 of 1 · Warning
+
+              $details
+              Run `codex doctor` for diagnostics.
+              k keep & next · esc dismiss & close · ⌃o copy
+        """.trimIndent()
+        val transport = Transport(frame(), frame(view), frame())
+        assertEquals(PaneWarningResult.Ready(listOf("$details\nRun `codex doctor` for diagnostics.")), transport.fetch(pane))
+        assertEquals(listOf("f2", "k"), transport.keys)
+    }
+
+    @Test fun recognizesCompleteWrappedDiagnosticButRefusesUnknownUnpaddedText() = runBlocking {
+        val diagnostic = "Codex couldn't save diagnostic logs\n  to its local database. Use /feedback with logs included\n" +
+            "  before closing Codex, or run `codex doctor` for diagnostics."
+        val complete = panel(1, 1, diagnostic, padding = "\n").substringBefore(" · ⌃o copy")
+        val clipped = complete.replace(" for diagnostics.", "")
+        assertEquals(false, codexWarningPage(complete)?.clipped)
+        assertEquals(true, codexWarningPage(clipped)?.clipped)
+        val transport = Transport(frame(), frame(clipped), frame())
+        assertTrue(transport.fetch(pane) is PaneWarningResult.Unavailable)
+        assertEquals(listOf("f2", "k"), transport.keys)
+    }
+
     @Test fun multiPageViewerKeepsEveryWarningAndClosesAtTheEnd() = runBlocking {
         val transport = Transport(frame(initial.replace("1 warning", "2 warnings")),
             frame(panel(1, 2, "First diagnostic")), frame(panel(2, 2, "Second diagnostic")),
@@ -82,11 +111,85 @@ class WarningPanel2211Test {
         assertTrue(transport.keys.isEmpty())
     }
 
+    @Test fun missingScreenBeforeOpenShowsReasonWithoutSendingKeys() = runBlocking {
+        val transport = Transport()
+        assertEquals(
+            PaneWarningResult.Unavailable("The pane screen could not be verified."),
+            transport.fetch(pane),
+        )
+        assertTrue(transport.keys.isEmpty())
+    }
+
+    @Test fun missingScreenAfterOpenShowsReasonWithoutSendingAnotherKey() = runBlocking {
+        val transport = Transport(frame())
+        assertEquals(
+            PaneWarningResult.Unavailable("The warning panel could not be verified. Open Terminal to check it."),
+            transport.fetch(pane),
+        )
+        assertEquals(listOf("f2"), transport.keys)
+    }
+
     @Test fun clippedBodyClosesButDoesNotReturnPartialWarningAsComplete() = runBlocking {
-        val clipped = panel(1, 1, "Truncated diagnostic", padding = "\n")
+        val clipped = panel(1, 1, "Truncated diagnostic", padding = "\n") + " · ↓ scroll"
         val transport = Transport(frame(), frame(clipped), frame())
-        assertTrue(transport.fetch(pane) is PaneWarningResult.Unavailable)
+        assertEquals(
+            PaneWarningResult.Unavailable("A warning is longer than the visible panel. Open in terminal to read."),
+            transport.fetch(pane),
+        )
         assertEquals(listOf("f2", "k"), transport.keys)
         assertNull(codexWarningPage(clipped.replace("1 of 1", "2 of 1")))
+    }
+
+    @Test fun styledWarningFooterRequiresMatchingCountGrammarOnTheLastRow() {
+        val styled = initial.replace("⚠ 1 warning", "\u001b[33m⚠ 1 warning\u001b[0m")
+        assertEquals(1, paneWarningCount("codex", styled))
+        assertEquals(12, paneWarningCount("codex", styled.replace("1 warning", "12 warnings")))
+        for (wrong in listOf("1 warnings", "12 warning", "0 warnings", "2147483648 warnings")) {
+            assertNull(wrong, paneWarningCount("codex", styled.replace("1 warning", wrong)))
+        }
+        assertNull(paneWarningCount("codex", styled + "\nTranscript below the footer"))
+    }
+
+    @Test fun paddedStyledBodyPreservesParagraphsWithMinimalControls() {
+        val body = "\u001b[33mFirst diagnostic.\u001b[0m\n\n    Indented detail."
+        val view = panel(1, 1, body).substringBefore(" · ⌃o copy")
+            .replace("k keep & next", "\u001b[1mk keep & next\u001b[0m")
+        assertEquals(
+            CodexWarningPage(1, 1, "First diagnostic.\n\n  Indented detail.", clipped = false),
+            codexWarningPage(view),
+        )
+        assertNull(codexWarningPage(view.replace("Warning\n\n", "Warning\n")))
+        assertNull(codexWarningPage(view + "\nUnrelated bottom row"))
+    }
+
+    @Test fun explicitScrollOverridesRecognizedDiagnosticText() {
+        val known = "Codex couldn't save diagnostic logs to its local database. Run `codex doctor` for diagnostics."
+        val view = panel(1, 1, known, padding = "\n") + " · ↑/↓ scroll"
+        assertEquals(CodexWarningPage(1, 1, known, clipped = true), codexWarningPage(view))
+    }
+
+    @Test fun rejectsPartialWarningEvenWhenFollowingPageAndRestoreAreValid() = runBlocking {
+        val footer = initial.replace("1 warning", "2 warnings")
+        val clipped = panel(1, 2, "Part of a diagnostic", padding = "\n").substringBefore(" · ⌃o copy")
+        val complete = panel(2, 2, "Complete diagnostic")
+        val restored = footer.replace("⚠", "\u001b[33m⚠\u001b[0m")
+        val transport = Transport(frame(footer), frame(clipped), frame(complete), frame(restored))
+        assertEquals(
+            PaneWarningResult.Unavailable("A warning is longer than the visible panel. Open in terminal to read."),
+            transport.fetch(pane),
+        )
+        assertEquals(listOf("f2", "k", "k"), transport.keys)
+        assertEquals(4, transport.next)
+    }
+
+    @Test fun validDiagnosticDoesNotReturnUntilOriginalScreenIsRestored() = runBlocking {
+        val view = panel(1, 1, "Complete diagnostic")
+        val changed = initial.replace("/project", "/different")
+        val transport = Transport(frame(), frame(view), frame(changed))
+        assertEquals(
+            PaneWarningResult.Unavailable("Could not verify that the pane returned to its original screen."),
+            transport.fetch(pane),
+        )
+        assertEquals(listOf("f2", "k"), transport.keys)
     }
 }

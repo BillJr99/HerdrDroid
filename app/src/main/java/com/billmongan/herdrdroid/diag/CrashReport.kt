@@ -1,0 +1,160 @@
+package com.billmongan.herdrdroid.diag
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.billmongan.herdrdroid.BuildConfig
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** One pending crash or freeze report file. */
+data class PendingCrashReport(val file: File, val kind: String) {
+    val name: String get() = file.name
+    val text: String get() = runCatching { file.readText() }.getOrElse { "" }
+}
+
+/**
+ * Crash and freeze reports: an uncaught-exception handler and a main-thread watchdog, each writing
+ * one sanitized file per event under [DIR]. The files stay until the user sends or dismisses them.
+ * Nothing here reads a screen; a report is the stack, the app version and the agent list, with
+ * secrets taken out by [Redact].
+ */
+object CrashReport {
+    const val DIR = "crash"
+    const val MAX_FILES = 5
+    const val FREEZE_AFTER_MS = 5_000L
+    const val BEAT_MS = 1_000L
+    const val CHECK_MS = 1_000L
+
+    private val stamp = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
+    }
+
+    @Volatile private var installedHandler: Thread.UncaughtExceptionHandler? = null
+    @Volatile private var watchdog: Watchdog? = null
+    /** M3: the newest activity's provider, so a once-per-process handler never holds a dead activity. */
+    @Volatile private var agentsProvider: () -> String = { "" }
+
+    /** Installs the uncaught-exception handler once per process. [agents] is read only when a crash happens. */
+    fun install(context: Context, agents: () -> String): Thread.UncaughtExceptionHandler? {
+        synchronized(this) {
+            agentsProvider = agents
+            installedHandler?.let { return null }
+            val app = context.applicationContext
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            val ours = Thread.UncaughtExceptionHandler { thread, error ->
+                runCatching { write(app, "crash", stack(thread, error), runCatching { agentsProvider() }.getOrElse { "" }) }
+                previous?.uncaughtException(thread, error)
+            }
+            installedHandler = ours
+            Thread.setDefaultUncaughtExceptionHandler(ours)
+            return previous
+        }
+    }
+
+    /** Starts the freeze watchdog once per process. The main thread beats once a second; a worker checks it. */
+    fun startWatchdog(context: Context, agents: () -> String): Watchdog {
+        synchronized(this) {
+            agentsProvider = agents
+            watchdog?.let { return it }
+            val app = context.applicationContext
+            val wd = Watchdog(FREEZE_AFTER_MS, mainThread = { Looper.getMainLooper().thread })
+            watchdog = wd
+            val handler = Handler(Looper.getMainLooper())
+            val beat = object : Runnable {
+                override fun run() {
+                    wd.beat()
+                    handler.postDelayed(this, BEAT_MS)
+                }
+            }
+            handler.post(beat)
+            val worker = Thread {
+                while (true) {
+                    try {
+                        Thread.sleep(CHECK_MS)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    val stack = wd.check() ?: continue
+                    runCatching { writeFreeze(app, stack, runCatching { agentsProvider() }.getOrElse { "" }) }
+                }
+            }
+            worker.isDaemon = true
+            worker.name = "herdrdroid-watchdog"
+            worker.start()
+            return wd
+        }
+    }
+
+    /** M2: called when the app returns to the foreground, so a doze or background pause is not a freeze. */
+    fun onWake() {
+        watchdog?.onWake()
+    }
+
+    /** Writes a freeze report with the main thread's stack. */
+    fun writeFreeze(context: Context, mainStack: String, agents: String) {
+        write(context.applicationContext, "freeze", mainStack, agents)
+    }
+
+    /** The pending reports, oldest first. */
+    fun pending(context: Context): List<PendingCrashReport> =
+        dir(context).listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }
+            ?.map { PendingCrashReport(it, kindOf(it.name)) }.orEmpty()
+
+    /** Deletes one report after it was sent or dismissed, so the offer is shown once. */
+    fun discard(report: PendingCrashReport) {
+        report.file.delete()
+    }
+
+    internal fun write(context: Context, kind: String, stack: String, agents: String) {
+        val dir = dir(context)
+        dir.mkdirs()
+        // Keep the newest [MAX_FILES]; an older report is dropped rather than growing without bound.
+        val kept = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+        kept.drop(MAX_FILES - 1).forEach { it.delete() }
+        val name = "$kind-${stamp.get()!!.format(Date())}.txt"
+        val body = buildString {
+            appendLine("HerdrDroid ${BuildConfig.VERSION_NAME} $kind report")
+            appendLine("app version: ${BuildConfig.VERSION_NAME}")
+            // L1: a server label can hold an address; drop a bare IP rather than the name itself.
+            val safeAgents = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""").replace(agents, "[address redacted]")
+            appendLine("agents: ${safeAgents.ifBlank { "none" }}")
+            appendLine()
+            appendLine(stack)
+        }
+        File(dir, name).writeText(Redact.text(body))
+    }
+
+    /** L1: clears the once-per-process guards so a test can install again. Never called by the app. */
+    fun resetForTest() {
+        synchronized(this) {
+            installedHandler = null
+            watchdog = null
+        }
+    }
+
+    fun dir(context: Context): File = File(context.cacheDir, DIR)
+
+    private fun kindOf(name: String) = if (name.startsWith("crash-")) "crash" else "freeze"
+
+    /**
+     * M1: class names and frames only. An exception message can hold a file path or a bare host name
+     * (`open /home/user/x on some-box failed`), which [Redact] does not know, so it is never written.
+     */
+    internal fun stackText(thread: Thread, error: Throwable): String = buildString {
+        append("thread ").append(thread.name).append(": ").append(error.javaClass.name).append('\n')
+        var e: Throwable? = error
+        var depth = 0
+        while (e != null && depth < 4) {
+            if (depth > 0) append("caused by ").append(e.javaClass.name).append('\n')
+            for (frame in e.stackTrace) append("\tat ").append(frame).append('\n')
+            val next = e.cause
+            e = if (next === e) null else next
+            depth++
+        }
+    }
+
+    internal fun stack(thread: Thread, error: Throwable): String = stackText(thread, error)
+}

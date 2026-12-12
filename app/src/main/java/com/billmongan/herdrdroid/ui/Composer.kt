@@ -40,6 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.billmongan.herdrdroid.voice.LocalVoiceUi
@@ -160,25 +162,11 @@ fun ChatComposer(
      */
     compact: Boolean = false,
     menuItems: List<Pair<String, () -> Unit>> = emptyList(),
-    /**
-     * 2.2.7 Send a secret: the id of text waiting to go in at the caret once. [takeInsert] is asked
-     * for it at the moment it goes in, and gives the text (taking it) only if its target still holds.
-     */
-    insert: Long? = null,
-    takeInsert: (Long) -> String? = { null },
 ) {
-    // The box keeps its caret (2.2.7, for [insert]); text set from outside puts the caret at its end.
+    // The box keeps its caret; text set from outside puts the caret at its end.
     var held by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
     val boxValue = if (held.text == value) held
     else androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
-    androidx.compose.runtime.LaunchedEffect(insert) {
-        val id = insert ?: return@LaunchedEffect
-        // Checked again here, when it goes in, not only when the screen was drawn (Codex's review).
-        val path = takeInsert(id) ?: return@LaunchedEffect
-        val (text, caret) = com.billmongan.herdrdroid.herdr.SecretDrop.insertAt(boxValue.text, boxValue.selection.max, path)
-        held = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(caret))
-        onValueChange(text)
-    }
     var showCommands by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var sendOptions by remember { mutableStateOf(false) }
@@ -212,9 +200,15 @@ fun ChatComposer(
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
         val label = if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        // The split surface shows for every working draft that carries Stop or a steer+queue
+        // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
+        // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
+        // accessible control: the square when blank, this menu when a draft is present.
+        val showSplit = working && value.isNotBlank() &&
+            (onStop != null || (label != null && onQueueWhenIdle != null))
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
-        if (label != null && onQueueWhenIdle != null) {
+        if (showSplit) {
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -227,11 +221,12 @@ fun ChatComposer(
                                 onClickLabel = "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                         Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
                         Box(
-                            Modifier.size(48.dp).clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
+                            // Stop must stay reachable even when Send itself cannot go right now.
+                            Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
                                 onClick = { sendOptions = true }),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -245,8 +240,15 @@ fun ChatComposer(
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                    if (onQueueWhenIdle != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                        enabled = canSend,
                         onClick = { sendOptions = false; onQueueWhenIdle() })
+                    // The split surface is only here while the draft is non-blank, so the square
+                    // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
+                    // It stays enabled even when Send cannot go right now: stopping is always allowed.
+                    if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
+                        enabled = true,
+                        onClick = { sendOptions = false; onStop() })
                 }
             }
         } else FilledIconButton(
@@ -257,7 +259,9 @@ fun ChatComposer(
                 containerColor = if (stopMode) Palette.Ink else Palette.Blue,
                 disabledContainerColor = Palette.Gray,
             ),
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(40.dp).then(
+                if (stopMode) Modifier.semantics { contentDescription = "Stop" } else Modifier
+            ),
         ) {
             if (stopMode) {
                 Box(Modifier.size(12.dp).background(Palette.Ground, RoundedCornerShape(2.dp)))
