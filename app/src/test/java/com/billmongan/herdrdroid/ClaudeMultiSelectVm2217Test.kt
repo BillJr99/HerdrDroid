@@ -1,0 +1,136 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.2.17 (Bill: down arrow does nothing on a Claude multi-select Ask). A clipped Q2
+ * multi-select frame: the terminal down arrow must be delivered, not refused, including
+ * after a tall-Ask scan ran for the pane.
+ */
+@RunWith(AndroidJUnit4::class)
+class ClaudeMultiSelectVm2217Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private fun screen(name: String): String =
+        checkNotNull(javaClass.getResource("/captures/claude-2217-multiselect/$name.txt")) { name }.readText()
+
+    internal inner class Fixture(var screen: String) : Herdr.Commands {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        private val server = Server(id = "fixture-g8", name = "FixtureG8", host = "127.0.0.1", port = 1, user = "fixg8", herdrPath = "/fixture/herdr")
+        private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+        override var connection: Any? = Any()
+        val sent = mutableListOf<String>()
+        var onKeySent: ((String) -> Unit)? = null
+
+        init {
+            field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
+            state("current", server)
+            state("link", Link.CONNECTED)
+            state(
+                "panes",
+                listOf(Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", tabLabel = "claude", terminalId = "t1", sessionId = "s1")),
+            )
+            field("lastWorkAt").setLong(vm, Long.MAX_VALUE)
+            field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
+            field("readers").set(vm, emptySet<String>())
+            vm.holdReconnectForTest()
+            vm.screen = Screen.Agent("p1")
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun settle() {
+            drainUntil { !vm.answerInFlight("p1") }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun drainUntil(done: () -> Boolean) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            do {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250))
+                if (done()) return
+                Thread.sleep(1)
+            } while (System.nanoTime() < deadline)
+            throw AssertionError("Answer handler did not finish")
+        }
+
+        override suspend fun beforeAdmit(command: String, expectedConnection: Any?) {}
+
+        override suspend fun bulk(command: String): ExecResult = ok("{}")
+
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            return when {
+                command.contains("'pane' 'read' 'p1'") -> ok(screen)
+                command.contains("'pane' 'send-keys' 'p1' ") -> {
+                    val keys = command.substringAfter("'p1' ").replace("'", "").trim()
+                    sent += keys
+                    keys.split(' ').forEach { onKeySent?.invoke(it) }
+                    ok("")
+                }
+                else -> ok("")
+            }
+        }
+
+        private fun ok(out: String) = ExecResult(0, out, "")
+        private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun state(name: String, value: Any?) {
+            (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+        }
+    }
+
+    private fun fixture(screen: String, test: Fixture.() -> Unit) {
+        val f = Fixture(screen)
+        try {
+            f.test()
+        } finally {
+            f.vm.questionsFeed.hide()
+            f.vm.viewModelScope.cancel()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun downArrowOnClippedMultiSelectIsDelivered() = fixture(screen("q2-clipped")) {
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val frame = checkNotNull(vm.terminalFrame("p1"))
+        vm.sendTerminalKeys("p1", frame, "down")
+        settle()
+        assertTrue("down arrow was refused, nothing sent: $sent", sent.isNotEmpty())
+        assertEquals("down", sent.last())
+        assertNull(vm.error)
+    }
+
+    @Test fun downArrowStillDeliveredAfterTallAskScan() = fixture(screen("q2-clipped")) {
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
+        val record = checkNotNull(vm.lastTallAskScan("p1"))
+        assertEquals("recovered", record.outcome)
+        val frame = checkNotNull(vm.terminalFrame("p1"))
+        vm.sendTerminalKeys("p1", frame, "down")
+        settle()
+        assertTrue("down arrow was refused after the scan: $sent", sent.lastOrNull() == "down")
+        assertNull(vm.error)
+    }
+}
