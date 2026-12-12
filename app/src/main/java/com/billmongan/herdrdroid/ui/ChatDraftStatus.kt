@@ -210,9 +210,6 @@ internal fun AppViewModel.pendingMessagePaneIds(serverId: String): Set<String> {
 }
 
 /**
- * Non-color badge (pencil icon + label) with accessible [contentDescription] for unsent chat drafts.
- */
-/**
  * 2.2.17: a working pane whose screen has not changed for 10 minutes. The herdr status is unchanged;
  * this marker only says the screen looks stuck.
  */
@@ -232,6 +229,9 @@ internal fun StaleBadge(modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * Non-color badge (pencil icon + label) with accessible [contentDescription] for unsent chat drafts.
+ */
 @Composable
 internal fun ChatDraftBadge(
     label: String,

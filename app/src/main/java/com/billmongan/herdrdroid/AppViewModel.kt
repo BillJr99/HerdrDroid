@@ -121,6 +121,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -11236,7 +11237,7 @@ class AppViewModel internal constructor(
     private var pushJob: Job? = null
     private val statusPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
     private val backgroundPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
-    private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { System.currentTimeMillis() }
+    private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { SystemClock.elapsedRealtime() }
 
     /**
      * 2.1.4 (Bill: "maybe you can pull in the background a little more often or something like that
