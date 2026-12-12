@@ -138,6 +138,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
+            policyUrl = vm.policyProposalUrl, policyToken = vm.policyToken(),
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -289,6 +290,9 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
+    /** hd2217-always-allow: endpoint + token for the Always allow proposal; empty URL hides it. */
+    policyUrl: String = "",
+    policyToken: String = "",
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -341,7 +345,7 @@ internal fun QuestionsList(
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
             items(rows, key = { it.key }) { e ->
-                QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), policyUrl = policyUrl, policyToken = policyToken, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -362,9 +366,9 @@ internal fun QuestionsList(
  * Telegram for approval". The app only proposes; it never writes policy.
  */
 @Composable
-private fun AlwaysAllowButton(vm: AppViewModel, prompt: Prompt, pane: com.billmongan.herdrdroid.herdr.Pane) {
-    val proposer = remember(vm.policyProposalUrl) {
-        HttpPolicyProposer(url = vm.policyProposalUrl, tokenProvider = { vm.policyToken() })
+private fun AlwaysAllowButton(policyUrl: String, policyToken: String, prompt: Prompt, pane: com.billmongan.herdrdroid.herdr.Pane) {
+    val proposer = remember(policyUrl, policyToken) {
+        HttpPolicyProposer(url = policyUrl, tokenProvider = { policyToken })
     }
     if (proposer.hidden()) return
     val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = sessionName(pane), scope = PolicyScope.Pane) ?: return
@@ -408,6 +412,8 @@ private fun AlwaysAllowButton(vm: AppViewModel, prompt: Prompt, pane: com.billmo
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
+    policyUrl: String = "",
+    policyToken: String = "",
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -481,7 +487,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
-                    AlwaysAllowButton(vm, p, pane)
+                    AlwaysAllowButton(policyUrl, policyToken, p, pane)
                 }
             }
         }
