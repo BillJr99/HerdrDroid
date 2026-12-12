@@ -233,15 +233,6 @@ class AppViewModel internal constructor(
     var agentMessagingEnabled by mutableStateOf(prefs.agentMessagingEnabled)
         private set
 
-    /** hd2217-always-allow: proposal endpoint URL (empty hides the action). Token stays in prefs only. */
-    var policyProposalUrl by mutableStateOf(prefs.policyProposalUrl)
-        private set
-
-    fun changePolicyProposalUrl(url: String) {
-        policyProposalUrl = url
-        prefs.policyProposalUrl = url
-    }
-
     /** hd2217-always-allow: the plugin proposer for one server, or null when its client is gone. */
     fun policyProposerFor(serverId: String): com.billmongan.herdrdroid.questions.PluginPolicyProposer? {
         val client = clientFor(serverId) ?: return null

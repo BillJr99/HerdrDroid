@@ -176,16 +176,6 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("agentMessagingEnabled", false)
         set(v) = prefs.edit().putBoolean("agentMessagingEnabled", v).apply()
 
-    /** hd2217-always-allow: policy proposal endpoint URL. Empty hides the action. */
-    var policyProposalUrl: String
-        get() = prefs.getString("policyProposalUrl", "") ?: ""
-        set(v) = prefs.edit().putString("policyProposalUrl", v).apply()
-
-    /** Bearer token for the proposal endpoint. Stored privately, never shown in the UI. */
-    var policyProposalToken: String
-        get() = prefs.getString("policyProposalToken", "") ?: ""
-        set(v) = prefs.edit().putString("policyProposalToken", v).apply()
-
     private companion object {
         const val SMALL_PACKETS_MIGRATED = "learnedSmallPacketsMigrated"
         const val ALL_NETWORKS = "*"
