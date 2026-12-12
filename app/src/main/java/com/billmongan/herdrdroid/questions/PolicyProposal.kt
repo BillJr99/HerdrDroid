@@ -59,6 +59,9 @@ class HttpPolicyProposer(
                 .put("paneLabel", p.paneLabel)
                 .put("sample", p.sample)
                 .toString()
+            // Android's bundled org.json is present at compile time; the
+            // unit-test org.json jar shadows it there. Either way the
+            // five fields above are the whole wire contract.
             val req = Request.Builder()
                 .url(url)
                 .post(body.toRequestBody("application/json".toMediaType()))
