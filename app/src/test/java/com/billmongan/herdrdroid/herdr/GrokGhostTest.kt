@@ -48,6 +48,34 @@ class GrokGhostTest {
         assertEquals("fix the build", inputLineOf(typed, "grok"))
     }
 
+    @Test fun `the real empty composer capture is no draft`() {
+        val cap = checkNotNull(javaClass.getResource("/screens/grok/live-2026-12-12-ghost/grok-composer-empty.ansi")) { "capture" }.readText()
+        assertNull("the live empty Grok composer must not be a draft", composerDraftOf(cap, "grok"))
+        assertNull("the live empty Grok composer must not be a draft", paneDraftOf(cap, "grok"))
+        assertEquals("", inputLineOf(cap, "grok"))
+    }
+
+    @Test fun `typed text in the composer's 225 grey is a draft`() {
+        // The live capture draws the composer glyph in 225 grey; typed text there is real text, and
+        // the plain read sees no 128 grey, so it is never mistaken for a ghost.
+        val typed = grok("❯ ${e}[38;2;225;225;225mhello world${e}[0m")
+        assertEquals("hello world", composerDraftOf(typed, "grok")?.text)
+        assertEquals("hello world", paneDraftOf(typed, "grok")?.text)
+        assertEquals("hello world", inputLineOf(typed, "grok"))
+    }
+
+    @Test fun `typed prefix plus ghost suffix keeps only the prefix`() {
+        val mixed = grok("❯ ${e}[38;2;225;225;225mhello ${e}[0m${e}[2mworld${e}[0m")
+        assertEquals("hello", composerDraftOf(mixed, "grok")?.text)
+        assertEquals("hello", paneDraftOf(mixed, "grok")?.text)
+    }
+
+    @Test fun `the 128 grey footer is chrome, not a ghost or a draft`() {
+        val cap = checkNotNull(javaClass.getResource("/screens/grok/live-2026-12-12-ghost/grok-composer-empty.ansi")) { "capture" }.readText()
+        val footer = cap.lines().firstOrNull { "Grok 4.7 (high)" in it } ?: error("footer row missing")
+        assertFalse("the footer is chrome", isPlaceholderText(footer, "Grok 4.7 (high)", "grok"))
+    }
+
     @Test fun `grok typed text with ghost after it strips ghost`() {
         // Real text followed by ghost suggestion - only real text is draft
         val mixed = grok("❯ hello ${e}[2m world${e}[0m")
