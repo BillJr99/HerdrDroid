@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * 2.2.17 (card hd2217-question-free-text): red-first tests for TypedFallback helper
- * that provides key sequences for harnesses without built-in typed rows.
+ * that provides fallback text plan for harnesses without built-in typed rows.
  */
 class TypedFallbackTest {
     
