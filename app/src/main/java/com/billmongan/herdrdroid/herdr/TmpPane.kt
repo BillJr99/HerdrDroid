@@ -82,10 +82,11 @@ internal fun parseTmpStatus(text: String): List<TmpPaneEntry>? {
  * probe. The result preserves unknown vs empty: a nonzero exit or a malformed reply is null
  * (unknown registry); only a clean `{"ok":true,"tmp":[...]}` gives a list, possibly empty.
  */
-internal suspend fun Herdr.tmpStatus(connection: Any, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
-    checkNotNull(connectionIdentity)
+internal suspend fun Herdr.tmpStatus(connection: Any?, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
+    val actualConnection = connection ?: connectionIdentity
+    checkNotNull(actualConnection)
     val command = "HERDR_BIN_PATH=$herdr $PY -I -B - status" + (label?.let { " --label ${shq(it)}" } ?: "")
-    val result = commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 15, connection)
+    val result = commands?.input(command, script, actualConnection) ?: transport.execInputNow(command, script, 15, actualConnection)
     return if (result.exit != 0) null else parseTmpStatus(result.out)
 }
 
@@ -138,10 +139,11 @@ internal suspend fun Herdr.tmpClose(
     script: ByteArray,
 ): TmpCloseResult {
     if (!TmpPane.canCloseTmpPane(entries, label, tab)) return TmpCloseResult.REFUSED
-    checkNotNull(connectionIdentity)
+    val actualConnection = connection ?: connectionIdentity
+    checkNotNull(actualConnection)
     val command = "HERDR_BIN_PATH=$herdr $PY -I -B - close --tab " + shq(tab) + " --label " + shq(label)
     val result = kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
-        commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 30, connection)
+        commands?.input(command, script, actualConnection) ?: transport.execInputNow(command, script, 30, actualConnection)
     }
     return parseTmpClose(result.out, result.exit, label, tab)
 }
@@ -151,8 +153,8 @@ internal suspend fun Herdr.tmpClose(
  * Every call is a fresh read over [connection]: the guarded route never acts on a snapshot taken
  * earlier, so a label registered or removed since then cannot be misread.
  */
-internal suspend fun Herdr.tmpEntries(connection: Any, script: ByteArray): List<TmpPaneEntry>? =
-    tmpStatus(connection, script)
+internal suspend fun Herdr.tmpEntries(connection: Any?, script: ByteArray): List<TmpPaneEntry>? =
+    tmpStatus(connection ?: this.connectionIdentity, script)
 
 /**
  * The guarded close over the pinned connection. Transport exceptions propagate (an ambiguous
@@ -162,11 +164,13 @@ internal suspend fun Herdr.tmpEntries(connection: Any, script: ByteArray): List<
 internal suspend fun Herdr.closeTmp(
     tabId: String,
     label: String,
-    connection: Any,
+    connection: Any?,
     script: ByteArray,
     entries: List<TmpPaneEntry>,
 ): TmpCloseResult {
-    val outcome = tmpClose(entries, label, tabId, connection, script)
+    val actualConnection = connection ?: connectionIdentity
+    checkNotNull(actualConnection)
+    val outcome = tmpClose(entries, label, tabId, actualConnection, script)
     if (outcome != TmpCloseResult.CLOSED && outcome != TmpCloseResult.ALREADY_CLOSED) {
         throw TmpCloseAmbiguous(Exception("close outcome $outcome"))
     }
@@ -179,8 +183,9 @@ internal suspend fun Herdr.closeTmp(
  * after a confirmed close, and the status list is registry-derived), so the live tab list, read
  * over the pinned [connection], is the evidence: no live pane may still carry [tabId].
  */
-internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connection: Any, script: ByteArray): Boolean {
-    checkNotNull(connectionIdentity)
-    val live = panesOn(connection)
+internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connection: Any?, script: ByteArray): Boolean {
+    val actualConnection = connection ?: connectionIdentity
+    checkNotNull(actualConnection)
+    val live = panesOn(actualConnection)
     return live.none { it.tabId == tabId }
 }
