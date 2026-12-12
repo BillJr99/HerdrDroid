@@ -20,6 +20,9 @@ import androidx.core.content.ContextCompat
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.questions.QuestionsAggregator
+import com.billmongan.herdrdroid.questions.approvalChoices
+import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -281,7 +284,10 @@ object Notify {
     const val EXTRA_PANE = "herdrdroid.pane"
     /** 2.2.12: a Hermes messaging prompt's conversation and its source (telegram, ...), to open its prompt in the app. */
     const val EXTRA_HERMES_QUESTION = "herdrdroid.hermes.question"
+    /** 2.2.17: open the Questions screen (the tile and the summary notification). */
+    const val EXTRA_QUESTIONS = "herdrdroid.questions"
     const val KEY_REPLY = "herdrdroid.reply"
+    private const val WAITING_NOTIFICATION_ID = 91
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -629,6 +635,79 @@ object Notify {
 
     fun clearHermesPrompt(ctx: Context, openKey: String) {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
+    }
+
+    /** 2.2.17: the single summary notification for the Questions inbox. */
+    internal fun waitingSummary(ctx: Context, agg: QuestionsAggregator): android.app.Notification? {
+        if (!allowed(ctx)) return null
+        val count = agg.openCount()
+        WaitingTileState.aggregator = agg
+        WaitingTileState.count = count
+        val entries = agg.inboxEntries()
+        val publicText = WaitingTile.tileLabel(count)
+        val open = PendingIntent.getActivity(
+            ctx, 0,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val actions = entries.take(MAX_ALERT_BUTTONS).mapNotNull { e ->
+            val prompt = e.prompt ?: return@mapNotNull null
+            val allow = approvalChoices(prompt).allow ?: return@mapNotNull null
+            val high = riskOf(prompt) == com.billmongan.herdrdroid.questions.Risk.HIGH
+            val pane = e.source.pane
+            val agent = pane.agentName ?: "agent"
+            val i = Intent(ctx, ActionReceiver::class.java)
+                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), "waiting-summary")
+                .putExtra(EXTRA_SERVER, e.source.serverId).putExtra(EXTRA_PANE, pane.id)
+                .putExtra("keys", allow.keys).putExtra("enter", allow.pressEnter)
+                .putExtra("question", prompt.question).putExtra("label", allow.label)
+                .putExtra("agent", pane.agent)
+                .putExtra("options", alertOptionsSig(prompt.choices))
+                .putExtra("identity", alertIdentity(prompt))
+            val pi = PendingIntent.getBroadcast(
+                ctx, code(e.source.serverId, pane.id, 10), i,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            NotificationCompat.Action.Builder(0, "Approve $agent", pi)
+                .setAuthenticationRequired(high)
+                .build()
+        }
+        val privateText = if (count == 0) "No questions waiting" else entries.joinToString("\n") { e ->
+            val pane = e.source.pane
+            val cmd = e.prompt?.parts?.command?.trim()?.take(80) ?: e.prompt?.question ?: ""
+            "${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
+        }
+        val publicVersion = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("HerdrDroid")
+            .setContentText(publicText)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        val builder = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("$count waiting")
+            .setContentText(publicText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(privateText))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+        actions.forEach { builder.addAction(it) }
+        builder.extend(NotificationCompat.WearableExtender().apply { actions.forEach { addAction(it) } })
+        return builder.build()
+    }
+
+    /** 2.2.17: drop the summary notification. */
+    internal fun clearWaiting(ctx: Context) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(WAITING_NOTIFICATION_ID) }
+    }
+
+    /** 2.2.17: post the summary notification (false when notifications are off). */
+    internal fun postWaiting(ctx: Context, agg: QuestionsAggregator): Boolean {
+        val n = waitingSummary(ctx, agg) ?: return false
+        return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
     }
 
     /**

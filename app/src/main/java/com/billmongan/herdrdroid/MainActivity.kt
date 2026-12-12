@@ -350,6 +350,11 @@ class MainActivity : FragmentActivity() {
             vm.openHermesPromptFromNotification(openKey)
             return
         }
+        if (intent?.getBooleanExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_QUESTIONS, false) == true) {
+            intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_QUESTIONS)
+            vm.screen = Screen.Questions
+            return
+        }
         val server = intent?.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE) ?: return
         intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER)

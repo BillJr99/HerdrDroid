@@ -2261,6 +2261,10 @@ class AppViewModel internal constructor(
         prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
             .put("pending", waiting).put("lines", lines).put("at", System.currentTimeMillis()).toString()
         runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
+        // 2.2.17: keep the quick-settings tile and the summary notification's count current.
+        com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = questionsFeed.aggregator
+        com.billmongan.herdrdroid.notify.WaitingTileState.count = questionsFeed.aggregator.openCount()
+        com.billmongan.herdrdroid.notify.Notify.postWaiting(getApplication(), questionsFeed.aggregator)
     }
 
     private var modelReadSequence = 0L

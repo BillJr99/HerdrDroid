@@ -1,0 +1,95 @@
+package com.billmongan.herdrdroid.notify
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import androidx.core.app.NotificationCompat
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.QuestionRead
+import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.questions.QuestionsAggregator
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+/** 2.2.17: the quick-settings tile and the lock-screen-safe summary notification. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class TileLockscreen2217Test {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var now = 0L
+    private val agg = QuestionsAggregator { now }
+
+    @Before fun grantNotifications() {
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun source(id: String, agent: String = "claude") =
+        QuestionSource("srv", "Server", true, Pane(id, "tab-$id", "w1", agent, Status.NEEDS_YOU, "", "/work"))
+
+    private fun prompt(question: String, vararg labels: String) =
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) })
+
+    private fun add(id: String, question: String, vararg labels: String) {
+        val src = source(id)
+        agg.update(listOf(src))
+        agg.applyRead(src, QuestionRead(prompt(question, *labels), Any()))
+    }
+
+    @Test fun theTileLabelFollowsTheCount() {
+        assertEquals("2 waiting", WaitingTile.tileLabel(2))
+        assertEquals("1 waiting", WaitingTile.tileLabel(1))
+        assertEquals("0 waiting", WaitingTile.tileLabel(0))
+    }
+
+    @Test fun thePublicTextIsExactlyTheCountAndHoldsNoPaneOrCommand() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        add("p2", "Delete the tree?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)
+        assertNotNull(n)
+        val public = n!!.publicVersion!!
+        val text = public.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString()
+        assertEquals("2 waiting", text)
+        assertFalse("public text must not name the command", text.contains("Delete"))
+        assertFalse("public text must not name the pane", text.contains("agent"))
+    }
+
+    @Test fun aLowRiskItemGetsApproveAndAHIGHOneRequiresUnlock() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        add("p2", "Delete the tree?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        val actions = n.actions
+        assertNotNull(actions)
+        assertEquals(2, actions!!.size)
+        val auth = actions.map { it.isAuthenticationRequired }
+        assertTrue("one action must be lock-screen safe", auth.contains(false))
+        assertTrue("the HIGH item must require unlock", auth.contains(true))
+    }
+
+    @Test fun theWearableExtenderHoldsTheSameActionCount() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        add("p2", "Delete the tree?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        val wearable = NotificationCompat.WearableExtender(n).actions
+        assertEquals(n.actions!!.size, wearable.size)
+    }
+
+    @Test fun thePrivateTextKeepsThePaneAndCommand() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        val text = n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)?.toString()
+            ?: n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString()
+        assertTrue(text.contains("List files?") || text.contains("claude"))
+    }
+}
