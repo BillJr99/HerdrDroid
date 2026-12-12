@@ -3,11 +3,14 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.redactCommandText
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /** hd2217-always-allow: a proposed "always allow" policy rule for one approval. */
 data class PolicyProposal(
@@ -49,15 +52,6 @@ class HttpPolicyProposer(
     override suspend fun propose(p: PolicyProposal): Result<Unit> = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext Result.failure(IllegalStateException("no policy endpoint configured"))
         try {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5_000
-                readTimeout = 5_000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                val token = tokenProvider()
-                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-            }
             val body = JSONObject()
                 .put("pattern", p.pattern)
                 .put("scope", p.scope.wire)
@@ -65,11 +59,22 @@ class HttpPolicyProposer(
                 .put("paneLabel", p.paneLabel)
                 .put("sample", p.sample)
                 .toString()
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code in 200..299) Result.success(Unit)
-            else Result.failure(IllegalStateException("policy endpoint answered $code"))
+            val req = Request.Builder()
+                .url(url)
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .apply {
+                    val token = tokenProvider()
+                    if (token.isNotBlank()) header("Authorization", "Bearer $token")
+                }
+                .build()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) Result.success(Unit)
+                else Result.failure(IllegalStateException("policy endpoint answered ${resp.code}"))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
