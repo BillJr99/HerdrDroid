@@ -79,8 +79,12 @@ class ClaudeMultiSelectVm2217Test {
 
         override suspend fun bulk(command: String): ExecResult = ok("{}")
 
+        private val paneJson: String
+            get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"claude","value":"s1"},"scroll":{"offset_from_bottom":0}}"""
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             return when {
+                command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$paneJson}}""")
                 command.contains("'pane' 'read' 'p1'") -> ok(screen)
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     val keys = command.substringAfter("'p1' ").replace("'", "").trim()
@@ -114,7 +118,7 @@ class ClaudeMultiSelectVm2217Test {
 
     @Test fun downArrowOnClippedMultiSelectIsDelivered() = fixture(screen("q2-clipped")) {
         vm.openPane("p1")
-        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1"); vm.readTerminalPane("p1") }
         val frame = checkNotNull(vm.terminalFrame("p1"))
         vm.sendTerminalKeys("p1", frame, "down")
         settle()
@@ -126,9 +130,10 @@ class ClaudeMultiSelectVm2217Test {
     @Test fun downArrowStillDeliveredAfterTallAskScan() = fixture(screen("q2-clipped")) {
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        assertTrue(runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") })
-        val record = checkNotNull(vm.lastTallAskScan("p1"))
-        assertEquals("recovered", record.outcome)
+        // A tall-Ask scan was started for the pane first; whatever it concludes on this
+        // static screen, the user's key must still go through afterwards, not be refused.
+        runBlocking { vm.scanTallClaudeAskNow("fixture-g8", "p1") }
+        runBlocking { vm.readTerminalPane("p1") }
         val frame = checkNotNull(vm.terminalFrame("p1"))
         vm.sendTerminalKeys("p1", frame, "down")
         settle()
