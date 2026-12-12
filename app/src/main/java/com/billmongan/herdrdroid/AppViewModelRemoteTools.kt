@@ -69,6 +69,8 @@ import com.billmongan.herdrdroid.AppViewModel.Session
 import com.billmongan.herdrdroid.AppViewModel.VoiceCardRead
 import com.billmongan.herdrdroid.AppViewModel.VoiceTarget
 
+private const val PANE_READ_SEND_TRIES = 8
+
 internal suspend fun AppViewModel.readPaneScreen(h: Herdr, paneId: String, lines: Int,
                                    scrollOffset: Int? = pane(paneId)?.scrollOffset, connection: Any? = null): String =
     recoverPaneRead(

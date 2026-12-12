@@ -583,13 +583,19 @@ class AppViewModel internal constructor(
         }
     }
     var paneText by mutableStateOf("")
-        internal set
+        private set
     /** When the successful read that produced [paneText] happened (epoch millis); 0 when none. */
     var paneTextAt by mutableLongStateOf(0L)
-        internal set
+        private set
     /** The pane [paneText] was read from: a read still on its way when you switch agents is dropped. */
     var paneTextPane by mutableStateOf<String?>(null)
-        internal set
+        private set
+    internal fun recordPaneRead(text: String, paneId: String) {
+        paneText = text
+        paneTextAt = System.currentTimeMillis()
+        paneTextPane = paneId
+    }
+
     internal var paneTextTarget by mutableStateOf<CardTarget?>(null)
         internal set
     internal var openCodeComposerTarget by mutableStateOf<CardTarget?>(null)
@@ -2918,12 +2924,8 @@ class AppViewModel internal constructor(
     private val NOTIFY_READ_LINES = 80
 
     /** 2.1.4: closing a usage dialog the app opened. */
-    internal val USAGE_OPEN_MAX_MS = 3 * 60_000L
-    internal val USAGE_CLOSE_AUTO_TRIES = 3
     /** 2.2.1: between panel Esc presses; longer than Grok's and Claude's double-Esc window (800 ms). */
     internal val PANEL_SETTLE_MS = 1_200L
-    internal val USAGE_NOTICE = "HerdrDroid couldn't confirm that"
-    internal val BTW_SETTLE_MS = 700L
 
     /** Why the open pane's screen couldn't be read, when the last read failed (1.4.2); null after a good read. */
     var paneReadProblem by mutableStateOf<String?>(null)
@@ -6063,7 +6065,6 @@ class AppViewModel internal constructor(
     }
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
-    internal val PANE_READ_SEND_TRIES = 8
 
 
     private val paneReadPort = object : com.billmongan.herdrdroid.herdr.PaneReadRequests.Port<CardTarget> {

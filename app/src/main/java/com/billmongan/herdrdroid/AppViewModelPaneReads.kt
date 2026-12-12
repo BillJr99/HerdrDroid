@@ -48,6 +48,11 @@ import com.billmongan.herdrdroid.AppViewModel.PaneDraftShown
 import com.billmongan.herdrdroid.AppViewModel.RecoveredTallAsk
 import com.billmongan.herdrdroid.AppViewModel.StyledCardRead
 
+private const val USAGE_OPEN_MAX_MS = 3 * 60_000L
+private const val USAGE_CLOSE_AUTO_TRIES = 3
+private const val USAGE_NOTICE = "HerdrDroid couldn't confirm that"
+private const val BTW_SETTLE_MS = 700L
+
 private fun AppViewModel.currentUsage(usage: OpenUsage): Boolean = foreground && canPoll && !locked &&
     current?.id == usage.server && herdr === usage.client && paneVisit == usage.visit &&
     (screen as? Screen.Agent)?.paneId == usage.pane && pane(usage.pane)?.agent == usage.agent
@@ -672,9 +677,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
                 StyledCardRead(cardOwner, text, com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(liveViewport))
             else -> null
         }
-        paneText = text
-        paneTextAt = System.currentTimeMillis()
-        paneTextPane = paneId
+        recordPaneRead(text, paneId)
         paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
         codexSteeringTarget = paneTextTarget?.takeIf { codexSteeringProven }
         codexActivityTarget = paneTextTarget?.takeIf {
