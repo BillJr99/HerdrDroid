@@ -10421,14 +10421,14 @@ class AppViewModel internal constructor(
                 sendSpendingEnter(h, t.server, id, typed.first, enterProof, t.connection, spent)
                 return@answerCardInput true
             }
-            // 2.2.17: for harnesses with no typed row, use TypedFallback key sequence if available
+            // 2.2.17: for harnesses with no typed row, use TypedFallback text if available
             val agentName = t.pane.agent.lowercase()
-            val typedPlan = if (choice == null) {
+            val typedText = if (choice == null) {
                 TypedFallback.freeTextPlan(agentName, live, text)
             } else null
-            if (typedPlan != null) {
-                // Send the fallback key sequence (navigates to typed row, then text, then enter)
-                sendCheckedCardInput(h, t.server, id, live, CardInput.Keys(typedPlan), guard, t.connection, remembered = false)
+            if (typedText != null) {
+                // Send the fallback text directly via CardInput.Text (not CardInput.Keys)
+                sendCheckedCardInput(h, t.server, id, live, CardInput.Text(typedText, enter = true), guard, t.connection, remembered = false)
             } else {
                 sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
             }
