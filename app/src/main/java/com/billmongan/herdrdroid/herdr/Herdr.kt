@@ -163,7 +163,7 @@ private const val TABS_MARK = "@@herdrdroid-tabs@@"
 data class Detected(val tuiInstalled: Boolean, val tuiRunning: Boolean, val coreInstalled: Boolean, val coreRunning: Boolean, val hcPath: String?)
 
 class Herdr internal constructor(
-    private val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
+    internal val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
     internal val commands: Commands?,
 ) {
     constructor(ssh: HerdrSsh, herdrPath: String, backend: Backend = Backend.TUI, hcPath: String? = null) :
@@ -1645,32 +1645,6 @@ class Herdr internal constructor(
         val r = ssh.execInput("$PY - $target", py.toByteArray())
         if (r.exit != 0) throw HerdrError(r.err.trim().lines().lastOrNull() ?: "That folder couldn't be read.", r.exit)
         return parseDir(r.out)
-    }
-
-    /** hd2217-always-allow: the herdrdroid.policy plugin is installed and enabled. */
-    internal suspend fun policyPluginInstalled(connection: Any): Boolean {
-        check(!core)
-        val command = cmd("plugin", "list", "--json")
-        val result = commands?.immediate(command, 10, connection) ?: ssh.execNow(command, 10, connection)
-        if (result.exit != 0) return false
-        return runCatching {
-            val plugins = JSONObject(result.out).getJSONObject("result").getJSONArray("plugins")
-            for (i in 0 until plugins.length()) {
-                val pl = plugins.getJSONObject(i)
-                if (pl.optString("plugin_id") == "herdrdroid.policy" && pl.optBoolean("enabled")) return true
-            }
-            false
-        }.getOrDefault(false)
-    }
-
-    /** Run the herdrdroid.policy propose action with the JSON proposal on stdin. */
-    internal suspend fun policyPropose(connection: Any, json: ByteArray): String {
-        check(!core)
-        val command = cmd("plugin", "action", "invoke", "propose", "--plugin", "herdrdroid.policy")
-        val result = commands?.input(command, json, connection)
-            ?: ssh.execInputNow(command, json, 30, connection)
-        if (result.exit != 0) throw HerdrError("The policy proposal could not be sent.", result.exit)
-        return result.out.trim()
     }
 
     internal suspend fun boardInventory(connection: Any): BoardInventory {
