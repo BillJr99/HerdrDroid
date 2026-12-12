@@ -5,6 +5,7 @@ import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.questions.PluginPolicyProposer
+import com.billmongan.herdrdroid.questions.PolicyScope
 import com.billmongan.herdrdroid.questions.PolicyExec
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.proposalFor
