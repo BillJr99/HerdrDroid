@@ -340,6 +340,7 @@ fun LinkLabel(vm: AppViewModel, extra: String) {
 /** Banners for a server screen: offline after retrying for a while, or a problem to act on. */
 @Composable
 fun ServerBanners(vm: AppViewModel) {
+    ConnHealthBanner(vm)
     if (vm.link == Link.OFFLINE) {
         ErrorBanner(
             "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: "") +
