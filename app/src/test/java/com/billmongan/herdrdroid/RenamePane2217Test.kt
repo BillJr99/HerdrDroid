@@ -127,6 +127,12 @@ class RenamePane2217Test {
             // Incomplete snapshot (complete = false) shows only 1 of 2 panes in the tab.
             fleetStatesState.value = mapOf(watched.id to FleetState(watched, listOf(loneVisible), null, 0L, complete = false))
             AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+            val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
+            serversState.value = listOf(watched)
+
+            // Drawer enumeration before rename must not migrate/consume legacy shared-label pin from an incomplete snapshot.
+            vm.sessions()
+            assertEquals("sessions() must not migrate legacy pin on incomplete watched snapshot", "watched|OldTab", prefs.pinnedSessions)
 
             vm.renameSession(watched.id, loneVisible, "Mine")
             val deadline = System.currentTimeMillis() + 5_000
@@ -138,6 +144,45 @@ class RenamePane2217Test {
             assertTrue("incomplete snapshot must use pane rename, got ${fake.commands[0]}", "'pane' 'rename' 'w1:p2' 'Mine'" in fake.commands[0])
             assertFalse("incomplete snapshot must not rename shared tab: ${fake.commands[0]}", "'tab' 'rename'" in fake.commands[0])
             assertEquals("incomplete snapshot must not consume legacy shared-label pin", "watched|OldTab", prefs.pinnedSessions)
+        } finally {
+            prefs.pinnedSessions = ""
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun incompleteForegroundSnapshotUsesPaneRenameAndSkipsPinMigration() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = AppPrefs(app)
+        prefs.pinnedSessions = "fg|OldTab"
+        val vm = AppViewModel(app)
+        try {
+            val fg = Server(id = "fg", name = "FG", host = "127.0.0.1", port = 3, user = "fake", herdrPath = "herdr")
+            val loneVisible = pane.copy(tabLabel = "OldTab")
+            val fake = Fake()
+            AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.set(vm, fake.client)
+            val currentState = AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Server?>
+            currentState.value = fg
+            val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
+            serversState.value = listOf(fg)
+            // Foreground panes without a complete snapshot (panesComplete = false by default) must not authorize tab rename or pin migration.
+            val panesState = AppViewModel::class.java.getDeclaredField("panes\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Pane>>
+            panesState.value = listOf(loneVisible)
+
+            vm.sessions()
+            assertEquals("sessions() must not migrate legacy pin on incomplete foreground snapshot", "fg|OldTab", prefs.pinnedSessions)
+
+            vm.renameSession(fg.id, loneVisible, "Mine")
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && fake.commands.none { "'rename'" in it }) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            val renameCmd = fake.commands.firstOrNull { "'rename'" in it }
+            assertTrue("incomplete foreground snapshot must use pane rename, got ${fake.commands}", renameCmd != null && "'pane' 'rename' 'w1:p2' 'Mine'" in renameCmd)
+            assertFalse("incomplete foreground snapshot must not rename shared tab: $renameCmd", "'tab' 'rename'" in renameCmd!!)
+            assertEquals("incomplete foreground snapshot must not consume legacy shared-label pin", "fg|OldTab", prefs.pinnedSessions)
         } finally {
             prefs.pinnedSessions = ""
             vm.clearForTest()
