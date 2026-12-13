@@ -869,10 +869,8 @@ class Herdr internal constructor(
         // and Copilot draw no cursor, so a blank box may hold typed spaces; their own delete-to-line-start
         // key (Ctrl+U, a no-op on an empty line) goes first, in the same command, so the prompt never
         // follows stray spaces and the send no longer waits for a box it can't prove empty.
-        // 2.2.17: on a Claude pane, a composer in "!" (bash) mode with an empty line is cleared first
-        // (Backspace on an empty "!" line leaves bash mode), so a chat send is not eaten as a mode key.
         val bashClear = if (pane.agent.equals("claude", true) && status != Status.NEEDS_YOU &&
-            claudeBashModeComposer(bashModeViewport(pane, expectedConnection))) cmd("pane", "send-keys", pane.id, "backspace") else null
+            expectedConnection != null && claudeBashModeComposer(bashModeViewport(pane, expectedConnection))) "backspace" else null
         val clear = (AgentComposers.clearKey(pane.agent) ?: bashClear)?.takeIf { status != Status.NEEDS_YOU }
         if (core) {
             // hc send pastes and presses Enter; it refuses a terminal waiting on a question
@@ -901,6 +899,9 @@ class Herdr internal constructor(
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
         typeAndEnter(pane.id, text, expectedConnection)
     }
+
+    private suspend fun bashModeViewport(pane: Pane, expectedConnection: Any): String =
+        runCatching { readStyledViewport(pane.id, expectedConnection, timeoutSeconds = 2) }.getOrDefault("")
 
     /**
      * Types [text] without pressing Enter. herdr-core has no plain typing, so there short text
@@ -3067,71 +3068,6 @@ internal fun withoutClaudeChromeUnderDialog(text: String): String {
     val end = rows.take(k).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
     return if (end.any { CLAUDE_DIALOG_END.containsMatchIn(it) }) rows.take(k).joinToString("\n") else text
 }
-private val CLAUDE_LIST_RULE = Regex("""^[\s\u00A0╭╰├└┌]*[─━═]{20,}""")
-
-/**
- * [rows] without the list of the session and its background helpers that Claude Code 2.1.329
- * draws under its input box and status row (2.1.1: with it, the box looked too far from the
- * bottom to be the composer, and a typed draft showed no card). Only a trailing block is taken
- * off: list rows and blank rows, the first of them "  ● ", no prompt glyph, right under a short
- * footer (at most three rows) that sits under a box rule. Anything else is left as it is.
- */
-/** 2.2.17: the pane's current screen, or "" when it cannot be read (then no bash-mode clear). */
-private fun bashModeViewport(pane: Pane, expectedConnection: Any?): String = runCatching {
-    readStyledViewport(pane.id, expectedConnection, timeoutSeconds = 2)
-}.getOrDefault("")
-
-/** 2.2.17: true when a deliberate "!" command send must be refused because a helper's view is showing. */
-internal fun bangCommandRefusesHelperView(viewport: String): Boolean = claudeSubagentView(viewport) != null
-
-/**
- * 2.2.17: the name of the helper (subagent) whose view Claude Code is showing instead of the main
- * session, or null for the main session. Two signs, either one enough: the composer's placeholder
- * reads "Message @<name>" (any lead glyph), or the agent list under the box has its filled "●" row on
- * something other than "main" while a "◯ main" row is there. A titled box rule alone is not a sign.
- */
-internal fun claudeSubagentView(screen: String): String? {
-    val rows = screen.lines().map { it.replace("\r", "") }
-    val plain = rows.map { it.replace(ANSI_SEQ, "") }
-    // Sign 1: the composer's placeholder names the helper.
-    for (r in plain) {
-        val m = Regex("""^[\s\u00A0│┃|]*[❯>!][\s\u00A0]*Message @([^\s….]+)[….]?$""").matchEntire(r.trimEnd())
-        if (m != null) return m.groupValues[1]
-    }
-    // Sign 2: the trailing agent list under the box has its filled "●" row on something other than
-    // main, while a "◯ main" row is there. The list is the same trailing block [withoutClaudeAgentList]
-    // reads: list rows and blank rows under a short footer and a rule, so a filled "●" anywhere else
-    // on the screen (an earlier reply, a task list) is not this sign.
-    var start = plain.size
-    while (start > 0 && (plain[start - 1].isBlank() || CLAUDE_AGENT_LIST_ROW.matches(plain[start - 1]))) start--
-    val block = plain.subList(start, plain.size).filter { it.isNotBlank() }
-    if (block.isEmpty() || !block.any { CLAUDE_AGENT_LIST_ROW.matches(it) }) return null
-    if (block.any { INPUT_LEAD.containsMatchIn(it) }) return null
-    val footerRows = (start - 1 downTo maxOf(0, start - 4)).takeWhile { !CLAUDE_LIST_RULE.containsMatchIn(plain[it]) }
-    val ruleAt = (footerRows.lastOrNull() ?: start) - 1
-    if (footerRows.isEmpty() || footerRows.size > 3 || ruleAt < 0 || !CLAUDE_LIST_RULE.containsMatchIn(plain[ruleAt])) return null
-    val list = block.filter { CLAUDE_AGENT_LIST_ROW.matches(it) }
-    if (list.none { it.trimStart().startsWith("◯ main") }) return null
-    val filled = list.firstOrNull { it.trimStart().startsWith("● ") } ?: return null
-    val name = filled.trimStart().removePrefix("● ").trim().substringBefore(' ').trim()
-    if (name.isEmpty() || name.equals("main", ignoreCase = true)) return null
-    return name
-}
-
-private fun withoutClaudeAgentList(rows: List<String>): List<String> {
-    val plain = rows.map { it.replace(ANSI_SEQ, "") }
-    var start = plain.size
-    while (start > 0 && (plain[start - 1].isBlank() || CLAUDE_AGENT_LIST_ROW.matches(plain[start - 1]))) start--
-    val block = plain.subList(start, plain.size)
-    val listed = block.filter { it.isNotBlank() }
-    if (listed.isEmpty() || !listed.first().startsWith("  ● ")) return rows
-    if (listed.any { INPUT_LEAD.containsMatchIn(it) }) return rows
-    // The footer between the box's closing rule and the list: one to three rows.
-    val footerRows = (start - 1 downTo maxOf(0, start - 4)).takeWhile { !CLAUDE_LIST_RULE.containsMatchIn(plain[it]) }
-    val ruleAt = (footerRows.lastOrNull() ?: start) - 1
-    if (footerRows.isEmpty() || footerRows.size > 3 || ruleAt < 0 || !CLAUDE_LIST_RULE.containsMatchIn(plain[ruleAt])) return rows
-    return rows.subList(0, start)
-}
 
 /** One of Agy's running tasks under its box ("  ● [08:05:16] ! sleep 120 running"). */
 private val AGY_TASK_ROW = Regex("""^\s*● \[\d{1,2}:\d{2}(:\d{2})?\] """)
@@ -3174,6 +3110,7 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
 }
 
 internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDraft? {
+    if (agent.equals("claude", true)) claudeBashModeDraft(screen)?.let { return it }
     val rawRows = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") }).takeLast(48)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     /** Where a box rule starts and how wide it is, or null for any other row. */
