@@ -216,6 +216,47 @@ class QuestionsScreen228UiTest {
         rule.runOnIdle { assertEquals(listOf("choice:1", "choice:3"), events) }
     }
 
+    /**
+     * Delta review M1: if the prompt or target in the same row changes between pointer-up and
+     * swipe settlement, the swipe begun on prompt A must NOT dispatch prompt B's Allow choice.
+     */
+    @Test fun uiSwipeReplacedPromptOnPointerUpDoesNotAnswerTheNewPrompt() {
+        val targetA = Any()
+        val targetB = Any()
+        val promptA = Prompt("Run ls?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)), selected = "1")
+        val promptB = Prompt("Delete tree?", listOf(Choice("Yes", "9", false), Choice("No", "8", false)), selected = "1")
+        val answered = mutableListOf<Pair<String, String>>()
+        var current by mutableStateOf(entry("laptop", "claude-1", current = true, target = targetA).copy(prompt = promptA))
+        rule.setContent {
+            Column {
+                QuestionsList(
+                    entries = listOf(current), now = now, sending = { false },
+                    onOpen = {},
+                    onPress = { _, down ->
+                        // Prompt replaces on pointer-up before swipe settles.
+                        if (!down && current.prompt == promptA) {
+                            current = current.copy(prompt = promptB, target = targetB)
+                        }
+                    },
+                    onChoice = { _, p, c -> answered += p.question to c.keys },
+                    onKey = { _, _, _ -> },
+                    onType = { _, _, _ -> },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue(
+                "swipe begun on promptA must never answer promptB after replacement: $answered",
+                answered.none { it.first == promptB.question || it.second == "9" },
+            )
+        }
+    }
+
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
