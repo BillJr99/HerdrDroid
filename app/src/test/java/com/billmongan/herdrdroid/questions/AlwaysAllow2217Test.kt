@@ -99,6 +99,13 @@ class AlwaysAllow2217Test {
         assertEquals("refused: secrets", result.exceptionOrNull()?.message)
     }
 
+    /** H2: before a probe succeeds, hidden() must be true so the button stays hidden until installed. */
+    @Test fun unprobedProposerStartsHiddenUntilProbed() {
+        val fake = FakeExec().apply { installed = false }
+        val plugin = PluginPolicyProposer(exec = fake)
+        assertTrue("unprobed proposer must stay hidden before probe confirms plugin is installed", plugin.hidden())
+    }
+
     /** Records plugin invocations; installed=false answers like a missing plugin. */
     private class FakeExec : PolicyExec {
         var installed = false
