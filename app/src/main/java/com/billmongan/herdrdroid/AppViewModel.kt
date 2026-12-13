@@ -5975,7 +5975,7 @@ class AppViewModel internal constructor(
                 } else if (bound != null && !bound.restoreDraft) {
                     // Non-TUI backends (herdr-core) lack an atomic occupant guard: fail closed for secret paths.
                     if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
-                        pendingSends = pendingSends.filterNot { it.id == pendingId }
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                     bound.onDropped?.invoke("herdr-core cannot verify the pane occupant before sending")
                     return@act
                 } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection)
