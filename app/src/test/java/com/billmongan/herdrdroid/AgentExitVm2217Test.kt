@@ -52,8 +52,8 @@ class AgentExitVm2217Test {
 
         // The agent quit: herdr now reports no agent for this pane, and the open pane reads a shell prompt.
         fake.agent = null
-        vm.paneText = shell
-        vm.paneTextPane = "w1:p1"
+        state("paneText", shell)
+        state("paneTextPane", "w1:p1")
         vm.refreshPanes()
         val exit = vm.agentExitFor("w1:p1")
         assertNotNull(exit)
@@ -70,8 +70,8 @@ class AgentExitVm2217Test {
         vmMade = true
         val fake = Fake(agent = null)
         open(a, fake)
-        vm.paneText = shell
-        vm.paneTextPane = "w1:p1"
+        state("paneText", shell)
+        state("paneTextPane", "w1:p1")
         vm.refreshPanes()
         assertNull(vm.agentExitFor("w1:p1"))
     }
