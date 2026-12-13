@@ -2906,8 +2906,16 @@ class AppViewModel internal constructor(
         }
     }
 
+    /**
+     * 2.2.17: the occupant digest [com.billmongan.herdrdroid.herdr.StaleStatus] keys a pane's wait on, the
+     * same fields as the card occupant check, so a reused pane id with a new occupant starts fresh.
+     */
+    private fun staleOccupant(p: Pane) =
+        listOf(p.agent, p.sessionId, p.terminalId, p.tabId, p.workspaceId, p.cwd).joinToString("|")
+
     suspend fun refreshPreviews() {
-        val server = current?.id ?: return        val client = herdr ?: return
+        val server = current?.id ?: return
+        val client = herdr ?: return
         val connection = client.connectionIdentity
         val snapshot = panes.associateBy { it.id }
         refreshWarnings(server, client, snapshot.values)
@@ -9386,7 +9394,8 @@ class AppViewModel internal constructor(
     private var pushJob: Job? = null
     private val statusPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
     private val backgroundPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
-    private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { SystemClock.elapsedRealtime() }
+    internal var staleClock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { staleClock() }
 
     /**
      * 2.1.4 (Bill: "maybe you can pull in the background a little more often or something like that
