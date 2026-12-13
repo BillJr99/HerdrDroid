@@ -257,6 +257,58 @@ class QuestionsScreen228UiTest {
         }
     }
 
+    private data class TestCardTarget(val serverId: String, val paneId: String)
+
+    /**
+     * Delta review H1: a no-change feed refresh rebuilds a fresh data-class CardTarget instance
+     * with equal fields; swipe must still dispatch. A real target change must refuse dispatch.
+     */
+    @Test fun uiSwipeAfterNoChangeRefreshRebuildingTargetStillDispatches() {
+        val initialTarget = TestCardTarget("laptop", "claude-1")
+        var current by mutableStateOf(entry("laptop", "claude-1", current = true, target = initialTarget))
+        rule.setContent { list(listOf(current)) }
+        rule.waitForIdle()
+        // Simulate QuestionsAggregator copying a fresh equal CardTarget instance on a no-change refresh.
+        current = current.copy(target = TestCardTarget("laptop", "claude-1"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(listOf("choice:1"), events) }
+    }
+
+    @Test fun uiSwipeAfterRealTargetChangeIsRefused() {
+        val targetA = TestCardTarget("laptop", "claude-1")
+        val targetB = TestCardTarget("laptop", "claude-2")
+        var current by mutableStateOf(entry("laptop", "claude-1", current = true, target = targetA))
+        val dispatched = mutableListOf<String>()
+        rule.setContent {
+            Column {
+                QuestionsList(
+                    entries = listOf(current), now = now, sending = { false },
+                    onOpen = {},
+                    onPress = { _, down ->
+                        if (!down && current.target == targetA) {
+                            current = current.copy(target = targetB)
+                        }
+                    },
+                    onChoice = { _, _, c -> dispatched += c.keys },
+                    onKey = { _, _, _ -> },
+                    onType = { _, _, _ -> },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue("swipe after a real target change must be refused: $dispatched", dispatched.isEmpty())
+        }
+    }
+
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
