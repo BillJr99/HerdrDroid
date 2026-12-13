@@ -3965,6 +3965,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
                 detectJunieQuestion(stripAnsi(t)) != null
             if (junieDialog) {
+                // A dialog is a live read: clear the stuck-working miss count here too, not only
+                // inside junieStuckWorking (which this branch returns before reaching).
+                junieNoteDialog(p.id)
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission or trust dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
                 return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }

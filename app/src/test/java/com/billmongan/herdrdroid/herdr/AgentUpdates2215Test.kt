@@ -304,7 +304,12 @@ class AgentUpdates2215Test {
             // Junie keeps a restart-only spec (its approve never matches, so there is no offer);
             // every other unsupported harness has no spec at all.
             val spec = AgentUpdates.spec(h)
-            assertTrue("$h must have no update offer", spec == null || spec.approve.pattern == "^$")
+            if (h == "junie") {
+                // Junie is the one exception: a restart-only spec whose approve never matches.
+                assertTrue("$h keeps its restart-only spec", spec != null && spec.approve.pattern == "^$" && spec.quietSuccess)
+            } else {
+                assertNull("$h must have no spec", spec)
+            }
             assertFalse("$h must not be followed", h in AgentUpdates.followed)
             assertNull("$h must ignore captured Codex offer", AgentUpdates.offer(h, codexCard))
             assertNull("$h must ignore captured Vibe offer", AgentUpdates.offer(h, vibeCard))

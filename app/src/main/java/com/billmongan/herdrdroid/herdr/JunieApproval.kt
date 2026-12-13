@@ -126,6 +126,10 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
  */
 private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+internal fun junieNoteDialog(paneId: String) {
+    junieNoStopReads.remove(paneId)
+}
+
 internal fun junieStuckWorking(paneId: String, screen: String): Boolean {
     if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null ||
         detectJunieTrust(stripAnsi(screen)) != null || detectJunieQuestion(stripAnsi(screen)) != null
