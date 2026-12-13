@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.herdr
 
 private val SUBAGENT_ANSI_SEQ = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)""")
 private val SUBAGENT_AGENT_LIST_ROW = Regex("""^ {2}[●◯○◉✓✔✗✘] \S.*$""")
+private val SUBAGENT_AGENT_LIST_MORE = Regex("""^ {2}[↓↑] \d+ more\s*$""")
 private val SUBAGENT_INPUT_LEAD = Regex("""^[\s\u00A0│┃|]*[>❯›»][\s\u00A0]*""")
 private val SUBAGENT_LIST_RULE = Regex("""^[\s\u00A0╭╰├└┌]*[─━═]{20,}""")
 private val SUBAGENT_BOX_RULE = Regex("""^[\s\u00A0]*[╭┌╰└├]?[─━═]{10,}[╮┐╯┘┤]?[\s\u00A0]*$""")
@@ -18,7 +19,7 @@ private val BASH_MODE_LINE = Regex("""^!([\s\u00A0].*)?$""")
 internal fun withoutClaudeAgentList(rows: List<String>): List<String> {
     val plain = rows.map { it.replace(SUBAGENT_ANSI_SEQ, "") }
     var start = plain.size
-    while (start > 0 && (plain[start - 1].isBlank() || SUBAGENT_AGENT_LIST_ROW.matches(plain[start - 1]))) start--
+    while (start > 0 && (plain[start - 1].isBlank() || SUBAGENT_AGENT_LIST_ROW.matches(plain[start - 1]) || SUBAGENT_AGENT_LIST_MORE.matches(plain[start - 1]))) start--
     val block = plain.subList(start, plain.size)
     val listed = block.filter { it.isNotBlank() }
     if (listed.isEmpty() || !listed.first().startsWith("  ● ")) return rows
@@ -52,7 +53,7 @@ internal fun claudeSubagentView(screen: String): String? {
     // reads: list rows and blank rows under a short footer and a rule, so a filled "●" anywhere else
     // on the screen (an earlier reply, a task list) is not this sign.
     var start = plain.size
-    while (start > 0 && (plain[start - 1].isBlank() || SUBAGENT_AGENT_LIST_ROW.matches(plain[start - 1]))) start--
+    while (start > 0 && (plain[start - 1].isBlank() || SUBAGENT_AGENT_LIST_ROW.matches(plain[start - 1]) || SUBAGENT_AGENT_LIST_MORE.matches(plain[start - 1]))) start--
     val block = plain.subList(start, plain.size).filter { it.isNotBlank() }
     if (block.isEmpty() || !block.any { SUBAGENT_AGENT_LIST_ROW.matches(it) }) return null
     if (block.any { SUBAGENT_INPUT_LEAD.containsMatchIn(it) }) return null
