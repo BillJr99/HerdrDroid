@@ -104,7 +104,8 @@ class ReleaseAcceptanceTest {
         val terminal = capture("claude-2214-multi/three-wide-q1.ansi")
         val keys = mutableListOf<String>()
         present {
-            KeyPad(Hold.OFF, Hold.OFF, {}, {}, { keys += it }, {})
+            KeyPad(ctrl = Hold.OFF, alt = Hold.OFF, shift = Hold.OFF, onCtrl = {}, onAlt = {}, onShift = {},
+                onKey = { keys += it }, onCtrlC = {})
             TerminalView(terminal, null, 12f)
         }.use {
             listOf("←", "↑", "↓", "→").forEach { arrow ->
