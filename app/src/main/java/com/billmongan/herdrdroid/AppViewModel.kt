@@ -2070,16 +2070,30 @@ class AppViewModel internal constructor(
     private var paneInventorySequence = 0L
     private var appliedPaneInventorySequence = 0L
 
-    private fun keepRecentAgents(seenServer: String?, fresh0: List<Pane>, before: Map<String, Pane>): List<Pane> {
+    private fun publishForegroundInventory(seenServer: String?, fresh0: List<Pane>, complete: Boolean): List<Pane> {
+        val before = panes.associateBy { it.id }
         val t = System.currentTimeMillis()
         fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
-        return fresh0.map { p ->
+        val fresh = fresh0.map { p ->
             val was = before[p.id]?.agent
             if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("pane", "${p.id}: herdr reported no agent; keeping $was")
                 p.copy(agent = was)
             } else p
         }
+        val previous = rawWorkPanes.associateBy { it.id }
+        val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }.map { it.id }.toSet()
+        busyCounts = busyCounts.filterKeys { it in unchanged }
+        workCounts = workCounts.filterKeys { it in unchanged }
+        work = work.filterKeys { it in unchanged }
+        endedProcs = endedProcs.filterKeys { it in unchanged }
+        workScreens = workScreens.filterKeys { it in unchanged }
+        movedToBackground = movedToBackground.filterKeys { it in unchanged }
+        panesComplete = complete
+        rawWorkPanes = fresh
+        maintainChats(before, fresh)
+        applyWorkStatus()
+        return fresh
     }
 
     suspend fun refreshPanes(allowBackground: Boolean = false) {
@@ -2101,22 +2115,8 @@ class AppViewModel internal constructor(
                 return
             }
             appliedPaneInventorySequence = sequence
-            val before = panes.associateBy { it.id }
-            val fresh = keepRecentAgents(current?.id, fresh0, before)
-            val previous = rawWorkPanes.associateBy { it.id }
-            val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }
-                .map { it.id }.toSet()
-            busyCounts = busyCounts.filterKeys { it in unchanged }
-            workCounts = workCounts.filterKeys { it in unchanged }
-            work = work.filterKeys { it in unchanged }
-            endedProcs = endedProcs.filterKeys { it in unchanged }
-            workScreens = workScreens.filterKeys { it in unchanged }
-            movedToBackground = movedToBackground.filterKeys { it in unchanged }
             val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
-            panesComplete = complete
-            rawWorkPanes = fresh
-            maintainChats(before, fresh)
-            applyWorkStatus()
+            val fresh = publishForegroundInventory(current?.id, fresh0, complete)
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
             current?.let { s -> noticeChanges(s.id, s.label, fresh, complete = complete) { herdr } }
             readServer?.let { discoverBoard(it) }
@@ -11019,10 +11019,7 @@ class AppViewModel internal constructor(
         if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
             sequence < appliedPaneInventorySequence) return@withLock
         appliedPaneInventorySequence = sequence
-        val fresh = keepRecentAgents(serverId, snap.panes, panes.associateBy { it.id })
-        val keep = fresh.filter { p -> rawWorkPanes.any { it.id == p.id && it.sameWorkIdentity(p) } }.map { it.id }.toSet()
-        busyCounts = busyCounts.filterKeys { it in keep }; workCounts = workCounts.filterKeys { it in keep }
-        panesComplete = snap.complete; rawWorkPanes = fresh; applyWorkStatus()
+        val fresh = publishForegroundInventory(serverId, snap.panes, snap.complete)
         val now = System.currentTimeMillis()
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
