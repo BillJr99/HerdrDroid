@@ -19,9 +19,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.17 (hd2217-chat-send review M1): the chat composer's own send paths. The unit tests drive
- * [com.billmongan.herdrdroid.AppViewModel.sendMessage] directly, so the IME action and the send
- * button, and the [canSend] gate on both, are covered here through the real composable.
+ * 2.2.17 (hd2217-chat-send): the chat composer's own send paths (send button, IME Send action,
+ * typing plus IME submit, and the [canSend] gate on both), running on both Robolectric and the
+ * instrumented emulator. On the pre-fix base (`e18018646102`, before `c391ef672` added
+ * `ImeAction.Send` and `KeyboardActions(onSend = ...)`), `ChatComposer` had `ImeAction.Default`
+ * and no `onSend` handler, so `performImeAction()` fails on the pre-fix IME path.
  */
 @RunWith(AndroidJUnit4::class)
 class ChatComposerSend2217UiTest {
