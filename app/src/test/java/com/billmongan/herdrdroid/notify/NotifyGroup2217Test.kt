@@ -40,7 +40,7 @@ class NotifyGroup2217Test {
         assertTrue(AlertGrouping.offer("s|p", "b", 1_000L).show)
         assertEquals(3, AlertGrouping.offer("s|p", "c", 2_000L).pending)
         AlertGrouping.answered("s|p", "b")
-        assertEquals(2, AlertGrouping.offer("s|p", "c", 3_000L).pending)
+        assertEquals(2, AlertGrouping.pending("s|p"))
         AlertGrouping.clear("s|p")
         val fresh = AlertGrouping.offer("s|p", "d", 4_000L)
         assertTrue(fresh.show)

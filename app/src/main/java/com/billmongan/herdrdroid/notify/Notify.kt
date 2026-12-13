@@ -396,6 +396,29 @@ object Notify {
             return
         }
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
+        val identity = alertIdentity(card)
+        // 2.2.17: many alerts from one pane collapse into one group, and at most one new alert per
+        // pane per AlertGrouping.RATE_LIMIT_MS. A quiet update replaces the alert already showing
+        // (2.2.2), so it does not pass through the group.
+        if (!quietUpdate) {
+            val decision = AlertGrouping.offer("$serverId|$paneId", identity, System.currentTimeMillis())
+            if (!decision.show) {
+                val grouped = NotificationCompat.Builder(ctx, ATTENTION)
+                    .setSmallIcon(R.drawable.ic_notify)
+                    .setColor(Palette.Orange.toArgb())
+                    .setContentTitle("$agent: ${decision.pending} prompts waiting")
+                    .setContentText("Open HerdrDroid to read and answer.")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
+                    .setContentIntent(openIntent(ctx, serverId, paneId))
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .build()
+                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
+                return
+            }
+        }
         val plan = alertPlan(card, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
@@ -421,7 +444,6 @@ object Notify {
         // didn't answer, and the buttons then said the question had changed), all through the same
         // checked path, each carrying the alert's whole option set (2.1.2).
         val options = alertOptionsSig(card.choices)
-        val identity = alertIdentity(card)
         var slot = 0
         for (button in plan.buttons) {
             val c = button.choice
@@ -597,6 +619,7 @@ object Notify {
     }.getOrDefault(false)
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
+        AlertGrouping.clear("$serverId|$paneId")
         NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
     }
 
