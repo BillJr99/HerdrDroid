@@ -151,4 +151,41 @@ class ClaudeAsk2217Test {
             assertEquals(plain, claude)
         }
     }
+
+    @Test fun boxedPermissionAndOldAskAbovePermissionStayPlain() {
+        val boxed = listOf(
+            "──────────────────────────────────────────────────",
+            "│ Bash command: git status",
+            "│ Rule Bash(git:*) says to ask.",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            " Enter to select · Esc to cancel",
+        ).joinToString("\n")
+        val boxedPrompt = checkNotNull(detectPrompt(boxed, true, "claude"))
+        assertFalse("boxed plain permission prompt must not set claudeAsk", boxedPrompt.claudeAsk)
+
+        val oldAskAbove = listOf(
+            "  3. Chat about this",
+            "──────────────────────────────────────────────────",
+            " Bash command",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            " Enter to select · Esc to cancel",
+        ).joinToString("\n")
+        val permPrompt = checkNotNull(detectPrompt(oldAskAbove, true, "claude"))
+        assertFalse("old Ask above a new permission prompt must not set claudeAsk", permPrompt.claudeAsk)
+    }
+
+    @Test fun realNarrowPermissionCaptureWithoutAskCueStaysPlain() {
+        val capture = checkNotNull(javaClass.getResource("/claudecorpus/perm-bash/t1-60x21.visible.txt"))
+            .readText()
+        val withSelectFooter = capture.replace("Esc to cancel · Tab to amend", "Enter to select · Esc to cancel")
+        for (screen in listOf(capture, withSelectFooter)) {
+            val claude = checkNotNull(detectPrompt(screen, true, "claude"))
+            assertFalse("real narrow permission capture must not set claudeAsk", claude.claudeAsk)
+            assertEquals(listOf("Yes", "No"), claude.choices.map { it.label })
+        }
+    }
 }
