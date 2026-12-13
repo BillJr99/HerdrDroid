@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.diag
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
@@ -8,10 +9,12 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** The crash and freeze report files: one per event, sanitized, deleted after send or dismiss. */
@@ -137,11 +140,37 @@ class CrashReportTest {
     @Test fun aFailedCopyKeepsTheReport() {
         CrashReport.write(app, "crash", "stack", "agents")
         val report = CrashReport.pending(app).single()
-        val shared = java.io.File(app.cacheDir, "shared").apply { mkdirs() }
-        report.file.delete()
-        val sent = com.billmongan.herdrdroid.ui.shareCrashReport(app, report)
-        assertFalse(sent)
-        assertTrue("the report stays for a retry", CrashReport.pending(app).isEmpty())
-        shared.deleteRecursively()
+        val shared = java.io.File(app.cacheDir, "shared")
+        try {
+            // Block the shared directory with a regular file so copyTo fails while report.file stays intact.
+            shared.deleteRecursively()
+            shared.writeText("block")
+            val sent = com.billmongan.herdrdroid.ui.shareCrashReport(app, report)
+            assertFalse(sent)
+            assertEquals("the report stays for a retry", 1, CrashReport.pending(app).size)
+            assertTrue(report.file.exists())
+        } finally {
+            shared.deleteRecursively()
+        }
+    }
+
+    /** Round 3 M1: an unnamed server label (user@host) must be redacted from the report. */
+    @Test fun anUnnamedServerUserAtHostIsNotInTheReport() {
+        val unnamed = "alice" + "@" + "workstation-01.local"
+        CrashReport.write(app, "crash", "stack", "$unnamed: claude; $unnamed")
+        val text = CrashReport.pending(app).single().text
+        assertFalse(text, text.contains("alice"))
+        assertFalse(text, text.contains("workstation-01"))
+        assertTrue(text, text.contains("claude"))
+    }
+
+    /** Round 3 M2: startWatchdog sets the baseline synchronously so a startup stall before the first beat reports. */
+    @Test fun startWatchdogSetsBaselineSynchronouslySoAStartupStallIsReported() {
+        val looper = Shadows.shadowOf(android.os.Looper.getMainLooper())
+        looper.pause()
+        val wd = CrashReport.startWatchdog(app) { "claude" }
+        // Do not drain the main looper: simulate a >5s stall before the posted first beat runs.
+        val stack = wd.check(now = SystemClock.uptimeMillis() + CrashReport.FREEZE_AFTER_MS + 1)
+        assertNotNull("startup stall before first queued beat must produce a freeze stack", stack)
     }
 }
