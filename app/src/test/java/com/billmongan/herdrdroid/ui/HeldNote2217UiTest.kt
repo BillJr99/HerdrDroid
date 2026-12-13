@@ -48,4 +48,29 @@ class HeldNote2217UiTest {
         }
         rule.onNodeWithText("Not sent yet: a question is open in it; answer it first").assertIsDisplayed()
     }
+
+    @Test fun bothNotesRenderWhenTypedAndHeldSendsCoexist() {
+        rule.setContent {
+            MaterialTheme {
+                TranscriptChat(
+                    rows = emptyList(),
+                    working = true,
+                    workingLabel = "",
+                    agentName = "Claude",
+                    pending = listOf("typed text" to 1_000L),
+                    more = false,
+                    size = 16f,
+                    family = FontFamily.Default,
+                    actions = ChatActions(
+                        onQuote = {},
+                        queuedNote = "Queued in Claude · it reads these when its current step ends",
+                        heldNote = "Not sent yet: a question is open in it; answer it first",
+                    ),
+                    state = rememberLazyListState(),
+                )
+            }
+        }
+        rule.onNodeWithText("Not sent yet: a question is open in it; answer it first").assertIsDisplayed()
+        rule.onNodeWithText("Queued in Claude · it reads these when its current step ends").assertIsDisplayed()
+    }
 }
