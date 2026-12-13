@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.TypedFallback
+import com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL
 import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -178,7 +180,7 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
  * order, and the ones left over (Reply included, which comes after the options as on screen) are
  * named in the alert's text for the question card that tapping the alert opens.
  */
-internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
+internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: String = "", terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
     if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
         prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
@@ -191,7 +193,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
             it.keys != com.billmongan.herdrdroid.herdr.OmpAsk.SUBMIT &&
             !it.keys.startsWith("grok-privacy:")
     }.map { c ->
-        if (c == merged && reply) return@map AlertButton(com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, choice = c, typed = true)
+        if (c == merged && reply) return@map AlertButton(TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
         val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
         val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
@@ -199,7 +201,12 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
         AlertButton(title, choice = c)
     } + listOfNotNull(
         AlertButton(if (prompt.openCodeCustom != null) "Type answer" else "Reply", reply = true).takeIf {
-            reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null)
+            // 2.2.17: also show reply when TypedFallback provides a plan for harnesses without typed row
+            val hasTypedRow = prompt.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+            val typedFallbackAvailable = if (agent.isNotEmpty() && !hasTypedRow) {
+                TypedFallback.freeTextPlan(agent.lowercase(), prompt, "test") != null
+            } else false
+            reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null || typedFallbackAvailable)
         },
     )
     val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && !prompt.hermesExpandCommand && escChoice == null }
@@ -320,7 +327,7 @@ object Notify {
             .putExtra("options", options).putExtra("identity", identity).putExtra("origin", origin)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
         val pi = PendingIntent.getBroadcast(ctx, code(serverId, paneId, 6), i, flags)
-        return NotificationCompat.Action.Builder(0, com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build()
+        return NotificationCompat.Action.Builder(0, TYPED_ANSWER_LABEL, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build()
     }
 
     fun channels(ctx: Context) {
@@ -346,6 +353,16 @@ object Notify {
     fun allowed(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+        return try {
+            NotificationManagerCompat.from(ctx).notify(tag, id, notification)
+            true
+        } catch (_: SecurityException) {
+            // Permission can be revoked after the caller checked.
+            false
+        }
+    }
 
     private fun id(serverId: String, paneId: String) = (serverId + "|" + paneId).hashCode()
 
@@ -392,11 +409,11 @@ object Notify {
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .build()
-            runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+            runCatching { post(ctx, id(serverId, paneId), n) }
             return
         }
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
-        val plan = alertPlan(card, terminalReview, reply)
+        val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
         val asked = (if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question }
@@ -414,7 +431,7 @@ object Notify {
             .setSilent(quietUpdate)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         if (plan.buttons.isEmpty()) {
-            runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), b.build()) }
+            runCatching { post(ctx, id(serverId, paneId), b.build()) }
             return
         }
         // One set of answer buttons (1.4.2, Bill: the pill-shaped quick replies above the buttons
@@ -455,7 +472,7 @@ object Notify {
                 ))
             }
         }
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), b.build()) }
+        runCatching { post(ctx, id(serverId, paneId), b.build()) }
     }
 
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */
@@ -472,7 +489,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, ""))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, "__locked__"), n) }
+        runCatching { post(ctx, id(serverId, "__locked__"), n) }
     }
 
     /**
@@ -489,7 +506,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
     /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. */
@@ -503,7 +520,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
     /** An agent finished its work. */
@@ -517,7 +534,61 @@ object Notify {
             .setAutoCancel(true)
             .addAction(replyAction(ctx, serverId, paneId, agent, listOf("Continue", "Yes", "No", "Thanks, that's all")))
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
+    }
+
+    /** The tag prefix of the S5 finished-offer notification, namespaced per server and exact tab. */
+    const val TMP_OFFER_TAG = "herdrdroid.tmp-offer"
+    /** Fixed id under [TMP_OFFER_TAG]: the tag alone separates servers and tabs, and normal alerts are untagged. */
+    private const val TMP_OFFER_ID = 0x7A5
+
+    /**
+     * The finished-offer title (S5 design 2.5). While the vault is locked it names neither the pane's
+     * label nor its server, the same rule the other alerts follow.
+     */
+    internal fun tmpFinishedTitle(serverLabel: String, label: String, locked: Boolean): String =
+        if (locked) "A temporary pane finished" else "$label finished · $serverLabel"
+
+    /** The finished-offer body; locked shows [LOCKED_TEXT], which names nothing. */
+    internal fun tmpFinishedBody(label: String, locked: Boolean): String =
+        if (locked) LOCKED_TEXT else "$label has finished. Open it, or close it when you're done."
+
+    /**
+     * S5 finished-offer notification (PLAN decision 5): a temporary pane the app opened has finished.
+     * Uses the shared [ATTENTION] channel and respects [allowed] and [Vaults.locked]. It carries no
+     * action or Reply (the offer lives in the origin chat), and tapping it opens the exact pane on its
+     * exact server through [openIntent]. Its own tag, per server and exact tab, keeps it from
+     * overwriting a normal done or needs-you alert for the same pane. Fires once per offer; the caller
+     * owns the one-shot trigger and never this function.
+     */
+    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
+        if (!allowed(ctx)) return
+        val locked = com.billmongan.herdrdroid.store.Vaults.locked()
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(tmpFinishedTitle(serverLabel, label, locked))
+            .setContentText(tmpFinishedBody(label, locked))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            post(ctx, TMP_OFFER_ID, n, tmpOfferTag(serverId, tabId))
+        }
+    }
+
+    /** The exact namespaced tag of one finished-offer notification, shared by post and clear. */
+    internal fun tmpOfferTag(serverId: String, tabId: String): String = "$TMP_OFFER_TAG|$serverId|$tabId"
+
+    /**
+     * Clears exactly the one finished-offer notification for ([serverId], [tabId]) and nothing
+     * else: the same tag and fixed id [tmpPaneFinished] posted with. Callers perform the exact
+     * identity authorization (confirmed Keep, Close, or registry pruning) before calling; this
+     * only cancels by tag+id and never posts, retries, or applies timeout policy.
+     */
+    fun clearTmpOffer(ctx: Context, serverId: String, tabId: String) {
+        runCatching {
+            NotificationManagerCompat.from(ctx).cancel(tmpOfferTag(serverId, tabId), TMP_OFFER_ID)
+        }
     }
 
     /** A usage limit passed 80% or 95%, or reset. One notification per agent and limit. */
@@ -533,7 +604,7 @@ object Notify {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(("usage|$serverId|$agentKey|$label").hashCode(), n) }
+        runCatching { post(ctx, ("usage|$serverId|$agentKey|$label").hashCode(), n) }
     }
 
     /** Whether this pane's alert is still showing (2.2.2): not tapped (it cancels itself) or dismissed. */
@@ -569,8 +640,8 @@ object Notify {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .build()
-            NotificationManagerCompat.from(ctx).notify("hermes-prompt:$openKey", 0, n)
-        }.isSuccess
+            post(ctx, 0, n, "hermes-prompt:$openKey")
+        }.getOrDefault(false)
     }
 
     fun clearHermesPrompt(ctx: Context, openKey: String) {
@@ -592,7 +663,7 @@ object Notify {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 }
 

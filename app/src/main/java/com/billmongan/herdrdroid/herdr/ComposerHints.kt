@@ -1,0 +1,54 @@
+package com.billmongan.herdrdroid.herdr
+
+/**
+ * The hints agents draw in an empty input line (1.4.4, Bill: the warning said "press up to edit
+ * queued messages"). Each is the agent's own text, confirmed from its program or a live pane:
+ * Claude Code's queued-message hints (2.1.325), Codex's empty composer (0.169, and the screen
+ * library) and Kiro's (a live pane, with its "↵"). Keyed by herdr's agent name.
+ * 2.1.1 (Bill, 2026-11-20: "don't see the grey suggestion template text as active text"): Claude's
+ * background-session prompt, Codex's follow-up hint and Hermes's hints (locales/en.yaml).
+ */
+internal val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
+    "claude" to setOf(
+        "Press up to edit queued messages",
+        "Press up to edit queued messages, Enter to send them immediately",
+        "Press up to select a queued message to edit, or Enter to send them now",
+        "Press up to select a queued message, then Enter to edit it",
+        "describe a task for a new session",
+    ),
+    "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
+    "kiro" to setOf("ask a question or describe a task ↵", "ask a question, or describe a task ↵"),
+    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
+        // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
+        "type 1/2/3, or use ↑/↓ then Enter",
+        // herdr-core reads are plain (hc read has no --format ansi), so on that backend the
+        // example prompts (locales/en.yaml placeholder p02..p10) must count here as well, or
+        // 9 of hermes's 11 launch slots hold every send as a draft. A user who literally typed
+        // one of these sentences on a core backend would read as an empty box; the alternative
+        // (never sending) is worse. The busy hints (placeholder_busy_*) are unambiguous.
+        "Summarize what's in this folder", "Draft a reply to the last email in my inbox",
+        "Plan a feature, then build it step by step", "Find and fix a failing test",
+        "Research this topic and write me a brief", "What changed in this repo recently?",
+        "Turn these notes into a to-do list", "Explain this error and how to fix it",
+        "Set a reminder or schedule a recurring task",
+        "type to steer this turn · Tab queues it for after",
+        "type to redirect this turn · Tab queues it for after",
+        "type to queue a message for after this turn"),
+)
+
+/**
+ * Hermes's example prompts (locales/en.yaml placeholder p02 to p10). On a styled read they count as
+ * a placeholder when the whole row is one of them and every character is drawn in a colour, faint or
+ * italic: Hermes draws typed text in the terminal's default colour ("input-area": "") and these in
+ * its dim skin colour, italic (2.1.1; a skin without the italic still reads as empty, the same words
+ * in normal type as typing).
+ */
+internal val STYLED_HINTS: Map<String, Set<String>> = mapOf(
+    "hermes" to setOf(
+        "Summarize what's in this folder", "Draft a reply to the last email in my inbox",
+        "Plan a feature, then build it step by step", "Find and fix a failing test",
+        "Research this topic and write me a brief", "What changed in this repo recently?",
+        "Turn these notes into a to-do list", "Explain this error and how to fix it",
+        "Set a reminder or schedule a recurring task",
+    ),
+)
