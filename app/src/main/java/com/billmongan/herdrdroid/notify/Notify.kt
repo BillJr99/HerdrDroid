@@ -678,6 +678,9 @@ class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
+        // 2.2.17: the tapped prompt is being answered, so it leaves the notification group.
+        val answeredIdentity = intent.getStringExtra("identity").orEmpty()
+        if (answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
         val origin = intent.getStringExtra("origin").orEmpty()
         if (intent.getBooleanExtra("reply", false)) {
             val text = androidx.core.app.RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()?.trim()
