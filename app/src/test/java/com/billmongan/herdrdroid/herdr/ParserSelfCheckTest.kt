@@ -54,10 +54,13 @@ class ParserSelfCheckTest {
     }
 
     @Test fun aDuplicateDraftWordPrefersTheComposerOverALaterFooterRow() {
-        val report = runDetectors("codex", "❯ yes\n  esc to interrupt · yes\n")
+        // A boxed Claude composer: the footer row under the box repeats the draft word, but only the
+        // composer row carries the prompt glyph.
+        val screen = "────────────────────\n❯ yes\n────────────────────\n  esc to interrupt · yes\n"
+        val report = runDetectors("claude", screen)
         val draft = report.draft.first { it.detector == "paneDraftOf" }
         assertEquals("yes", draft.value)
-        assertEquals(1, draft.line)
+        assertEquals(2, draft.line)
     }
 
     @Test fun aHermesFooterReportsTheModelChip() {
