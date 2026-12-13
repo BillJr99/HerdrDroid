@@ -62,8 +62,30 @@ internal fun claudeSwitchKeys(views: List<ClaudeView>, target: Int): List<String
 internal fun claudeViewSwitchKeys(screen: String, targetLabel: String): List<String>? {
     val views = claudeViews(screen)
     if (views.isEmpty()) return null
-    if (composerDraftOf(screen, "claude") != null) return null
+    if (claudeComposerHasDraft(screen)) return null
     val targets = views.filter { it.label == targetLabel }
     if (targets.size != 1) return null
     return claudeSwitchKeys(views, targets.single().row)
+}
+
+/** Writer's block glyphs that lead Claude Code's composer prompt row. */
+private val COMPOSER_LEAD = Regex("""^[!❯>]\s?(.*)$""")
+
+/**
+ * True when the composer box on this screen holds unsent text. The box is the block
+ * between the last two full-width rules above the agent list; its prompt row leads
+ * with ❯ (or ! in bash mode). The empty placeholder ("Message @…" and friends) is
+ * not a draft. [composerDraftOf] is tried first for framed boxes; this covers the
+ * unframed box the view list sits under.
+ */
+internal fun claudeComposerHasDraft(screen: String): Boolean {
+    if (composerDraftOf(screen, "claude") != null) return true
+    val lines = stripAnsi(screen).lines()
+    val rules = lines.indices.filter { lines[it].trim().all { c -> c == '─' } && lines[it].trim().length >= 20 }
+    if (rules.size < 2) return false
+    val box = lines.subList(rules[rules.size - 2] + 1, rules.last())
+    return box.any { row ->
+        val text = COMPOSER_LEAD.find(row.trim())?.groupValues?.get(1)?.trim().orEmpty()
+        text.isNotEmpty() && !text.startsWith("Message @") && !isComposerHint("claude", text)
+    }
 }
