@@ -2299,25 +2299,24 @@ internal fun PromptCard(
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
             } else if (offersUnboundTypedAnswer(p)) {
                 TextButton(
-                    onClick = onTypeAnswer, 
-                    enabled = !sending, 
-                    modifier = Modifier.fillMaxWidth().testTag("question-type-different")
-                ) { 
-                    Text("Type a different answer") 
+                    onClick = onTypeAnswer,
+                    enabled = !sending,
+                    modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                ) {
+                    Text("Type a different answer")
                 }
             } else {
-                // 2.2.17: fallback for harnesses with no proven typed row (Hermes excluded, others get fallback).
-                // The check keys on the pane's stable agent id: a display name ("Antigravity", "Oh My Pi")
-                // would miss agy and omp and hide the button.
+                // 2.2.17: fallback for harnesses with a proven unbound text+Enter path.
+                // The check keys on the pane's stable agent id so display labels still resolve.
                 val agentKey = agentId ?: agent
                 val hasTypedRow = p.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
                 if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
                     TextButton(
-                        onClick = onTypeAnswer, 
-                        enabled = !sending, 
-                        modifier = Modifier.fillMaxWidth().testTag("question-type-different")
-                    ) { 
-                        Text("Type a different answer") 
+                        onClick = onTypeAnswer,
+                        enabled = !sending,
+                        modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                    ) {
+                        Text("Type a different answer")
                     }
                 }
             }

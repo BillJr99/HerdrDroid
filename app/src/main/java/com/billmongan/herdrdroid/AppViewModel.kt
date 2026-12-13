@@ -10333,6 +10333,12 @@ class AppViewModel internal constructor(
             }
             return
         }
+        // 2.2.17 (cheap review): OpenCode's permission row requires a visible choice and focus guard;
+        // unbound text+Enter could activate the focused permission (including Allow once).
+        if (prompt.openCodePermission && choice == null) {
+            val why = "Not sent. Choose one of the permission buttons instead."
+            flash(why); feedback?.invoke(why); return
+        }
         // 2.2.12 (review of omp-ask2): text typed into Oh My Pi's approval box denies the tool, so it goes
         // only through the card's own labelled "Type to deny and steer" row, never unbound.
         if (prompt.ompApproval && choice == null) {
@@ -10421,6 +10427,7 @@ class AppViewModel internal constructor(
                 sendSpendingEnter(h, t.server, id, typed.first, enterProof, t.connection, spent)
                 return@answerCardInput true
             }
+            if (live.openCodePermission && choice == null) return@answerCardInput false
             // 2.2.17: for harnesses with no typed row, use TypedFallback text if available
             val agentName = t.pane.agent?.lowercase() ?: ""
             val typedText = if (choice == null) {
