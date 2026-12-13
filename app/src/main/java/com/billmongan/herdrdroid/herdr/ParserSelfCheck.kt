@@ -74,7 +74,7 @@ private fun promptHits(agent: String?, screen: String): List<DetectorHit> {
     val value = p.question + (if (options.isBlank()) "" else "  [$options]")
     val hit = DetectorHit("detectPrompt", bestLine(screen, p.question), p.question.take(120), value)
     val region = p.region
-    return if (region.isNullOrBlank()) listOf(hit) else listOf(
+    return if (region.isNullOrEmpty()) listOf(hit) else listOf(
         hit,
         DetectorHit("detectPrompt.region", bestLine(screen, region.first()), region.take(120), null),
     )
