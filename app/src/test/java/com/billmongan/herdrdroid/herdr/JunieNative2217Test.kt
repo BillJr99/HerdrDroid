@@ -170,7 +170,7 @@ class JunieNative2217Test {
 
     @Test fun workingThatLeavesNoEscRowShowsIdleAfterTwoReads() {
         // A cancelled or chat-type turn can leave herdr at working with no Junie working row.
-        val pane = pane("working")
+        val pane = pane("working").copy(id = "w2:pNativeStuck")
         val first = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
         assertEquals(Status.WORKING, first.status)
         val second = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
@@ -183,7 +183,7 @@ class JunieNative2217Test {
     @Test fun dialogBetweenSpinnerFreeReadsResetsTheMissCount() {
         // Round 2 M1: a dialog observed between two spinner-free WORKING reads
         // must clear the count, or the second read falsely shows Idle.
-        val pane = pane("working")
+        val pane = pane("working").copy(id = "w2:pNativeDialog")
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf(pane.id to permission)).single().status)
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
