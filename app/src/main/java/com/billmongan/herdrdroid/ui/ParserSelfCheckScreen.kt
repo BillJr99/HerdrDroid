@@ -46,7 +46,7 @@ import com.billmongan.herdrdroid.herdr.runDetectors
  */
 @Composable
 internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
-    val from = (back as? Screen.Agent)?.paneId
+    val from = (((back as? Screen.Settings)?.back ?: back) as? Screen.Agent)?.paneId
     var chosen by remember { mutableStateOf(from) }
     var picking by remember { mutableStateOf(false) }
     val panes = vm.panes

@@ -263,7 +263,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 "HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp,
                 modifier = Modifier.clickable {
                     versionTaps++
-                    if (versionTaps >= 7) { versionTaps = 0; vm.screen = Screen.ParserSelfCheck(back) }
+                    if (versionTaps >= 7) { versionTaps = 0; vm.screen = Screen.ParserSelfCheck(Screen.Settings(back)) }
                 },
             )
         }
