@@ -164,6 +164,8 @@ import com.billmongan.herdrdroid.herdr.WritePermit
 import com.billmongan.herdrdroid.herdr.hasStableOccupant
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sameWorkIdentity
+import com.billmongan.herdrdroid.herdr.renameSession
+import com.billmongan.herdrdroid.store.Pins
 import com.billmongan.herdrdroid.ssh.AuthRejected
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -1088,6 +1090,7 @@ class AppViewModel internal constructor(
                 smallPacketFallback.arm(saved.id, !sNow.overWebSocket && sNow.activeMss == null && sNow.lastMssChoice?.mss == null, smallPacketClock(),
                     com.billmongan.herdrdroid.diag.NetworkWatch.changes)
                 // What was last seen on this server shows at once; fresh reads replace it.
+                panesComplete = false
                 panes = serverPanes[saved.id].orEmpty()
                 previews = previewCache[saved.id].orEmpty()
                 paneDrafts = serverPaneDrafts[saved.id].orEmpty()
@@ -1603,6 +1606,7 @@ class AppViewModel internal constructor(
         park()
         closeSession()
         current = null
+        panesComplete = false
         panes = emptyList()
         quotas = emptyMap()
         contextUse = emptyMap(); lastContextTry = 0L
@@ -1622,6 +1626,7 @@ class AppViewModel internal constructor(
         closeSession()
         current?.id?.let { sessionSmallPackets.remove(it) }
         current = null
+        panesComplete = false
         panes = emptyList()
         quotas = emptyMap()
         contextUse = emptyMap(); lastContextTry = 0L
@@ -2074,6 +2079,32 @@ class AppViewModel internal constructor(
     private var paneInventorySequence = 0L
     private var appliedPaneInventorySequence = 0L
 
+    private fun publishForegroundInventory(seenServer: String?, fresh0: List<Pane>, complete: Boolean): List<Pane> {
+        val before = panes.associateBy { it.id }
+        val t = System.currentTimeMillis()
+        fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
+        val fresh = fresh0.map { p ->
+            val was = before[p.id]?.agent
+            if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("pane", "${p.id}: herdr reported no agent; keeping $was")
+                p.copy(agent = was)
+            } else p
+        }
+        val previous = rawWorkPanes.associateBy { it.id }
+        val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }.map { it.id }.toSet()
+        busyCounts = busyCounts.filterKeys { it in unchanged }
+        workCounts = workCounts.filterKeys { it in unchanged }
+        work = work.filterKeys { it in unchanged }
+        endedProcs = endedProcs.filterKeys { it in unchanged }
+        workScreens = workScreens.filterKeys { it in unchanged }
+        movedToBackground = movedToBackground.filterKeys { it in unchanged }
+        panesComplete = complete
+        rawWorkPanes = fresh
+        maintainChats(before, fresh)
+        applyWorkStatus()
+        return fresh
+    }
+
     suspend fun refreshPanes(allowBackground: Boolean = false) {
         val sequence = ++paneInventorySequence
         val client = herdr
@@ -2093,36 +2124,10 @@ class AppViewModel internal constructor(
                 return
             }
             appliedPaneInventorySequence = sequence
-            // herdr sometimes reports a pane's agent as missing for a moment (while it redraws, or
-            // just after a screen closes). Keep the agent last seen in that pane, so its card keeps
-            // its usage and model instead of going blank until the next read.
-            val before = panes.associateBy { it.id }
-            val t = System.currentTimeMillis()
-            val seenServer = current?.id
-            fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
-            val fresh = fresh0.map { p ->
-                val was = before[p.id]?.agent
-                // Only for a minute: an agent that really quit leaves a plain shell behind.
-                if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {
-                    com.billmongan.herdrdroid.diag.DiagLog.log("pane", "${p.id}: herdr reported no agent; keeping $was")
-                    p.copy(agent = was)
-                } else p
-            }
-            val previous = rawWorkPanes.associateBy { it.id }
-            val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }
-                .map { it.id }.toSet()
-            busyCounts = busyCounts.filterKeys { it in unchanged }
-            workCounts = workCounts.filterKeys { it in unchanged }
-            work = work.filterKeys { it in unchanged }
-            endedProcs = endedProcs.filterKeys { it in unchanged }
-            workScreens = workScreens.filterKeys { it in unchanged }
-            movedToBackground = movedToBackground.filterKeys { it in unchanged }
-            rawWorkPanes = fresh
-            maintainChats(before, fresh)
-            applyWorkStatus()
+            val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
+            val fresh = publishForegroundInventory(current?.id, fresh0, complete)
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
-            current?.let { s -> noticeChanges(s.id, s.label, fresh,
-                complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection) { herdr } }
+            current?.let { s -> noticeChanges(s.id, s.label, fresh, complete = complete) { herdr } }
             readServer?.let { discoverBoard(it) }
             schedulePanePrefetch(prefetchConnection)
             // Footers (each agent's model) every 30 seconds wherever you are in the app; before
@@ -9155,9 +9160,14 @@ class AppViewModel internal constructor(
     /** Refresh due usage from CLI reports and visible footers, never from typed commands. */
     private suspend fun quotaRound(force: Boolean) = quotaLock.withLock {
         val serverId = current?.id ?: return@withLock
-        val fresh = quietly { it.panes() } ?: return@withLock
-        panes = fresh
-        invalidateUnboundCarry()
+        val client = herdr ?: return@withLock
+        val readConnection = client.connectionIdentity
+        val sequence = ++paneInventorySequence
+        val snap = quietly { it.paneSnapshot() } ?: return@withLock
+        if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
+            sequence < appliedPaneInventorySequence) return@withLock
+        appliedPaneInventorySequence = sequence
+        val fresh = publishForegroundInventory(serverId, snap.panes, snap.complete)
         val now = System.currentTimeMillis()
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
@@ -9985,13 +9995,23 @@ class AppViewModel internal constructor(
      * each group. The open server's agents are live; the others come from the watcher, or the last
      * startup check when the watcher has not reached that server yet.
      */
+    /** Whether [panes] came from a complete snapshot on the current connection. */
+    private var panesComplete = false
+
+    private fun completeServerPanes(serverId: String): List<Pane>? = when {
+        serverId == current?.id -> panes.takeIf { panesComplete }
+        else -> fleetStates[serverId]?.takeIf { it.error == null && it.complete }?.panes
+    }
+
     fun sessions(): List<Session> {
-        val pins = prefs.pinnedSessions.lines().toSet()
+        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
+        if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter { it.agent != null }.forEach { p ->
             val shown = if (link == Link.CONNECTED) p else p.copy(quotaReading = null)
-            out += Session(cur, shown, shownStatus(p), "${cur.id}|${p.tabLabel}" in pins, true)
+            out += Session(cur, shown, shownStatus(p), Pins.isPinned(pins, cur.id, p), true)
         }
         for (s in servers) {
             if (s.id == cur?.id) continue
@@ -10000,7 +10020,7 @@ class AppViewModel internal constructor(
                 if (watched.server.paneQuotaCommand == s.paneQuotaCommand) panes
                 else panes.map { it.copy(quotaReading = null) }
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
-            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), "${s.id}|${p.tabLabel}" in pins, false) }
+            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), Pins.isPinned(pins, s.id, p), false) }
         }
         val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
         return out.map { session ->
@@ -10053,10 +10073,8 @@ class AppViewModel internal constructor(
         private set
 
     fun togglePin(server: Server, pane: Pane) {
-        val key = "${server.id}|${pane.tabLabel}"
-        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toMutableSet()
-        if (!pins.add(key)) pins.remove(key)
-        prefs.pinnedSessions = pins.joinToString("\n")
+        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins, server.id, pane).joinToString("\n")
         pinVersion++
     }
     /** Bumped when pins change, so the drawer redraws. */
@@ -10189,9 +10207,16 @@ class AppViewModel internal constructor(
         clientFor(serverId)?.canRename ?: (servers.firstOrNull { it.id == serverId }?.backend != "core")
 
     fun renameSession(serverId: String, pane: Pane, label: String) {
+        val completePanes = completeServerPanes(serverId)
+        // Only migrate legacy label-keyed pins when the inventory is complete, so a partial snapshot cannot consume a shared-label pin.
+        if (completePanes != null) {
+            prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, completePanes).joinToString("\n")
+        }
+        // Only permit whole-tab rename when a complete inventory proves this pane is alone in its tab; otherwise use pane-scoped rename.
+        val panesInTab = completePanes?.count { it.tabId == pane.tabId } ?: 2
         viewModelScope.launch {
             val h = clientFor(serverId) ?: return@launch
-            runCatching { h.renameTab(pane.tabId, label) }.onFailure { error = "Couldn't rename it: ${it.message}" }
+            runCatching { h.renameSession(pane, label, panesInTab) }.onFailure { error = "Couldn't rename it: ${it.message}" }
             if (serverId == current?.id) refreshPanes()
         }
     }
