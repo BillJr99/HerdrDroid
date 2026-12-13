@@ -1016,6 +1016,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
+                    heldNote = vm.heldNoteFor(paneId),
                     onOpen = { t -> opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
