@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.TypedFallback
+import com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL
 import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -178,7 +180,7 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
  * order, and the ones left over (Reply included, which comes after the options as on screen) are
  * named in the alert's text for the question card that tapping the alert opens.
  */
-internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
+internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: String = "", terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
     if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
         prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
@@ -191,7 +193,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
             it.keys != com.billmongan.herdrdroid.herdr.OmpAsk.SUBMIT &&
             !it.keys.startsWith("grok-privacy:")
     }.map { c ->
-        if (c == merged && reply) return@map AlertButton(com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, choice = c, typed = true)
+        if (c == merged && reply) return@map AlertButton(TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
         val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
         val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
@@ -199,7 +201,12 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, terminalR
         AlertButton(title, choice = c)
     } + listOfNotNull(
         AlertButton(if (prompt.openCodeCustom != null) "Type answer" else "Reply", reply = true).takeIf {
-            reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null)
+            // 2.2.17: also show reply when TypedFallback provides a plan for harnesses without typed row
+            val hasTypedRow = prompt.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+            val typedFallbackAvailable = if (agent.isNotEmpty() && !hasTypedRow) {
+                TypedFallback.freeTextPlan(agent.lowercase(), prompt, "test") != null
+            } else false
+            reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null || typedFallbackAvailable)
         },
     )
     val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && !prompt.hermesExpandCommand && escChoice == null }
@@ -320,7 +327,7 @@ object Notify {
             .putExtra("options", options).putExtra("identity", identity).putExtra("origin", origin)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
         val pi = PendingIntent.getBroadcast(ctx, code(serverId, paneId, 6), i, flags)
-        return NotificationCompat.Action.Builder(0, com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build()
+        return NotificationCompat.Action.Builder(0, TYPED_ANSWER_LABEL, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build()
     }
 
     fun channels(ctx: Context) {
@@ -406,7 +413,7 @@ object Notify {
             return
         }
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
-        val plan = alertPlan(card, terminalReview, reply)
+        val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
         val asked = (if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question }
