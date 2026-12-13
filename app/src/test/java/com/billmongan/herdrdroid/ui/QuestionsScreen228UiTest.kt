@@ -179,6 +179,7 @@ class QuestionsScreen228UiTest {
     }
 
     /** Acceptance: visible inbox rows stay oldest-first across servers without regrouping and preserve non-READY status rows. */
+    @Config(qualifiers = "w420dp-h2400dp")
     @Test fun visibleRowsStayOldestFirstAcrossTwoServersAndKeepStatusRows() {
         val remoteOld = entry("desk", "remote-old", current = false, since = now - 600_000)
         val localMid = entry("laptop", "local-mid", current = true, since = now - 300_000)
