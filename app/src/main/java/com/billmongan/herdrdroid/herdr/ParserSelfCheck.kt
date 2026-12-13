@@ -76,7 +76,7 @@ private fun promptHits(agent: String?, screen: String): List<DetectorHit> {
     val region = p.region
     return if (region.isNullOrEmpty()) listOf(hit) else listOf(
         hit,
-        DetectorHit("detectPrompt.region", bestLine(screen, region.first()), region.take(120), null),
+        DetectorHit("detectPrompt.region", bestLine(screen, region.first()), region.joinToString("\n").take(120), null),
     )
 }
 
