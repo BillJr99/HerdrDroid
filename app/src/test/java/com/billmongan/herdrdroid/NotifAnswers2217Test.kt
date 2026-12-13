@@ -19,7 +19,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 
 /**
  * hd2217-notif-answers: a question notification offers Allow, Deny and the
@@ -53,12 +52,12 @@ class NotifAnswers2217Test {
         // Five options: the first three shown are fills, so the guaranteed slots
         // (Allow, Deny, Recommended) must be pulled forward, not left to the card.
         val p = prompt("Run this command?",
-            Choice("Show diff", "1"),
-            Choice("Show logs", "2"),
-            Choice("Show stack trace", "3"),
-            Choice("Allow once", "4"),
-            Choice("Deny", "5"),
-            Choice("Yes (Recommended)", "6"),
+            Choice("Show diff", "1", false),
+            Choice("Show logs", "2", false),
+            Choice("Show stack trace", "3", false),
+            Choice("Allow once", "4", false),
+            Choice("Deny", "5", false),
+            Choice("Yes (Recommended)", "6", false),
         )
         val plan = alertPlan(p, agent = "codex")
         val titles = plan.buttons.map { it.title }
@@ -71,11 +70,11 @@ class NotifAnswers2217Test {
 
     @Test fun recommendedEnglishOnlyMenuMarksTheRecommendedChoice() {
         val p = prompt("Which color?",
-            Choice("Red", "1"),
-            Choice("Green", "2"),
-            Choice("Purple", "3"),
-            Choice("Blue (Recommended)", "4"),
-            Choice("Yellow", "5"),
+            Choice("Red", "1", false),
+            Choice("Green", "2", false),
+            Choice("Purple", "3", false),
+            Choice("Blue (Recommended)", "4", false),
+            Choice("Yellow", "5", false),
         )
         val plan = alertPlan(p, agent = "claude")
         assertTrue(plan.buttons.any { it.title.contains("Recommended") })
