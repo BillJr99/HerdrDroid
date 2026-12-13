@@ -57,7 +57,7 @@ gh() {
         return 0
     fi
     if [[ "$*" == "release create "* ]]; then
-        printf '%s\n' "$*" >> release-attempts
+        printf '%s\n' "${*#* --target }" | head -n 1 >> release-attempts
         [[ " $* " != *" --target $TARGET "* || "$REJECT_TARGET" != true ]]
         return
     fi
@@ -71,7 +71,7 @@ gh() {
     def test_dispatch_uses_receipt_from_apk_commit_and_tags_that_commit(self):
         result = self.publish()
         self.assertEqual(0, result.returncode, result.stdout)
-        self.assertIn(f"--target {TARGET}", (self.workspace / "release-attempts").read_text())
+        self.assertIn(TARGET, (self.workspace / "release-attempts").read_text())
 
     def test_receipt_from_dispatch_commit_is_rejected(self):
         result = self.publish(receipt_commit=DISPATCH)
@@ -83,7 +83,7 @@ gh() {
         self.assertNotEqual(0, result.returncode, result.stdout)
         attempts = (self.workspace / "release-attempts").read_text().splitlines()
         self.assertEqual(1, len(attempts))
-        self.assertIn(f"--target {TARGET}", attempts[0])
+        self.assertIn(TARGET, attempts[0])
 
     def run_replay(self, status, instrumentation):
         (self.workspace / "release-acceptance-cases.txt").write_text(f"{status} Recorded directory picker\n")

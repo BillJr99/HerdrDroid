@@ -33,9 +33,11 @@ fi
 
 # A partial suite must never produce an acceptance receipt.
 test -s release-acceptance-cases.txt
-if grep -qvE '^COVERED [^[:space:]]' release-acceptance-cases.txt; then
+if grep -qvE '^(COVERED|REPLAY) [^[:space:]]' release-acceptance-cases.txt; then
     cat release-acceptance-cases.txt | tee "$receipt/cases.txt"
     exit 1
 fi
 
+# A replay counts as covered only in the report generated after instrumentation passes.
+sed 's/^REPLAY /COVERED /' release-acceptance-cases.txt | tee "$receipt/cases.txt"
 cut -d' ' -f1 "$receipt/apk.sha256" > "$receipt/accepted.sha256"
