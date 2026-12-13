@@ -6314,7 +6314,7 @@ class AppViewModel internal constructor(
         } else h.sendMessage(target, p.text, expectedConnection = writeConnection)
     }
 
-    private fun markHeldDelivered(p: PendingSend, server: String, log: (String) -> Unit) {
+    private suspend fun markHeldDelivered(p: PendingSend, server: String, log: (String) -> Unit) {
         val agentName = pane(p.paneId)?.agentName ?: "the agent"
         val t = System.currentTimeMillis()
         // Cancel tapped while it was being typed (from Grok's review): it went, so say so.
