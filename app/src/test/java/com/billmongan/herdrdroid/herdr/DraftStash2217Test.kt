@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -76,7 +77,7 @@ class DraftStash2217Test {
         }
     }
 
-    @Test fun aStableDraftIsClearedSentAndTypedBackForEveryAgent() {
+    @Test fun aStableDraftIsClearedSentAndTypedBackForEveryAgent() = runBlocking {
         for (agent in agents) {
             val draft = ComposerDraft("alpha beta gamma", bounded = true)
             val port = FakePort(draft.text)
@@ -92,7 +93,7 @@ class DraftStash2217Test {
         }
     }
 
-    @Test fun ompAndCopilotAreClearedWithTheAgentOwnLineKeys() {
+    @Test fun ompAndCopilotAreClearedWithTheAgentOwnLineKeys() = runBlocking {
         for (agent in listOf("omp", "copilot")) {
             val port = FakePort("alpha beta gamma")
             val outcome = DraftStash.stashAround(agent, ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port) {}
@@ -101,7 +102,7 @@ class DraftStash2217Test {
         }
     }
 
-    @Test fun aMultiLineDraftGoesBackAsOneBracketedPasteAndReadsByteEqual() {
+    @Test fun aMultiLineDraftGoesBackAsOneBracketedPasteAndReadsByteEqual() = runBlocking {
         val draft = ComposerDraft("alpha beta\ngamma", bounded = true)
         val port = FakePort(draft.text)
         val outcome = DraftStash.stashAround("claude", draft, DraftStash.STABLE_MS, port) {}
@@ -110,7 +111,7 @@ class DraftStash2217Test {
         assertEquals("byte equal, newlines intact", draft.text, port.text)
     }
 
-    @Test fun vibeTypesItsMultiLineDraftBackAsRawNewlines() {
+    @Test fun vibeTypesItsMultiLineDraftBackAsRawNewlines() = runBlocking {
         val draft = ComposerDraft("alpha beta\ngamma", bounded = true)
         val port = FakePort(draft.text)
         val outcome = DraftStash.stashAround("vibe", draft, DraftStash.STABLE_MS, port) {}
@@ -119,7 +120,7 @@ class DraftStash2217Test {
         assertEquals(draft.text, port.text)
     }
 
-    @Test fun aDraftChangedInsideTheWindowIsLeftAloneAndStaysQueued() {
+    @Test fun aDraftChangedInsideTheWindowIsLeftAloneAndStaysQueued() = runBlocking {
         val port = FakePort("alpha beta gamma")
         var sent = 0
         val outcome = DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS - 1, port) { sent++ }
@@ -131,7 +132,7 @@ class DraftStash2217Test {
         assertEquals("draft untouched", "alpha beta gamma", port.text)
     }
 
-    @Test fun aSendThatFailsRestoresTheDraftAndLeavesTheMessageQueued() {
+    @Test fun aSendThatFailsRestoresTheDraftAndLeavesTheMessageQueued() = runBlocking {
         val port = FakePort("alpha beta gamma")
         val outcome = DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port) {
             throw IllegalStateException("the pane closed")
@@ -143,7 +144,7 @@ class DraftStash2217Test {
         assertEquals("alpha beta gamma", port.text)
     }
 
-    @Test fun aRestoreThatReadsDifferentIsReportedAndTheSavedCopyKept() {
+    @Test fun aRestoreThatReadsDifferentIsReportedAndTheSavedCopyKept() = runBlocking {
         val port = FakePort("alpha beta gamma")
         port.afterType = "alpha beta"
         val outcome = DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port) {}
@@ -154,7 +155,7 @@ class DraftStash2217Test {
         assertEquals("the box holds what the computer shows", "alpha beta", port.text)
     }
 
-    @Test fun aFailedRestoreWriteIsReportedAndTheSavedCopyKept() {
+    @Test fun aFailedRestoreWriteIsReportedAndTheSavedCopyKept() = runBlocking {
         val port = FakePort("alpha beta gamma")
         port.failType = true
         val outcome = DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port) {}
@@ -163,7 +164,7 @@ class DraftStash2217Test {
         assertEquals("alpha beta gamma", outcome.saved)
     }
 
-    @Test fun ghostTextAndAnEmptyBoxAreNotStashed() {
+    @Test fun ghostTextAndAnEmptyBoxAreNotStashed() = runBlocking {
         for (draft in listOf(null, ComposerDraft("", true), ComposerDraft("   ", true))) {
             val port = FakePort("")
             var sent = 0
@@ -175,7 +176,7 @@ class DraftStash2217Test {
         }
     }
 
-    @Test fun aBoxThatChangesWhileClearingIsLeftForTheComputer() {
+    @Test fun aBoxThatChangesWhileClearingIsLeftForTheComputer() = runBlocking {
         val port = FakePort("alpha beta gamma")
         // Bill types over the draft before the clear lands: the box reads as a different text.
         val changing = object : DraftStash.Port by port {
@@ -192,7 +193,7 @@ class DraftStash2217Test {
         assertEquals("nothing sent", 0, sent)
     }
 
-    @Test fun aDraftOverTheCeilingOrWithNoSafePasteIsNeverStashed() {
+    @Test fun aDraftOverTheCeilingOrWithNoSafePasteIsNeverStashed() = runBlocking {
         val huge = FakePort("x".repeat(DraftStash.MAX_CHARS + 1))
         assertEquals(
             DraftStash.Outcome.Failed(null),
@@ -206,7 +207,7 @@ class DraftStash2217Test {
         assertTrue(multi.keys.isEmpty())
     }
 
-    @Test fun theRealCapturesReadAsADraftAndStashBackByteEqual() {
+    @Test fun theRealCapturesReadAsADraftAndStashBackByteEqual() = runBlocking {
         for ((agent, path) in captures) {
             val frame = if (agent == "claude") claudeDraft() else screen(path)
             val draft = checkNotNull(paneDraftOf(frame, agent)) { "$agent: the capture reads as a draft" }
