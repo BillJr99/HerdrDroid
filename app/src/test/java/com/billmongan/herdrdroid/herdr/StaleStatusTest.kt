@@ -120,6 +120,14 @@ class StaleStatusTest {
         assertNotEquals(StaleStatus.normalize(a), StaleStatus.normalize(a.replace("Dog", "Cat")))
     }
 
+    /** L2: real content starting with a hint phrase plus extra words must not be dropped as chrome. */
+    @Test fun contentRowStartingWithHintPhraseIsNotDroppedAsChrome() {
+        assertNotEquals(
+            StaleStatus.normalize("esc to interrupt failed with exit 1"),
+            StaleStatus.normalize("esc to interrupt failed with exit 2"),
+        )
+    }
+
     private fun fixture(name: String): String =
         checkNotNull(javaClass.getResource("/captures/hd2217-stale/$name")) { name }.readText().trimEnd()
 }
