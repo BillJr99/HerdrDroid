@@ -61,7 +61,15 @@ class ChatSend2217Test {
         assertTrue("sent or held with a reason (sent=$sent pending=${vm.pendingSends})", wentOut || heldVisibly)
     }
 
-    private fun sendToKindGoesOut(agent: String) = fixture(agent, afterCancel) {
+    // Each kind's own empty-composer screen (the state after its question is gone):
+    // pi and opencode draw no prompt glyph, so a Claude-shaped screen proves nothing for them.
+    private fun emptyScreenFor(agent: String): String = when (agent) {
+        "pi" -> capture("/screens/pi/live-2026-12-04-2215/pi-idle.ansi")
+        "opencode" -> capture("/screens/opencode/live-2026-11-20-composer/empty.ansi")
+        else -> afterCancel
+    }
+
+    private fun sendToKindGoesOut(agent: String) = fixture(agent, emptyScreenFor(agent)) {
         readSelectedPane()
         val pane = checkNotNull(vm.pane("p1"))
         vm.sendMessage(pane, "for $agent")
@@ -69,7 +77,7 @@ class ChatSend2217Test {
         assertTrue("$agent: sent or held visibly (sent=$sent pending=${vm.pendingSends.map { it.held }})",
             delivered("for $agent") || vm.pendingSends.any { it.waiting && it.held != null })
         if (sent.isEmpty()) {
-            frame = afterCancel
+            frame = emptyScreenFor(agent)
             drainWithTime { sent.isNotEmpty() }
             assertTrue("$agent: delivered after retry (sent=$sent)", delivered("for $agent"))
         }
