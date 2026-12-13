@@ -3,10 +3,12 @@
 Every leak-shaped string below is assembled at run time, so this file passes its own checks."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -65,6 +67,52 @@ class Base(unittest.TestCase):
         pf = os.path.join(self.tmp, "patterns.txt")
         write(self.tmp, {"patterns.txt": text})
         return pf
+
+
+class GradleRetry(Base):
+    def run_tests_step(self, workflow, first_output, first_status=23, retry_status=0):
+        with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
+            step = re.search(r"(?m)^      - name: Tests\n(?:^        \#[^\n]*\n)*^        run: \|\n((?:^          [^\n]*\n)+)",
+                             f.read()).group(1)
+        d = tempfile.mkdtemp(dir=self.tmp)
+        write(d, {
+            "gradlew": "#!/bin/bash\n"
+                       "if [[ -f calls ]]; then echo retry >> calls; exit " + str(retry_status) + "; fi\n"
+                       "echo first > calls\ncat first.log\nexit " + str(first_status) + "\n",
+            "first.log": first_output,
+        })
+        os.chmod(os.path.join(d, "gradlew"), 0o755)
+        result = sh(d, "bash", "-eo", "pipefail", "-c", "sleep() { :; }\n" + textwrap.dedent(step))
+        with open(os.path.join(d, "calls"), encoding="utf-8") as f:
+            return result, f.read().splitlines()
+
+    def test_retry_requires_a_transient_download_failure(self):
+        assertion = "ComposerTest > preservesText FAILED\n    java.lang.AssertionError at ComposerTest.kt:42\n"
+        robolectric = (
+            "ScreenTest > opens FAILED\n"
+            "    java.lang.AssertionError at MavenArtifactFetcher.java:129\n"
+            "        Caused by: java.net.SocketTimeoutException at NioSocketImpl.java:288\n"
+        )
+        gradle = (
+            "> Task :app:compileDebugKotlin FAILED\n"
+            "   > Could not download library.jar\n"
+            "      > Could not GET the dependency. Received status code 503 from server\n"
+        )
+        cases = [
+            ("pass", "", 0, 0, 0, ["first"]),
+            ("assertion", assertion, 23, 0, 23, ["first"]),
+            ("mixed", robolectric + assertion, 23, 0, 23, ["first"]),
+            ("permanent", gradle.replace("503", "404"), 23, 0, 23, ["first"]),
+            ("robolectric", robolectric, 23, 0, 0, ["first", "retry"]),
+            ("gradle", gradle, 23, 0, 0, ["first", "retry"]),
+            ("retry fails", robolectric, 23, 17, 17, ["first", "retry"]),
+        ]
+        for workflow in ("build.yml", "lane-gate.yml"):
+            for name, output, status, retry_status, expected_exit, expected_calls in cases:
+                with self.subTest(workflow=workflow, case=name):
+                    result, calls = self.run_tests_step(workflow, output, status, retry_status)
+                    self.assertEqual(calls, expected_calls, result.stdout + result.stderr)
+                    self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
 
 
 class Rules(Base):
