@@ -5885,6 +5885,9 @@ class AppViewModel internal constructor(
                 val now = pane(pane.id) ?: pane
                 clearBashMode = now.agent.equals("claude", true) && !screenNow.isNullOrBlank() &&
                     com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screenNow)
+                val claudeHelper = if (now.agent.equals("claude", true) && !screenNow.isNullOrBlank()) {
+                    com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
+                } else null
                 val why = (if (opensUsage) usageOpenRefusal(pane, pendingId, h) else null) ?: when {
                     earlier -> "an earlier message to it is still waiting"
                     screenNow.isNullOrBlank() -> "its screen couldn't be read first"
@@ -5893,10 +5896,8 @@ class AppViewModel internal constructor(
                     now.agent == "hermes" && hermesUsageWaiting(screenNow) -> "Hermes hasn't returned to its composer after Usage"
                     openCodeBackgroundDrawer(now.agent, screenNow) -> "its background drawer is open; close it in Terminal"
                     // 2.2.17: a helper's view queues the text to that helper, not the main session.
-                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow) != null -> {
-                        val helper = com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
-                        "Claude Code is showing the $helper helper's view, not the main session; switch it back to main in Terminal first"
-                    }
+                    claudeHelper != null ->
+                        "Claude Code is showing the $claudeHelper helper's view, not the main session; switch it back to main in Terminal first"
                     checkedSendBlocked(now, screenNow, openCodeRead) -> "a question is open in it; answer it first"
                     verifyHermes && now.status != Status.WORKING &&
                         com.billmongan.herdrdroid.herdr.inputLineOf(screenNow, "hermes") == null -> "Hermes's composer isn't visible yet"
