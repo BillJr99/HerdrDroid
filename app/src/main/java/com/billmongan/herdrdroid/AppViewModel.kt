@@ -5884,6 +5884,11 @@ class AppViewModel internal constructor(
                     usageDialogShown(now.agent, screenNow) -> panelHold(serverId, now, screenNow)
                     now.agent == "hermes" && hermesUsageWaiting(screenNow) -> "Hermes hasn't returned to its composer after Usage"
                     openCodeBackgroundDrawer(now.agent, screenNow) -> "its background drawer is open; close it in Terminal"
+                    // 2.2.17: a helper's view queues the text to that helper, not the main session.
+                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow) != null -> {
+                        val helper = com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
+                        "Claude Code is showing the $helper helper's view, not the main session; switch it back to main in Terminal first"
+                    }
                     checkedSendBlocked(now, screenNow, openCodeRead) -> "a question is open in it; answer it first"
                     verifyHermes && now.status != Status.WORKING &&
                         com.billmongan.herdrdroid.herdr.inputLineOf(screenNow, "hermes") == null -> "Hermes's composer isn't visible yet"

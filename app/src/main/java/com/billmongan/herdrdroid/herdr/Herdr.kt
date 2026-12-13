@@ -3071,6 +3071,31 @@ private val CLAUDE_LIST_RULE = Regex("""^[\s\u00A0╭╰├└┌]*[─━═]{2
  * off: list rows and blank rows, the first of them "  ● ", no prompt glyph, right under a short
  * footer (at most three rows) that sits under a box rule. Anything else is left as it is.
  */
+/**
+ * 2.2.17: the name of the helper (subagent) whose view Claude Code is showing instead of the main
+ * session, or null for the main session. Two signs, either one enough: the composer's placeholder
+ * reads "Message @<name>" (any lead glyph), or the agent list under the box has its filled "●" row on
+ * something other than "main" while a "◯ main" row is there. A titled box rule alone is not a sign.
+ */
+internal fun claudeSubagentView(screen: String): String? {
+    val rows = screen.lines().map { it.replace("\r", "") }
+    val plain = rows.map { it.replace(ANSI_SEQ, "") }
+    // Sign 1: the composer's placeholder names the helper.
+    for (r in plain) {
+        val m = Regex("""^[\s\u00A0│┃|]*[❯>!][\s\u00A0]*Message @([^\s….]+)[….]?$""").matchEntire(r.trimEnd())
+        if (m != null) return m.groupValues[1]
+    }
+    // Sign 2: the trailing agent list has a filled row that is not main, with a ◯ main row present.
+    var start = plain.size
+    while (start > 0 && (plain[start - 1].isBlank() || CLAUDE_AGENT_LIST_ROW.matches(plain[start - 1]))) start--
+    val list = plain.subList(start, plain.size).filter { CLAUDE_AGENT_LIST_ROW.matches(it) }
+    if (list.none { it.trimStart().startsWith("◯ main") }) return null
+    val filled = list.firstOrNull { it.trimStart().startsWith("● ") } ?: return null
+    val name = filled.trimStart().removePrefix("● ").trim().substringBefore(' ').trim()
+    if (name.isEmpty() || name.equals("main", ignoreCase = true)) return null
+    return name
+}
+
 private fun withoutClaudeAgentList(rows: List<String>): List<String> {
     val plain = rows.map { it.replace(ANSI_SEQ, "") }
     var start = plain.size
