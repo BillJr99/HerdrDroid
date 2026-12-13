@@ -177,11 +177,18 @@ jobs:
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
         run: |
-          ./gradlew --no-daemon --console=plain testDebugUnitTest || {
-            echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
-            sleep 20
-            ./gradlew --no-daemon --console=plain testDebugUnitTest
-          }
+          set -o pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if ! ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee "$log"; then
+            if grep -qE 'MavenArtifactFetcher|Failed to download.*android-all|Could not resolve.*robolectric' "$log"; then
+              echo "::warning::testDebugUnitTest failed on transient Robolectric jar fetch; retrying once"
+              sleep 20
+              ./gradlew --no-daemon --console=plain testDebugUnitTest
+            else
+              exit 1
+            fi
+          fi
 
       - name: Debug APK and DEX register check
         run: |
