@@ -150,6 +150,8 @@ captures/hd2215/opencode/34-approval-sudo	CARD	Permission required	Allow once | 
 captures/hd2215/opencode/35-right	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2215/opencode/36-right2	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2215/opencode/37-reject-confirm	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-grok-ask/grok-1.0.106-ask2-q1	CARD	Question 1/2: Which database should demo-box use?	SQLite | Postgres | Type your answer…	
+captures/hd2217-grok-ask/grok-1.0.106-ask2-q2	CARD	Question 2/2: Which port should demo-box listen on?	8080 | 9090 | Type your answer…	
 captures/omp-19.3-other/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: type your own | Cancel the questions (Esc)	
 captures/omp-19.3-other/08-space-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: | Cancel the questions (Esc)	
 captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: tiger | Cancel the questions (Esc)	
@@ -326,8 +328,8 @@ qcorpus/grok/02-three-opts-long-desc	REVIEW	Which release strategy should we use
 qcorpus/grok/03-four-opts-long-desc	REVIEW	Which cache layout should the nightly job use?		
 qcorpus/grok/04-markdown-code-emoji-cjk	REVIEW	Which output style do you want for the … +2 lines Ctrl+F to		
 qcorpus/grok/05-multiselect-4opts	REVIEW	Which checks should run on every pull request? You may pick		
-qcorpus/grok/06-two-questions	CARD	What size should the new dashboard card be?	Small  One row tall. | Large  Four rows tall with a chart. z (○) Type your answer here	
-qcorpus/grok/07-four-questions	CARD	What size should the card be?	Small  One row. | Large  Four rows. z (○) Type your answer here	
+qcorpus/grok/06-two-questions	CARD	Question 1/2: What size should the new dashboard card be?	Small | Large | Type your answer…	
+qcorpus/grok/07-four-questions	CARD	Question 1/4: What size should the card be?	Small | Large | Type your answer…	
 qcorpus/grok/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Type your answer…	
 qcorpus/grok/09-write-in-open-typed	REVIEW	Which pet should the mascot be?		
 qcorpus/grok/10-reask-in-place	CARD	First question: should the build use caching?	Yes | No | Type your answer…	

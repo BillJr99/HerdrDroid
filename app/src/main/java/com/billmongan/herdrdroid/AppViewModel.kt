@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.herdr.sameKeyOccupant
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.herdr.tmpEntries
 import com.billmongan.herdrdroid.herdr.TmpOpenState
@@ -8465,6 +8466,12 @@ class AppViewModel internal constructor(
             }
             return
         }
+        // 2.2.17 (cheap review): OpenCode's permission row requires a visible choice and focus guard;
+        // unbound text+Enter could activate the focused permission (including Allow once).
+        if (prompt.openCodePermission && choice == null) {
+            val why = "Not sent. Choose one of the permission buttons instead."
+            flash(why); feedback?.invoke(why); return
+        }
         // 2.2.12 (review of omp-ask2): text typed into Oh My Pi's approval box denies the tool, so it goes
         // only through the card's own labelled "Type to deny and steer" row, never unbound.
         if (prompt.ompApproval && choice == null) {
@@ -8553,7 +8560,18 @@ class AppViewModel internal constructor(
                 sendSpendingEnter(h, t.server, id, typed.first, enterProof, t.connection, spent)
                 return@answerCardInput true
             }
-            sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            if (live.openCodePermission && choice == null) return@answerCardInput false
+            // 2.2.17: for harnesses with no typed row, use TypedFallback text if available
+            val agentName = t.pane.agent?.lowercase() ?: ""
+            val typedText = if (choice == null) {
+                TypedFallback.freeTextPlan(agentName, live, text)
+            } else null
+            if (typedText != null) {
+                // Send the fallback text directly via CardInput.Text (not CardInput.Keys)
+                sendCheckedCardInput(h, t.server, id, live, CardInput.Text(typedText, enter = true), guard, t.connection, remembered = false)
+            } else {
+                sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            }
             true
         }
     }
