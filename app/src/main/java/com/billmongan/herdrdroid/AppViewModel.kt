@@ -5103,18 +5103,8 @@ class AppViewModel internal constructor(
 
     // Keep one snapshot so the aggregate wait and its attribution cannot get out of sync.
     private var hermesLiveStates by mutableStateOf<List<HermesLiveState>>(emptyList())
-    private val hermesState: Status? get() = when {
-        hermesLiveStates.any { it.status == "waiting" } -> Status.NEEDS_YOU
-        hermesLiveStates.any {
-            it.status == "working" || it.status == "streaming" ||
-                // 'starting' is an admission queued for that session and not yet claimed
-                // (gateway session_active_list._status). Only the open chat's own queued
-                // turn makes THIS pane working: another session's abandoned queue (a dead
-                // TUI holding a queued automation notice) kept every hermes pane WORKING.
-                (it.status == "starting" && it.id != null && it.id == hermes?.externalPromptSnapshotSession?.id)
-        } -> Status.WORKING
-        else -> null
-    }
+    private val hermesState: Status? get() =
+        com.billmongan.herdrdroid.hermes.hermesLiveRollupStatus(hermesLiveStates, hermes?.externalPromptSnapshotSession?.id)
     private var hermesPoll: Job? = null
 
     private fun pollHermes() {
