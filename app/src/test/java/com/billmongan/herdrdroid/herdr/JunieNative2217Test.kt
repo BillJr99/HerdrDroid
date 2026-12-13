@@ -193,6 +193,15 @@ class JunieNative2217Test {
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
     }
 
+    @Test fun occupantChangeOnReusedPaneIdResetsTheMissCount() {
+        // Round 4 L1: a reused pane id under a new occupant must start its miss count clean.
+        val oldOccupant = pane("working").copy(id = "w2:pNativeReuse", terminalId = "term-1", sessionId = "sess-1")
+        val newOccupant = oldOccupant.copy(terminalId = "term-2", sessionId = "sess-2")
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(oldOccupant), mapOf(oldOccupant.id to result)).single().status)
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(newOccupant), mapOf(newOccupant.id to result)).single().status)
+        assertEquals(Status.IDLE, markScreenNeedsYou(listOf(newOccupant), mapOf(newOccupant.id to result)).single().status)
+    }
+
     @Test fun footerModelReadsTheChipFromTheTailItIsGiven() {
         // The drawer reads a 12-line tail, not the whole screen: the chip is there when the footer is.
         val toolTail = tool.lines().takeLast(12).joinToString("\n")
