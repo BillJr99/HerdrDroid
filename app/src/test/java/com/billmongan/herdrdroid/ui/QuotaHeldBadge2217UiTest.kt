@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
  * 2.2.17 (Bill, 2026-12-10): a pane at or over its quota hold shows a "Held until <reset>" badge in
  * the session drawer and beside its agent in the server list. Both read the same usage reading the
  * app already parses, so a pane below the hold shows no badge. The exact text is pinned in
- * QuotaHeld2217Test with an injected clock.
+ * QuotaHeld2217Test with an injected clock. Verified 2/7 failing on pre-fix commit 64394fc47 before ab24bd48a.
  */
 @RunWith(AndroidJUnit4::class)
 class QuotaHeldBadge2217UiTest {
