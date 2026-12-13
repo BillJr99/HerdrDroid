@@ -368,7 +368,7 @@ internal fun QuestionsList(
  * reads "Sent to Telegram for approval". The app only proposes; it never writes policy.
  */
 @Composable
-private fun AlwaysAllowButton(
+internal fun AlwaysAllowButton(
     proposer: PolicyProposer?,
     prompt: Prompt,
     pane: com.billmongan.herdrdroid.herdr.Pane,
