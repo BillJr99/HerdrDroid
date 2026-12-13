@@ -121,10 +121,10 @@ class ClaudeMultiSelect2217Test {
 
     @Test fun clippedMultiSelectConfirmsInTwoReads() {
         val raw = screen("q2-clipped")
-        val clipped = card("q2-clipped")
+        val clipped = checkNotNull(withLoggedAskReview(card("q2-clipped"), raw, null)).forCard()
         val read = questionRead(raw, clipped, "claude", null, blocked = true)
-        assertTrue("clipped checkbox card must be topped", read.topped)
-        assertTrue("clipped checkbox card must be complete", read.complete)
+        assertTrue("clipped checkbox card must be topped even after withLoggedAskReview", read.topped)
+        assertTrue("clipped checkbox card must be complete even after withLoggedAskReview", read.complete)
         val confirm = QuestionConfirm()
         assertEquals(CardShows.READING, confirm.decide("s|p1", read).shows)
         assertEquals(CardShows.CARD, confirm.decide("s|p1", read).shows)

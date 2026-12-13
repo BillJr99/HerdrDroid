@@ -84,7 +84,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             claudeVisibleSubmitReview(plain) == p ||
-            claudeClippedAskReview(plain)?.takeIf { !it.terminalReview } == p ||
+            claudeClippedAskReview(plain)?.takeIf { !it.terminalReview }?.let { claudeTailMatchesLiveOptions(it, p) } == true ||
             rebuiltClaudeAsk(plain, styled = text) == p ||
             (p.topOffScreen && !p.terminalReview &&
                 claudeTailAskWithVisibleOptions(plain, text)?.let { claudeTailMatchesLiveOptions(it, p) } == true)))
