@@ -532,13 +532,15 @@ class CodexQueuedQuestion2215Test {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun aHiddenQuestionRevealsOnceThenStops() = autoFixture(hidden()) {
+    @Test fun selectedPaneReadRevealsHiddenQuestionOnceThroughCardGuard() = autoFixture(hidden()) {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
+        assertEquals("The read must send through the fresh pane and screen guard", 1, pythonChecks)
         drainWithTime { !vm.answerInFlight("p1") }
         repeat(3) { readSelectedPane() }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("shift+left"), sent)
+        assertEquals(1, pythonChecks)
     }
 
     @Test fun anUncertainDeliveryIsNeverRetried() = autoFixture(hidden()) {
