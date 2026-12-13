@@ -128,4 +128,22 @@ class LastActivity2217Test {
         // A clock that went backwards never shows a negative age.
         assertEquals("idle 0s ago", lastActivityText(Status.IDLE, at, at - 5_000L))
     }
+
+    @Test fun partialPollsKeepStampsUntilACompletePollPrunesClosedPanesPerServer() {
+        var now = 0L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.IDLE), null)
+        tracker.lastActivity("s2", pane("p1", Status.IDLE), null)
+        now = 45_000L
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), null)
+        tracker.lastActivity("s2", pane("p1", Status.WORKING), null)
+        // Multiple partial polls on s1 keep s1|p1 intact.
+        tracker.observeAll("s1", emptyList(), emptyMap(), complete = false)
+        tracker.observeAll("s1", emptyList(), emptyMap(), complete = false)
+        assertEquals(45_000L, tracker.at("s1", "p1"))
+        // A complete poll on s1 prunes s1|p1 without touching s2|p1.
+        tracker.observeAll("s1", emptyList(), emptyMap(), complete = true)
+        assertNull(tracker.at("s1", "p1"))
+        assertEquals(45_000L, tracker.at("s2", "p1"))
+    }
 }
