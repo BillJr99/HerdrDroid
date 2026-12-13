@@ -136,7 +136,13 @@ class QuestionsScreen228UiTest {
         assertEquals("No", swipeAnswer(SwipeToDismissBoxValue.EndToStart, approval)?.label)
     }
 
-    /** H2 + Low: swipe dispatches onChoice but returns false so a refused card stays visible; unsupported direction records a row note. */
+    /**
+     * H2 + Low: swipe dispatches onChoice but returns false so a refused card stays visible;
+     * unsupported direction records a row note. Note: Robolectric's synthetic drag does not
+     * reliably settle Material3 SwipeToDismissBox's AnchoredDraggable into confirmValueChange
+     * (see efa4674c1), so the raw touch gesture path is recorded as unverified under Robolectric
+     * and the confirmValueChange callback ([confirmSwipeChange]) is tested directly here.
+     */
     @Test fun swipeConfirmReturnsFalseOnDispatchAndNotesUnsupportedDirection() {
         val ready = entry("laptop", "claude-1", current = true)
         val dispatched = mutableListOf<Choice>()

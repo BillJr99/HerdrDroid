@@ -212,6 +212,38 @@ class QuestionsViewVm228Test {
         assertTrue("a changed card is skipped", sent.isEmpty())
     }
 
+    /**
+     * Cheap review M1: takeAllRecommended must run entries strictly one at a time and pause while
+     * an approve-all confirmation dialog is pending, so a later entry neither runs concurrently nor
+     * overwrites approveAllPending before the user responds.
+     */
+    @Test fun takeAllRecommendedPausesForApproveAllConfirmationBeforeAdvancingToNextEntry() = fixture("claude", longRecommended()) {
+        val normal = readEntry()
+        val approveAllChoice = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
+        val approveAllPrompt = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(approveAllChoice, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(approveAllPrompt, approveAllChoice))
+        val approveAllSource = normal.source.copy(pane = normal.source.pane.copy(id = "p0", tabId = "t0", tabLabel = "p0"))
+        vm.questionsFeed.aggregator.update(listOf(approveAllSource, normal.source))
+        vm.questionsFeed.aggregator.applyRead(approveAllSource, com.billmongan.herdrdroid.questions.QuestionRead(approveAllPrompt, normal.target))
+        val first = checkNotNull(vm.questionsFeed.aggregator.entry(approveAllSource.key))
+        val second = checkNotNull(vm.questionsFeed.aggregator.entry(normal.source.key))
+
+        sent.clear()
+        vm.takeAllRecommended(listOf(first, second))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull("first entry must open approveAllPending", vm.approveAllPending)
+        assertEquals(approveAllChoice.label, vm.approveAllPending?.choice?.label)
+        assertTrue("second entry must wait until approveAllPending is resolved: sent=$sent", sent.isEmpty())
+
+        vm.cancelApproveAll()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && sent.isEmpty()) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(25))
+            Thread.sleep(5)
+        }
+        assertFalse("second entry runs once approveAllPending clears", sent.isEmpty())
+    }
+
     private fun claudeExit(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-exit-dialog/screen.txt"
     )).readText()
