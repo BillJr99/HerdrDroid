@@ -73,6 +73,12 @@ class StaleStatusVm2217Test {
         val staleRow = vm.sessions().single { it.pane.id == "c1" }
         assertTrue("t=N must be marked stale", staleRow.pane.stale)
         assertEquals(Status.WORKING, staleRow.status)
+
+        // Pinning a stale session keeps both its pin state and its stale flag in sessions().
+        vm.togglePin(server, staleRow.pane)
+        val pinnedStale = vm.sessions().single { it.pane.id == "c1" }
+        assertTrue("pinned stale session must remain pinned", pinnedStale.pinned)
+        assertTrue("pinned stale session must remain stale", pinnedStale.pane.stale)
     }
 
     private fun install(fake: Fake) {
