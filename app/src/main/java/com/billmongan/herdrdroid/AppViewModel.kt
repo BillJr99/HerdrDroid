@@ -1082,6 +1082,7 @@ class AppViewModel internal constructor(
                 smallPacketFallback.arm(saved.id, !sNow.overWebSocket && sNow.activeMss == null && sNow.lastMssChoice?.mss == null, smallPacketClock(),
                     com.billmongan.herdrdroid.diag.NetworkWatch.changes)
                 // What was last seen on this server shows at once; fresh reads replace it.
+                panesComplete = false
                 panes = serverPanes[saved.id].orEmpty()
                 previews = previewCache[saved.id].orEmpty()
                 paneDrafts = serverPaneDrafts[saved.id].orEmpty()
@@ -1597,6 +1598,7 @@ class AppViewModel internal constructor(
         park()
         closeSession()
         current = null
+        panesComplete = false
         panes = emptyList()
         quotas = emptyMap()
         contextUse = emptyMap(); lastContextTry = 0L
@@ -1616,6 +1618,7 @@ class AppViewModel internal constructor(
         closeSession()
         current?.id?.let { sessionSmallPackets.remove(it) }
         current = null
+        panesComplete = false
         panes = emptyList()
         quotas = emptyMap()
         contextUse = emptyMap(); lastContextTry = 0L
@@ -2109,12 +2112,13 @@ class AppViewModel internal constructor(
             endedProcs = endedProcs.filterKeys { it in unchanged }
             workScreens = workScreens.filterKeys { it in unchanged }
             movedToBackground = movedToBackground.filterKeys { it in unchanged }
+            val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
+            panesComplete = complete
             rawWorkPanes = fresh
             maintainChats(before, fresh)
             applyWorkStatus()
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
-            current?.let { s -> noticeChanges(s.id, s.label, fresh,
-                complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection) { herdr } }
+            current?.let { s -> noticeChanges(s.id, s.label, fresh, complete = complete) { herdr } }
             readServer?.let { discoverBoard(it) }
             schedulePanePrefetch(prefetchConnection)
             // Footers (each agent's model) every 30 seconds wherever you are in the app; before
@@ -11008,7 +11012,9 @@ class AppViewModel internal constructor(
     /** Refresh due usage from CLI reports and visible footers, never from typed commands. */
     private suspend fun quotaRound(force: Boolean) = quotaLock.withLock {
         val serverId = current?.id ?: return@withLock
-        val fresh = quietly { it.panes() } ?: return@withLock
+        val snap = quietly { it.paneSnapshot() } ?: return@withLock
+        val fresh = snap.panes
+        panesComplete = snap.complete
         panes = fresh
         invalidateUnboundCarry()
         val now = System.currentTimeMillis()
@@ -11838,10 +11844,18 @@ class AppViewModel internal constructor(
      * each group. The open server's agents are live; the others come from the watcher, or the last
      * startup check when the watcher has not reached that server yet.
      */
+    /** Whether [panes] came from a complete snapshot on the current connection. */
+    private var panesComplete = false
+
+    private fun completeServerPanes(serverId: String): List<Pane>? = when {
+        serverId == current?.id -> panes.takeIf { panesComplete }
+        else -> fleetStates[serverId]?.takeIf { it.error == null && it.complete }?.panes
+    }
+
     fun sessions(): List<Session> {
         val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
         val pins = (servers.map { it.id }).fold(saved) { acc, id ->
-            com.billmongan.herdrdroid.store.Pins.migrate(acc, id, if (id == current?.id) panes else fleetStates[id]?.panes ?: serverPanes[id].orEmpty())
+            completeServerPanes(id)?.let { com.billmongan.herdrdroid.store.Pins.migrate(acc, id, it) } ?: acc
         }
         if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
         val out = mutableListOf<Session>()
@@ -12044,16 +12058,13 @@ class AppViewModel internal constructor(
         clientFor(serverId)?.canRename ?: (servers.firstOrNull { it.id == serverId }?.backend != "core")
 
     fun renameSession(serverId: String, pane: Pane, label: String) {
-        // The server's live panes: current from `panes`, watched from fleet state (issue 44 H1).
-        val watched = if (serverId == current?.id) null else fleetStates[serverId]
-        val completeInventory = if (serverId == current?.id) true else watched != null && watched.error == null && watched.complete
-        val serverPanesNow = if (serverId == current?.id) panes else watched?.panes ?: serverPanes[serverId].orEmpty()
+        val completePanes = completeServerPanes(serverId)
         // Only migrate legacy label-keyed pins when the inventory is complete, so a partial snapshot cannot consume a shared-label pin.
-        if (completeInventory) {
-            prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, serverPanesNow).joinToString("\n")
+        if (completePanes != null) {
+            prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, completePanes).joinToString("\n")
         }
         // Only permit whole-tab rename when a complete inventory proves this pane is alone in its tab; otherwise use pane-scoped rename.
-        val panesInTab = if (completeInventory) serverPanesNow.count { it.tabId == pane.tabId } else maxOf(2, serverPanesNow.count { it.tabId == pane.tabId })
+        val panesInTab = completePanes?.count { it.tabId == pane.tabId } ?: 2
         viewModelScope.launch {
             val h = clientFor(serverId) ?: return@launch
             runCatching { h.renameSession(pane, label, panesInTab) }.onFailure { error = "Couldn't rename it: ${it.message}" }
