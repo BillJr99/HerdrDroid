@@ -70,8 +70,12 @@ class JunieNative2217Test {
         assertEquals("junie", canonicalAgent("junie-cli"))
         assertEquals("junie", canonicalAgent("jetbrains-junie"))
         assertEquals("Junie", Pane("p", "t", "w", "junie", Status.IDLE, "junie", "/").agentName)
-        assertTrue("junie" in HERDR_KINDS)
+        assertFalse("herdr 0.9.5 rejects --kind junie; launch via pane run", "junie" in HERDR_KINDS)
+        assertNull("Junie restart must use pane run, not --kind junie", AgentUpdates.spec("junie")?.herdrKind)
         assertTrue("junie" in INSTALLED_AGENT_NAMES)
+        val junieCaps = QuestionCaptures.all().filter { it.id.startsWith("captures/hd2217-junie/") }
+        assertTrue("expected junie captures in inventory", junieCaps.isNotEmpty())
+        assertTrue("junie captures must resolve to agent=junie: ${junieCaps.map { it.agent }}", junieCaps.all { it.agent == "junie" })
     }
 
     @Test fun tabLabelFallback() {
