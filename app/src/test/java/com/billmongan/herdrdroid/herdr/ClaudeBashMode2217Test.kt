@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** 2.2.17: a Claude composer in "!" (bash) mode, and a helper's view refusing a command send. */
 class ClaudeBashMode2217Test {
-    private val e = "["
+    private val e = "\u001B"
     private fun box(row: String) = "  ╭──────────────────────────────────────────────╮\n  │ $row" + " ".repeat(40 - row.length) + "│\n  ╰──────────────────────────────────────────────╯"
 
     @Test fun aBangLeadIsBashMode() {
