@@ -18,14 +18,29 @@ import org.robolectric.annotation.Config
 
 /**
  * 2.2.17 (card hd2217-question-free-text): the card's "Type a different answer" fallback for a harness
- * that has no typed row of its own. Oh My Pi's approval offers no Other row, so the fallback is the only
- * way to type there; Hermes has no proven typed path and keeps no button.
+ * that has no typed row of its own. The check keys on the pane's stable agent id, so a real label
+ * ("Antigravity", "Oh My Pi") still offers it where typing is possible, and Oh My Pi's approval box,
+ * which refuses unbound text, offers none.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h1200dp")
 class PromptCardTypedAnswerFallback2217Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
+
+    private fun plain(agent: String, onTypeAnswer: () -> Unit) {
+        // A question with no typed row of its own: the fallback is the only way to type there.
+        val p = Prompt(
+            question = "Which one?",
+            choices = listOf(
+                Choice("Yes", "1", pressEnter = false),
+                Choice("No", "2", pressEnter = false),
+            ),
+        )
+        rule.setContent {
+            PromptCard(p, agent, onChoice = {}, onKey = {}, onTypeAnswer = onTypeAnswer, onTypedChoice = {})
+        }
+    }
 
     private fun approval(agent: String, onTypeAnswer: () -> Unit) {
         val p = Prompt(
@@ -41,11 +56,18 @@ class PromptCardTypedAnswerFallback2217Test {
         }
     }
 
-    @Test fun ompApprovalOffersTypeADifferentAnswer() {
+    /** The production label of Antigravity must not hide the fallback: its stable id does the check. */
+    @Test fun antigravityPlainQuestionOffersTheFallbackUnderItsRealLabel() {
         var typed = 0
-        approval("omp") { typed++ }
+        plain("Antigravity") { typed++ }
         rule.onNodeWithText("Type a different answer").performClick()
         assertEquals(1, typed)
+    }
+
+    /** Oh My Pi's approval box refuses unbound text, so it offers no button that could not send. */
+    @Test fun ompApprovalOffersNoTypeADifferentAnswer() {
+        approval("omp") {}
+        rule.onAllNodesWithText("Type a different answer").assertCountEquals(0)
     }
 
     @Test fun hermesApprovalOffersNoTypeADifferentAnswer() {

@@ -95,4 +95,20 @@ class TypedFallbackTest {
         assertNotNull(result)
         assertEquals(text, result)
     }
+
+    /**
+     * 2.2.17 cheap review: Oh My Pi's approval box refuses unbound text ([AppViewModel.answerTyped]), so
+     * the capability must not claim a plan for it; otherwise the card shows a button that cannot send.
+     */
+    @Test fun ompApprovalHasNoTypedFallback() {
+        val p = Prompt("Allow the tool?", listOf(Choice("Allow once", "1"), Choice("Deny", "2")), ompApproval = true)
+        assertNull(TypedFallback.freeTextPlan("omp", p, "no thanks"))
+    }
+
+    /** 2.2.17 cheap review: a production label ("Oh My Pi", "Antigravity") still names its stable agent id. */
+    @Test fun productionLabelsResolveToTheirStableId() {
+        val p = card("claude", "20-reask-1")
+        assertNotNull(TypedFallback.freeTextPlan("Antigravity", p, "hello"))
+        assertNotNull(TypedFallback.freeTextPlan("Oh My Pi", p, "hello"))
+    }
 }

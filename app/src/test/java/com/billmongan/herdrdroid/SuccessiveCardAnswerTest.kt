@@ -1755,10 +1755,27 @@ class SuccessiveCardAnswerTest {
             val card = checkNotNull(detectPrompt(vm.paneText, false, "omp")).forCard()
             assertTrue(card.ompApproval)
             assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
+            // 2.2.17 cheap review: the capability agrees with this guard, so the card shows no button for it.
+            assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("omp", card, "no thanks"))
             vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, null, "no thanks") { error("Typed reply sent") }
             drainWithTime { !vm.answerInFlight("p1") }
             assertTrue(sent.toString(), sent.isEmpty())
         }
+    }
+
+    /**
+     * 2.2.17 cheap review: where unbound text is allowed, the fallback really reaches the harness: the
+     * helper claims a plan and [AppViewModel.answerTyped] sends the typed line with its Enter.
+     */
+    @Test fun fallbackTextReachesTheHarnessWhenThePromptAllowsIt() = fixture("claude",
+        "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
+        readSelectedPane()
+        val card = displayed()
+        assertFalse(card.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) })
+        assertNotNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "hello there") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:hello there", "enter"), sent)
     }
 
     /** 2.2.12 (review of omp-ask2): a form button never types its internal id into the field. */
