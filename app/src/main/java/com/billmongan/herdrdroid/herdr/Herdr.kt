@@ -7225,13 +7225,15 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     }
     if (rows.size !in 2..20) return null
     val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
+    // The arrow marks the row the phone should report as selected, which is not always the first.
+    val selected = rows.indexOfFirst { it.first == marked } + 1
     // The question is the nearest line above the options that ends in a question mark, so a long
     // warning line between the question and the list ("Either way, commands run with your
     // permissions...") does not replace it. Without a question mark the nearest plain line is used.
     val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
         .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
     val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    return Prompt(question, choices, selected = "1")
+    return Prompt(question, choices, selected = selected.toString())
 }
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
