@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -88,7 +89,7 @@ class RenamePane2217Test {
             val clients = Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>
             clients[watched.id] = fake.ssh to fake.client
             val fleetStatesState = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }.get(fleet) as MutableState<Map<String, FleetState>>
-            fleetStatesState.value = mapOf(watched.id to FleetState(watched, listOf(sibling, pane), null, 0L))
+            fleetStatesState.value = mapOf(watched.id to FleetState(watched, listOf(sibling, pane), null, 0L, complete = true))
             AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
             // Stale serverPanes holds only one pane for the tab; live fleetStates holds both panes.
             val serverPanesState = AppViewModel::class.java.getDeclaredField("serverPanes\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, List<Pane>>>
@@ -104,6 +105,41 @@ class RenamePane2217Test {
             assertTrue("expected pane rename, got ${fake.commands[0]}", "'pane' 'rename' 'w1:p2' 'Mine'" in fake.commands[0])
             assertFalse("must not rename shared tab: ${fake.commands[0]}", "'tab' 'rename'" in fake.commands[0])
         } finally {
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun incompleteWatchedSnapshotUsesPaneRenameAndSkipsPinMigration() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = AppPrefs(app)
+        prefs.pinnedSessions = "watched|OldTab"
+        val vm = AppViewModel(app)
+        try {
+            val watched = Server(id = "watched", name = "Watched", host = "127.0.0.1", port = 3, user = "fake", herdrPath = "herdr")
+            val loneVisible = pane.copy(tabLabel = "OldTab")
+            val fake = Fake()
+            val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+            val clients = Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>
+            clients[watched.id] = fake.ssh to fake.client
+            val fleetStatesState = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }.get(fleet) as MutableState<Map<String, FleetState>>
+            // Incomplete snapshot (complete = false) shows only 1 of 2 panes in the tab.
+            fleetStatesState.value = mapOf(watched.id to FleetState(watched, listOf(loneVisible), null, 0L, complete = false))
+            AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+
+            vm.renameSession(watched.id, loneVisible, "Mine")
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && fake.commands.isEmpty()) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertEquals("expected one rename command, got ${fake.commands}", 1, fake.commands.size)
+            assertTrue("incomplete snapshot must use pane rename, got ${fake.commands[0]}", "'pane' 'rename' 'w1:p2' 'Mine'" in fake.commands[0])
+            assertFalse("incomplete snapshot must not rename shared tab: ${fake.commands[0]}", "'tab' 'rename'" in fake.commands[0])
+            assertEquals("incomplete snapshot must not consume legacy shared-label pin", "watched|OldTab", prefs.pinnedSessions)
+        } finally {
+            prefs.pinnedSessions = ""
             vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
