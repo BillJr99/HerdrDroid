@@ -121,6 +121,34 @@ bash "$SCRIPT" "$APK" signed-test.apk
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertFalse((self.workspace / "out/release-acceptance/accepted.sha256").exists())
 
+    def test_any_positive_test_count_is_accepted_and_zero_is_rejected(self):
+        ok = self.run_replay("REPLAY", "OK (5 tests)")
+        self.assertEqual(0, ok.returncode, ok.stdout)
+        zero = self.run_replay("REPLAY", "OK (0 tests)")
+        self.assertNotEqual(0, zero.returncode, zero.stdout)
+
+    def test_pull_fallback_uses_exec_out_cat(self):
+        (self.workspace / "release-acceptance-cases.txt").write_text("REPLAY Recorded case\n")
+        result = self.bash(
+            '''
+adb() {
+    case "$1 $2" in
+        "shell pm") echo package:/data/app/base.apk ;;
+        "pull /data/app/base.apk") return 1 ;;
+        "exec-out cat") cat "$APK" ;;
+        "shell am") printf '%s\n' "OK (5 tests)" ;;
+        "install "*) ;;
+        *) return 1 ;;
+    esac
+}
+export -f adb
+bash "$SCRIPT" "$APK" signed-test.apk
+''',
+            APK=APK, SCRIPT=str(ROOT / "tools/release-acceptance.sh"),
+        )
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertEqual(DIGEST, (self.workspace / "out/release-acceptance/accepted.sha256").read_text().strip())
+
 
 if __name__ == "__main__":
     unittest.main()
