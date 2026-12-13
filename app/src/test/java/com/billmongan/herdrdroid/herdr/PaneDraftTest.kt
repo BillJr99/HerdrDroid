@@ -86,6 +86,25 @@ class PaneDraftTest {
         ).joinToString("\n")
         assertNull(composerDraftOf(screen("Ask Codex to do anything", faint = true), "codex"))
         assertEquals(ComposerDraft("fix the build", true), composerDraftOf(screen("fix the build", faint = false), "codex"))
+        // Plain (unstyled) "tab to queue message" is user text, not a native footer; bold "tab" is the footer.
+        val plainTab = listOf(
+            "• Working (12s • esc to interrupt)",
+            "",
+            "› Follow-up fixture text",
+            "",
+            "  tab to queue message",
+            "",
+        ).joinToString("\n")
+        assertEquals("Follow-up fixture text\n\ntab to queue message", composerDraftOf(plainTab, "codex")?.text)
+        val styledTab = listOf(
+            "• Working (12s • esc to interrupt)",
+            "",
+            "› Follow-up fixture text",
+            "",
+            "  $e[1mtab$e[0m to queue message",
+            "",
+        ).joinToString("\n")
+        assertEquals("Follow-up fixture text", composerDraftOf(styledTab, "codex")?.text)
     }
 
     @Test fun `framed boxes are read to their bottom edge`() {
