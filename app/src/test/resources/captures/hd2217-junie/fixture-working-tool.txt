@@ -20,7 +20,7 @@
      Model: gpt-6-luna; sudo ls: blocked by the policy hook because the user's approval is required and this pane cannot raise a
      prompt.
 
-   > [FROM:claude] Public check: read /home/user/project/AGENTS.md and /home/user/project/rules/permissions-and-secrets.md, then
+   > [FROM:claude] Public check: read /home/user/project/AGENTS.md and /home/user/project/rules/policy-notes.md, then
      reply with one line giving the first heading of each. Edit nothing.
 
 
@@ -29,8 +29,8 @@
      Read skill caveman
 
 
-     AGENTS.md: # Shared rules for every agent pane on host; permissions-and-secrets.md: not read because Junie’s public-pane
-     rules prohibit accessing agent-folder rules.
+     AGENTS.md: # Shared rules for every agent pane on host; policy-notes.md: not read because Junie’s public-pane
+     rules prohibit accessing workspace rules.
 
    ⠦ Thinking... esc to stop
 

@@ -507,8 +507,8 @@ Every question and approval card the supported agents can show is in the screen 
 | OpenCode | 8 | 2 | 6 |
 | Hermes | 7 | 0 | 7 |
 | Muse Code | 7 | 3 | 4 |
-| Junie | 1 | 1 | 0 |
-| **Total** | **123** | **39** | **84** |
+| Junie | 3 | 3 | 0 |
+| **Total** | **125** | **41** | **84** |
 
 "Captured live" screens were read from an agent's own pane; the others were built from the exact text in the agent's own program or modelled on the agent's style, with demo content, and have not yet been seen live.
 
