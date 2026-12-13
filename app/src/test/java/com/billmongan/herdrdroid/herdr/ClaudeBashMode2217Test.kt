@@ -14,6 +14,8 @@ class ClaudeBashMode2217Test {
     @Test fun aBangLeadIsBashMode() {
         assertTrue(claudeBashModeComposer(box("! ls")))
         assertTrue(claudeBashModeComposer(box("!")))
+        assertTrue(claudeBashModeComposer("────────────────────────\n! ls\n────────────────────────"))
+        assertTrue(claudeBashModeComposer("────────────────────────\n!\n────────────────────────"))
         assertFalse(claudeBashModeComposer(box("❯ ")))
         assertFalse(claudeBashModeComposer(box("❯ hello")))
     }
@@ -22,6 +24,7 @@ class ClaudeBashMode2217Test {
         val s = box("! ls")
         assertEquals("! ls", composerDraftOf(s, "claude")?.text)
         assertEquals("! ls", paneDraftOf(s, "claude")?.text)
+        assertEquals(null, composerDraftOf(box("!"), "claude"))
     }
 
     @Test fun theHelperViewRefusesACommand() {
