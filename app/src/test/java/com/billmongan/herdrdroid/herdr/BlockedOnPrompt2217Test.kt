@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.herdr.screenAskable
 import com.billmongan.herdrdroid.ui.PaneAttention
 import com.billmongan.herdrdroid.ui.paneAttention
 import org.junit.Assert.assertEquals
@@ -37,6 +38,14 @@ class BlockedOnPrompt2217Test {
         // The pane is still promoted, and its card is the marked row.
         val shown = markScreenNeedsYou(listOf(pane("freehand", Status.IDLE)), mapOf("pane" to screen)).single()
         assertEquals(Status.NEEDS_YOU, shown.status)
+    }
+
+    /** 2.2.17 review M1: a pane with any agent, not a probe, at scroll 0 is read, whatever its
+     *  agent's wake regex. */
+    @Test fun anyAgentPaneIsScreenAskable() {
+        assertTrue(screenAskable(listOf(pane("gemini", Status.IDLE))).isNotEmpty())
+        assertTrue(screenAskable(listOf(pane("cursor", Status.WORKING))).isNotEmpty())
+        assertTrue(screenAskable(listOf(pane("amp", Status.DONE))).isNotEmpty())
     }
 
     /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */

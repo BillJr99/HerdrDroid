@@ -7096,7 +7096,9 @@ internal val TYPED_PROMPT_AGENTS = setOf("vibe")
 
 internal fun typedPromptFallback(agent: String?): Boolean = agent?.lowercase() in TYPED_PROMPT_AGENTS
 
-val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse", "freehand", "junie")
+// Freehand and Junie are absent: herdr 0.9.5 rejects `--kind freehand` and `--kind junie`
+// ("unsupported interactive agent kind"), so both start as plain commands, the way Vibe does.
+val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse")
 
 /**
  * An agent herdr doesn't recognize, known by the title its program gives the terminal.  Mistral
