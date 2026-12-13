@@ -334,6 +334,7 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, q
                 } ?: s.pane.quotaReading
                 paneQuota?.let { PaneQuotaText(it) }
                 if (quota != null) QuotaHeldBadge(quota)
+                if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
             }
             if (chatDraft) {
                 ChatDraftBadge(
