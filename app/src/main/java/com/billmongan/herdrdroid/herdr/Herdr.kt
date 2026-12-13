@@ -869,7 +869,11 @@ class Herdr internal constructor(
         // and Copilot draw no cursor, so a blank box may hold typed spaces; their own delete-to-line-start
         // key (Ctrl+U, a no-op on an empty line) goes first, in the same command, so the prompt never
         // follows stray spaces and the send no longer waits for a box it can't prove empty.
-        val clear = AgentComposers.clearKey(pane.agent)?.takeIf { status != Status.NEEDS_YOU }
+        // 2.2.17: on a Claude pane, a composer in "!" (bash) mode with an empty line is cleared first
+        // (Backspace on an empty "!" line leaves bash mode), so a chat send is not eaten as a mode key.
+        val bashClear = if (pane.agent.equals("claude", true) && status != Status.NEEDS_YOU &&
+            claudeBashModeComposer(bashModeViewport(pane, expectedConnection))) cmd("pane", "send-keys", pane.id, "backspace") else null
+        val clear = (AgentComposers.clearKey(pane.agent) ?: bashClear)?.takeIf { status != Status.NEEDS_YOU }
         if (core) {
             // hc send pastes and presses Enter; it refuses a terminal waiting on a question
             // unless forced, and a message sent then is meant as the answer.
@@ -1189,7 +1193,7 @@ class Herdr internal constructor(
     }
 
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
-    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED }
+    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW }
 
     /**
      * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed with Enter
@@ -1208,6 +1212,7 @@ class Herdr internal constructor(
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
         if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport) ||
             detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
+        if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
         val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
         if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
@@ -3071,6 +3076,14 @@ private val CLAUDE_LIST_RULE = Regex("""^[\s\u00A0╭╰├└┌]*[─━═]{2
  * off: list rows and blank rows, the first of them "  ● ", no prompt glyph, right under a short
  * footer (at most three rows) that sits under a box rule. Anything else is left as it is.
  */
+/** 2.2.17: the pane's current screen, or "" when it cannot be read (then no bash-mode clear). */
+private fun bashModeViewport(pane: Pane, expectedConnection: Any?): String = runCatching {
+    readStyledViewport(pane.id, expectedConnection, timeoutSeconds = 2)
+}.getOrDefault("")
+
+/** 2.2.17: true when a deliberate "!" command send must be refused because a helper's view is showing. */
+internal fun bangCommandRefusesHelperView(viewport: String): Boolean = claudeSubagentView(viewport) != null
+
 /**
  * 2.2.17: the name of the helper (subagent) whose view Claude Code is showing instead of the main
  * session, or null for the main session. Two signs, either one enough: the composer's placeholder
@@ -3085,10 +3098,19 @@ internal fun claudeSubagentView(screen: String): String? {
         val m = Regex("""^[\s\u00A0│┃|]*[❯>!][\s\u00A0]*Message @([^\s….]+)[….]?$""").matchEntire(r.trimEnd())
         if (m != null) return m.groupValues[1]
     }
-    // Sign 2: the trailing agent list has a filled row that is not main, with a ◯ main row present.
+    // Sign 2: the trailing agent list under the box has its filled "●" row on something other than
+    // main, while a "◯ main" row is there. The list is the same trailing block [withoutClaudeAgentList]
+    // reads: list rows and blank rows under a short footer and a rule, so a filled "●" anywhere else
+    // on the screen (an earlier reply, a task list) is not this sign.
     var start = plain.size
     while (start > 0 && (plain[start - 1].isBlank() || CLAUDE_AGENT_LIST_ROW.matches(plain[start - 1]))) start--
-    val list = plain.subList(start, plain.size).filter { CLAUDE_AGENT_LIST_ROW.matches(it) }
+    val block = plain.subList(start, plain.size).filter { it.isNotBlank() }
+    if (block.isEmpty() || !block.any { CLAUDE_AGENT_LIST_ROW.matches(it) }) return null
+    if (block.any { INPUT_LEAD.containsMatchIn(it) }) return null
+    val footerRows = (start - 1 downTo maxOf(0, start - 4)).takeWhile { !CLAUDE_LIST_RULE.containsMatchIn(plain[it]) }
+    val ruleAt = (footerRows.lastOrNull() ?: start) - 1
+    if (footerRows.isEmpty() || footerRows.size > 3 || ruleAt < 0 || !CLAUDE_LIST_RULE.containsMatchIn(plain[ruleAt])) return null
+    val list = block.filter { CLAUDE_AGENT_LIST_ROW.matches(it) }
     if (list.none { it.trimStart().startsWith("◯ main") }) return null
     val filled = list.firstOrNull { it.trimStart().startsWith("● ") } ?: return null
     val name = filled.trimStart().removePrefix("● ").trim().substringBefore(' ').trim()
