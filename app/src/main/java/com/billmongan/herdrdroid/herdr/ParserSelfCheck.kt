@@ -147,7 +147,9 @@ private fun quotaHits(agent: String?, screen: String, plain: String): List<Detec
     return hits
 }
 
-/** 1-based row of the line that shares the most words with [text], or null when no word matches. */
+/** 1-based row of the line that shares the most words with [text], or null when no word matches. Ties go to
+ *  the lowest such row: the composer, the dialog and the footer all sit at the bottom, so a short value
+ *  that also appears in an earlier transcript row points at the row the detector read. */
 private fun bestLine(screen: String, text: String): Int? {
     val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
     if (words.isEmpty()) return null
@@ -155,7 +157,7 @@ private fun bestLine(screen: String, text: String): Int? {
     var bestScore = 0
     screen.lines().map { stripAnsi(it.replace("\r", "")) }.forEachIndexed { i, line ->
         val score = words.count { line.contains(it) }
-        if (score > bestScore) { bestScore = score; best = i + 1 }
+        if (score >= bestScore) { bestScore = score; best = i + 1 }
     }
     return best.takeIf { bestScore > 0 }
 }
