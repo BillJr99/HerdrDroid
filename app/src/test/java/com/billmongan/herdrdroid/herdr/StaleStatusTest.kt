@@ -126,6 +126,23 @@ class StaleStatusTest {
             StaleStatus.normalize("esc to interrupt failed with exit 1"),
             StaleStatus.normalize("esc to interrupt failed with exit 2"),
         )
+        assertNotEquals(
+            StaleStatus.normalize("enter submit  build failed"),
+            StaleStatus.normalize("enter submit  build passed"),
+        )
+        assertNotEquals(
+            StaleStatus.normalize("tab to add notes · build failed"),
+            StaleStatus.normalize("tab to add notes · build passed"),
+        )
+    }
+
+    /** L1: captured pipe-separated Codex hint rows normalize away equally. */
+    @Test fun capturedCodexPipeSeparatedHintRowsNormalizeEqual() {
+        val body = "  1. Option A\n  2. Option B"
+        val twoPart = "$body\n  tab to add notes | enter to submit answer\n  esc to interrupt"
+        val threePart = "$body\n  tab to add notes | enter to submit answer | esc to interrupt"
+        assertEquals(StaleStatus.normalize(twoPart), StaleStatus.normalize(threePart))
+        assertEquals(StaleStatus.normalize(body), StaleStatus.normalize(threePart))
     }
 
     private fun fixture(name: String): String =
