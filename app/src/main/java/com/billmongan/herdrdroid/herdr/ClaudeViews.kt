@@ -51,3 +51,19 @@ internal fun claudeSwitchKeys(views: List<ClaudeView>, target: Int): List<String
     val move = if (target > selected.row) KEY_MOVE_DOWN else KEY_MOVE_UP
     return List(kotlin.math.abs(target - selected.row)) { move } + KEY_OPEN
 }
+
+/**
+ * The switch keys for [targetLabel] recomputed on a fresh read, or null to refuse:
+ * the view list must still be there, exactly one row must carry [targetLabel], and
+ * the composer must be empty (a draft would eat the Down/Enter keys). Matching by
+ * label, not row, so a selection that moved between display and tap still lands on
+ * the intended row.
+ */
+internal fun claudeViewSwitchKeys(screen: String, targetLabel: String): List<String>? {
+    val views = claudeViews(screen)
+    if (views.isEmpty()) return null
+    if (composerDraftOf(screen, "claude") != null) return null
+    val targets = views.filter { it.label == targetLabel }
+    if (targets.size != 1) return null
+    return claudeSwitchKeys(views, targets.single().row)
+}
