@@ -40,6 +40,14 @@ class CodexUpdate2217Test {
         assertTrue(read.complete)
     }
 
+    @Test fun resumePickerProvesItsFrameWithNonBlankScrollbackAboveIt() {
+        // A live pane keeps its update banner and scrollback above the picker; the heading is still its own row.
+        val scrolled = "codex-cli 0.9.1 (latest)\n" + picker
+        val p = checkNotNull(detectPrompt(stripAnsi(scrolled), blocked = true, agent = "codex"))
+        assertEquals("Working directory · resume", p.question)
+        assertTrue(selfFramed(p))
+    }
+
     @Test fun theUpdateOutputCarriesNoAnsiAndUsesTheThemeCodeColors() {
         val o = AgentUpdates.outcome(checkNotNull(AgentUpdates.spec("codex")), installer)
         assertTrue(o is AgentUpdates.Outcome.Succeeded)
