@@ -44,7 +44,7 @@ internal fun runDetectors(agent: String?, screen: String): DetectorReport {
     return DetectorReport(
         composer = composerHits(agent, screen, plain),
         prompt = promptHits(agent, screen),
-        model = modelHits(agent, screen),
+        model = modelHits(agent, plain),
         status = statusHits(agent, screen, plain),
         draft = draftHits(agent, screen, plain),
         quota = quotaHits(agent, screen, plain),
@@ -80,12 +80,12 @@ private fun promptHits(agent: String?, screen: String): List<DetectorHit> {
     )
 }
 
-private fun modelHits(agent: String?, screen: String): List<DetectorHit> {
+private fun modelHits(agent: String?, plain: String): List<DetectorHit> {
     val hits = mutableListOf<DetectorHit>()
-    footerModel(agent, screen)?.let { hits += DetectorHit("footerModel", bestLine(screen, it), it, it) }
-    bannerModel(agent, screen)?.let { hits += DetectorHit("bannerModel", bestLine(screen, it), it, it) }
-    headerModel(agent, known = null, screen = screen, terminalTitle = "")?.let {
-        hits += DetectorHit("headerModel", bestLine(screen, it), it, it)
+    footerModel(agent, plain)?.let { hits += DetectorHit("footerModel", bestLine(plain, it), it, it) }
+    bannerModel(agent, plain)?.let { hits += DetectorHit("bannerModel", bestLine(plain, it), it, it) }
+    headerModel(agent, known = null, screen = plain, terminalTitle = "")?.let {
+        hits += DetectorHit("headerModel", bestLine(plain, it), it, it)
     }
     return hits
 }

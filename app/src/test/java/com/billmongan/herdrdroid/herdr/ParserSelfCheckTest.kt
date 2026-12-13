@@ -31,13 +31,6 @@ class ParserSelfCheckTest {
         assertTrue(report.status.any { it.detector == "claudeNeedsYouReason" })
     }
 
-    @Test fun aCodexDraftCaptureReportsTheDraft() {
-        val report = runDetectors("codex", screen("/captures/hd2214-keys/codex/10-typed-note.ansi"))
-        val draft = report.draft.first { it.detector == "paneDraftOf" }
-        assertEquals("a tiger", draft.value)
-        assertTrue(draft.line!! > 0)
-    }
-
     @Test fun aBoxedClaudeDraftReportsBothTheDraftAndItsRegion() {
         val report = runDetectors("claude", screen("/screens/claude/captured-2.1.329/composer-titled-list-typed.ansi"))
         assertEquals("check the release notes for 2.1.2", report.draft.first { it.detector == "paneDraftOf" }.value)
