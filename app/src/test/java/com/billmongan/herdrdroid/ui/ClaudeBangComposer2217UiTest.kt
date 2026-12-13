@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -35,6 +36,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -75,7 +77,7 @@ class ClaudeBangComposer2217UiTest {
                 writes += command
                 ExecResult(0, "", "")
             }
-            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
+            command.contains("'pane' 'get'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
             command.contains("'pane' 'read'") -> ExecResult(0, viewport, "")
             else -> ExecResult(0, "", "")
         }
@@ -142,10 +144,13 @@ class ClaudeBangComposer2217UiTest {
         rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && seam.writes.none { it.contains("'pane' 'run' 'p1' '! ls'") }) {
-            rule.mainClock.advanceTimeBy(50)
-            Thread.sleep(10)
+        while (System.currentTimeMillis() < deadline && (seam.writes.none { it.contains("'pane' 'run' 'p1' '! ls'") } || rule.runOnIdle { v.composerDraft("p1").isNotEmpty() })) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.waitForIdle()
+            Thread.sleep(20)
         }
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
         assertTrue("expected submitBangCommand pane run write, got ${seam.writes}", seam.writes.any { it.contains("'pane' 'run' 'p1' '! ls'") })
         assertTrue("must not fall through to agent prompt: ${seam.writes}", seam.writes.none { it.contains("'agent' 'prompt'") })
         rule.runOnIdle { assertEquals("draft cleared after bang send", "", v.composerDraft("p1")) }
@@ -161,8 +166,9 @@ class ClaudeBangComposer2217UiTest {
 
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.notice == null }) {
-            rule.mainClock.advanceTimeBy(50)
-            Thread.sleep(10)
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.waitForIdle()
+            Thread.sleep(20)
         }
         assertTrue("helper view must not write: ${seam.writes}", seam.writes.isEmpty())
         rule.runOnIdle {
