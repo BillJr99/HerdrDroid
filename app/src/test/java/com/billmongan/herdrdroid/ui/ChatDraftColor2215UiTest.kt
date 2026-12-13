@@ -170,7 +170,7 @@ class ChatDraftColor2215UiTest {
                 }
             }
             rule.onNodeWithTag("drawer-pane-stale-s1-p0", useUnmergedTree = true).assertIsDisplayed()
-            rule.onNodeWithText("Stale", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithText("stale", useUnmergedTree = true).assertIsDisplayed()
             rule.onNodeWithTag("drawer-pane-stale-s1-p1", useUnmergedTree = true).assertDoesNotExist()
 
             rule.runOnIdle { showAgent.value = true }
