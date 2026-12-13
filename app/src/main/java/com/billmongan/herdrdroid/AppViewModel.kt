@@ -11337,6 +11337,7 @@ class AppViewModel internal constructor(
 
     // Only a complete inventory poll passes complete = true; secondary refreshes (work counts,
     // quota command edits) reuse rawWorkPanes and must not prune timestamps from a partial poll.
+    @JvmOverloads
     private fun applyWorkStatus(complete: Boolean = false) {
         panes = withBusy(rawWorkPanes, busyCounts)
         // 2.2.17: stamp pane changes here, where the shown list settles; screen hashes come
