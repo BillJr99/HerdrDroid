@@ -81,7 +81,8 @@ private val COMPOSER_LEAD = Regex("""^[!❯>]\s?(.*)$""")
 internal fun claudeComposerHasDraft(screen: String): Boolean {
     if (composerDraftOf(screen, "claude") != null) return true
     val lines = stripAnsi(screen).lines()
-    val rules = lines.indices.filter { lines[it].trim().all { c -> c == '─' } && lines[it].trim().length >= 20 }
+    // A rule line is a long run of ─ at the start; the opening rule may carry the box title after it.
+    val rules = lines.indices.filter { lines[it].trim().takeWhile { c -> c == '─' }.length >= 20 }
     if (rules.size < 2) return false
     val box = lines.subList(rules[rules.size - 2] + 1, rules.last())
     return box.any { row ->
