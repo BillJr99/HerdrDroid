@@ -1,0 +1,13 @@
+● The check finished and nothing else of mine is running.
+
+  The result is unchanged and ready for review.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────── Gate sample fix 1a2b3c4d ─
+! Message @general-purpose…
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ! for shell mode
+
+  ◯ main
+  ◯ general-purpose  waiting on 1 shell · Sample task one · since Thursday 6:13 AM
+  ● general-purpose  Reading sample files                                             1h 2m · ↓ 12.3k tokens
+  ↓ 3 more
