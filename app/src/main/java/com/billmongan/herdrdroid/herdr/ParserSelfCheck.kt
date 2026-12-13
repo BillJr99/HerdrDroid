@@ -54,7 +54,7 @@ internal fun runDetectors(agent: String?, screen: String): DetectorReport {
 private fun composerHits(agent: String?, screen: String, plain: String): List<DetectorHit> {
     val hits = mutableListOf<DetectorHit>()
     inputLineOf(screen, agent)?.let { line ->
-        hits += DetectorHit("inputLineOf", bestLine(screen, line), line, line)
+        hits += DetectorHit("inputLineOf", composerLine(screen, line) ?: bestLine(screen, line), line, line)
     }
     val chips = composerFooterChips(screen)
     if (chips.isNotEmpty()) hits += DetectorHit(
@@ -114,7 +114,7 @@ private fun statusHits(agent: String?, screen: String, plain: String): List<Dete
 private fun draftHits(agent: String?, screen: String, plain: String): List<DetectorHit> {
     val hits = mutableListOf<DetectorHit>()
     paneDraftOf(screen, agent)?.let {
-        hits += DetectorHit("paneDraftOf", bestLine(screen, it.text), it.text.take(120), it.text)
+        hits += DetectorHit("paneDraftOf", composerLine(screen, it.text) ?: bestLine(screen, it.text), it.text.take(120), it.text)
     }
     draftRegion(screen, agent)?.let { region ->
         val rows = plain.lines()
@@ -147,15 +147,37 @@ private fun quotaHits(agent: String?, screen: String, plain: String): List<Detec
     return hits
 }
 
-/** 1-based row of the line that shares the most words with [text], or null when no word matches. Ties go to
- *  the lowest such row: the composer, the dialog and the footer all sit at the bottom, so a short value
- *  that also appears in an earlier transcript row points at the row the detector read. */
+/** 1-based row of the line that shares the most words with [text], or null when no word matches. Ties go
+ *  to the last (bottom) such row: the dialog, the footer and the usage screen a detector reads sit low
+ *  on the screen, so a short value that also appears in an earlier transcript row points at the row the
+ *  detector read. The composer rows use [composerLine] instead, so a later footer chip cannot take their
+ *  match. */
 private fun bestLine(screen: String, text: String): Int? {
     val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
     if (words.isEmpty()) return null
     var best = 0
     var bestScore = 0
     screen.lines().map { stripAnsi(it.replace("\r", "")) }.forEachIndexed { i, line ->
+        val score = words.count { line.contains(it) }
+        if (score >= bestScore) { bestScore = score; best = i + 1 }
+    }
+    return best.takeIf { bestScore > 0 }
+}
+
+/**
+ * 1-based row of the last line that shares the most words with [text] and carries a prompt glyph, or
+ * null when no such line matches. [inputLineOf] and [paneDraftOf] read the composer row; an earlier
+ * transcript row and a later footer chip can hold the same words, and only the composer row has the
+ * glyph.
+ */
+private fun composerLine(screen: String, text: String): Int? {
+    val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
+    if (words.isEmpty()) return null
+    val glyph = Regex("""[❯›>]""")
+    var best = 0
+    var bestScore = 0
+    screen.lines().map { stripAnsi(it.replace("\r", "")) }.forEachIndexed { i, line ->
+        if (!glyph.containsMatchIn(line)) return@forEachIndexed
         val score = words.count { line.contains(it) }
         if (score >= bestScore) { bestScore = score; best = i + 1 }
     }
