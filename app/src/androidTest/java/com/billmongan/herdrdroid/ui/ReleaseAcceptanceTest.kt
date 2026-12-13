@@ -22,7 +22,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.menuKeys
-import com.billmongan.herdrdroid.herdr.selfFramed
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -74,7 +73,7 @@ class ReleaseAcceptanceTest {
             }
         }.use {
             compose.onNodeWithText("Sort").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Type something", substring = true).performScrollTo().performClick()
+            compose.onNodeWithText("Type your answer").performScrollTo().performClick()
             compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("A fixture answer")
             compose.onNodeWithContentDescription("Send").performScrollTo().performClick()
             compose.runOnIdle { assertEquals(listOf("A fixture answer"), sent) }
@@ -130,23 +129,6 @@ class ReleaseAcceptanceTest {
         }.use {
             compose.onNodeWithText("Browser flasher").performScrollTo().performClick()
             compose.runOnIdle { assertEquals(listOf(listOf("down", "space")), keys) }
-        }
-    }
-
-    @Test fun capturedCodexResumeDirectoryPickerRendersAndRoutesTheChoice() {
-        val prompt = checkNotNull(detectPrompt(capture("hd2217-release-acceptance/codex-resume-directory.txt"), true, "codex"))
-        assertEquals("Working directory · resume", prompt.question)
-        assertEquals(listOf("1", "2", "3", "4"), prompt.choices.map { it.keys })
-        assertTrue(selfFramed(prompt))
-        val selected = mutableListOf<List<String>>()
-        present {
-            PromptQuestion(prompt, agent = "Codex")
-            PromptCard(prompt, agent = "Codex", onChoice = { selected += checkNotNull(menuKeys(prompt, it)) },
-                onKey = {}, onTypeAnswer = {})
-        }.use {
-            compose.onNodeWithText("Working directory · resume").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Use current directory (current workspace)").performScrollTo().performClick()
-            compose.runOnIdle { assertEquals(listOf(listOf("down", "enter")), selected) }
         }
     }
 

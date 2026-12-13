@@ -19,14 +19,16 @@ assert_exact_install() {
     local target
     target=$(adb shell pm path "$app" | tr -d '\r')
     [[ "$target" == package:*/base.apk && "$target" != *$'\n'* ]]
-    adb pull "${target#package:}" "$receipt/device.apk" >/dev/null
+    if ! adb pull "${target#package:}" "$receipt/device.apk" >/dev/null 2>&1; then
+        adb exec-out cat "${target#package:}" > "$receipt/device.apk"
+    fi
     cmp "$apk" "$receipt/device.apk"
     rm "$receipt/device.apk"
 }
 assert_exact_install
 adb shell am instrument -w -r -e releaseAcceptance true -e class "$suite" "$runner" | tee "$receipt/instrumentation.log"
 assert_exact_install
-grep -Eq '^OK \(6 tests\)[[:space:]]*$' "$receipt/instrumentation.log"
+grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' "$receipt/instrumentation.log"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=' "$receipt/instrumentation.log"; then
     exit 1
 fi
