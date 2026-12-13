@@ -425,3 +425,4 @@ captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type someth
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-on-type-row	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-typed	CARD	Pick a colour?	Red | Blue | Type something.	
+captures/hd2217-codex-update/dir-picker	NONE			a Codex resume-directory picker, not a Claude dialog: the Codex parser reads it in CodexUpdate2217Test, and this generic card path shows no question
