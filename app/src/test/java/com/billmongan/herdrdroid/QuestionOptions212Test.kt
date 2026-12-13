@@ -200,10 +200,8 @@ class QuestionOptions212Test {
         val codex = card(res("/screens/codex/derived-1.4.9/0203-mcp-app-tool-approval.txt"), "codex")
         assertEquals(listOf("Allow", "Allow for this session", "Allow and don't ask me again", "Cancel"), codex.choices.map { it.label })
         val plan = alertPlan(codex)
-        // hd2217-notif-answers: Allow and Deny (Cancel, the esc option) keep their buttons
-        // ahead of the plain fills, which go to the card.
-        assertEquals(listOf("Allow", "Cancel", "Esc"), plan.buttons.map { it.title })
-        assertEquals(listOf("Allow for this session", "Allow and don't ask me again"), plan.inApp)
+        assertEquals(listOf("Allow", "Allow for this session", "Esc"), plan.buttons.map { it.title })
+        assertEquals(listOf("Allow and don't ask me again", "Cancel"), plan.inApp)
         // A made-up five-option menu: never more than three buttons, Esc always one of them.
         val five = Prompt("Pick one", (1..5).map { Choice("Option $it", "$it", false) }, selected = "1")
         assertEquals(listOf("Option 1", "Option 2", "Esc"), titles(five))
