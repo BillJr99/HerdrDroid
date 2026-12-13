@@ -122,11 +122,16 @@ done
 [ -n "$fd" ] || exit 0
 p=$(readlink -f "/dev/fd/$fd" 2>/dev/null || true)
 case "$p" in
-  */gradle-*.lock) exec /usr/bin/flock "$@" ;;
+  */gradle-*.lock) printf '%s %s\n' "$p" "$*" >> "${HD_TEST_FLOCK_LOG:?}"; exec /usr/bin/flock "$@" ;;
   *) exit 0 ;;
 esac
 SHIM
 chmod +x "$RACE/bin/flock"
+# bash's flock builtin would shadow the PATH shim, so disable the builtin for these two runs;
+# then the shim really is what handles the per-user/per-cache locks and delegates the slot lock.
+cat > "$RACE/bash-env" << 'EOF'
+enable -n flock 2>/dev/null || true
+EOF
 cat > "$RACE/bin/fake-docker" << 'RACE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -145,9 +150,9 @@ exit 0
 RACE
 chmod +x "$RACE/bin/fake-docker"
 R1=0; R2=0
-env PATH="$RACE/bin:$PATH" HOME="$RACE/home1" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args1" DOCKRUN_SLOT=7 \
+env PATH="$RACE/bin:$PATH" BASH_ENV="$RACE/bash-env" HOME="$RACE/home1" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args1" HD_TEST_FLOCK_LOG="$RACE/flock.log" DOCKRUN_SLOT=7 \
   bash "$HERE/docker-test.sh" compile >"$RACE/log1" 2>&1 & P1=$!
-env PATH="$RACE/bin:$PATH" HOME="$RACE/home2" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args2" DOCKRUN_SLOT=7 \
+env PATH="$RACE/bin:$PATH" BASH_ENV="$RACE/bash-env" HOME="$RACE/home2" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args2" HD_TEST_FLOCK_LOG="$RACE/flock.log" DOCKRUN_SLOT=7 \
   bash "$HERE/docker-test.sh" compile >"$RACE/log2" 2>&1 & P2=$!
 wait $P1 || R1=$?
 wait $P2 || R2=$?
@@ -158,6 +163,11 @@ if [ "$R1" != 0 ] || [ "$R2" != 0 ]; then
 fi
 if [ ! -d "$CACHE/gradle-7/wrapper" ] || [ ! -f "$CACHE/gradle-7/.herdrdroid-seeded" ]; then
   echo "FAIL [slot-race]: gradle-7 not seeded" >&2
+  exit 1
+fi
+if ! grep -Fq "/gradle-7.lock" "$RACE/flock.log"; then
+  echo "FAIL [slot-race]: the per-slot gradle lock was not taken through the real flock shim" >&2
+  cat "$RACE/flock.log" >&2 2>/dev/null
   exit 1
 fi
 if ls -d "$CACHE/gradle-7".tmp* >/dev/null 2>&1; then
@@ -198,6 +208,34 @@ if ls -d "$CACHE/gradle-9".tmp* >/dev/null 2>&1 || ls -d "$CACHE/gradle-9"/gradl
 fi
 if [ "$(find "$CACHE/gradle-9" -maxdepth 1 -mindepth 1 | wc -l)" != "$(find "$CACHE/gradle" -maxdepth 1 -mindepth 1 | wc -l)" ]; then
   echo "FAIL [slot-empty-home]: the seeded home does not hold one copy of the base cache" >&2
+  exit 1
+fi
+
+# Round 3 M1: the no-flock fallback also moves an empty/partial slot home aside without nesting.
+NOFLOCK="$TMP/noflock"
+mkdir -p "$NOFLOCK/bin" "$CACHE/gradle-10"
+for tool in bash sh env git tar mkdir mv rm cp ls ln cat grep sed awk head tail cut tr wc find dirname basename mktemp readlink chmod date id stat touch uname; do
+  p=$(command -v "$tool" 2>/dev/null || true)
+  [ -n "$p" ] && ln -sf "$p" "$NOFLOCK/bin/$tool"
+done
+cat > "$NOFLOCK/bash-env" << 'EOF'
+enable -n flock 2>/dev/null || true
+EOF
+env PATH="$NOFLOCK/bin" BASH_ENV="$NOFLOCK/bash-env" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" DOCKRUN_SLOT=10 \
+  bash "$HERE/docker-test.sh" compile >/dev/null 2>&1
+if [ ! -f "$CACHE/gradle-10/.herdrdroid-seeded" ]; then
+  echo "FAIL [no-flock-empty-home]: gradle-10 has no seed marker" >&2
+  exit 1
+fi
+if ls -d "$CACHE/gradle-10".tmp* >/dev/null 2>&1 || ls -d "$CACHE/gradle-10"/gradle-10* >/dev/null 2>&1; then
+  echo "FAIL [no-flock-empty-home]: a temp or nested copy landed inside gradle-10" >&2
+  exit 1
+fi
+
+# Round 3 L2: leading-zero slot numbers like 007 are rejected cleanly.
+if env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" DOCKRUN_SLOT=007 \
+  bash "$HERE/docker-test.sh" compile >/dev/null 2>&1; then
+  echo "FAIL [leading-zero-slot]: expected DOCKRUN_SLOT=007 to fail" >&2
   exit 1
 fi
 
