@@ -28,7 +28,7 @@ class LastActivityTracker(private val now: () -> Long) {
         val hash = screenHash ?: before?.screenHash
         val at = when {
             before == null -> null
-            before.status == pane.status.name && before.screenHash == hash -> before.atMs
+            before.status == pane.status.name && (before.screenHash == null || before.screenHash == hash) -> before.atMs
             else -> now()
         }
         seen[key(serverId, pane.id)] = Seen(pane.status.name, hash, at)
