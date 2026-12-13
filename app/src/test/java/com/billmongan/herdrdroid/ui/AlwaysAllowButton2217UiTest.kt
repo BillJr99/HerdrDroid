@@ -12,6 +12,9 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.PolicyProposal
 import com.billmongan.herdrdroid.questions.PolicyProposer
@@ -33,8 +36,9 @@ class AlwaysAllowButton2217UiTest {
     private val pane = Pane("p1", "t1", "w1", "omp", Status.NEEDS_YOU, "", "/work", tabLabel = "omp")
     private val prompt = Prompt(
         question = "Allow git status?",
-        choices = listOf(Choice("Allow", "1"), Choice("Deny", "2")),
-        command = "git status -s",
+        choices = listOf(Choice("Allow", "1", pressEnter = true), Choice("Deny", "2", pressEnter = true)),
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git status -s"))),
+        approvalIdentity = "git status -s",
     )
 
     @Test fun afterSuccessfulSendButtonLatchesDisabledAndDoesNotReopenConfirm() {
