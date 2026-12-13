@@ -20,3 +20,5 @@ A second Claude question trace shows the Shape menu before Down+Enter and the fo
 | Codex resume directory | hd2217-codex-update-card at d18a0025588c, captures/hd2217-codex-update/dir-picker.txt | The real post-update working-directory prompt. Replaced both directory paths with workspace labels. The session-list picker and selected-session receipt are still missing. |
 | Approval allowed | captures/hd2215-submit/vibe/probe-allow-once-before.ansi and probe-allow-once-after.ansi | The captured Allow once dialog and the matching shell completion. |
 | Approval denied | captures/approval-receipts-2214/claude-approval.ansi and claude-denied.ansi | The captured No option and matching Did not run receipt. The test decodes the screens and never runs the captured command. |
+
+These assets belong to release replay. The question corpus remains separately inventoried. Junie footer punctuation was normalized without changing the send or receipt text.

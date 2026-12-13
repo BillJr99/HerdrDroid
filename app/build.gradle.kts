@@ -49,6 +49,7 @@ android {
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
         getByName("androidTest").assets.srcDir("src/test/resources/captures")
+        getByName("androidTest").assets.srcDir("src/test/resources/release-replays")
     }
     testOptions {
         unitTests {
