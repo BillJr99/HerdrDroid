@@ -122,22 +122,24 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
 /**
  * Junie's herdr status can stick at working after a cancelled or chat-type turn. Two consecutive
  * reads with no "esc to stop" row show it idle; a working row or a permission dialog resets the
- * count. Keyed by pane id, so a pane that changes occupant starts clean.
+ * count. Keyed by pane id and occupant, so a pane that changes occupant starts clean.
  */
-private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, Int>()
+private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, Pair<Occupant, Int>>()
 
 internal fun junieNoteDialog(paneId: String) {
     junieNoStopReads.remove(paneId)
 }
 
-internal fun junieStuckWorking(paneId: String, screen: String): Boolean {
+internal fun junieStuckWorking(pane: Pane, screen: String): Boolean {
     if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null ||
         detectJunieTrust(stripAnsi(screen)) != null || detectJunieQuestion(stripAnsi(screen)) != null
     ) {
-        junieNoStopReads.remove(paneId)
+        junieNoStopReads.remove(pane.id)
         return false
     }
-    val n = (junieNoStopReads[paneId] ?: 0) + 1
-    junieNoStopReads[paneId] = n
+    val occupant = Occupant.of(pane)
+    val prev = junieNoStopReads[pane.id]
+    val n = (if (prev?.first == occupant) prev.second else 0) + 1
+    junieNoStopReads[pane.id] = occupant to n
     return n >= 2
 }

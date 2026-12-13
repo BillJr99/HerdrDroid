@@ -3938,7 +3938,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             if (p.status == Status.UNKNOWN) {
                 return@map p.copy(status = if (junieWorking(t)) Status.WORKING else Status.IDLE)
             }
-            if (p.status == Status.WORKING && junieStuckWorking(p.id, t)) {
+            if (p.status == Status.WORKING && junieStuckWorking(p, t)) {
                 return@map p.copy(status = Status.IDLE)
             }
             return@map p
