@@ -4114,6 +4114,8 @@ class SuccessiveCardAnswerTest {
                 return last.copy(out = mark + echoed + last.out)
             }
             return when {
+                // Terminal revalidation lists the live panes when a public ID now has a different occupant.
+                command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
                 command.endsWith("'pane' 'get' 'p1'") -> {
                     if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
                         slowSendGets--; kotlinx.coroutines.delay(delayGetMs)
