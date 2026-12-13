@@ -224,8 +224,11 @@ class QuestionsViewVm228Test {
         assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(approveAllPrompt, approveAllChoice))
         val approveAllSource = normal.source.copy(pane = normal.source.pane.copy(id = "p0", tabId = "t0", tabLabel = "p0"))
         vm.questionsFeed.aggregator.update(listOf(approveAllSource, normal.source))
-        vm.questionsFeed.aggregator.applyRead(approveAllSource, com.billmongan.herdrdroid.questions.QuestionRead(approveAllPrompt, normal.target))
+        val read = com.billmongan.herdrdroid.questions.QuestionRead(approveAllPrompt, normal.target)
+        vm.questionsFeed.aggregator.applyRead(approveAllSource, read)
+        vm.questionsFeed.aggregator.applyRead(approveAllSource, read)
         val first = checkNotNull(vm.questionsFeed.aggregator.entry(approveAllSource.key))
+        assertEquals(EntryState.READY, first.state)
         val second = checkNotNull(vm.questionsFeed.aggregator.entry(normal.source.key))
 
         sent.clear()
