@@ -39,6 +39,20 @@ class ParserSelfCheckTest {
         assertTrue(region.line!! > 0)
     }
 
+    @Test fun aCodexDraftCaptureReportsTheDraft() {
+        val report = runDetectors("codex", "❯ yes\n")
+        val draft = report.draft.first { it.detector == "paneDraftOf" }
+        assertEquals("yes", draft.value)
+        assertEquals(1, draft.line)
+    }
+
+    @Test fun aDuplicateDraftWordReportsTheComposerRowNotAnEarlierOne() {
+        val report = runDetectors("codex", "an earlier row that says yes\n❯ yes\n")
+        val draft = report.draft.first { it.detector == "paneDraftOf" }
+        assertEquals("yes", draft.value)
+        assertEquals(2, draft.line)
+    }
+
     @Test fun aHermesFooterReportsTheModelChip() {
         val report = runDetectors("hermes", screen("/captures/hd2215-submit/hermes/tree-typed.ansi"))
         assertEquals("gpt-6.2-sol", report.model.first { it.detector == "footerModel" }.value)
