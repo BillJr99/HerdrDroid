@@ -61,23 +61,26 @@ class ChatSend2217Test {
         assertTrue("sent or held with a reason (sent=$sent pending=${vm.pendingSends})", wentOut || heldVisibly)
     }
 
-    @Test fun sendToEachKindGoesOutAfterItsQuestionIsGone() {
-        for (agent in listOf("claude", "codex", "grok", "junie", "opencode", "pi")) {
-            fixture(agent, afterCancel) {
-                readSelectedPane()
-                val pane = checkNotNull(vm.pane("p1"))
-                vm.sendMessage(pane, "for $agent")
-                drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
-                assertTrue("$agent: sent or held visibly (sent=$sent pending=${vm.pendingSends.map { it.held }})",
-                    delivered("for $agent") || vm.pendingSends.any { it.waiting && it.held != null })
-                if (sent.isEmpty()) {
-                    frame = afterCancel
-                    drainWithTime { sent.isNotEmpty() }
-                    assertTrue("$agent: delivered after retry (sent=$sent)", delivered("for $agent"))
-                }
-            }
+    private fun sendToKindGoesOut(agent: String) = fixture(agent, afterCancel) {
+        readSelectedPane()
+        val pane = checkNotNull(vm.pane("p1"))
+        vm.sendMessage(pane, "for $agent")
+        drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
+        assertTrue("$agent: sent or held visibly (sent=$sent pending=${vm.pendingSends.map { it.held }})",
+            delivered("for $agent") || vm.pendingSends.any { it.waiting && it.held != null })
+        if (sent.isEmpty()) {
+            frame = afterCancel
+            drainWithTime { sent.isNotEmpty() }
+            assertTrue("$agent: delivered after retry (sent=$sent)", delivered("for $agent"))
         }
     }
+
+    @Test fun claudeSendsAfterItsQuestionIsGone() = sendToKindGoesOut("claude")
+    @Test fun codexSendsAfterItsQuestionIsGone() = sendToKindGoesOut("codex")
+    @Test fun grokSendsAfterItsQuestionIsGone() = sendToKindGoesOut("grok")
+    @Test fun junieSendsAfterItsQuestionIsGone() = sendToKindGoesOut("junie")
+    @Test fun opencodeSendsAfterItsQuestionIsGone() = sendToKindGoesOut("opencode")
+    @Test fun piSendsAfterItsQuestionIsGone() = sendToKindGoesOut("pi")
 
     @Test fun sendToEachAgentKindAfterItsQuestionGoesOut() {
         val kinds = listOf(
