@@ -184,9 +184,9 @@ class QuestionsScreen228UiTest {
         val localMid = entry("laptop", "local-mid", current = true, since = now - 300_000)
         val remoteReading = entry("desk", "remote-reading", current = false, state = EntryState.READING, since = now - 60_000)
         rule.setContent { list(listOf(remoteOld, localMid, remoteReading)) }
-        val remoteOldTop = rule.onNodeWithContentDescription("Open remote-old on Desk").getBoundsInRoot().top
-        val localMidTop = rule.onNodeWithContentDescription("Open local-mid on Laptop").getBoundsInRoot().top
-        val remoteReadingTop = rule.onNodeWithContentDescription("Open remote-reading on Desk").getBoundsInRoot().top
+        val remoteOldTop = rule.onNodeWithContentDescription("remote-old on Desk", substring = true).getBoundsInRoot().top
+        val localMidTop = rule.onNodeWithContentDescription("local-mid on Laptop", substring = true).getBoundsInRoot().top
+        val remoteReadingTop = rule.onNodeWithContentDescription("remote-reading on Desk", substring = true).getBoundsInRoot().top
         assertTrue("older remote approval ($remoteOldTop) must appear above newer local ($localMidTop)", remoteOldTop < localMidTop)
         assertTrue("newer local approval ($localMidTop) must appear above newest remote reading row ($remoteReadingTop)", localMidTop < remoteReadingTop)
     }
