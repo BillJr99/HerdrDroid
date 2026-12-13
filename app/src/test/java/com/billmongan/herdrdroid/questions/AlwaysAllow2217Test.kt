@@ -4,13 +4,14 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.parsePolicyPluginInstalled
 import com.billmongan.herdrdroid.questions.PluginPolicyProposer
-import com.billmongan.herdrdroid.questions.PolicyScope
 import com.billmongan.herdrdroid.questions.PolicyExec
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.proposalFor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,11 +38,12 @@ class AlwaysAllow2217Test {
     )
 
     @Test fun proposalGeneralisesCommandToPattern() {
-        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = com.billmongan.herdrdroid.questions.PolicyScope.Pane)
+        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", card = "hd2217-always-allow")
         assertNotNull(p)
         assertEquals("git status*", p!!.pattern)
         assertEquals("claude", p.agent)
         assertEquals("claude", p.paneLabel)
+        assertEquals("hd2217-always-allow", p.card)
     }
 
     @Test fun tokenLikeStringIsRedacted() {
@@ -49,7 +51,7 @@ class AlwaysAllow2217Test {
         val token = "s" + "k-" + "ant-" + "x".repeat(20)
         val p = proposalFor(
             prompt("curl -H 'Authorization: Bearer $token' https://example.invalid/x"),
-            agent = "codex", paneLabel = "codex", scope = com.billmongan.herdrdroid.questions.PolicyScope.Repo,
+            agent = "codex", paneLabel = "codex",
         )
         assertNotNull(p)
         assertTrue("sample must redact the token: ${p!!.sample}", !p.sample.contains(token))
@@ -59,28 +61,31 @@ class AlwaysAllow2217Test {
     @Test fun homePathsAreStripped() {
         // Built at runtime so the repo-check scanner sees no home-path literal.
         val home = "/" + "home" + "/" + "someone"
-        val p = proposalFor(prompt("cat $home/notes.txt"), agent = "omp", paneLabel = "omp", scope = com.billmongan.herdrdroid.questions.PolicyScope.All)
+        val p = proposalFor(prompt("cat $home/notes.txt"), agent = "omp", paneLabel = "omp")
         assertNotNull(p)
         assertTrue(p!!.sample.contains("~") || !p.sample.contains("/" + "home" + "/"))
     }
 
     @Test fun noCommandMeansNoProposal() {
-        assertNull(proposalFor(prompt(null), agent = "claude", paneLabel = "x", scope = com.billmongan.herdrdroid.questions.PolicyScope.Pane))
-        assertNull(proposalFor(prompt("   "), agent = "claude", paneLabel = "x", scope = com.billmongan.herdrdroid.questions.PolicyScope.Pane))
+        assertNull(proposalFor(prompt(null), agent = "claude", paneLabel = "x"))
+        assertNull(proposalFor(prompt("   "), agent = "claude", paneLabel = "x"))
     }
 
     @Test fun proposePostsExactlyTheProposalFields() = runBlocking {
         val fake = FakeExec()
         val plugin = PluginPolicyProposer(exec = fake)
         fake.installed = true
-        assertTrue(!plugin.hidden())
-        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = PolicyScope.Pane)!!
+        assertTrue("unprobed proposer must start hidden", plugin.hidden())
+        assertTrue("probe must detect installed plugin", plugin.probe())
+        assertFalse("probed installed proposer must be visible", plugin.hidden())
+        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", card = "hd2217-always-allow")!!
         val result: Result<Unit> = plugin.propose(p)
         assertTrue("propose must succeed: $result", result.isSuccess)
         assertEquals(1, fake.calls.size)
         assertTrue(fake.calls[0].command.contains("herdrdroid.policy"))
         assertTrue(fake.calls[0].command.contains("propose"))
         val json = String(fake.calls[0].stdin, Charsets.UTF_8)
+        assertTrue(json, json.contains("\"card\":\"hd2217-always-allow\""))
         assertTrue(json, json.contains("\"pattern\":\"git status*\""))
         assertTrue(json, json.contains("\"pane\":\"claude\""))
         assertTrue(json, json.contains("\"source\":\"herdrdroid\""))
@@ -93,17 +98,27 @@ class AlwaysAllow2217Test {
         fake.installed = true
         fake.reply = """{"ok": false, "error": "refused: secrets"}"""
         val plugin = PluginPolicyProposer(exec = fake)
-        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", scope = PolicyScope.Pane)!!
+        val p = proposalFor(prompt("git status -s"), agent = "claude", paneLabel = "claude", card = "hd2217-always-allow")!!
         val result: Result<Unit> = plugin.propose(p)
         assertTrue("plugin refusal must surface as an error", result.isFailure)
         assertEquals("refused: secrets", result.exceptionOrNull()?.message)
     }
 
     /** H2: before a probe succeeds, hidden() must be true so the button stays hidden until installed. */
-    @Test fun unprobedProposerStartsHiddenUntilProbed() {
+    @Test fun unprobedProposerStartsHiddenUntilProbed() = runBlocking {
         val fake = FakeExec().apply { installed = false }
         val plugin = PluginPolicyProposer(exec = fake)
         assertTrue("unprobed proposer must stay hidden before probe confirms plugin is installed", plugin.hidden())
+        assertFalse(plugin.probe())
+        assertTrue("missing plugin must stay hidden after probe", plugin.hidden())
+    }
+
+    /** L1: plugin list JSON parsing matches the BoardEndpoint result.plugins[].plugin_id + enabled contract. */
+    @Test fun parsePolicyPluginInstalledMatchesPluginListShape() {
+        assertTrue(parsePolicyPluginInstalled("""{"result":{"plugins":[{"plugin_id":"herdrdroid.policy","enabled":true}]}}"""))
+        assertFalse(parsePolicyPluginInstalled("""{"result":{"plugins":[{"plugin_id":"herdrdroid.policy","enabled":false}]}}"""))
+        assertFalse(parsePolicyPluginInstalled("""{"result":{"plugins":[{"plugin_id":"herdrdroid.board","enabled":true}]}}"""))
+        assertFalse(parsePolicyPluginInstalled("""not-json"""))
     }
 
     /** Records plugin invocations; installed=false answers like a missing plugin. */

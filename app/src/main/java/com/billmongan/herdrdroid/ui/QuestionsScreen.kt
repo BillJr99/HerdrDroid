@@ -58,7 +58,6 @@ import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.PolicyProposer
-import com.billmongan.herdrdroid.questions.PolicyScope
 import com.billmongan.herdrdroid.questions.proposalFor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -139,6 +138,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         QuestionsList(
             entries = vm.visibleQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
+            policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -290,8 +290,10 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
-    /** hd2217-always-allow: endpoint + token for the Always allow proposal; empty URL hides it. */
+    /** hd2217-always-allow: plugin proposer for the Always allow button; stays hidden until installed. */
     policyProposer: (String) -> PolicyProposer? = { null },
+    /** Active board card id for (serverId, paneLabel), included in proposals when present. */
+    policyCard: (String, String) -> String = { _, _ -> "" },
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -344,7 +346,7 @@ internal fun QuestionsList(
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
             items(rows, key = { it.key }) { e ->
-                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -360,14 +362,22 @@ internal fun QuestionsList(
 
 /**
  * hd2217-always-allow: propose an always-allow rule for this approval.
- * Hidden while no endpoint URL is configured. The confirm dialog shows
- * the exact pattern and scope; on success the text reads "Sent to
- * Telegram for approval". The app only proposes; it never writes policy.
+ * Hidden until the server probe confirms `herdrdroid.policy` is installed and enabled.
+ * The confirm dialog shows the exact pattern and redacted sample; on success the text
+ * reads "Sent to Telegram for approval". The app only proposes; it never writes policy.
  */
 @Composable
-private fun AlwaysAllowButton(proposer: PolicyProposer?, prompt: Prompt, pane: com.billmongan.herdrdroid.herdr.Pane) {
-    if (proposer == null || proposer.hidden()) return
-    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = sessionName(pane), scope = PolicyScope.Pane) ?: return
+private fun AlwaysAllowButton(
+    proposer: PolicyProposer?,
+    prompt: Prompt,
+    pane: com.billmongan.herdrdroid.herdr.Pane,
+    card: String = "",
+) {
+    if (proposer == null) return
+    var visible by remember(proposer) { mutableStateOf(!proposer.hidden()) }
+    LaunchedEffect(proposer) { visible = proposer.probe() }
+    if (!visible) return
+    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = sessionName(pane), card = card) ?: return
     var confirm by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -385,7 +395,13 @@ private fun AlwaysAllowButton(proposer: PolicyProposer?, prompt: Prompt, pane: c
                     Text("Pattern: ${proposal.pattern}", fontSize = 13.sp)
                     Spacer(Modifier.padding(vertical = 2.dp))
                     Text("Scope: this pane", fontSize = 13.sp)
-                    Text("Sample: ${proposal.sample}", fontSize = 13.sp, color = Palette.Muted)
+                    Text(
+                        "Sample: ${proposal.sample}",
+                        fontSize = 13.sp,
+                        color = Palette.Muted,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             },
             confirmButton = {
@@ -409,6 +425,7 @@ private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
+    policyCard: (String, String) -> String = { _, _ -> "" },
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -482,7 +499,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
-                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane)
+                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, sessionName(pane)))
                 }
             }
         }
