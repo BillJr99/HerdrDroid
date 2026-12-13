@@ -6,12 +6,14 @@ import androidx.compose.runtime.MutableState
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -75,6 +77,59 @@ class DraftRepeekVm2217Test {
         assertEquals(emptySet<String>(), vm.serverPaneDrafts[server.id])
     }
 
+    @Test fun watchedServerColdStartKeepsSavedDraftUntilFirstPreviewResolves() {
+        val peerServer = Server(
+            id = "peer",
+            name = "PeerBox",
+            host = "127.0.0.2",
+            port = 22,
+            user = "peer",
+            herdrPath = "/peer/herdr",
+            fingerprint = "SHA256:peer",
+            useKey = true,
+            keyKind = "keystore",
+        )
+        val e = "\u001B"
+        val peerFake = Fake().apply {
+            paneStatus = "idle"
+            previewScreen = "• Done\n\n$e[0m› $e[2mAsk Codex to do anything$e[0m\n\n  GPT-6.2-Sol default · ~/work\n  ← for agents · ? for shortcuts\n"
+            previewStarted = CompletableDeferred()
+            previewGate = CompletableDeferred()
+        }
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        val clientsField = fleet.javaClass.getDeclaredField("clients").apply { isAccessible = true }
+        clientsField.set(fleet, mutableMapOf(peerServer.id to (peerFake.ssh to peerFake.client)))
+
+        state("servers", listOf(peerServer))
+        state("current", null)
+        field("fleet").set(vm, fleet)
+        // Cold start: no prior serverPanes entry for peerServer, only a saved Draft flag.
+        assertTrue(vm.serverPanes[peerServer.id].isNullOrEmpty())
+        vm.serverPaneDrafts = mapOf(peerServer.id to setOf("p1"))
+
+        val job = vm.viewModelScope.launch { vm.checkServers() }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("first preview must be in flight", peerFake.previewStarted!!.isCompleted)
+        assertFalse("checkServers must stay suspended on preview", job.isCompleted)
+        assertEquals(
+            "cold-start watched server must keep saved draft until preview resolves",
+            setOf("p1"),
+            vm.serverPaneDrafts[peerServer.id],
+        )
+
+        peerFake.previewGate!!.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("checkServers must finish after preview resumes", job.isCompleted)
+        assertEquals(1, peerFake.previewCalls)
+        assertEquals(
+            "empty composer from resolved preview must clear the saved draft",
+            emptySet<String>(),
+            vm.serverPaneDrafts[peerServer.id],
+        )
+    }
+
     private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
     private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
@@ -86,6 +141,8 @@ class DraftRepeekVm2217Test {
         var paneStatus = "idle"
         var previewScreen = "• Done\n\n› Ask Codex to do anything\n\n  ← for agents\n"
         var previewCalls = 0
+        var previewStarted: CompletableDeferred<Unit>? = null
+        var previewGate: CompletableDeferred<Unit>? = null
 
         override suspend fun bulk(command: String): ExecResult = when {
             "'pane' 'list'" in command -> ExecResult(
@@ -97,6 +154,8 @@ class DraftRepeekVm2217Test {
             )
             "@@herdrdroid@@" in command -> {
                 previewCalls++
+                previewStarted?.complete(Unit)
+                previewGate?.await()
                 ExecResult(0, "@@herdrdroid@@p1\n$previewScreen", "")
             }
             else -> ExecResult(1, "", "not in the fake")
