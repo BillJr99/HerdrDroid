@@ -149,36 +149,43 @@ class ClaudeMultiSelectVm2217Test {
     }
 
     @Test fun spaceToggleAndSubmitOnClippedMultiSelectAreDelivered() {
-        fixture(screen("q2-clipped")) {
-            vm.openPane("p1")
-            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-            val parsed = checkNotNull(vm.cardParse("p1", vm.paneText)) {
-                "expected parsed clipped card; paneTextLen=${vm.paneText.length} problem=${vm.paneReadProblem}"
+        fun withCheckedFixture(block: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+            val f = SuccessiveCardAnswerTest.Fixture("claude", screen("q2-clipped"))
+            try {
+                f.block()
+            } finally {
+                f.vm.clearForTest()
+                shadowOf(Looper.getMainLooper()).idle()
             }
+        }
+        withCheckedFixture {
+            readSelectedPane()
+            readSelectedPane()
+            val parsed = checkNotNull(vm.cardParse("p1", vm.paneText))
             val card = checkNotNull(vm.questionCardFor("p1", parsed, "claude", vm.paneText)) {
                 "expected answerable clipped multi-select card"
             }
-            assertEquals("card=${card.question} parsed=${parsed.question} reading=${card.readingQuestion} paneTextLen=${vm.paneText.length}", "", card.question)
+            assertEquals("card=${card.question} parsed=${parsed.question} reading=${card.readingQuestion}", "", card.question)
             assertTrue(card.topOffScreen)
             assertFalse(card.terminalReview)
 
             sent.clear()
-            vm.answerChoice("p1", card, card.choices[2])
-            settle()
+            vm.answerChoice("p1", card, card.choices[2], target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("down space", sent.lastOrNull())
             assertNull(vm.error)
         }
-        fixture(screen("q2-clipped")) {
-            vm.openPane("p1")
-            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        withCheckedFixture {
+            readSelectedPane()
+            readSelectedPane()
             val parsed = checkNotNull(vm.cardParse("p1", vm.paneText))
             val card = checkNotNull(vm.questionCardFor("p1", parsed, "claude", vm.paneText))
             assertEquals("", card.question)
             assertFalse(card.terminalReview)
 
             sent.clear()
-            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction))
-            settle()
+            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction), target = vm.paneTextTarget)
+            drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("down down down enter", sent.lastOrNull())
             assertNull(vm.error)
         }
