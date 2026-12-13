@@ -83,9 +83,16 @@ fun ServersScreen(vm: AppViewModel) {
     var finding by remember { mutableStateOf(false) }
     var askPasswordFor by remember { mutableStateOf<Server?>(null) }
 
-    // Reset times move with the clock, so a held badge is re-read every half minute while the list shows.
-    val quotasNow by produceState(java.time.ZonedDateTime.now()) {
-        while (true) {
+    // Reset times move with the clock, so a held badge is re-read every half minute while the list
+    // shows. The ticker runs only while some agent is held: below the hold there is no reset time to
+    // keep current.
+    val anyHeld = vm.servers.any { s ->
+        vm.serverPanes[s.id].orEmpty().any { p ->
+            quotaHeldLabel(vm.quotaFor(s.id, p, s.id == vm.current?.id), java.time.ZonedDateTime.now()) != null
+        }
+    }
+    val quotasNow by produceState(java.time.ZonedDateTime.now(), anyHeld) {
+        while (anyHeld) {
             value = java.time.ZonedDateTime.now()
             delay(30_000)
         }

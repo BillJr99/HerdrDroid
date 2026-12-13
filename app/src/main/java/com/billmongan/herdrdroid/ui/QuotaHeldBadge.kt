@@ -18,8 +18,10 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun QuotaHeldBadge(reading: QuotaReading?) {
+    // The ticker runs only while the pane is held: below the hold there is no reset time to keep
+    // current, so the loop exits and the coroutine ends until the reading changes.
     val now by produceState(ZonedDateTime.now(), reading) {
-        while (true) {
+        while (quotaHeldLabel(reading, value) != null) {
             value = ZonedDateTime.now()
             delay(30_000)
         }

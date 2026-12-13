@@ -48,9 +48,11 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
+import java.time.Instant
 
 /**
  * The drawer: every agent on every server in one list, grouped by status and tagged with its
@@ -290,7 +292,13 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, q
                     listOfNotNull(s.server.label, model, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
                     color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                s.pane.quotaReading?.let { PaneQuotaText(it) }
+                // Both lines read the app's usage reading, so the percent and the badge cannot
+                // disagree about the same pane; the pane's own reading is the fallback when the
+                // app has none.
+                val paneQuota = quota?.tightest?.let {
+                    PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(quota.at))
+                } ?: s.pane.quotaReading
+                paneQuota?.let { PaneQuotaText(it) }
                 if (quota != null) QuotaHeldBadge(quota)
             }
             if (chatDraft) {
