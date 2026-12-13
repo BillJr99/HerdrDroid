@@ -1,0 +1,21 @@
+  1. [ ] Backup before flash
+         Save the radio's stock flash and factory
+         calibration, and verify each image with
+         SHA-256, before flashing (flasher and
+         companion app).
+❯ 2. [ ] RX self-calibration
+         A short startup calibration that corrects
+         the radio's receive frequency error;
+         receive only.
+  3. [ ] Browser flasher
+         Flash from Chrome over the USB programming
+         cable with no install.
+  4. [ ] RX-only tools
+         RFI hunter and solar-flare (SID) monitor;
+         receive only, but they cost firmware space
+         you have been saving.
+     Submit
+────────────────────────────────────────────────────
+  5. Chat about this
+↑ 8 more lines
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
