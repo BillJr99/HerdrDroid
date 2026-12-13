@@ -19,6 +19,8 @@ import com.billmongan.herdrdroid.herdr.TmpOfferPhase
 import com.billmongan.herdrdroid.store.Server
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +37,7 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1000dp")
 class AgentTmpOfferStrip2217UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     private val server = Server(id = "server-1", name = "Fixture", host = "[IP_ADDRESS]", port = 1, user = "u", herdrPath = "herdr")
