@@ -6,8 +6,11 @@ private val SUBAGENT_AGENT_LIST_MORE = Regex("""^ {2}[↓↑] \d+ more\s*$""")
 private val SUBAGENT_INPUT_LEAD = Regex("""^[\s\u00A0│┃|]*[>❯›»][\s\u00A0]*""")
 private val SUBAGENT_LIST_RULE = Regex("""^[\s\u00A0╭╰├└┌]*[─━═]{20,}""")
 private val SUBAGENT_BOX_RULE = Regex("""^[\s\u00A0]*[╭┌╰└├]?[─━═]{10,}[╮┐╯┘┤]?[\s\u00A0]*$""")
+private val SUBAGENT_TITLED_RULE = Regex("""^[\s\u00A0]*[╭├┌]?[─━═]{4,} [^─━═\s][^─━═]{0,80}? [─━═]{1,}[╮┤┐]?[\s\u00A0]*$""")
 private val SUBAGENT_PLACEHOLDER = Regex("""^[\s\u00A0│┃|]*[❯>!][\s\u00A0]*Message @([^\s….]+)(?:…|\.{1,3})?$""")
 private val BASH_MODE_LINE = Regex("""^!([\s\u00A0].*)?$""")
+
+private fun isBoxRule(row: String): Boolean = SUBAGENT_BOX_RULE.matches(row) || SUBAGENT_TITLED_RULE.matches(row)
 
 /**
  * [rows] without the list of the session and its background helpers that Claude Code 2.1.329
@@ -43,9 +46,9 @@ internal fun bangCommandRefusesHelperView(viewport: String): Boolean = claudeSub
 internal fun claudeSubagentView(screen: String): String? {
     val rows = screen.lines().map { it.replace("\r", "") }
     val plain = rows.map { it.replace(SUBAGENT_ANSI_SEQ, "") }
-    // Sign 1: the composer's placeholder names the helper.
-    for (r in plain) {
-        val m = SUBAGENT_PLACEHOLDER.matchEntire(r.trimEnd())
+    // Sign 1: the composer box's own placeholder names the helper (never scrollback above it).
+    for (r in composerBoxRows(plain)) {
+        val m = SUBAGENT_PLACEHOLDER.matchEntire(r)
         if (m != null) return m.groupValues[1]
     }
     // Sign 2: the trailing agent list under the box has its filled "●" row on something other than
@@ -75,35 +78,32 @@ private fun stripBoxFrame(row: String): String {
     return t.trim()
 }
 
+/** Content rows inside the bottom-most Claude composer box (plain or titled top rule). */
+private fun composerBoxRows(plain: List<String>): List<String> {
+    val rows = withoutClaudeAgentList(plain).takeLast(48)
+    val close = rows.indexOfLast { isBoxRule(it) }
+    if (close < 2) return emptyList()
+    val under = rows.drop(close + 1)
+    if (under.count { it.isNotBlank() } > 5) return emptyList()
+    if (under.any { SUBAGENT_INPUT_LEAD.containsMatchIn(it) }) return emptyList()
+    val open = (close - 1 downTo maxOf(0, close - 12)).firstOrNull { isBoxRule(rows[it]) } ?: return emptyList()
+    return (open + 1 until close).map { stripBoxFrame(rows[it]) }.filter { it.isNotEmpty() }
+}
+
 /** The trimmed first content row of a bottom-most Claude composer box if it starts with "!", else null. */
 private fun claudeBashModeLine(screen: String): String? {
-    val rows = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") })
-        .takeLast(48)
-        .map { it.replace(SUBAGENT_ANSI_SEQ, "") }
-    val close = rows.indexOfLast { SUBAGENT_BOX_RULE.matches(it) }
-    if (close < 2) return null
-    val under = rows.drop(close + 1)
-    if (under.count { it.isNotBlank() } > 5) return null
-    if (under.any { SUBAGENT_INPUT_LEAD.containsMatchIn(it) }) return null
-    val open = (close - 1 downTo maxOf(0, close - 12)).firstOrNull { SUBAGENT_BOX_RULE.matches(rows[it]) } ?: return null
-    val inside = (open + 1 until close).map { stripBoxFrame(rows[it]) }.filter { it.isNotEmpty() }
-    val first = inside.firstOrNull() ?: return null
+    val plain = screen.lines().map { it.replace("\r", "").replace(SUBAGENT_ANSI_SEQ, "") }
+    val first = composerBoxRows(plain).firstOrNull() ?: return null
     return first.takeIf { BASH_MODE_LINE.matches(it) }
 }
 
 /** 2.2.17: true when a Claude Code composer box is in "!" (bash) mode (empty or with typed text). */
 internal fun claudeBashModeComposer(screen: String): Boolean = claudeBashModeLine(screen) != null
 
-/** 2.2.17: non-empty "! <cmd>" draft inside a Claude Code bash-mode composer box; null when empty ("!"). */
+/** 2.2.17: non-empty "! <cmd>" draft inside a Claude Code bash-mode composer box; null when empty or placeholder. */
 internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
     val line = claudeBashModeLine(screen) ?: return null
+    if (SUBAGENT_PLACEHOLDER.matches(line)) return null
     if (line.removePrefix("!").trim().isEmpty()) return null
     return ComposerDraft(line, bounded = true, menu = false)
-}
-
-/** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
-internal fun isTypedBangCommand(agent: String?, text: String): Boolean {
-    if (!BangCommands.runsInComposer(agent)) return false
-    val trimmed = text.trim()
-    return trimmed.startsWith("! ") && trimmed.length > 2 && '\n' !in trimmed && trimmed.length <= BangCommands.MAX_SEND_CHARS
 }
