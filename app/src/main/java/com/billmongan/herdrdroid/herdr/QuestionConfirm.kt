@@ -389,17 +389,20 @@ internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
 
 internal fun claudeAskFooterAt(rows: List<String>, index: Int): Boolean = claudeAskFooterSpan(rows, index) > 0
 
-private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean =
-    (0 until before).any { i ->
+private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean {
+    for (i in before - 1 downTo 0) {
         val r = rows[i]
-        claudeAskTab(r) ||
-            r.trimStart().startsWith("│ ") ||
+        if (CLAUDE_DIALOG_TOP_RULE.matches(r)) break
+        if (claudeAskTab(r) ||
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(r) ||
             CLAUDE_CARD_UNNUMBERED_CHAT.matches(r.trim()) ||
             CLAUDE_PREVIEW_OPTION.matchEntire(r)?.groupValues?.get(1)?.let {
                 isClaudeTypeSomethingLabel(it) || it.equals("Chat about this", ignoreCase = true)
             } == true
+        ) return true
     }
+    return false
+}
 
 internal fun claudeAskFooterStart(rows: List<String>): Int {
     val last = rows.indexOfLast { it.isNotBlank() }
