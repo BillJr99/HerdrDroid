@@ -7151,7 +7151,8 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     val question = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
         .firstOrNull { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
         ?: "Choose"
-    return Prompt(question, choices, selected = "1")
+    val markedIndex = rows.indexOfFirst { it.first == marked }
+    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
 }
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */

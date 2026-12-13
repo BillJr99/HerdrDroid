@@ -57,7 +57,7 @@ class Freehand2217Test {
         assertTrue(composerFooterSaysWorking(working))
         assertFalse(composerFooterSaysWorking(idle))
         // The startup banner can scroll off the preview tail; the footer still identifies the agent.
-        val noBanner = "  llmproxy/flagship__free · high   ? for shortcuts\n  esc to stop"
+        val noBanner = "  llmproxy/flagship__free · high   ? for shortcuts\n  esc to interrupt"
         assertTrue(composerFooterSaysWorking(noBanner, "freehand"))
         assertFalse(composerFooterSaysWorking(noBanner))
         assertEquals("freehand", screenAgent(noBanner))
