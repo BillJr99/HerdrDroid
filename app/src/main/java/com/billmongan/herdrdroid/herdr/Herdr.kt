@@ -828,12 +828,13 @@ class Herdr internal constructor(
      * [shellOnly]: this computer has no python3.
      */
     suspend fun sendMessage(pane: Pane, text: String, allowTerminalFallback: Boolean = true, expectedConnection: Any? = null,
-                            occupant: String? = null, shellOnly: Boolean = false) =
-        sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly)
+                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false) =
+        sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode)
 
     private suspend fun sendMessage(
         pane: Pane, text: String, allowTerminalFallback: Boolean, expectedConnection: Any?, permit: WritePermit?,
         busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false, typedFallback: Boolean = false,
+        clearBashMode: Boolean = false,
     ) {
         require(occupant == null || (!core && expectedConnection != null))
         // 2.2.8: behind the occupant check, in the same command. Codex's re-review 3: the check's refusal
@@ -869,9 +870,7 @@ class Herdr internal constructor(
         // and Copilot draw no cursor, so a blank box may hold typed spaces; their own delete-to-line-start
         // key (Ctrl+U, a no-op on an empty line) goes first, in the same command, so the prompt never
         // follows stray spaces and the send no longer waits for a box it can't prove empty.
-        val bashClear = if (pane.agent.equals("claude", true) && status != Status.NEEDS_YOU &&
-            expectedConnection != null && claudeBashModeComposer(bashModeViewport(pane, expectedConnection))) "backspace" else null
-        val clear = (AgentComposers.clearKey(pane.agent) ?: bashClear)?.takeIf { status != Status.NEEDS_YOU }
+        val clear = (AgentComposers.clearKey(pane.agent) ?: if (clearBashMode) "backspace" else null)?.takeIf { status != Status.NEEDS_YOU }
         if (core) {
             // hc send pastes and presses Enter; it refuses a terminal waiting on a question
             // unless forced, and a message sent then is meant as the answer.
@@ -899,9 +898,6 @@ class Herdr internal constructor(
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
         typeAndEnter(pane.id, text, expectedConnection)
     }
-
-    private suspend fun bashModeViewport(pane: Pane, expectedConnection: Any): String =
-        runCatching { readStyledViewport(pane.id, expectedConnection, timeoutSeconds = 2) }.getOrDefault("")
 
     /**
      * Types [text] without pressing Enter. herdr-core has no plain typing, so there short text

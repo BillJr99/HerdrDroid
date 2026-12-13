@@ -6,7 +6,7 @@ private val SUBAGENT_AGENT_LIST_MORE = Regex("""^ {2}[↓↑] \d+ more\s*$""")
 private val SUBAGENT_INPUT_LEAD = Regex("""^[\s\u00A0│┃|]*[>❯›»][\s\u00A0]*""")
 private val SUBAGENT_LIST_RULE = Regex("""^[\s\u00A0╭╰├└┌]*[─━═]{20,}""")
 private val SUBAGENT_BOX_RULE = Regex("""^[\s\u00A0]*[╭┌╰└├]?[─━═]{10,}[╮┐╯┘┤]?[\s\u00A0]*$""")
-private val SUBAGENT_PLACEHOLDER = Regex("""^[\s\u00A0│┃|]*[❯>!][\s\u00A0]*Message @([^\s….]+)[….]?$""")
+private val SUBAGENT_PLACEHOLDER = Regex("""^[\s\u00A0│┃|]*[❯>!][\s\u00A0]*Message @([^\s….]+)(?:…|\.{1,3})?$""")
 private val BASH_MODE_LINE = Regex("""^!([\s\u00A0].*)?$""")
 
 /**
