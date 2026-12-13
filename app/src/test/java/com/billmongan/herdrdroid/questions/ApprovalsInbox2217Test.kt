@@ -61,10 +61,17 @@ class ApprovalsInbox2217Test {
         assertNull(approvalChoices(prompt("Run it?", "Maybe", "Later")).allow)
     }
 
-    /** H2/L3: a Normal option like "No, cancel" is not a deny; only an exact row is. */
+    /** H2/L3: a Normal option like "No, cancel" is not a deny; only an exact row or an esc row is. */
     @Test fun approvalChoicesOnlyExactDenyRow() {
         assertNull(approvalChoices(prompt("Run it?", "No, cancel", "No, thanks")).deny)
         assertEquals("Deny", approvalChoices(prompt("Run it?", "Yes", "Deny")).deny?.label)
+    }
+
+    /** High: the Codex deny row names its esc in the label, so it is a deny row. */
+    @Test fun approvalChoicesAcceptsAnEscLabeledDenyRow() {
+        val c = approvalChoices(prompt("Run it?", "Yes, proceed (y)", "No, and tell Codex what to do differently (esc)"))
+        assertEquals("Yes, proceed (y)", c.allow?.label)
+        assertEquals("No, and tell Codex what to do differently (esc)", c.deny?.label)
     }
 
     /** M1: risk also reads the laid-out command block, not only the question words. */

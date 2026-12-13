@@ -129,7 +129,8 @@ fun QuestionsScreen(vm: AppViewModel) {
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     var typing by remember { mutableStateOf<TypedAnswer?>(null) }
     // 2.2.17: the READY inbox, for the top bar's Take all recommended and the confirm sheet.
-    val inbox = vm.visibleQuestions().filter { it.state == EntryState.READY }.sortedBy { it.since }
+    val inbox = vm.questionsFeed.aggregator.inboxEntries()
+        .filterNot { vm.probePane(it.source.serverId, it.source.pane.id) }
     // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
     // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
     var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
@@ -415,13 +416,16 @@ private fun QuestionEntryCard(
     val choices = prompt?.let { approvalChoices(it) }
     val allow = choices?.allow
     val deny = choices?.deny
-    if (allow != null && deny != null && prompt != null) {
+    // The box exists when at least one swipe direction has a choice; a missing one makes
+    // only that swipe do nothing.
+    if (prompt != null && (allow != null || deny != null)) {
+        val p = prompt
         val state = rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
                 // Only a ready, not-in-flight card's swipe sends; a refusal snaps back and keeps the card.
                 if (!sending && e.state == EntryState.READY) {
-                    val answer = swipeAnswer(value, prompt)
-                    if (answer != null) { onChoice(prompt, answer); true } else false
+                    val answer = swipeAnswer(value, p)
+                    if (answer != null) { onChoice(p, answer); true } else false
                 } else false
             },
         )

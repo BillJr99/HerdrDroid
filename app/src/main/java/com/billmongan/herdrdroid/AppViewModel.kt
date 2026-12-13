@@ -8440,7 +8440,7 @@ class AppViewModel internal constructor(
             if (current.prompt != prompt || current.state != e.state) continue
             // Same per-entry path as a tap, with the entry's refusal note (M2) and a round after.
             answerChoice(e.source.pane.id, prompt, choice, target = target,
-                feedback = { s -> questionsFeed.note(e.key, s) })
+                feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
         }
         questionsFeed.poke()
     }
