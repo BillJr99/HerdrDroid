@@ -1,31 +1,25 @@
 package com.billmongan.herdrdroid
 
-import com.billmongan.herdrdroid.herdr.TypedFallback
-import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.17 (card hd2217-question-free-text): red-first tests for TypedFallback helper
- * that provides fallback text plan for harnesses without built-in typed rows.
+ * 2.2.17 (card hd2217-question-free-text): tests for [TypedFallback], which offers an unbound
+ * text plan only for harnesses with a proven raw-text-plus-Enter capture and never for permission
+ * or structured-approval prompts.
  */
 class TypedFallbackTest {
-    
+
     private fun screen(h: String, n: String) =
         checkNotNull(javaClass.getResource("/captures/hd2215/$h/$n.txt")) { "$h/$n" }.readText().trimEnd()
-    
+
     private fun card(h: String, n: String): Prompt =
         checkNotNull(detectPrompt(screen(h, n), blocked = true, agent = h)) { "$h/$n did not parse" }
-    
-    private fun Prompt.choice(label: String) = choices.single { it.label.startsWith(label) }
 
-    /**
-     * A plain question with no screen flag. freeTextPlan reads the prompt's flags, and OpenCode's own question
-     * frame refuses unbound text, so these agent branches are checked against a neutral question rather than a
-     * capture that belongs to one harness.
-     */
     private fun plainPrompt() = Prompt(
         question = "Which one?",
         choices = listOf(Choice("Yes", "1", pressEnter = false), Choice("No", "2", pressEnter = false)),
@@ -37,62 +31,29 @@ class TypedFallbackTest {
         assertNotNull(text)
         assertEquals("hello there", text)
     }
-    
-    @Test fun codexHasTypedFallback() {
-        val p = plainPrompt()
-        val text = TypedFallback.freeTextPlan("codex", p, "custom answer")
-        assertNotNull(text)
-        assertEquals("custom answer", text)
+
+    @Test fun claudeDisplayLabelResolvesToStableId() {
+        val p = card("claude", "20-reask-1")
+        assertEquals("hello", TypedFallback.freeTextPlan("Claude Code", p, "hello"))
     }
-    
-    @Test fun grokHasTypedFallback() {
+
+    @Test fun unprovenHarnessesStayDisabledForUnboundFallback() {
         val p = plainPrompt()
-        val text = TypedFallback.freeTextPlan("grok", p, "custom answer")
-        assertNotNull(text)
-        assertEquals("custom answer", text)
+        for (agent in listOf("codex", "grok", "copilot", "omp", "Oh My Pi", "opencode", "agy", "Antigravity")) {
+            assertNull("unproven harness $agent must stay disabled for raw text+Enter fallback", TypedFallback.freeTextPlan(agent, p, "custom answer"))
+        }
     }
-    
-    @Test fun copilotHasTypedFallback() {
-        val p = plainPrompt()
-        val text = TypedFallback.freeTextPlan("copilot", p, "tiger")
-        assertNotNull(text)
-        assertEquals("tiger", text)
-    }
-    
-    @Test fun ompHasTypedFallback() {
-        val p = plainPrompt()
-        val text = TypedFallback.freeTextPlan("omp", p, "custom color")
-        assertNotNull(text)
-        assertEquals("custom color", text)
-    }
-    
-    @Test fun opencodeHasTypedFallback() {
-        val p = plainPrompt()
-        val text = TypedFallback.freeTextPlan("opencode", p, "a very large striped jungle cat from far away India")
-        assertNotNull(text)
-        assertEquals("a very large striped jungle cat from far away India", text)
-    }
-    
-    @Test fun agyHasTypedFallback() {
-        val p = plainPrompt()
-        val text = TypedFallback.freeTextPlan("agy", p, "custom answer")
-        assertNotNull(text)
-        assertEquals("custom answer", text)
-    }
-    
+
     @Test fun hermesReturnsNullForTypedFallback() {
-        // Hermes doesn't have a proven typed path in captures
         val p = card("hermes", "20-approval-try")
-        val text = TypedFallback.freeTextPlan("hermes", p, "any text")
-        assertNull(text)
+        assertNull(TypedFallback.freeTextPlan("hermes", p, "any text"))
     }
-    
+
     @Test fun unknownAgentReturnsNullForTypedFallback() {
         val p = card("claude", "20-reask-1")
-        val text = TypedFallback.freeTextPlan("unknown", p, "any text")
-        assertNull(text)
+        assertNull(TypedFallback.freeTextPlan("unknown", p, "any text"))
     }
-    
+
     @Test fun textWithSpacesQuotesAndNewlinesIsSentAsOneAnswer() {
         val p = card("claude", "20-reask-1")
         val text = "Hello \"world\"\nwith newlines"
@@ -101,19 +62,14 @@ class TypedFallbackTest {
         assertEquals(text, result)
     }
 
-    /**
-     * 2.2.17 cheap review: Oh My Pi's approval box refuses unbound text ([AppViewModel.answerTyped]), so
-     * the capability must not claim a plan for it; otherwise the card shows a button that cannot send.
-     */
     @Test fun ompApprovalHasNoTypedFallback() {
         val p = Prompt("Allow the tool?", listOf(Choice("Allow once", "1", pressEnter = false), Choice("Deny", "2", pressEnter = false)), ompApproval = true)
         assertNull(TypedFallback.freeTextPlan("omp", p, "no thanks"))
     }
 
-    /** 2.2.17 cheap review: a production label ("Oh My Pi", "Antigravity") still names its stable agent id. */
-    @Test fun productionLabelsResolveToTheirStableId() {
-        val p = card("claude", "20-reask-1")
-        assertNotNull(TypedFallback.freeTextPlan("Antigravity", p, "hello"))
-        assertNotNull(TypedFallback.freeTextPlan("Oh My Pi", p, "hello"))
+    @Test fun openCodePermissionHasNoTypedFallback() {
+        val p = Prompt("Allow the tool?", listOf(Choice("Allow once", "1", pressEnter = false), Choice("Reject", "2", pressEnter = false)), openCodePermission = true)
+        assertNull(TypedFallback.freeTextPlan("opencode", p, "no thanks"))
+        assertNull(TypedFallback.freeTextPlan("claude", p, "no thanks"))
     }
 }

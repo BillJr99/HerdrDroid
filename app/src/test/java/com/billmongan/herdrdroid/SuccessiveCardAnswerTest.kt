@@ -1778,6 +1778,20 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("text:hello there", "enter"), sent)
     }
 
+    /** 2.2.17 cheap review: OpenCode's permission row refuses unbound text+Enter so Enter cannot confirm Allow once. */
+    @Test fun openCodePermissionRefusesUnboundTypedAnswer() = fixture(
+        "opencode",
+        checkNotNull(javaClass.getResource("/screens/opencode/captured-2.3.2-dialogs/perm-134.ansi")).readText().trimEnd(),
+    ) {
+        readSelectedPane()
+        val card = checkNotNull(detectPrompt(vm.paneText, true, "opencode")).forCard()
+        assertTrue(card.openCodePermission)
+        assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("opencode", card, "no thanks"))
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "no thanks") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
     /** 2.2.12 (review of omp-ask2): a form button never types its internal id into the field. */
     @Test fun ompFormButtonNeverTypesItsIdWhenTappedAsAChoice() = fixture("omp", ompFormScreen()) {
         readSelectedPane()
