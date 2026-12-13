@@ -77,7 +77,7 @@ class ClaudeMultiSelect2217Test {
         )
         val rowFocused = frame.mapIndexed { i, row ->
             when (i) {
-                2 -> "  $row"
+                3 -> "  Next"
                 1 -> "❯$row"
                 else -> row
             }
