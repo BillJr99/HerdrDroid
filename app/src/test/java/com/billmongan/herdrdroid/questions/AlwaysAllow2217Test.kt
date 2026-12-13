@@ -113,6 +113,17 @@ class AlwaysAllow2217Test {
         assertTrue("missing plugin must stay hidden after probe", plugin.hidden())
     }
 
+    /** L1: a failed probe must not permanently hide the button once the plugin is installed later. */
+    @Test fun probeRecoversAfterPluginIsInstalledLater() = runBlocking {
+        val fake = FakeExec().apply { installed = false }
+        val plugin = PluginPolicyProposer(exec = fake)
+        assertFalse(plugin.probe())
+        assertTrue(plugin.hidden())
+        fake.installed = true
+        assertTrue("probe must re-check and succeed after plugin is linked", plugin.probe())
+        assertFalse("button must become visible once probe succeeds", plugin.hidden())
+    }
+
     /** L1: plugin list JSON parsing matches the BoardEndpoint result.plugins[].plugin_id + enabled contract. */
     @Test fun parsePolicyPluginInstalledMatchesPluginListShape() {
         assertTrue(parsePolicyPluginInstalled("""{"result":{"plugins":[{"plugin_id":"herdrdroid.policy","enabled":true}]}}"""))
