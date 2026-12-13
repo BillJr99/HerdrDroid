@@ -1,6 +1,13 @@
 package com.billmongan.herdrdroid
 
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.renameSession
@@ -9,11 +16,15 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * 2.2.17, GitHub issue 44: renaming one session renamed every session. The app renamed the tab, and
@@ -22,9 +33,12 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class RenamePane2217Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private class Fake : Herdr.Commands {
         val commands = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val client = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, this)
+        val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
         override val connection: Any? = Any()
         override suspend fun bulk(command: String): ExecResult = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = answer(command)
@@ -60,5 +74,37 @@ class RenamePane2217Test {
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"Tab"}]}}"""
         val panes = Fake().client.parseTuiPaneList(both).panes
         assertEquals(listOf("Tab", "Mine"), panes.map { it.tabLabel })
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun watchedServerSharedTabRenamesOnlyTheSelectedPane() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = AppViewModel(app)
+        try {
+            val watched = Server(id = "watched", name = "Watched", host = "127.0.0.1", port = 3, user = "fake", herdrPath = "herdr")
+            val sibling = pane.copy(id = "w1:p1")
+            val fake = Fake()
+            val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null })
+            val clients = Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>
+            clients[watched.id] = fake.ssh to fake.client
+            fleet.states = mapOf(watched.id to FleetState(watched, listOf(sibling, pane), null, 0L))
+            AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+            // Stale serverPanes holds only one pane for the tab; live fleetStates holds both panes.
+            val serverPanesState = AppViewModel::class.java.getDeclaredField("serverPanes\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, List<Pane>>>
+            serverPanesState.value = mapOf(watched.id to listOf(pane))
+
+            vm.renameSession(watched.id, pane, "Mine")
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && fake.commands.isEmpty()) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertEquals("expected one rename command, got ${fake.commands}", 1, fake.commands.size)
+            assertTrue("expected pane rename, got ${fake.commands[0]}", "'pane' 'rename' 'w1:p2' 'Mine'" in fake.commands[0])
+            assertFalse("must not rename shared tab: ${fake.commands[0]}", "'tab' 'rename'" in fake.commands[0])
+        } finally {
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 }
