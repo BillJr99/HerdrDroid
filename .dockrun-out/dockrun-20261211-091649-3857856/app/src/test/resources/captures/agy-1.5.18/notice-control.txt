@@ -1,8 +1,0 @@
-> Reply with exactly fixture-receipt-control. Do not use tools.
-
-  fixture-receipt-control
-
-────────────────────────────────────────────────────────────────────────────────────────
->
-────────────────────────────────────────────────────────────────────────────────────────
-? for shortcuts                                      Orchestrator · Gemini 4 Neon · high

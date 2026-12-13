@@ -1,1 +1,0 @@
-↳ Shell finished · sleep 20

@@ -1,6 +1,0 @@
-  (the agent's earlier output)
-
-Traceback (most recent call last):
-  File "vibe/cli.py", line 210, in main
-KeyboardInterrupt
-user@devbox2:~/agents/vibe$

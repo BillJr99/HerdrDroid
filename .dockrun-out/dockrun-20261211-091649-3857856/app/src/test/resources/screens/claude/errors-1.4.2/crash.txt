@@ -1,6 +1,0 @@
-  (the agent's earlier output)
-
-FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory
- 1: 0xb7c3a0 node::Abort() [claude]
-Aborted (core dumped)
-user@devbox2:~/agents/claude$
