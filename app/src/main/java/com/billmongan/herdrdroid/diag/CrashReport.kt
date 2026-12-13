@@ -49,7 +49,7 @@ object CrashReport {
             // A reset leaves the old handler on the thread; never chain to it, or one crash writes twice.
             val chain = if (previous in installedHandlers) null else previous
             val ours = Thread.UncaughtExceptionHandler { thread, error ->
-                runCatching { write(app, "crash", stack(thread, error), runCatching { agentsProvider() }.getOrElse { "" }) }
+                runCatching { write(app, "crash", stackText(thread, error), runCatching { agentsProvider() }.getOrElse { "" }) }
                 chain?.uncaughtException(thread, error)
             }
             installedHandler = ours
@@ -174,6 +174,4 @@ object CrashReport {
             depth++
         }
     }
-
-    internal fun stack(thread: Thread, error: Throwable): String = stackText(thread, error)
 }

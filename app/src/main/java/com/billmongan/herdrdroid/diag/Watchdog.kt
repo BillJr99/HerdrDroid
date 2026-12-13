@@ -8,8 +8,10 @@ import android.os.SystemClock
  * can drive it with a fake clock and a chosen thread.
  *
  * The clock is uptime, not wall time: [SystemClock.uptimeMillis] does not advance while the device
- * sleeps, so a doze pause never reads as a busy main thread. A process freeze in the background is
- * covered by [onWake], called when the app returns to the foreground.
+ * sleeps, so a doze pause never reads as a busy main thread. [onWake] re-bases when the app returns
+ * to the foreground; if the OS freezes the cached process and the worker thread wakes to run [check]
+ * before the main thread reaches onStart/[onWake], one benign freeze report may be written and
+ * dismissed once.
  */
 class Watchdog(
     private val freezeAfterMs: Long = CrashReport.FREEZE_AFTER_MS,

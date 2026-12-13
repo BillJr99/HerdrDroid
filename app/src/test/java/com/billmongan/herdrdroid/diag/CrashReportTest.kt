@@ -90,9 +90,8 @@ class CrashReportTest {
 
     /** L1: a server label can hold an address; the report must not carry one. */
     @Test fun aServerLabelWithAnAddressIsNotInTheReport() {
-        // Built from parts so the repository's own hygiene rule does not read a literal private address.
-        val home = "10." + "0.0.19"
-        val lab = "192." + "168.1.4"
+        val home = "192.0.2.19"
+        val lab = "192.0.2.4"
         CrashReport.write(app, "crash", "stack", "Home $home, Lab $lab")
         val text = CrashReport.pending(app).single().text
         assertFalse(text, text.contains(home))
