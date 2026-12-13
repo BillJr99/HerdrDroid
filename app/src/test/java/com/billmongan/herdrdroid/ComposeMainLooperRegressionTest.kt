@@ -21,6 +21,7 @@ import org.junit.runners.MethodSorters
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
+import kotlin.coroutines.ContinuationInterceptor
 
 /**
  * The 2.1.4 test-order hazard as a fixed sequence in one Robolectric sandbox (see IdleMainLooperRule):
@@ -89,7 +90,7 @@ class ComposeMainLooperRegressionTest {
         Handler(Looper.getMainLooper()).post {}
         assertFalse("no task was queued on the main looper", shadowOf(Looper.getMainLooper()).isIdle)
 
-        val dispatcher = AndroidUiDispatcher.Main
+        val dispatcher = AndroidUiDispatcher.Main[ContinuationInterceptor]
         val type = dispatcher.javaClass
         val lock = type.getDeclaredField("lock").apply { isAccessible = true }.get(dispatcher)!!
         val tramp = type.getDeclaredField("scheduledTrampolineDispatch").apply { isAccessible = true }
