@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -59,5 +63,26 @@ class ChatComposerSend2217UiTest {
         rule.onNodeWithText("hello").performImeAction()
         rule.waitForIdle()
         assertEquals("a disabled composer sends nothing", 0, sent)
+    }
+
+    @Test fun typingIntoComposerAndSubmittingViaImeDeliversText() {
+        val sent = mutableListOf<String>()
+        rule.setContent {
+            var draft by remember { mutableStateOf("") }
+            ChatComposer(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = "Message",
+                canSend = draft.isNotBlank(),
+                onSend = {
+                    sent += draft
+                    draft = ""
+                },
+            )
+        }
+        rule.onNodeWithText("Message").performTextInput("after question")
+        rule.onNodeWithText("after question").performImeAction()
+        rule.waitForIdle()
+        assertEquals(listOf("after question"), sent)
     }
 }
