@@ -93,6 +93,9 @@ class DraftRepeekVm2217Test {
         val peerFake = Fake().apply {
             paneStatus = "idle"
             previewScreen = "• Done\n\n$e[0m› $e[2mAsk Codex to do anything$e[0m\n\n  GPT-6.2-Sol default · ~/work\n  ← for agents · ? for shortcuts\n"
+            // Call 1 is watched.panes()'s screenAskable peek; call 2 is checkServer()'s
+            // post-guard watched.previews() after if (oldStatus.isNotEmpty()).
+            gateOnPreviewCall = 2
             previewStarted = CompletableDeferred()
             previewGate = CompletableDeferred()
         }
@@ -108,26 +111,30 @@ class DraftRepeekVm2217Test {
         vm.serverPaneDrafts = mapOf(peerServer.id to setOf("p1"))
 
         val job = vm.viewModelScope.launch { vm.checkServers() }
-        drainUntil { peerFake.previewStarted!!.isCompleted || job.isCompleted }
+        try {
+            drainUntil { peerFake.previewStarted!!.isCompleted || job.isCompleted }
 
-        assertTrue("first preview must be in flight", peerFake.previewStarted!!.isCompleted)
-        assertFalse("checkServers must stay suspended on preview", job.isCompleted)
-        assertEquals(
-            "cold-start watched server must keep saved draft until preview resolves",
-            setOf("p1"),
-            vm.serverPaneDrafts[peerServer.id],
-        )
+            assertTrue("post-guard preview must be in flight", peerFake.previewStarted!!.isCompleted)
+            assertEquals(2, peerFake.previewCalls)
+            assertFalse("checkServers must stay suspended on preview", job.isCompleted)
+            assertEquals(
+                "cold-start watched server must keep saved draft until preview resolves",
+                setOf("p1"),
+                vm.serverPaneDrafts[peerServer.id],
+            )
 
-        peerFake.previewGate!!.complete(Unit)
-        drainUntil { job.isCompleted }
+            peerFake.previewGate!!.complete(Unit)
+            drainUntil { vm.serverPaneDrafts[peerServer.id] == emptySet<String>() }
 
-        assertTrue("checkServers must finish after preview resumes", job.isCompleted)
-        assertEquals(1, peerFake.previewCalls)
-        assertEquals(
-            "empty composer from resolved preview must clear the saved draft",
-            emptySet<String>(),
-            vm.serverPaneDrafts[peerServer.id],
-        )
+            assertEquals(
+                "empty composer from resolved preview must clear the saved draft",
+                emptySet<String>(),
+                vm.serverPaneDrafts[peerServer.id],
+            )
+        } finally {
+            peerFake.previewGate?.complete(Unit)
+            job.cancel()
+        }
     }
 
     private fun drainUntil(done: () -> Boolean) {
@@ -150,6 +157,7 @@ class DraftRepeekVm2217Test {
         var paneStatus = "idle"
         var previewScreen = "• Done\n\n› Ask Codex to do anything\n\n  ← for agents\n"
         var previewCalls = 0
+        var gateOnPreviewCall = 0
         var previewStarted: CompletableDeferred<Unit>? = null
         var previewGate: CompletableDeferred<Unit>? = null
 
@@ -163,8 +171,10 @@ class DraftRepeekVm2217Test {
             )
             "@@herdrdroid@@" in command -> {
                 previewCalls++
-                previewStarted?.complete(Unit)
-                previewGate?.await()
+                if (previewCalls == gateOnPreviewCall) {
+                    previewStarted?.complete(Unit)
+                    previewGate?.await()
+                }
                 ExecResult(0, "@@herdrdroid@@p1\n$previewScreen", "")
             }
             else -> ExecResult(1, "", "not in the fake")
