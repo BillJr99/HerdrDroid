@@ -42,9 +42,11 @@ class BlockedOnPrompt2217Test {
     /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
     @Test fun theFreehandPickerFallsBackWhenItsMarkerMatchesNoRow() {
         val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt")
-            .replace(" ❯ No, keep them", "   No, keep them") // the arrow is gone from every row
-        val prompt = detectPrompt(screen, blocked = false, agent = "freehand") ?: error("no prompt")
+            .replace("\n ❯ No, keep them", "\n ❯\n   No, keep them")
+        val prompt = detectFreehandPicker(screen) ?: error("no freehand prompt")
+        assertEquals(listOf("No, keep them", "Yes, restore these files"), prompt.choices.map { it.label })
         assertEquals("1", prompt.selected)
+        assertEquals(prompt, detectPrompt(screen, blocked = false, agent = "freehand"))
     }
 
     private fun pane(agent: String, status: Status) =
