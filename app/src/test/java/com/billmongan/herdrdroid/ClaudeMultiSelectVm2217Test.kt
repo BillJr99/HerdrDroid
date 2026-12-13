@@ -87,7 +87,9 @@ class ClaudeMultiSelectVm2217Test {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$paneJson}}""")
                 command.contains("'pane' 'read' 'p1'") -> ok(screen)
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
-                    val keys = command.substringAfter("'p1' ").replace("'", "").trim()
+                    // The app sends check-and-act in one command (occupant check, then the
+                    // keys); only the keys after the final send-keys are what the pane gets.
+                    val keys = command.substringAfterLast("'pane' 'send-keys' 'p1' ").replace("'", "").trim()
                     sent += keys
                     keys.split(' ').forEach { onKeySent?.invoke(it) }
                     ok("")
