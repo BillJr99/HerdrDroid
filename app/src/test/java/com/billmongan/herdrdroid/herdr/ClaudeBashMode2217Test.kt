@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -55,5 +59,52 @@ class ClaudeBashMode2217Test {
         assertFalse(isTypedBangCommand("claude", "! ls\npwd"))
         assertTrue(isTypedBangCommand("codex", "! ls"))
         assertFalse(isTypedBangCommand("hermes", "! ls"))
+    }
+
+    private class Seam(private val viewport: String = "") : Herdr.Commands {
+        override val connection: Any = Any()
+        val writes = mutableListOf<String>()
+        private val paneJson =
+            """{"result":{"pane":{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","agent_status":"idle","cwd":"/work","terminal_id":"term-1","agent_session":{"kind":"id","agent":"claude","value":"s1"},"scroll":{"offset_from_bottom":0}}}}"""
+
+        override suspend fun bulk(command: String) = ExecResult(0, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
+            command.contains("'pane' 'get' 'p1'") -> ExecResult(0, paneJson, "")
+            command.contains("'pane' 'read' 'p1'") -> ExecResult(0, viewport, "")
+            else -> {
+                writes += command
+                ExecResult(0, "", "")
+            }
+        }
+    }
+
+    private val claudePane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "", "/work", scrollOffset = 0, terminalId = "term-1", sessionId = "s1")
+
+    private fun client(seam: Seam) = Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam)
+
+    @Test fun submitBangCommandRefusesHelperViewWithoutWriting() = runBlocking {
+        val helperScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
+        val helperSeam = Seam(helperScreen)
+        val refused = client(helperSeam).submitBangCommand(claudePane, "! ls", helperSeam.connection) { true }
+        assertEquals(Herdr.BangSend.HELPER_VIEW, refused)
+        assertTrue("helper view must not send any write: ${helperSeam.writes}", helperSeam.writes.isEmpty())
+
+        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
+        val mainSeam = Seam(mainScreen)
+        val sent = client(mainSeam).submitBangCommand(claudePane, "! ls", mainSeam.connection) { true }
+        assertEquals(Herdr.BangSend.SENT, sent)
+        assertTrue(mainSeam.writes.single().contains("'pane' 'run' 'p1' '! ls'"))
+    }
+
+    @Test fun sendMessageClearsEmptyBashModeWithBackspaceFirst() = runBlocking {
+        val seam = Seam()
+        client(seam).sendMessage(claudePane, "hello", allowTerminalFallback = false, expectedConnection = seam.connection, clearBashMode = true)
+        val cmd = seam.writes.single()
+        assertTrue("expected backspace clear before prompt: $cmd", cmd.contains("'pane' 'send-keys' 'p1' 'backspace' && "))
+        assertTrue(cmd.indexOf("backspace") < cmd.indexOf("'agent' 'prompt' 'p1' 'hello'"))
+
+        val plainSeam = Seam()
+        client(plainSeam).sendMessage(claudePane, "hello", allowTerminalFallback = false, expectedConnection = plainSeam.connection, clearBashMode = false)
+        assertFalse("normal send must not prefix backspace", plainSeam.writes.single().contains("backspace"))
     }
 }

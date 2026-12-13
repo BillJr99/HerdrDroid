@@ -1267,8 +1267,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 commands = SlashCommands.forAgent(pane?.agent),
                 // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
                 compact = true,
-                sendLabel = if (!fullTerminal && !typingAnswer && questionCard == null &&
-                    com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane?.agent, normalMessage)) "Run as command" else null,
+                sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
@@ -1986,6 +1985,17 @@ private fun QuestionBacktrackRow(
         ) { Text("Previous question", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
+
+/** 2.2.17: composer send button label when a typed "! command" routes through [runTypedBangCommand]. */
+internal fun composerBangSendLabel(
+    fullTerminal: Boolean,
+    typingAnswer: Boolean,
+    questionCard: Prompt?,
+    agent: String?,
+    message: String,
+): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
+    com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
+) "Run as command" else null
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
