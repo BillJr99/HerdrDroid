@@ -5884,7 +5884,8 @@ class AppViewModel internal constructor(
                 }
                 val now = pane(pane.id) ?: pane
                 clearBashMode = now.agent.equals("claude", true) && !screenNow.isNullOrBlank() &&
-                    com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screenNow)
+                    com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screenNow) &&
+                    com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) == null
                 val claudeHelper = if (now.agent.equals("claude", true) && !screenNow.isNullOrBlank()) {
                     com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
                 } else null
