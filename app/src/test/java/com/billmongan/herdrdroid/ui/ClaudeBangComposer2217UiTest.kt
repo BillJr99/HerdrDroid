@@ -30,6 +30,7 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -94,12 +95,13 @@ class ClaudeBangComposer2217UiTest {
         AppViewModel(app).also { v ->
             field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam))
             state(v, "current", server)
+            state(v, "locked", false)
             state(v, "link", Link.CONNECTED)
             v.holdReconnectForTest()
             val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", scrollOffset = 0, sessionId = "s1", terminalId = "t1")
             state(v, "panes", listOf(pane))
             v.screen = Screen.Agent(pane.id)
-            v.openPane("p1")
+            assertNotNull("cardTarget must be ready (locked=${v.locked}, link=${v.link}, screen=${v.screen})", v.cardTarget("p1"))
             vm = v
         }
     }
