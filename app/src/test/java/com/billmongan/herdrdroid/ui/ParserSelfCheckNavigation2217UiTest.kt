@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -53,5 +54,11 @@ class ParserSelfCheckNavigation2217UiTest {
         rule.runOnIdle {
             assertEquals(target, vm.screen)
         }
+    }
+
+    @Test fun settingsWrappedBackPreselectsInitialAgentPane() {
+        rule.setContent { ParserSelfCheckScreen(vm, back = Screen.Settings(Screen.Agent("p1"))) }
+        rule.onNodeWithText("Agent: p1  ▾").assertIsDisplayed()
+        rule.onNodeWithText("No agent to read. Open an agent, then come back here.").assertDoesNotExist()
     }
 }
