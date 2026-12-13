@@ -11,10 +11,12 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
+import java.time.Instant
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,5 +75,29 @@ class QuotaHeldBadge2217UiTest {
         state("serverQuotas", mapOf(server.id to quotas(42.0, null)))
         rule.setContent { ServersScreen(vm) }
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun usageScreenShowsTheHeldBadgeForAHeldAgent() {
+        state("current", server)
+        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        rule.setContent { UsageScreen(vm) }
+        rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun usageScreenShowsNoBadgeBelowTheHold() {
+        state("current", server)
+        state("quotas", quotas(42.0, null))
+        rule.setContent { UsageScreen(vm) }
+        rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun drawerBadgeAndQuotaTextReadTheSameReading() {
+        state("current", server)
+        state("panes", listOf(claude.copy(quotaReading = PaneQuotaReading(12.0, Instant.now()))))
+        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        rule.setContent { SessionDrawer(vm) }
+        rule.onNodeWithText("Quota 97", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Quota 12", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
 }
