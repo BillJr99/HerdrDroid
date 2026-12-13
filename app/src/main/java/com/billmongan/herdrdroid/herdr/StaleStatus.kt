@@ -76,12 +76,21 @@ internal class StaleStatus(private val now: () -> Long) {
          */
         private val CHROME_LINES = listOf(
             Regex("""^esc to (interrupt|cancel)(?:\s*\([^)]{1,20}\))?$""", RegexOption.IGNORE_CASE),
-            Regex("""^tab to add notes(?:\s*·.*)?$""", RegexOption.IGNORE_CASE),
-            Regex("""^ctrl\+f fullscreen(?:\s*·.*)?$""", RegexOption.IGNORE_CASE),
+            Regex(
+                """^tab to add notes(?:\s*[|·]\s*(?:enter to submit(?: answer)?|esc to (?:interrupt|cancel)))*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            Regex(
+                """^ctrl\+f fullscreen(?:\s*[|·]\s*(?:esc to (?:interrupt|cancel)|\? for shortcuts|← for agents))*$""",
+                RegexOption.IGNORE_CASE,
+            ),
             Regex("""^Press ctrl\+b to move running work(?:\s+to the(?:\s+background)?)?$"""),
             Regex("""^\? for shortcuts$"""),
-            Regex("""^← for agents(?:\s*·\s*\? for shortcuts)?$"""),
-            Regex("""^enter submit(?:\s{2,}(?:\^\]|\S+)\s+\S+(?:\s+\S+)?)*$"""),
+            Regex("""^← for agents(?:\s*[|·]\s*\? for shortcuts)?$"""),
+            Regex(
+                """^enter submit(?:\s{2,}(?:\^\]\s+skip|shift\+→\s+main prompt|esc\s+(?:cancel|back|to interrupt)))*$""",
+                RegexOption.IGNORE_CASE,
+            ),
         )
 
         private fun isChrome(line: String): Boolean {
