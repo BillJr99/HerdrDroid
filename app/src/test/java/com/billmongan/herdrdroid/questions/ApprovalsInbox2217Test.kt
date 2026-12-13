@@ -43,6 +43,23 @@ class ApprovalsInbox2217Test {
         assertEquals(listOf(1_000L, 2_000L, 3_000L), inbox.map { it.since })
     }
 
+    @Test fun inboxOrderPlacesOlderRemoteBeforeNewerCurrentAndPreservesStatusRows() {
+        val remoteOld = source("zeta", "Zeta", current = false, id = "old")
+        val localNew = source("open", "Open", current = true, id = "new")
+        val remoteReading = source("alpha", "Alpha", current = false, id = "reading")
+        now = 1_000L
+        agg.update(listOf(remoteOld))
+        agg.applyRead(remoteOld, QuestionRead(prompt("Q?", "Yes"), Any()))
+        now = 2_000L
+        agg.update(listOf(remoteOld, localNew))
+        agg.applyRead(localNew, QuestionRead(prompt("Q?", "Yes"), Any()))
+        now = 3_000L
+        agg.update(listOf(remoteOld, localNew, remoteReading))
+        val ordered = inboxOrdered(agg.entries())
+        assertEquals(listOf("zeta|old", "open|new", "alpha|reading"), ordered.map { it.key })
+        assertEquals(listOf(EntryState.READY, EntryState.READY, EntryState.READING), ordered.map { it.state })
+    }
+
     @Test fun recommendedChoicePicksTheSingleRecommendedRow() {
         val p = prompt("Continue?", "Yes, proceed (Recommended)", "No, cancel")
         assertEquals("Yes, proceed (Recommended)", recommendedChoice(p)?.label)

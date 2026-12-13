@@ -136,6 +136,61 @@ class QuestionsScreen228UiTest {
         assertEquals("No", swipeAnswer(SwipeToDismissBoxValue.EndToStart, approval)?.label)
     }
 
+    /** H2 + Low: swipe dispatches onChoice but returns false so a refused card stays visible; unsupported direction records a row note. */
+    @Test fun swipeConfirmReturnsFalseOnDispatchAndNotesUnsupportedDirection() {
+        val ready = entry("laptop", "claude-1", current = true)
+        val dispatched = mutableListOf<Choice>()
+        val notes = mutableListOf<String>()
+        val dismissed = confirmSwipeChange(
+            value = SwipeToDismissBoxValue.StartToEnd,
+            entry = ready,
+            prompt = approval,
+            sending = false,
+            onChoice = { _, c -> dispatched += c },
+            onRejected = { notes += it },
+        )
+        assertEquals("swipe must return false so the feed controls removal after refusal", false, dismissed)
+        assertEquals(listOf("Yes"), dispatched.map { it.label })
+        assertTrue(notes.isEmpty())
+
+        // Card with only an allow choice: swiping left must send nothing and explain why via a row note.
+        val allowOnly = Prompt("Continue?", listOf(Choice("Yes", "1", false), Choice("Later", "2", false)))
+        dispatched.clear()
+        val leftDismissed = confirmSwipeChange(
+            value = SwipeToDismissBoxValue.EndToStart,
+            entry = ready.copy(prompt = allowOnly),
+            prompt = allowOnly,
+            sending = false,
+            onChoice = { _, c -> dispatched += c },
+            onRejected = { notes += it },
+        )
+        assertEquals(false, leftDismissed)
+        assertTrue(dispatched.isEmpty())
+        assertEquals(1, notes.size)
+        assertTrue("row note must explain why nothing was sent: ${notes.single()}", notes.single().contains("deny", ignoreCase = true))
+
+        // Settled, sending, or non-READY must neither dispatch nor emit a note.
+        notes.clear()
+        assertEquals(false, confirmSwipeChange(SwipeToDismissBoxValue.Settled, ready, allowOnly, sending = false, onChoice = { _, c -> dispatched += c }, onRejected = { notes += it }))
+        assertEquals(false, confirmSwipeChange(SwipeToDismissBoxValue.StartToEnd, ready, approval, sending = true, onChoice = { _, c -> dispatched += c }, onRejected = { notes += it }))
+        assertEquals(false, confirmSwipeChange(SwipeToDismissBoxValue.StartToEnd, ready.copy(state = EntryState.ANSWERED), approval, sending = false, onChoice = { _, c -> dispatched += c }, onRejected = { notes += it }))
+        assertTrue(dispatched.isEmpty())
+        assertTrue(notes.isEmpty())
+    }
+
+    /** Acceptance: visible inbox rows stay oldest-first across servers without regrouping and preserve non-READY status rows. */
+    @Test fun visibleRowsStayOldestFirstAcrossTwoServersAndKeepStatusRows() {
+        val remoteOld = entry("desk", "remote-old", current = false, since = now - 600_000)
+        val localMid = entry("laptop", "local-mid", current = true, since = now - 300_000)
+        val remoteReading = entry("desk", "remote-reading", current = false, state = EntryState.READING, since = now - 60_000)
+        rule.setContent { list(listOf(remoteOld, localMid, remoteReading)) }
+        val remoteOldTop = rule.onNodeWithText("remote-old").getBoundsInRoot().top
+        val localMidTop = rule.onNodeWithText("local-mid").getBoundsInRoot().top
+        val remoteReadingTop = rule.onNodeWithText("remote-reading").getBoundsInRoot().top
+        assertTrue("older remote approval ($remoteOldTop) must appear above newer local ($localMidTop)", remoteOldTop < localMidTop)
+        assertTrue("newer local approval ($localMidTop) must appear above newest remote reading row ($remoteReadingTop)", localMidTop < remoteReadingTop)
+    }
+
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
