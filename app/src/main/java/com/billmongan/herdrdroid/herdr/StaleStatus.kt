@@ -19,9 +19,13 @@ internal class StaleStatus(private val now: () -> Long) {
      * Offers one poll's screen for [pane] on [server]. True when the pane is working and its normalized
      * screen has been the same since [STALE_AFTER_MS] ago. A status other than working, a new status, or a
      * changed screen clears the mark and returns false.
+     *
+     * [occupant] is the pane's occupant digest (agent, session, terminal, tab, workspace and folder), the
+     * same fields as the card occupant check. A reused pane id whose occupant changed starts a fresh wait
+     * instead of inheriting the previous occupant's clock.
      */
-    @Synchronized fun offer(server: String, pane: String, status: Status, screen: String): Boolean {
-        val key = key(server, pane)
+    @Synchronized fun offer(server: String, pane: String, occupant: String, status: Status, screen: String): Boolean {
+        val key = key(server, pane, occupant)
         if (status != Status.WORKING) {
             seen.remove(key)
             return false
@@ -36,13 +40,10 @@ internal class StaleStatus(private val now: () -> Long) {
         return at - old.since >= STALE_AFTER_MS
     }
 
-    /** Drops a pane (it closed, or its occupant changed). */
-    @Synchronized fun forget(server: String, pane: String) { seen.remove(key(server, pane)) }
-
     /** Drops every pane not in [keys], so a reused id cannot inherit an old mark. */
     @Synchronized fun retain(keys: Set<String>) { seen.keys.retainAll(keys) }
 
-    private fun key(server: String, pane: String) = "$server|$pane"
+    private fun key(server: String, pane: String, occupant: String) = "$server|$pane|$occupant"
 
     companion object {
         /** Ten minutes without a screen change while working, the one place the default lives. */
@@ -68,7 +69,11 @@ internal class StaleStatus(private val now: () -> Long) {
             .filter { !isChrome(it) }
             .joinToString("\n")
 
-        /** A row that is only the agent's key hints or status chrome, never a content change. */
+        /**
+         * A row that is only the agent's key hints or status chrome, never a content change. The literals
+         * mirror the hint rows the tab parser already treats as chrome (the `cardLine` list in TabsScreen):
+         * a new or reworded hint belongs here too, or its row counts as content and restarts the clock.
+         */
         private fun isChrome(line: String): Boolean {
             val t = line.trim()
             return t.startsWith("esc to interrupt") ||

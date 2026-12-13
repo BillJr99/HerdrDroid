@@ -17,69 +17,81 @@ class StaleStatusTest {
 
     @Test fun workingWithTheSameScreenForNMinutesIsStale() {
         now = 0
-        assertFalse(s.offer("srv", "p", Status.WORKING, "same screen"))
+        assertFalse(s.offer("srv", "p", "occ", Status.WORKING, "same screen"))
         now = StaleStatus.STALE_AFTER_MS - 1
-        assertFalse(s.offer("srv", "p", Status.WORKING, "same screen"))
+        assertFalse(s.offer("srv", "p", "occ", Status.WORKING, "same screen"))
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("srv", "p", Status.WORKING, "same screen"))
+        assertTrue(s.offer("srv", "p", "occ", Status.WORKING, "same screen"))
         // Still stale on later polls.
         now = StaleStatus.STALE_AFTER_MS * 2
-        assertTrue(s.offer("srv", "p", Status.WORKING, "same screen"))
+        assertTrue(s.offer("srv", "p", "occ", Status.WORKING, "same screen"))
     }
 
     @Test fun aChangeClearsIt() {
         now = 0
-        assertFalse(s.offer("srv", "p", Status.WORKING, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.WORKING, "a"))
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("srv", "p", Status.WORKING, "a"))
+        assertTrue(s.offer("srv", "p", "occ", Status.WORKING, "a"))
         now += 1
-        assertFalse(s.offer("srv", "p", Status.WORKING, "b"))
+        assertFalse(s.offer("srv", "p", "occ", Status.WORKING, "b"))
         now = StaleStatus.STALE_AFTER_MS * 2 + 1
-        assertTrue(s.offer("srv", "p", Status.WORKING, "b"))
+        assertTrue(s.offer("srv", "p", "occ", Status.WORKING, "b"))
     }
 
     @Test fun aStatusChangeClearsIt() {
         now = 0
-        s.offer("srv", "p", Status.WORKING, "a")
+        s.offer("srv", "p", "occ", Status.WORKING, "a")
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("srv", "p", Status.WORKING, "a"))
+        assertTrue(s.offer("srv", "p", "occ", Status.WORKING, "a"))
         now += 1
-        assertFalse(s.offer("srv", "p", Status.IDLE, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.IDLE, "a"))
         // Working again starts the wait over, even on the same screen.
         now = StaleStatus.STALE_AFTER_MS * 2
-        assertFalse(s.offer("srv", "p", Status.WORKING, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.WORKING, "a"))
         now = StaleStatus.STALE_AFTER_MS * 3
-        assertTrue(s.offer("srv", "p", Status.WORKING, "a"))
+        assertTrue(s.offer("srv", "p", "occ", Status.WORKING, "a"))
     }
 
     @Test fun idleAndDoneAreNeverStale() {
         now = 0
-        assertFalse(s.offer("srv", "p", Status.IDLE, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.IDLE, "a"))
         now = StaleStatus.STALE_AFTER_MS * 5
-        assertFalse(s.offer("srv", "p", Status.DONE, "a"))
-        assertFalse(s.offer("srv", "p", Status.IDLE, "a"))
-        assertFalse(s.offer("srv", "p", Status.UNKNOWN, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.DONE, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.IDLE, "a"))
+        assertFalse(s.offer("srv", "p", "occ", Status.UNKNOWN, "a"))
     }
 
     @Test fun aPaneIdReusedOnAnotherServerIsNotStaleAtOnce() {
         now = 0
-        assertFalse(s.offer("a", "p", Status.WORKING, "same"))
+        assertFalse(s.offer("a", "p", "occ", Status.WORKING, "same"))
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("a", "p", Status.WORKING, "same"))
+        assertTrue(s.offer("a", "p", "occ", Status.WORKING, "same"))
         // The pane leaves and a new pane on another server reuses the id with the same screen.
-        s.retain(setOf("b|p"))
+        s.retain(setOf("b|p|occ"))
         now = StaleStatus.STALE_AFTER_MS * 2
-        assertFalse(s.offer("b", "p", Status.WORKING, "same"))
+        assertFalse(s.offer("b", "p", "occ", Status.WORKING, "same"))
     }
 
     @Test fun aPaneIdReusedAfterPruneIsNotStaleAtOnce() {
         now = 0
-        s.offer("a", "p", Status.WORKING, "same")
+        s.offer("a", "p", "occ", Status.WORKING, "same")
         now = StaleStatus.STALE_AFTER_MS
-        assertTrue(s.offer("a", "p", Status.WORKING, "same"))
+        assertTrue(s.offer("a", "p", "occ", Status.WORKING, "same"))
         s.retain(emptySet())
         now = StaleStatus.STALE_AFTER_MS * 2
-        assertFalse(s.offer("a", "p", Status.WORKING, "same"))
+        assertFalse(s.offer("a", "p", "occ", Status.WORKING, "same"))
+    }
+
+    /** M1: a reused pane id whose occupant changed starts a fresh wait instead of inheriting stale. */
+    @Test fun aReusedPaneIdWithANewOccupantStartsFresh() {
+        now = 0
+        assertFalse(s.offer("a", "p", "claude|s1|t1", Status.WORKING, "same"))
+        now = StaleStatus.STALE_AFTER_MS
+        assertTrue(s.offer("a", "p", "claude|s1|t1", Status.WORKING, "same"))
+        now = StaleStatus.STALE_AFTER_MS + 1_000
+        assertFalse(s.offer("a", "p", "codex|s2|t2", Status.WORKING, "same"))
+        now = StaleStatus.STALE_AFTER_MS * 2 + 1_000
+        assertTrue(s.offer("a", "p", "codex|s2|t2", Status.WORKING, "same"))
     }
 
     @Test fun aWallClockTimeInOutputIsContentNotChrome() {

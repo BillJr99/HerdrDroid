@@ -130,6 +130,22 @@ class ChatDraftColor2215UiTest {
         rule.onNodeWithTag("pane-draft-badge-p2", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** 2.2.17 L2: PaneCard renders the stale badge tag only when Pane.stale is true. */
+    @Test fun paneCardRendersStaleBadgeTagWhenStale() {
+        val pStale = pane("p0", "claude", Status.WORKING).copy(stale = true)
+        val pFresh = pane("p1", "claude", Status.WORKING).copy(stale = false)
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                androidx.compose.foundation.layout.Column {
+                    PaneCard(pStale, "", null, null, checking = false, chatDraft = false) {}
+                    PaneCard(pFresh, "", null, null, checking = false, chatDraft = false) {}
+                }
+            }
+        }
+        rule.onNodeWithTag("pane-stale-p0", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("pane-stale-p1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun sessionDrawerShowsChatAnswerDraftOnBothPaneAndServerAndClears() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val s1 = server("s1", "Alpha")

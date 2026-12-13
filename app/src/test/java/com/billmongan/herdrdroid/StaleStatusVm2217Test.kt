@@ -48,6 +48,33 @@ class StaleStatusVm2217Test {
         assertEquals(Status.WORKING, stale.status)
     }
 
+    /** H1: drive the real refreshPreviews poll path with an injected clock at 0, N-1, and N minutes. */
+    @Test fun refreshPreviewsMarksPaneStaleAtExactThresholdAndNotBefore() {
+        var now = 0L
+        vm.staleClock = { now }
+        install(Fake())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        // First poll at t=0 establishes baseline (not stale).
+        vm.viewModelScope.launch { vm.refreshPreviews() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse("t=0 must not be stale", vm.sessions().single { it.pane.id == "c1" }.pane.stale)
+
+        // One millisecond before STALE_AFTER_MS: still not stale.
+        now = com.billmongan.herdrdroid.herdr.StaleStatus.STALE_AFTER_MS - 1
+        vm.viewModelScope.launch { vm.refreshPreviews() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse("t=N-1 must not be stale", vm.sessions().single { it.pane.id == "c1" }.pane.stale)
+
+        // At exact STALE_AFTER_MS: marked stale while herdr's WORKING status stays unchanged.
+        now = com.billmongan.herdrdroid.herdr.StaleStatus.STALE_AFTER_MS
+        vm.viewModelScope.launch { vm.refreshPreviews() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val staleRow = vm.sessions().single { it.pane.id == "c1" }
+        assertTrue("t=N must be marked stale", staleRow.pane.stale)
+        assertEquals(Status.WORKING, staleRow.status)
+    }
+
     private fun install(fake: Fake) {
         field("herdr").set(vm, fake.client)
         state("current", server)
