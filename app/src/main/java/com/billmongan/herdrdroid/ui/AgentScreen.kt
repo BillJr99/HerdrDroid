@@ -825,11 +825,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         DropdownMenu(expanded = claudeViewMenu, onDismissRequest = { claudeViewMenu = false }) {
                             views.sortedBy { it.row }.forEach { view ->
                                 DropdownMenuItem(
-                                    text = { Text((if (view.selected) "✓ " else "") + view.name) },
+                                    text = { Text((if (view.selected) "✓ " else "") + view.label) },
                                     onClick = {
                                         claudeViewMenu = false
                                         val keys = com.billmongan.herdrdroid.herdr.claudeSwitchKeys(views, view.row)
-                                        if (keys != null) vm.sendKeys(paneId, *keys.toTypedArray())
+                                        // Through the verified terminal route: link, occupant and no-dialog
+                                        // are re-checked on a fresh read, and a dialog refuses the keys.
+                                        if (keys != null) vm.sendTerminalKeys(paneId, null, *keys.toTypedArray())
                                     },
                                 )
                             }

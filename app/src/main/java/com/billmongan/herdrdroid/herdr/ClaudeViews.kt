@@ -5,11 +5,11 @@ private const val KEY_MOVE_DOWN = "down"
 private const val KEY_MOVE_UP = "up"
 private const val KEY_OPEN = "enter"
 
-/** One row of Claude Code's view list under the composer: main or a named helper. */
-internal data class ClaudeView(val name: String, val selected: Boolean, val row: Int)
+/** One row of Claude Code's view list under the composer: main or a named helper. [label] keeps the name plus its summary so two helpers of one type stay distinguishable. */
+internal data class ClaudeView(val name: String, val selected: Boolean, val row: Int, val label: String = name)
 
 /** The trailing agent list rows: two spaces, then the selected (●) or unselected (◯) glyph. */
-private val AGENT_ROW = Regex("""^  ([◯●]) (\S+)""")
+private val AGENT_ROW = Regex("""^  ([◯●]) (\S+)(?:\s{2,}(.*))?$""")
 
 /**
  * The views Claude Code's input can go to, in the order the list draws them (main first). The list is
@@ -17,14 +17,23 @@ private val AGENT_ROW = Regex("""^  ([◯●]) (\S+)""")
  * views. Empty when the screen has no agent list.
  */
 internal fun claudeViews(screen: String): List<ClaudeView> {
-    val lines = screen.lines()
+    // Live reads carry ANSI styles on these rows; match the plain text.
+    val lines = stripAnsi(screen).lines()
+    // The list sits under the composer box's closing rule: bound the backward scan to the
+    // trailing block below the last full-width rule, so transcript rows shaped like agent
+    // rows above it are never read as views.
+    val ruleAt = lines.indexOfLast { it.trim().all { c -> c == '─' } && it.trim().length >= 20 }
+    if (ruleAt < 0) return emptyList()
     var end = lines.size
-    while (end > 0 && AGENT_ROW.find(lines[end - 1]) == null) end--
+    while (end > ruleAt + 1 && AGENT_ROW.find(lines[end - 1]) == null) end--
     var start = end
-    while (start > 0 && AGENT_ROW.find(lines[start - 1]) != null) start--
+    while (start > ruleAt + 1 && AGENT_ROW.find(lines[start - 1]) != null) start--
+    if (start == end) return emptyList()
     return (start until end).mapIndexed { i, index ->
         val m = AGENT_ROW.find(lines[index])!!
-        ClaudeView(m.groupValues[2], m.groupValues[1] == "●", i)
+        val summary = m.groupValues[3].trim()
+        ClaudeView(m.groupValues[2], m.groupValues[1] == "●", i,
+            label = if (summary.isEmpty()) m.groupValues[2] else "${m.groupValues[2]} · ${summary.take(48)}")
     }
 }
 
