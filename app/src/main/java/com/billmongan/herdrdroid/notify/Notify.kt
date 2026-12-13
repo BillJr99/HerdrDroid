@@ -218,15 +218,15 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
     val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
     val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
-    val kept = listOfNotNull(
-        answers.firstOrNull { it.choice === picks.allow },
-        answers.firstOrNull { it.choice === picks.deny },
-        answers.firstOrNull { it.choice === recommended },
-    ).distinct()
+    // Only real choice buttons can be kept: the typed/reply row staying in its overflow place.
+    fun keptButton(c: Choice?) = answers.firstOrNull { it.choice === c && !it.reply && !it.typed }
+    val kept = listOfNotNull(keptButton(picks.allow), keptButton(picks.deny), keptButton(recommended)).distinct()
     val rest = answers.filter { it !== escSlot && it !in kept }
-    val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escSlot != null) 1 else 0))
-    val leftover = (answers.filter { it !in shown && it !== escSlot })
-    return AlertPlan(shown + listOfNotNull(escSlot), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+    // All three guaranteed buttons outrank the Esc slot; otherwise Esc keeps its place.
+    val escShown = if (kept.size >= MAX_ALERT_BUTTONS) null else escSlot
+    val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escShown != null) 1 else 0))
+    val leftover = answers.filter { it !in shown && it !== escShown }
+    return AlertPlan(shown + listOfNotNull(escShown), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
 }
 
 /**
