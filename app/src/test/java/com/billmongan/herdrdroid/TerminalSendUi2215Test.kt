@@ -72,10 +72,13 @@ class TerminalSendUi2215Test {
         val unexpectedInputs = java.util.Collections.synchronizedList(mutableListOf<String>())
         // The chat menu's temporary-close probe sends tmp_pane.py status on stdin when the menu
         // opens; this pane is not a registered temporary one, so the registry reads as unknown
-        // and no close item is offered. Any other stdin command (e.g. a tmp close) is recorded
-        // and failed like Herdr.Commands.input's default, so the test catches it.
+        // and no close item is offered. The pending send's log-read also arrives here; its
+        // empty reply is what the send expects. Any other stdin command (e.g. a tmp close) is
+        // recorded and failed like Herdr.Commands.input's default, so the test catches it.
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
-            if (command.endsWith("- status") || command.contains("- status --label")) ExecResult(0, "", "")
+            if (command.endsWith("- status") || command.contains("- status --label") ||
+                command.contains("transcript.py", true) || input.isEmpty())
+                ExecResult(0, "", "")
             else { unexpectedInputs += command; error("Unexpected command with stdin") }
     }
 
