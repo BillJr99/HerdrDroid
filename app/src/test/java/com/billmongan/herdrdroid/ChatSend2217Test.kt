@@ -90,31 +90,6 @@ class ChatSend2217Test {
     @Test fun opencodeSendsAfterItsQuestionIsGone() = sendToKindGoesOut("opencode")
     @Test fun piSendsAfterItsQuestionIsGone() = sendToKindGoesOut("pi")
 
-    @Test fun sendToEachAgentKindAfterItsQuestionGoesOut() {
-        val kinds = listOf(
-            Triple("claude", liveAsk, afterCancel),
-            Triple("codex", liveAsk, afterCancel),
-            Triple("grok", liveAsk, afterCancel),
-            Triple("junie", liveAsk, afterCancel),
-            Triple("opencode", liveAsk, afterCancel),
-            Triple("pi", liveAsk, afterCancel),
-        )
-        for ((agent, ask, gone) in kinds) {
-            fixture(agent, ask) {
-                readSelectedPane()
-                val pane = checkNotNull(vm.pane("p1"))
-                vm.sendMessage(pane, "for $agent")
-                drainUntil { vm.pendingSends.any { it.waiting } || sent.isNotEmpty() }
-                if (sent.isEmpty()) {
-                    assertTrue("$agent: held with a reason", vm.pendingSends.any { it.waiting && it.held != null })
-                    frame = gone
-                    drainWithTime { sent.isNotEmpty() }
-                }
-                assertTrue("$agent: delivered after the question (sent=$sent)", delivered("for $agent"))
-            }
-        }
-    }
-
     private fun SuccessiveCardAnswerTest.Fixture.delivered(text: String) =
         sent == listOf("prompt:$text") || sent == listOf("text:$text", "enter")
 
