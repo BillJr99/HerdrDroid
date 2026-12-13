@@ -27,6 +27,18 @@ class BlockedOnPrompt2217Test {
 
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
 
+    /** The Freehand picker reports the row its arrow marks, not always the first. */
+    @Test fun theFreehandPickerReportsTheRowItsArrowMarks() {
+        val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt").replace(" ❯ No, keep them", "   No, keep them")
+            .replace("   Yes, restore these files", " ❯ Yes, restore these files")
+        val prompt = detectPrompt(screen, blocked = false, agent = "freehand") ?: error("no prompt")
+        assertEquals("2", prompt.selected)
+        assertEquals("Yes, restore these files", prompt.choices.single { it.keys == prompt.selected }.label)
+        // The pane is still promoted, and its card is the marked row.
+        val shown = markScreenNeedsYou(listOf(pane("freehand", Status.IDLE)), mapOf("pane" to screen)).single()
+        assertEquals(Status.NEEDS_YOU, shown.status)
+    }
+
     private fun pane(agent: String, status: Status) =
         Pane("pane", "tab", "window", agent, status, "", "/work", terminalId = "terminal")
 
