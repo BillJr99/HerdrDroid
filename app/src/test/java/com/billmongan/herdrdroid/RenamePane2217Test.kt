@@ -259,13 +259,14 @@ class RenamePane2217Test {
     }
 
     /**
-     * Delta review M1: a partial normal refresh (one pane of a split tab), followed by a complete
-     * quota refresh (both panes), followed by the work-count overlay (applyWorkStatus) must keep
-     * both panes and their completeness flag coupled, never reverting panes to the stale one-pane
-     * rawWorkPanes list with panesComplete=true.
+     * Delta review M1: an incomplete normal refresh (one parsed pane plus an unparseable pane entry
+     * so paneSnapshot().complete == false), followed by a complete quota refresh (both split panes),
+     * followed by the work-count overlay (applyWorkStatus) must keep both panes and their
+     * completeness flag coupled, migrating the legacy shared-label pin to both panes rather than
+     * reverting panes to the stale one-pane rawWorkPanes list.
      */
     @Suppress("UNCHECKED_CAST")
-    @Test fun workOverlayAfterQuotaRoundKeepsCompleteSplitInventoryAndDoesNotMigrateLegacyPin() = runBlocking {
+    @Test fun workOverlayAfterQuotaRoundKeepsCompleteSplitInventoryAndMigratesLegacyPinToBothPanes() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val prefs = AppPrefs(app)
         prefs.pinnedSessions = "s1|SplitTab"
@@ -278,12 +279,11 @@ class RenamePane2217Test {
                 fake.commands += cmd
                 when {
                     cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
-                        // Partial normal refresh: valid pane list with only one pane, but broken tabs JSON
-                        // so paneSnapshot().complete == false.
+                        // Incomplete normal refresh: 2 raw pane entries, only 1 parseable -> complete == false.
                         0,
-                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"}]}}
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"},{"bad":true}]}}
 @@herdrdroid-tabs@@
-not-json""",
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"SplitTab"}]}}""",
                         "",
                     )
                     cmd.contains("'pane' 'list'") -> ExecResult(
@@ -303,6 +303,7 @@ not-json""",
             val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
             val linkState = AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>
             val showQuotasState = AppViewModel::class.java.getDeclaredField("showQuotas\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
+            val panesCompleteField = AppViewModel::class.java.getDeclaredField("panesComplete").apply { isAccessible = true }
 
             serversState.value = listOf(s1)
             currentState.value = s1
@@ -310,10 +311,11 @@ not-json""",
             linkState.value = Link.CONNECTED
             showQuotasState.value = true
 
-            // 1. Partial normal refresh: sees only w1:p1 with panesComplete = false.
+            // 1. Incomplete normal refresh: sees only w1:p1 with panesComplete = false.
             vm.refreshPanes()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf("w1:p1"), vm.panes.map { it.id })
+            assertFalse("phase-0 snapshot with malformed pane must be incomplete", panesCompleteField.getBoolean(vm))
 
             // 2. Complete quota refresh: sees both w1:p1 and w1:p2 with panesComplete = true.
             phase = 1
@@ -349,6 +351,81 @@ not-json""",
             assertFalse("split tab must not use whole-tab rename: ${fake.commands}", fake.commands.any { it.contains("'tab'") && it.contains("rename") })
         } finally {
             prefs.pinnedSessions = ""
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /**
+     * Cheap review M1: a quotaRound snapshot where herdr momentarily reports agent=null must keep
+     * the recently seen agent in both panes and rawWorkPanes across applyWorkStatus().
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test fun quotaRoundKeepsRecentAgentWhenHerdrMomentarilyDropsIt() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = AppViewModel(app)
+        var phase = 0
+        var quotaReadDone = false
+        try {
+            val s1 = Server(id = "s1", name = "Srv1", host = "127.0.0.1", port = 22, user = "u", herdrPath = "herdr")
+            val fake = Fake()
+            fake.onBulk = { cmd ->
+                fake.commands += cmd
+                when {
+                    cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
+                        0,
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
+                        "",
+                    )
+                    cmd.contains("'pane' 'list'") -> {
+                        quotaReadDone = true
+                        ExecResult(
+                            0,
+                            """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"agent_status":"idle","title":"","cwd":"/x"}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
+                            "",
+                        )
+                    }
+                    else -> ExecResult(0, """{"ok":true}""", "")
+                }
+            }
+
+            val herdrField = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
+            val currentState = AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Server?>
+            val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
+            val linkState = AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>
+            val showQuotasState = AppViewModel::class.java.getDeclaredField("showQuotas\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
+
+            serversState.value = listOf(s1)
+            currentState.value = s1
+            herdrField.set(vm, fake.client)
+            linkState.value = Link.CONNECTED
+            showQuotasState.value = true
+
+            vm.refreshPanes()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("claude", vm.panes.single().agent)
+
+            phase = 1
+            vm.refreshQuotasSoon(force = true)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && !quotaReadDone) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(50)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertTrue("quotaRound must have queried paneSnapshot", quotaReadDone)
+            assertEquals("quotaRound must keep recently seen agent", "claude", vm.panes.single().agent)
+            AppViewModel::class.java.getDeclaredMethod("applyWorkStatus").apply { isAccessible = true }.invoke(vm)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("applyWorkStatus after quotaRound must keep recently seen agent", "claude", vm.panes.single().agent)
+        } finally {
             vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
