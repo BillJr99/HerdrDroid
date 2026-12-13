@@ -2298,18 +2298,10 @@ internal fun PromptCard(
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
             } else if (offersUnboundTypedAnswer(p)) {
-                TextButton(
-                    onClick = onTypeAnswer,
-                    enabled = !sending,
-                    modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
-                ) {
-                    Text("Type a different answer")
-                }
-            } else {
-                // 2.2.17: fallback for harnesses with a proven unbound text+Enter path.
-                // The check keys on the pane's stable agent id so display labels still resolve.
+                // 2.2.17: only offer unbound "Type a different answer" for harnesses with a proven
+                // raw-text-plus-Enter path (keyed on the pane's stable agent id).
                 val agentKey = agentId ?: agent
-                val hasTypedRow = p.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+                val hasTypedRow = p.choices.any { isTypedAnswerChoice(it.label) }
                 if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
                     TextButton(
                         onClick = onTypeAnswer,

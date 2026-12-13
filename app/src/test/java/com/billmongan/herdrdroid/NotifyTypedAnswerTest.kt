@@ -26,10 +26,17 @@ class NotifyTypedAnswerTest {
     )
 
     @Test fun typedFallbackAgentGetsAReplyButton() {
-        val plan = alertPlan(oneChoice(), "codex")
+        val plan = alertPlan(oneChoice(), "claude")
         val reply = plan.buttons.find { it.reply }
-        assertNotNull("codex has a typed fallback, so the alert offers Reply", reply)
+        assertNotNull("claude has a proven typed fallback, so the alert offers Reply", reply)
         assertEquals("Reply", reply!!.title)
+    }
+
+    @Test fun unprovenHarnessesGetNoFallbackReplyButton() {
+        for (agent in listOf("codex", "omp", "agy", "opencode", "pi", "vibe")) {
+            val plan = alertPlan(oneChoice(), agent)
+            assertNull("unproven harness $agent must not offer fallback Reply", plan.buttons.find { it.reply })
+        }
     }
 
     @Test fun hermesGetsNoReplyButton() {
