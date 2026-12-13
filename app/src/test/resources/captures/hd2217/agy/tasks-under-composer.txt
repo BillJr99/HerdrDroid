@@ -1,0 +1,12 @@
+  • hd2217-always-allow (6c627a3934d0, task-17730)
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● [18:08:55] DOCKRUN_PRIORITY=0 bill-precheck /home/user/work/omp-hd2217-always-allow running
+  ● [18:03:49] DOCKRUN_PRIORITY=0 bill-precheck /home/user/work/hd2217-queued-send-now running
+  ● [18:02:45] DOCKRUN_PRIORITY=0 bill-precheck /home/user/work/hd2217-drawer-last-activity running
+  ● [18:01:59] DOCKRUN_PRIORITY=0 bill-precheck /home/user/work/hd2217-stale-status running
+  ↓ 1 more
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                           Gemini 4 Neon · medium · 5 task(s) · /tasks
