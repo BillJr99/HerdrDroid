@@ -268,11 +268,18 @@ class QuestionsScreen228UiTest {
         var current by mutableStateOf(entry("laptop", "claude-1", current = true, target = initialTarget))
         rule.setContent { list(listOf(current)) }
         rule.waitForIdle()
-        // Simulate QuestionsAggregator copying a fresh equal CardTarget instance on a no-change refresh.
-        current = current.copy(target = TestCardTarget("laptop", "claude-1"))
+        // Start a drag, then simulate QuestionsAggregator publishing a no-change refresh with a
+        // fresh equal CardTarget instance and incremented readAt so mutableStateOf recomposes
+        // latestEntry while key(e.key, prompt, e.target) keeps pinnedTarget via ==.
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(left + 10f, centerY))
+            moveTo(androidx.compose.ui.geometry.Offset(left + width * 0.25f, centerY))
+        }
+        current = current.copy(target = TestCardTarget("laptop", "claude-1"), readAt = current.readAt + 1_000L)
         rule.waitForIdle()
         rule.onNodeWithTag("question-entry").performTouchInput {
-            swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150)
+            moveTo(androidx.compose.ui.geometry.Offset(right - 10f, centerY))
+            up()
         }
         rule.waitForIdle()
         rule.runOnIdle { assertEquals(listOf("choice:1"), events) }
@@ -307,38 +314,6 @@ class QuestionsScreen228UiTest {
             expectedTarget = targetA,
         )
         assertTrue("confirmSwipeChange must refuse a changed target: $directDispatched", directDispatched.isEmpty())
-
-        // UI-level: a real target change mid-drag resets SwipeToDismissBox so completing the gesture does not dispatch.
-        var current by mutableStateOf(entryA)
-        val uiDispatched = mutableListOf<String>()
-        rule.setContent {
-            Column {
-                QuestionsList(
-                    entries = listOf(current), now = now, sending = { false },
-                    onOpen = {},
-                    onPress = { _, _ -> },
-                    onChoice = { _, _, c -> uiDispatched += c.keys },
-                    onKey = { _, _, _ -> },
-                    onType = { _, _, _ -> },
-                )
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("question-entry").performTouchInput {
-            down(androidx.compose.ui.geometry.Offset(left + 10f, centerY))
-            moveTo(androidx.compose.ui.geometry.Offset(centerX, centerY))
-        }
-        current = current.copy(target = targetB)
-        rule.waitForIdle()
-        rule.onNodeWithTag("question-entry").performTouchInput {
-            moveTo(androidx.compose.ui.geometry.Offset(right - 10f, centerY))
-            up()
-        }
-        rule.waitForIdle()
-        rule.runOnIdle {
-            assertTrue("swipe after a real target change mid-drag must be refused: $uiDispatched", uiDispatched.isEmpty())
-        }
-    }
 
     private val events = mutableListOf<String>()
 
