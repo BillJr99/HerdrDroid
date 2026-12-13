@@ -58,6 +58,7 @@ import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.PolicyProposer
+import com.billmongan.herdrdroid.questions.policyPaneLabel
 import com.billmongan.herdrdroid.questions.proposalFor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -377,7 +378,7 @@ private fun AlwaysAllowButton(
     var visible by remember(proposer) { mutableStateOf(!proposer.hidden()) }
     LaunchedEffect(proposer) { visible = proposer.probe() }
     if (!visible) return
-    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = sessionName(pane), card = card) ?: return
+    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = policyPaneLabel(pane), card = card) ?: return
     var confirm by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -499,7 +500,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
-                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, sessionName(pane)))
+                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
                 }
             }
         }

@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import com.billmongan.herdrdroid.diag.Redact
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.redactCommandText
 import org.json.JSONObject
@@ -49,10 +50,14 @@ class PluginPolicyProposer(private val exec: PolicyExec) : PolicyProposer {
     /** Hidden until [probe] confirms the herdrdroid.policy plugin is installed and enabled. */
     override fun hidden(): Boolean = installedCached != true
 
+    /**
+     * Caches only a positive probe so linking the plugin later takes effect on the next refresh
+     * without waiting for a reconnect.
+     */
     override suspend fun probe(): Boolean {
-        installedCached?.let { return it }
+        if (installedCached == true) return true
         val ok = runCatching { exec.installed() }.getOrDefault(false)
-        installedCached = ok
+        if (ok) installedCached = true
         return ok
     }
 
@@ -84,6 +89,13 @@ private val HOME_PATH = Regex("""/home/[^/\s]+""")
 /** Strip home-dir paths to `~`, then redact secret-shaped values. */
 internal fun sanitizeForProposal(text: String): String =
     redactCommandText(HOME_PATH.replace(text, "~")).let { Redact.text(it) }
+
+/**
+ * The Herdr tab label used for policy grants and board card lookup (e.g. "claude", "omp", "pi-tmp5"),
+ * never the UI display name ("Claude", "Oh My Pi", "pi · pi-tmp5").
+ */
+internal fun policyPaneLabel(pane: Pane): String =
+    pane.tabLabel.trim().ifBlank { pane.agent.orEmpty().trim() }
 
 /**
  * Build a proposal from an approval prompt, or null when the card carries

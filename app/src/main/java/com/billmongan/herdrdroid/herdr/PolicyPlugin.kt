@@ -22,11 +22,24 @@ internal suspend fun Herdr.policyPluginInstalled(connection: Any): Boolean {
     return parsePolicyPluginInstalled(result.out)
 }
 
+/**
+ * Parses stdout from `plugin action invoke propose`. The server helper exits non-zero (e.g. 2)
+ * with a JSON refusal (`{"ok": false, "error": "..."}`) on stdout; return that JSON body so the
+ * caller surfaces the refusal reason instead of a generic transport failure.
+ */
+internal fun parsePolicyProposeOutput(exit: Int, stdout: String): String {
+    val trimmed = stdout.trim()
+    if (trimmed.startsWith("{") && runCatching { JSONObject(trimmed).has("ok") }.getOrDefault(false)) {
+        return trimmed
+    }
+    if (exit != 0) throw HerdrError("The policy proposal could not be sent.", exit)
+    return trimmed
+}
+
 /** Run the herdrdroid.policy propose action with the JSON proposal on stdin. */
 internal suspend fun Herdr.policyPropose(connection: Any, json: ByteArray): String {
     check(backend != Backend.CORE)
     val command = cmd("plugin", "action", "invoke", "propose", "--plugin", "herdrdroid.policy")
     val result = commands?.input(command, json, connection) ?: ssh.execInputNow(command, json, 30, connection)
-    if (result.exit != 0) throw HerdrError("The policy proposal could not be sent.", result.exit)
-    return result.out.trim()
+    return parsePolicyProposeOutput(result.exit, result.out)
 }

@@ -1,13 +1,18 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.HerdrError
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.parsePolicyPluginInstalled
+import com.billmongan.herdrdroid.herdr.parsePolicyProposeOutput
 import com.billmongan.herdrdroid.questions.PluginPolicyProposer
 import com.billmongan.herdrdroid.questions.PolicyExec
 import com.billmongan.herdrdroid.questions.PolicyProposer
+import com.billmongan.herdrdroid.questions.policyPaneLabel
 import com.billmongan.herdrdroid.questions.proposalFor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -22,9 +27,10 @@ import org.robolectric.annotation.Config
 
 /**
  * hd2217-always-allow: an approval card can propose an "always allow" rule.
- * The app only proposes; policy itself is written elsewhere after a
- * Telegram approval. The proposal carries a generalised pattern and a
- * scope, redacted; an empty endpoint URL hides the action entirely.
+ * The app only proposes; policy itself is written elsewhere after out-of-band
+ * approval. The proposal carries a generalised pattern and redacted sample;
+ * the action stays hidden until the server probe confirms the policy plugin
+ * is installed and enabled.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -130,6 +136,24 @@ class AlwaysAllow2217Test {
         assertFalse(parsePolicyPluginInstalled("""{"result":{"plugins":[{"plugin_id":"herdrdroid.policy","enabled":false}]}}"""))
         assertFalse(parsePolicyPluginInstalled("""{"result":{"plugins":[{"plugin_id":"herdrdroid.board","enabled":true}]}}"""))
         assertFalse(parsePolicyPluginInstalled("""not-json"""))
+    }
+
+    /** H1: policyPaneLabel uses the raw Herdr tab label (or agent fallback), never display names. */
+    @Test fun policyPaneLabelReturnsRawTabLabelOrAgentFallback() {
+        val omp = Pane("p1", "w1:t1", "w1", "omp", Status.NEEDS_YOU, "Oh My Pi", "/work", tabLabel = "omp")
+        val tmp = Pane("p2", "w1:t2", "w1", "pi", Status.NEEDS_YOU, "pi", "/work", tabLabel = "pi-tmp5")
+        val blankTab = Pane("p3", "w1:t3", "w1", "claude", Status.NEEDS_YOU, "Claude", "/work", tabLabel = "")
+        assertEquals("omp", policyPaneLabel(omp))
+        assertEquals("pi-tmp5", policyPaneLabel(tmp))
+        assertEquals("claude", policyPaneLabel(blankTab))
+    }
+
+    /** M1: non-zero exit with a JSON refusal body returns the JSON so callers surface the refusal reason. */
+    @Test fun parsePolicyProposeOutputPreservesJsonRefusalOnNonZeroExit() {
+        val refusal = """{"ok": false, "error": "refused: secrets"}"""
+        assertEquals(refusal, parsePolicyProposeOutput(2, "$refusal\n"))
+        val thrown = runCatching { parsePolicyProposeOutput(1, "ssh connection failed") }.exceptionOrNull()
+        assertTrue("non-JSON non-zero exit must throw HerdrError: $thrown", thrown is HerdrError)
     }
 
     /** Records plugin invocations; installed=false answers like a missing plugin. */
