@@ -53,20 +53,21 @@ class DraftRepeekVm2217Test {
         val previewsBefore = fake.previewCalls
 
         // Status transitions IDLE -> WORKING: p1 drops its Draft flag and is immediately re-peeked
-        // even though its new status is WORKING. When the preview still shows typed text, the flag returns.
+        // even though its new status is WORKING. When the styled preview still shows typed text, the flag returns.
+        val e = "\u001B"
         fake.paneStatus = "working"
-        fake.previewScreen = "• Working\n\n› follow-up draft\n\n  GPT-6.2-Sol default · ~/work\n  ← for agents · ? for shortcuts\n"
+        fake.previewScreen = "• Working\n\n$e[0m› follow-up draft$e[0m\n\n  GPT-6.2-Sol default · ~/work\n  ← for agents · ? for shortcuts\n"
         vm.viewModelScope.launch { runCatching { vm.refreshPanes() } }
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("dropped draft pane must be re-peeked even when WORKING", fake.previewCalls > previewsBefore)
         assertTrue("genuine draft from re-peek must be preserved", "p1" in vm.paneDrafts)
         assertEquals(setOf("p1"), vm.serverPaneDrafts[server.id])
 
-        // Next transition WORKING -> IDLE with an empty placeholder box: dropped and re-peeked,
+        // Next transition WORKING -> IDLE with a faint placeholder box: dropped and re-peeked,
         // and the empty box stays cleared (no stale Draft).
         val previewsBeforeIdle = fake.previewCalls
         fake.paneStatus = "idle"
-        fake.previewScreen = "• Done\n\n› Ask Codex to do anything\n\n  GPT-6.2-Sol default · ~/work\n  ← for agents · ? for shortcuts\n"
+        fake.previewScreen = "• Done\n\n$e[0m› $e[2mAsk Codex to do anything$e[0m\n\n  GPT-6.2-Sol default · ~/work\n  ← for agents · ? for shortcuts\n"
         vm.viewModelScope.launch { runCatching { vm.refreshPanes() } }
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("transition back to IDLE must re-peek dropped flag", fake.previewCalls > previewsBeforeIdle)
