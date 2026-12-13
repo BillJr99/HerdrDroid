@@ -164,6 +164,7 @@ import com.billmongan.herdrdroid.herdr.hasStableOccupant
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sameWorkIdentity
 import com.billmongan.herdrdroid.herdr.renameSession
+import com.billmongan.herdrdroid.store.Pins
 import com.billmongan.herdrdroid.ssh.AuthRejected
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -11020,13 +11021,9 @@ class AppViewModel internal constructor(
             sequence < appliedPaneInventorySequence) return@withLock
         appliedPaneInventorySequence = sequence
         val fresh = snap.panes
-        val previous = rawWorkPanes.associateBy { it.id }
-        val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }.map { it.id }.toSet()
-        busyCounts = busyCounts.filterKeys { it in unchanged }
-        workCounts = workCounts.filterKeys { it in unchanged }
-        panesComplete = snap.complete
-        rawWorkPanes = fresh
-        applyWorkStatus()
+        val keep = fresh.filter { p -> rawWorkPanes.any { it.id == p.id && it.sameWorkIdentity(p) } }.map { it.id }.toSet()
+        busyCounts = busyCounts.filterKeys { it in keep }; workCounts = workCounts.filterKeys { it in keep }
+        panesComplete = snap.complete; rawWorkPanes = fresh; applyWorkStatus()
         val now = System.currentTimeMillis()
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
@@ -11864,15 +11861,13 @@ class AppViewModel internal constructor(
 
     fun sessions(): List<Session> {
         val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        val pins = (servers.map { it.id }).fold(saved) { acc, id ->
-            completeServerPanes(id)?.let { com.billmongan.herdrdroid.store.Pins.migrate(acc, id, it) } ?: acc
-        }
+        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
         if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter { it.agent != null }.forEach { p ->
             val shown = if (link == Link.CONNECTED) p else p.copy(quotaReading = null)
-            out += Session(cur, shown, shownStatus(p), com.billmongan.herdrdroid.store.Pins.isPinned(pins, cur.id, p), true)
+            out += Session(cur, shown, shownStatus(p), Pins.isPinned(pins, cur.id, p), true)
         }
         for (s in servers) {
             if (s.id == cur?.id) continue
@@ -11881,7 +11876,7 @@ class AppViewModel internal constructor(
                 if (watched.server.paneQuotaCommand == s.paneQuotaCommand) panes
                 else panes.map { it.copy(quotaReading = null) }
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
-            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), com.billmongan.herdrdroid.store.Pins.isPinned(pins, s.id, p), false) }
+            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), Pins.isPinned(pins, s.id, p), false) }
         }
         val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
         return out.map { session ->

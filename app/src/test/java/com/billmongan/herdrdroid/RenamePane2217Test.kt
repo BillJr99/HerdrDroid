@@ -264,17 +264,18 @@ class RenamePane2217Test {
      * both panes and their completeness flag coupled, never reverting panes to the stale one-pane
      * rawWorkPanes list with panesComplete=true.
      */
+    @Suppress("UNCHECKED_CAST")
     @Test fun workOverlayAfterQuotaRoundKeepsCompleteSplitInventoryAndDoesNotMigrateLegacyPin() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val prefs = AppPrefs(app)
         prefs.pinnedSessions = "s1|SplitTab"
         val vm = AppViewModel(app)
-        val commands = mutableListOf<String>()
         var phase = 0
         try {
-            val s1 = Server("s1", "Srv1", "127.0.0.1", 22, "u", "herdr")
-            val h1 = Herdr(FakeExec { cmd ->
-                commands += cmd
+            val s1 = Server(id = "s1", name = "Srv1", host = "127.0.0.1", port = 22, user = "u", herdrPath = "herdr")
+            val fake = Fake()
+            fake.onBulk = { cmd ->
+                fake.commands += cmd
                 when {
                     cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
                         // Partial normal refresh: valid pane list with only one pane, but broken tabs JSON
@@ -295,14 +296,22 @@ not-json""",
                     )
                     else -> ExecResult(0, """{"ok":true}""", "")
                 }
-            }, "herdr")
+            }
 
-            vm.setState("servers", listOf(s1))
-            vm.setState("current", s1)
-            AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.set(vm, h1)
+            val herdrField = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
+            val currentState = AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Server?>
+            val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
+            val linkState = AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>
+            val showQuotasState = AppViewModel::class.java.getDeclaredField("showQuotas\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
+
+            serversState.value = listOf(s1)
+            currentState.value = s1
+            herdrField.set(vm, fake.client)
+            linkState.value = Link.CONNECTED
+            showQuotasState.value = true
 
             // 1. Partial normal refresh: sees only w1:p1 with panesComplete = false.
-            vm.refresh()
+            vm.refreshPanes()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf("w1:p1"), vm.panes.map { it.id })
 
@@ -324,16 +333,16 @@ not-json""",
             vm.sessions()
             assertEquals("split tab legacy pin must not be migrated to one pane", "s1|SplitTab", prefs.pinnedSessions)
 
-            commands.clear()
-            vm.renameSession(s1, vm.panes.first { it.id == "w1:p1" }, "PaneOne")
+            fake.commands.clear()
+            vm.renameSession(s1.id, vm.panes.first { it.id == "w1:p1" }, "PaneOne")
             shadowOf(Looper.getMainLooper()).idle()
             val renameDeadline = System.currentTimeMillis() + 5_000
-            while (System.currentTimeMillis() < renameDeadline && commands.none { it.contains("rename") }) {
+            while (System.currentTimeMillis() < renameDeadline && fake.commands.none { it.contains("rename") }) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(10)
             }
-            assertTrue("split tab must use per-pane rename, not tab rename: $commands", commands.any { it.contains("'pane'") && it.contains("rename") })
-            assertFalse("split tab must not use whole-tab rename: $commands", commands.any { it.contains("'tab'") && it.contains("rename") })
+            assertTrue("split tab must use per-pane rename, not tab rename: ${fake.commands}", fake.commands.any { it.contains("'pane'") && it.contains("rename") })
+            assertFalse("split tab must not use whole-tab rename: ${fake.commands}", fake.commands.any { it.contains("'tab'") && it.contains("rename") })
         } finally {
             prefs.pinnedSessions = ""
             vm.clearForTest()
