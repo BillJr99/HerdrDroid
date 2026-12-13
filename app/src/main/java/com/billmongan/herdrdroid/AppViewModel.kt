@@ -6329,9 +6329,6 @@ class AppViewModel internal constructor(
     /** "Tell agents now": the next tick ignores the hourly limit for every agent, and only that. */
     fun tellAgentsNow() = tellAgentsNowImpl()
 
-
-
-
     /**
      * An agent as text other agents receive name it: its session name and the server's
      * agent-facing label (the server's name, or "server N"; never the account, host or port).
@@ -9266,6 +9263,15 @@ class AppViewModel internal constructor(
 
     fun quotaFor(pane: Pane?): QuotaReading? =
         if (!showQuotas) null else QuotaProfiles.key(pane?.agent)?.let { quotas[it] }
+
+    /**
+     * The usage reading for [pane] on [serverId]: the live reading when that server is the open one,
+     * else its stored copy. Null when the agent has no profile.
+     */
+    internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
+        QuotaProfiles.key(pane?.agent)?.let {
+            (if (isCurrent) quotas else serverQuotas[serverId].orEmpty())[it]
+        }
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
