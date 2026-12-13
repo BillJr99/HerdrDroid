@@ -2070,6 +2070,18 @@ class AppViewModel internal constructor(
     private var paneInventorySequence = 0L
     private var appliedPaneInventorySequence = 0L
 
+    private fun keepRecentAgents(seenServer: String?, fresh0: List<Pane>, before: Map<String, Pane>): List<Pane> {
+        val t = System.currentTimeMillis()
+        fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
+        return fresh0.map { p ->
+            val was = before[p.id]?.agent
+            if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("pane", "${p.id}: herdr reported no agent; keeping $was")
+                p.copy(agent = was)
+            } else p
+        }
+    }
+
     suspend fun refreshPanes(allowBackground: Boolean = false) {
         val sequence = ++paneInventorySequence
         val client = herdr
@@ -2089,21 +2101,8 @@ class AppViewModel internal constructor(
                 return
             }
             appliedPaneInventorySequence = sequence
-            // herdr sometimes reports a pane's agent as missing for a moment (while it redraws, or
-            // just after a screen closes). Keep the agent last seen in that pane, so its card keeps
-            // its usage and model instead of going blank until the next read.
             val before = panes.associateBy { it.id }
-            val t = System.currentTimeMillis()
-            val seenServer = current?.id
-            fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
-            val fresh = fresh0.map { p ->
-                val was = before[p.id]?.agent
-                // Only for a minute: an agent that really quit leaves a plain shell behind.
-                if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {
-                    com.billmongan.herdrdroid.diag.DiagLog.log("pane", "${p.id}: herdr reported no agent; keeping $was")
-                    p.copy(agent = was)
-                } else p
-            }
+            val fresh = keepRecentAgents(current?.id, fresh0, before)
             val previous = rawWorkPanes.associateBy { it.id }
             val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }
                 .map { it.id }.toSet()
@@ -11020,7 +11019,7 @@ class AppViewModel internal constructor(
         if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
             sequence < appliedPaneInventorySequence) return@withLock
         appliedPaneInventorySequence = sequence
-        val fresh = snap.panes
+        val fresh = keepRecentAgents(serverId, snap.panes, panes.associateBy { it.id })
         val keep = fresh.filter { p -> rawWorkPanes.any { it.id == p.id && it.sameWorkIdentity(p) } }.map { it.id }.toSet()
         busyCounts = busyCounts.filterKeys { it in keep }; workCounts = workCounts.filterKeys { it in keep }
         panesComplete = snap.complete; rawWorkPanes = fresh; applyWorkStatus()
