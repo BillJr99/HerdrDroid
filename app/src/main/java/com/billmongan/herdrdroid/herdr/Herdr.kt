@@ -4764,6 +4764,54 @@ private fun openCodeComposerMode(rows: List<String>): Int {
     } ?: -1
 }
 
+/**
+ * Strips the validated right sidebar column from a dialog frame's rows in place: the composer's
+ * mode row and its "╹▀▀▀" bottom edge give the chat column width, and "Context"/tokens usage or
+ * an "MCP" list in the column to its right proves it is the sidebar. A dialog hides the composer,
+ * so [openCodeChatColumn] cannot find that edge; this works from the frame's own rows instead.
+ */
+private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
+    fun splitAtWidth(row: String, width: Int): Int {
+        var column = 0
+        var i = 0
+        while (i < row.length && column < width) {
+            val codePoint = row.codePointAt(i)
+            column = advanceDisplayColumn(column, codePoint)
+            i += Character.charCount(codePoint)
+        }
+        return i
+    }
+    val edge = rows.firstOrNull { it.trimStart().startsWith("╹▀") }
+    // Without the composer edge, fall back to the widest row's trailing sidebar text column:
+    // every content row shares a long gap; the sidebar begins where that gap ends.
+    val width = if (edge != null) {
+        val end = edge.lastIndexOf('▀') + 1
+        displayColumn(edge, end).takeIf { it >= 30 && edge.substring(end).isBlank() }
+    } else null
+    if (width == null) {
+        // No composer edge (a dialog): take the column shared by every content row's trailing gap.
+        val contents = rows.mapNotNull { r ->
+            if (!r.startsWith("┃")) null else r.removePrefix("┃").removePrefix("  ").trimEnd().takeIf { it.isNotBlank() }
+        }
+        if (contents.size < 2) return
+        val gapEnd = contents.map { it.length }.min()
+        if (gapEnd < 30) return
+        for (i in rows.indices) {
+            val r = rows[i]
+            if (r.startsWith("┃") && r.length > gapEnd) rows[i] = r.substring(0, gapEnd).trimEnd()
+        }
+        return
+    }
+    val sidebar = rows.map { it.drop(splitAtWidth(it, width)).trim() }
+    val context = sidebar.indexOf("Context")
+    val hasContext = context >= 0 && sidebar.drop(context + 1).take(3).any { Regex("""[0-9][0-9,.]* tokens""").matches(it) } &&
+        sidebar.drop(context + 1).take(3).any { Regex("""[0-9][0-9,.]*% used""").matches(it) }
+    val mcp = sidebar.indexOf("MCP")
+    val hasMcp = mcp >= 0 && sidebar.drop(mcp + 1).take(3).any { it.startsWith("• ") }
+    if (!hasContext && !hasMcp) return
+    for (i in rows.indices) rows[i] = rows[i].take(splitAtWidth(rows[i], width)).trimEnd()
+}
+
 /** Strip the right column only from a session frame whose composer and sidebar both identify it. */
 internal fun openCodeChatColumn(screen: String): String {
     val rows = stripAnsi(screen).lines()
@@ -5103,7 +5151,12 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
     if (inset < 0 || raw[last].substring(0, inset).isNotBlank()) return null
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
-    val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }.toMutableList()
+    val framed = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }
+    // A dialog shown beside OpenCode's sidebar hides the composer, so [openCodeChatColumn] does
+    // not strip it: fade everything right of the sidebar column out of the frame rows, or the
+    // sidebar text breaks the full-row footer and option matches.
+    val rows = framed.toMutableList()
+    stripOpenCodeDialogSidebar(rows)
     // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
     // hint's word under its key ("↑↓ select  enter        esc dismiss" over "             submit"), so the
     // footer spans two rows and no footer matched. Put each wrapped word back after the key above it.
