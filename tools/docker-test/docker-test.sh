@@ -150,7 +150,7 @@ if [ "$WORKTREE" = 1 ]; then
     || { echo "could not stage the working tree" >&2; exit 2; }
 fi
 GRADLE_SLOT_MOUNT=()
-if [ -n "${DOCKRUN_SLOT:-}" ] && ! [[ "$DOCKRUN_SLOT" =~ ^(0|[1-9][0-9]*)$ ]]; then
+if [ -n "${DOCKRUN_SLOT:-}" ] && ! [[ "$DOCKRUN_SLOT" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
   echo "DOCKRUN_SLOT is not a slot number: '$DOCKRUN_SLOT' (use 1, 2, ... or leave it unset)" >&2
   exit 2
 fi
@@ -170,7 +170,7 @@ if [ "${DOCKRUN_SLOT:-0}" -gt 0 ]; then
     # -w 300: a copy of a full Gradle home can be slow; a dead holder leaves the lock to the OS.
     flock -w 300 10 || { echo "timed out waiting for the gradle-$DOCKRUN_SLOT seed lock" >&2; exit 2; }
     seeded=0
-    if [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+    if [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] || [ ! -d "$SLOT_GRADLE/wrapper" ]; then
       # A previous seed cut off after making the directory leaves an empty or partial home. Move it
       # aside, or `mv` would nest the new copy inside it and the marker would never appear.
       if [ -e "$SLOT_GRADLE" ]; then mv "$SLOT_GRADLE" "$RUN/seed-superseded-home-$$"; fi
@@ -181,12 +181,12 @@ if [ "${DOCKRUN_SLOT:-0}" -gt 0 ]; then
       # A home published by a starter that took the lock between our check and our lock (the
       # unlocked branch, or a copy made before this lock was added) is left alone; our copy goes to
       # this run's own folder, which is throwaway.
-      if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ]; then mv "$SEED_TMP" "$RUN/seed-superseded-$$"
+      if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ -d "$SLOT_GRADLE/wrapper" ]; then mv "$SEED_TMP" "$RUN/seed-superseded-$$"
       else mv "$SEED_TMP" "$SLOT_GRADLE"; seeded=1; fi
     fi
     exec 10>&-
     [ "$seeded" = 1 ] && echo "seeded the gradle cache for dockrun slot $DOCKRUN_SLOT"
-  elif [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+  elif [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] || [ ! -d "$SLOT_GRADLE/wrapper" ]; then
     echo "warning: flock not found; seeding gradle-$DOCKRUN_SLOT without a lock" >&2
     # Same incomplete-home shape as the locked branch: move it aside before the copy, or `mv`
     # nests the new copy inside it and the marker never appears.
@@ -196,7 +196,7 @@ if [ "${DOCKRUN_SLOT:-0}" -gt 0 ]; then
     tar -C "$CACHE/gradle" --exclude=./daemon -cf - . | tar -C "$SEED_TMP" -xf -
     : > "$SEED_TMP/.herdrdroid-seeded"
     # the same check: a home another starter published while this one copied is left alone
-    if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ]; then mv "$SEED_TMP" "$RUN/seed-superseded-$$"
+    if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ -d "$SLOT_GRADLE/wrapper" ]; then mv "$SEED_TMP" "$RUN/seed-superseded-$$"
     else mv "$SEED_TMP" "$SLOT_GRADLE"; fi
   fi
   GRADLE_SLOT_MOUNT=(-v "$SLOT_GRADLE:/w/cache/gradle")
