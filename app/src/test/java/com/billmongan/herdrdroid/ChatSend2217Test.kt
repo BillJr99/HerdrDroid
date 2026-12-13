@@ -1,8 +1,20 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ui.ChatComposer
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -12,13 +24,16 @@ import org.robolectric.Shadows.shadowOf
 /**
  * hd2217-chat-send (Bill 2026-12-12: "not always letting me send chats"):
  * a chat send either goes out or is held with a visible reason and its text
- * kept; never a silent drop. Covers all six agent kinds (claude, codex, grok,
- * junie, opencode, pi) across the three required scenarios: after a live
- * question card, after denying an approval, and while the agent is working.
+ * kept; never a silent drop. Drives the real [ChatComposer] composable
+ * (typing + IME action / Send button) into [AppViewModel.sendMessage] across
+ * all six agent kinds (claude, codex, grok, junie, opencode, pi) and all three
+ * scenarios: after a live question card, after denying an approval, and while
+ * the agent is working.
  */
 @RunWith(AndroidJUnit4::class)
 class ChatSend2217Test {
-    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val compose = createComposeRule()
 
     private fun capture(path: String) = checkNotNull(javaClass.getResource(path)).readText().trimEnd()
 
@@ -67,6 +82,35 @@ class ChatSend2217Test {
         else -> error("unexpected agent $agent")
     }
 
+    private fun sendViaComposer(vm: AppViewModel, pane: Pane, text: String, useIme: Boolean = true) {
+        val questionCard = vm.questionCardFor(pane.id, vm.cardParse(pane.id, vm.paneText), pane.agentName, vm.paneText)
+        val placeholder = if (questionCard != null) "Send after answer" else "Message ${pane.agentName}"
+        val working = vm.shownStatus(pane) == Status.WORKING
+        compose.setContent {
+            var draft by remember { mutableStateOf("") }
+            ChatComposer(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = placeholder,
+                canSend = draft.isNotBlank(),
+                onSend = {
+                    val outgoing = draft
+                    draft = ""
+                    vm.sendMessage(pane, outgoing)
+                },
+                working = working,
+                steerLabel = if (questionCard == null) "Steer" else null,
+            )
+        }
+        compose.onNodeWithText(placeholder).performTextInput(text)
+        if (useIme) {
+            compose.onNodeWithText(text).performImeAction()
+        } else {
+            compose.onNodeWithContentDescription("Send").performClick()
+        }
+        compose.waitForIdle()
+    }
+
     private fun assertHeldVisibly(vm: AppViewModel, text: String, context: String) {
         assertTrue(
             "$context: expected held send with non-blank reason and kept text (pending=${vm.pendingSends})",
@@ -82,7 +126,7 @@ class ChatSend2217Test {
             readSelectedPane()
             val pane = checkNotNull(vm.pane("p1"))
             assertTrue("$agent: live question must be detected", vm.hasPendingQuestion(pane))
-            vm.sendMessage(pane, msg)
+            sendViaComposer(vm, pane, msg, useIme = true)
             drainUntil { vm.pendingSends.any { it.waiting } }
             assertTrue("$agent: held behind live question, nothing sent yet", sent.isEmpty())
             assertHeldVisibly(vm, msg, "$agent after-question")
@@ -115,7 +159,7 @@ class ChatSend2217Test {
             readSelectedPane()
 
             val pane = checkNotNull(vm.pane("p1"))
-            vm.sendMessage(pane, msg)
+            sendViaComposer(vm, pane, msg, useIme = false)
             drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
             if (sent.isEmpty()) {
                 assertHeldVisibly(vm, msg, "$agent after-deny")
@@ -133,7 +177,7 @@ class ChatSend2217Test {
             readSelectedPane()
             status(Status.WORKING)
             val pane = checkNotNull(vm.pane("p1"))
-            vm.sendMessage(pane, msg)
+            sendViaComposer(vm, pane, msg, useIme = true)
             drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
             val wentOut = delivered(msg)
             val heldVisibly = vm.pendingSends.any { it.waiting && !it.held.isNullOrBlank() && it.text == msg }
