@@ -101,7 +101,7 @@ class TypedFallbackTest {
      * the capability must not claim a plan for it; otherwise the card shows a button that cannot send.
      */
     @Test fun ompApprovalHasNoTypedFallback() {
-        val p = Prompt("Allow the tool?", listOf(Choice("Allow once", "1"), Choice("Deny", "2")), ompApproval = true)
+        val p = Prompt("Allow the tool?", listOf(Choice("Allow once", "1", pressEnter = false), Choice("Deny", "2", pressEnter = false)), ompApproval = true)
         assertNull(TypedFallback.freeTextPlan("omp", p, "no thanks"))
     }
 
