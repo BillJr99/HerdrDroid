@@ -86,21 +86,24 @@ class ChatSend2217Test {
         val questionCard = vm.questionCardFor(pane.id, vm.cardParse(pane.id, vm.paneText), pane.agentName, vm.paneText)
         val placeholder = if (questionCard != null) "Send after answer" else "Message ${pane.agentName}"
         val working = vm.shownStatus(pane) == Status.WORKING
+        val mounted = mutableStateOf(true)
         compose.setContent {
-            var draft by remember { mutableStateOf("") }
-            ChatComposer(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = placeholder,
-                canSend = draft.isNotBlank(),
-                onSend = {
-                    val outgoing = draft
-                    draft = ""
-                    vm.sendMessage(pane, outgoing)
-                },
-                working = working,
-                steerLabel = if (questionCard == null) "Steer" else null,
-            )
+            if (mounted.value) {
+                var draft by remember { mutableStateOf("") }
+                ChatComposer(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = placeholder,
+                    canSend = draft.isNotBlank(),
+                    onSend = {
+                        val outgoing = draft
+                        draft = ""
+                        vm.sendMessage(pane, outgoing)
+                    },
+                    working = working,
+                    steerLabel = if (questionCard == null) "Steer" else null,
+                )
+            }
         }
         compose.onNodeWithText(placeholder).performTextInput(text)
         if (useIme) {
@@ -108,6 +111,10 @@ class ChatSend2217Test {
         } else {
             compose.onNodeWithContentDescription("Send").performClick()
         }
+        compose.waitForIdle()
+        // Unmount ChatComposer before drainWithTime advances the Robolectric clock so no Compose
+        // cursor-blink or frame-clock coroutine runs across clock jumps or outlives the test.
+        compose.runOnUiThread { mounted.value = false }
         compose.waitForIdle()
     }
 
@@ -219,6 +226,7 @@ class ChatSend2217Test {
             f.test()
         } finally {
             f.vm.clearForTest()
+            compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
