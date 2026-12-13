@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
@@ -70,15 +71,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.store.PasswordVault
 import com.billmongan.herdrdroid.store.Server
 import java.util.UUID
+import kotlinx.coroutines.delay
 
 /** The saved herdr servers. Tap one to connect. */
 @Composable
 fun ServersScreen(vm: AppViewModel) {
     var finding by remember { mutableStateOf(false) }
     var askPasswordFor by remember { mutableStateOf<Server?>(null) }
+
+    // Reset times move with the clock, so a held badge is re-read every half minute while the list shows.
+    val quotasNow by produceState(java.time.ZonedDateTime.now()) {
+        while (true) {
+            value = java.time.ZonedDateTime.now()
+            delay(30_000)
+        }
+    }
 
     // The status lights: every server checked now and about once a minute while this list shows.
     // The view model checks every server in the background; this only asks for a check now.
@@ -227,11 +238,13 @@ fun ServersScreen(vm: AppViewModel) {
                                 }
                                 // Its agents, each with its tightest usage limit when there is one.
                                 vm.serverPanes[s.id]?.filter { it.agent != null }?.takeIf { it.isNotEmpty() }?.let { list ->
-                                    val q = vm.serverQuotas[s.id].orEmpty()
                                     Text(
                                         list.joinToString(" · ") { p ->
-                                            val t = com.billmongan.herdrdroid.herdr.QuotaProfiles.key(p.agent)?.let { q[it]?.tightest }
-                                            p.agentName + (t?.let { " " + it.usedPercent.toInt() + "%" } ?: "")
+                                            val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
+                                            val t = r?.tightest
+                                            val held = quotaHeldLabel(r, quotasNow)
+                                            p.agentName + (t?.let { " " + it.usedPercent.toInt() + "%" } ?: "") +
+                                                (held?.let { " · $it" } ?: "")
                                         },
                                         // The whole list; a very long one ends with "…" after eight lines.
                                         color = Palette.Muted, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,

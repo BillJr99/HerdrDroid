@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
 
@@ -124,6 +125,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                        quota = vm.quotaFor(s.server.id, s.pane, s.current),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         chatDraft = s.pending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
@@ -260,7 +262,7 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
+private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val paneName = sessionName(s.pane)
     val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
@@ -289,6 +291,7 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
                     color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 s.pane.quotaReading?.let { PaneQuotaText(it) }
+                if (quota != null) QuotaHeldBadge(quota)
             }
             if (chatDraft) {
                 ChatDraftBadge(

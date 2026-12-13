@@ -7865,10 +7865,7 @@ class AppViewModel internal constructor(
     private fun noticeRecipients(): List<Session> =
         sessions().filter { !it.pane.isProbe && noticeReachable(it) }
 
-    private fun noticeQuota(s: Session): QuotaReading? {
-        val key = QuotaProfiles.key(s.pane.agent) ?: return null
-        return (if (s.current) quotas else serverQuotas[s.server.id].orEmpty())[key]
-    }
+    private fun noticeQuota(s: Session): QuotaReading? = quotaFor(s.server.id, s.pane, s.current)
 
     /**
      * An agent as text other agents receive name it: its session name and the server's
@@ -11050,6 +11047,15 @@ class AppViewModel internal constructor(
 
     fun quotaFor(pane: Pane?): QuotaReading? =
         if (!showQuotas) null else QuotaProfiles.key(pane?.agent)?.let { quotas[it] }
+
+    /**
+     * The usage reading for [pane] on [serverId]: the live reading when that server is the open one,
+     * else its stored copy. Null when the agent has no profile.
+     */
+    internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
+        QuotaProfiles.key(pane?.agent)?.let {
+            (if (isCurrent) quotas else serverQuotas[serverId].orEmpty())[it]
+        }
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 

@@ -718,6 +718,19 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
     return raw
 }
 
+/**
+ * A pane at or over its usage hold shows this badge: "Held until <short reset>" when its tightest
+ * limit carries a readable reset time, "Held" when it does not, and null when there is no reading or
+ * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
+ * `bill-pane-send --list` shows the badge here.
+ */
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
+    val tightest = reading?.tightest ?: return null
+    if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
+    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
+    return reset?.let { "Held until $it" } ?: "Held"
+}
+
 /** What changed between two readings of one limit, for alerts: a line it crossed, a reset, or nothing. */
 sealed interface UsageChange {
     data class Crossed(val line: Int) : UsageChange
