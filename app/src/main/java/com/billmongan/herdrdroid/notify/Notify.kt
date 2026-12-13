@@ -347,6 +347,16 @@ object Notify {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+        return try {
+            NotificationManagerCompat.from(ctx).notify(tag, id, notification)
+            true
+        } catch (_: SecurityException) {
+            // Permission can be revoked after the caller checked.
+            false
+        }
+    }
+
     private fun id(serverId: String, paneId: String) = (serverId + "|" + paneId).hashCode()
 
     /**
@@ -392,7 +402,7 @@ object Notify {
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .build()
-            runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+            runCatching { post(ctx, id(serverId, paneId), n) }
             return
         }
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
@@ -414,7 +424,7 @@ object Notify {
             .setSilent(quietUpdate)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         if (plan.buttons.isEmpty()) {
-            runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), b.build()) }
+            runCatching { post(ctx, id(serverId, paneId), b.build()) }
             return
         }
         // One set of answer buttons (1.4.2, Bill: the pill-shaped quick replies above the buttons
@@ -455,7 +465,7 @@ object Notify {
                 ))
             }
         }
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), b.build()) }
+        runCatching { post(ctx, id(serverId, paneId), b.build()) }
     }
 
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */
@@ -472,7 +482,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, ""))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, "__locked__"), n) }
+        runCatching { post(ctx, id(serverId, "__locked__"), n) }
     }
 
     /**
@@ -489,7 +499,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
     /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. */
@@ -503,7 +513,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
     /** An agent finished its work. */
@@ -517,7 +527,61 @@ object Notify {
             .setAutoCancel(true)
             .addAction(replyAction(ctx, serverId, paneId, agent, listOf("Continue", "Yes", "No", "Thanks, that's all")))
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
+    }
+
+    /** The tag prefix of the S5 finished-offer notification, namespaced per server and exact tab. */
+    const val TMP_OFFER_TAG = "herdrdroid.tmp-offer"
+    /** Fixed id under [TMP_OFFER_TAG]: the tag alone separates servers and tabs, and normal alerts are untagged. */
+    private const val TMP_OFFER_ID = 0x7A5
+
+    /**
+     * The finished-offer title (S5 design 2.5). While the vault is locked it names neither the pane's
+     * label nor its server, the same rule the other alerts follow.
+     */
+    internal fun tmpFinishedTitle(serverLabel: String, label: String, locked: Boolean): String =
+        if (locked) "A temporary pane finished" else "$label finished · $serverLabel"
+
+    /** The finished-offer body; locked shows [LOCKED_TEXT], which names nothing. */
+    internal fun tmpFinishedBody(label: String, locked: Boolean): String =
+        if (locked) LOCKED_TEXT else "$label has finished. Open it, or close it when you're done."
+
+    /**
+     * S5 finished-offer notification (PLAN decision 5): a temporary pane the app opened has finished.
+     * Uses the shared [ATTENTION] channel and respects [allowed] and [Vaults.locked]. It carries no
+     * action or Reply (the offer lives in the origin chat), and tapping it opens the exact pane on its
+     * exact server through [openIntent]. Its own tag, per server and exact tab, keeps it from
+     * overwriting a normal done or needs-you alert for the same pane. Fires once per offer; the caller
+     * owns the one-shot trigger and never this function.
+     */
+    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
+        if (!allowed(ctx)) return
+        val locked = com.billmongan.herdrdroid.store.Vaults.locked()
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(tmpFinishedTitle(serverLabel, label, locked))
+            .setContentText(tmpFinishedBody(label, locked))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            post(ctx, TMP_OFFER_ID, n, tmpOfferTag(serverId, tabId))
+        }
+    }
+
+    /** The exact namespaced tag of one finished-offer notification, shared by post and clear. */
+    internal fun tmpOfferTag(serverId: String, tabId: String): String = "$TMP_OFFER_TAG|$serverId|$tabId"
+
+    /**
+     * Clears exactly the one finished-offer notification for ([serverId], [tabId]) and nothing
+     * else: the same tag and fixed id [tmpPaneFinished] posted with. Callers perform the exact
+     * identity authorization (confirmed Keep, Close, or registry pruning) before calling; this
+     * only cancels by tag+id and never posts, retries, or applies timeout policy.
+     */
+    fun clearTmpOffer(ctx: Context, serverId: String, tabId: String) {
+        runCatching {
+            NotificationManagerCompat.from(ctx).cancel(tmpOfferTag(serverId, tabId), TMP_OFFER_ID)
+        }
     }
 
     /** The tag prefix of the S5 finished-offer notification, namespaced per server and exact tab. */
@@ -587,7 +651,7 @@ object Notify {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(("usage|$serverId|$agentKey|$label").hashCode(), n) }
+        runCatching { post(ctx, ("usage|$serverId|$agentKey|$label").hashCode(), n) }
     }
 
     /** Whether this pane's alert is still showing (2.2.2): not tapped (it cancels itself) or dismissed. */
@@ -623,8 +687,8 @@ object Notify {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .build()
-            NotificationManagerCompat.from(ctx).notify("hermes-prompt:$openKey", 0, n)
-        }.isSuccess
+            post(ctx, 0, n, "hermes-prompt:$openKey")
+        }.getOrDefault(false)
     }
 
     fun clearHermesPrompt(ctx: Context, openKey: String) {
@@ -646,7 +710,7 @@ object Notify {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 }
 

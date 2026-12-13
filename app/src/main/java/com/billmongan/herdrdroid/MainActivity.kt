@@ -373,9 +373,10 @@ class MainActivity : FragmentActivity() {
         vm.openFromNotification(server, pane)
     }
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) com.billmongan.herdrdroid.cogload.TypingHold.pulse()
-        return super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        // The root preview modifier already sees key presses handled by Compose.
+        com.billmongan.herdrdroid.cogload.TypingHold.pulse()
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onStart() {

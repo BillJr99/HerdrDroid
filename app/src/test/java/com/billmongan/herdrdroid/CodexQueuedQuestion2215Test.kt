@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import kotlinx.coroutines.runBlocking
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
@@ -328,6 +329,21 @@ class CodexQueuedQuestion2215Test {
         assertTrue("Esc on collapsed queued card must send nothing: $sent", sent.isEmpty())
     }
 
+    @Test fun refreshingThePickerAfterTerminalReplacementReportsTheOldTerminalUnavailable() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", res("picker.txt"))
+        try {
+            f.terminal = "replacement"
+            runBlocking { f.vm.readTerminalPane("p1") }
+
+            assertNull(f.vm.terminalFrame("p1"))
+            assertEquals(com.billmongan.herdrdroid.herdr.terminalUnavailable().message, f.vm.terminalReadProblem)
+            assertTrue(f.sent.isEmpty())
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     @Test fun escOnOpenPickerSendsNothingWhenModalReplacedOrOccupantChanged() {
         val picker = res("picker.txt")
         val f = SuccessiveCardAnswerTest.Fixture("codex", picker)
@@ -532,13 +548,15 @@ class CodexQueuedQuestion2215Test {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun aHiddenQuestionRevealsOnceThenStops() = autoFixture(hidden()) {
+    @Test fun selectedPaneReadRevealsHiddenQuestionOnceThroughCardGuard() = autoFixture(hidden()) {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
+        assertEquals("The read must send through the fresh pane and screen guard", 1, pythonChecks)
         drainWithTime { !vm.answerInFlight("p1") }
         repeat(3) { readSelectedPane() }
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("shift+left"), sent)
+        assertEquals(1, pythonChecks)
     }
 
     @Test fun anUncertainDeliveryIsNeverRetried() = autoFixture(hidden()) {
