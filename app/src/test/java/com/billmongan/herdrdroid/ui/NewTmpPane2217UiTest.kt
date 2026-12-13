@@ -378,13 +378,14 @@ class NewTmpPane2217UiTest {
                 onSend = { sent += it },
             ) { dismissed += 1 }
         }
-        rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         // Leave model and card blank; Open and send uses null model and "-" card.
-        rule.onNodeWithTag("tmp-send-button").performClick()
-        rule.waitForIdle()
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
         assertEquals(1, wire.openCommands().size)
         assertTrue(sent.isEmpty())
         rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
         rule.waitForIdle()
         // Found resolves the unique pane on tab w2:t102 and invokes onSend once without reopening.
         assertEquals(1, wire.openCommands().size)
@@ -498,11 +499,12 @@ class NewTmpPane2217UiTest {
         val v = vmWith(wire, listOf(tmpPane("w2:p102", "w2:t102")))
         var dismissed = 0
         rule.setContent { NewTmpPaneDialog(v, server.id, server.label) { dismissed += 1 } }
-        rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithTag("tmp-create").assertIsDisplayed()
         rule.onNodeWithTag("tmp-send-button").assertDoesNotExist()
         rule.onNodeWithTag("tmp-send-preview").assertDoesNotExist()
-        rule.onNodeWithTag("tmp-create").performClick()
+        rule.onNodeWithTag("tmp-create").assertIsEnabled().performClick()
+        waitCondition { wire.openCommands().size == 1 && v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })

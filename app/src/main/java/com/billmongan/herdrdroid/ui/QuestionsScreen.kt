@@ -58,6 +58,8 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.Risk
+import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.recommendedChoice
@@ -129,16 +131,18 @@ fun QuestionsScreen(vm: AppViewModel) {
     // 2.2.17: the READY inbox, for the top bar's Take all recommended and the confirm sheet.
     val inbox = vm.questionsFeed.aggregator.inboxEntries()
         .filterNot { vm.probePane(it.source.serverId, it.source.pane.id) }
-    var takeAll by remember { mutableStateOf(false) }
+    // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
+    // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
+    var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
-    LaunchedEffect(front) { if (!front) typing = null }
+    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null } }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Questions", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
             TextButton(
-                onClick = { takeAll = true },
+                onClick = { takeAll = inbox },
                 enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
                 modifier = Modifier.testTag("questions-take-all"),
             ) { Text("Take all recommended") }
@@ -146,7 +150,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         }
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
-            entries = vm.visibleQuestions(), now = now,
+            entries = vm.visibleInboxQuestions(), now = now,
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -159,6 +163,7 @@ fun QuestionsScreen(vm: AppViewModel) {
                 vm.answerChoice(e.source.pane.id, p, c, target = t, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
                 feed.poke()
             },
+            onSwipeRejected = { e, note -> feed.note(e.key, note) },
             onKey = { e, p, k ->
                 val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                 val t = e.target as? AppViewModel.CardTarget
@@ -213,16 +218,17 @@ fun QuestionsScreen(vm: AppViewModel) {
             },
         )
     }
-    if (takeAll) {
-        val picks = inbox.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { e to it } }
+    takeAll?.let { snapshot ->
+        val picks = snapshot.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { Triple(e, p, it) } }
         AlertDialog(
-            onDismissRequest = { takeAll = false },
+            onDismissRequest = { takeAll = null },
             title = { Text("Take all recommended?") },
             text = {
                 Column {
-                    picks.forEach { (e, c) ->
+                    picks.forEach { (e, p, c) ->
                         Text(
-                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}",
+                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}" +
+                                (if (riskOf(p) == Risk.HIGH) " [HIGH]" else ""),
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 2.dp),
                         )
@@ -230,9 +236,9 @@ fun QuestionsScreen(vm: AppViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.takeAllRecommended(inbox); takeAll = false }) { Text("Confirm") }
+                TextButton(onClick = { vm.takeAllRecommended(snapshot); takeAll = null }) { Text("Confirm") }
             },
-            dismissButton = { TextButton(onClick = { takeAll = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { takeAll = null }) { Text("Cancel") } },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -301,6 +307,7 @@ internal fun QuestionsList(
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
     onStep: ((QuestionEntry, Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: ((QuestionEntry) -> Unit)? = null,
+    onSwipeRejected: (QuestionEntry, String) -> Unit = { _, _ -> },
     /**
      * 2.2.12 (Bill: every agent's questions here too): the prompts Hermes's messaging conversations wait
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
@@ -365,19 +372,23 @@ internal fun QuestionsList(
             }
             items(bang, key = { "bang:" + it.key }) { bangCard(it) }
         }
-        val groups = entries.groupBy { it.source.serverId }
-        for ((serverId, rows) in groups) {
-            item(key = "h:$serverId") {
-                Text(rows.first().source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        var lastServerId: String? = null
+        entries.forEachIndexed { index, e ->
+            if (e.source.serverId != lastServerId) {
+                lastServerId = e.source.serverId
+                item(key = "h:${e.source.serverId}:$index") {
+                    Text(e.source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                }
             }
-            items(rows, key = { it.key }) { e ->
+            item(key = e.key) {
                 QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
+                    onSwipeRejected = { note -> onSwipeRejected(e, note) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } })
             }
@@ -395,6 +406,40 @@ internal fun swipeAnswer(value: SwipeToDismissBoxValue, prompt: Prompt): Choice?
     }
 }
 
+/** Row note shown when a swipe direction has no matching choice on this card. */
+internal fun swipeRejectedNote(value: SwipeToDismissBoxValue): String = when (value) {
+    SwipeToDismissBoxValue.StartToEnd -> "Nothing sent: this card has no allow choice for swipe right."
+    SwipeToDismissBoxValue.EndToStart -> "Nothing sent: this card has no deny choice for swipe left."
+    else -> ""
+}
+
+/**
+ * Handles a [SwipeToDismissBox] value change on a question card. Always returns `false` so the card
+ * snaps back and the feed controls removal (keeping refused cards visible with their note).
+ */
+internal fun confirmSwipeChange(
+    value: SwipeToDismissBoxValue,
+    entry: QuestionEntry,
+    prompt: Prompt,
+    sending: Boolean,
+    onChoice: (Prompt, Choice) -> Unit,
+    onRejected: (String) -> Unit,
+    expectedPrompt: Prompt = prompt,
+    expectedTarget: Any? = entry.target,
+): Boolean {
+    if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled &&
+        entry.prompt == expectedPrompt && entry.target == expectedTarget) {
+        val answer = swipeAnswer(value, prompt)
+        if (answer != null) {
+            onChoice(prompt, answer)
+        } else {
+            val note = swipeRejectedNote(value)
+            if (note.isNotEmpty()) onRejected(note)
+        }
+    }
+    return false
+}
+
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
@@ -404,21 +449,37 @@ private fun QuestionEntryCard(
     onReconnect: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
+    onSwipeRejected: (String) -> Unit = {},
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
-    val choices = e.prompt?.let { approvalChoices(it) }
+    val prompt = e.prompt
+    val choices = prompt?.let { approvalChoices(it) }
     val allow = choices?.allow
     val deny = choices?.deny
-    if (allow != null && deny != null) {
-        val state = rememberSwipeToDismissBoxState(
-            confirmValueChange = { value ->
-                val answer = swipeAnswer(value, e.prompt!!)
-                if (answer != null) { onChoice(e.prompt!!, answer); true } else false
-            },
-        )
-        SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-            QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+    // The box exists when at least one swipe direction has a choice; a missing direction shows a
+    // row note explaining why nothing was sent. Keying on (e.key, prompt, e.target) resets the
+    // swipe state if the prompt or target changes mid-gesture, and pinnedPrompt/pinnedTarget guard
+    // confirmSwipeChange against a same-frame replacement between pointer-up and settlement.
+    if (prompt != null && (allow != null || deny != null)) {
+        val latestEntry by androidx.compose.runtime.rememberUpdatedState(e)
+        val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
+        val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
+        val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
+        androidx.compose.runtime.key(e.key, prompt, e.target) {
+            val pinnedPrompt = prompt
+            val pinnedTarget = e.target
+            val state = rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    confirmSwipeChange(
+                        value, latestEntry, pinnedPrompt, latestSending, latestOnChoice, latestOnSwipeRejected,
+                        expectedPrompt = pinnedPrompt, expectedTarget = pinnedTarget,
+                    )
+                },
+            )
+            SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
+                QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+            }
         }
     } else {
         QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
@@ -488,7 +549,7 @@ private fun QuestionEntryCardContent(
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
-                        p, agent = pane.agentName, sending = sending,
+                        p, agent = pane.agentName, agentId = pane.agent, sending = sending,
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried,
                         scanningTallAsk = scanningTallAsk,

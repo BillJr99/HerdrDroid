@@ -11,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -57,13 +56,18 @@ class TerminalFollow2212UiTest {
         if (dialog) append("Allow tool?\n> Yes\n  No\n")
     }
 
-    private class Handles { lateinit var scroll: ScrollState; lateinit var follow: TerminalFollow; lateinit var scope: kotlinx.coroutines.CoroutineScope; var text by mutableStateOf("") }
+    private class Handles {
+        lateinit var scroll: ScrollState
+        val follow = TerminalFollow()
+        lateinit var scope: kotlinx.coroutines.CoroutineScope
+        var text by mutableStateOf("")
+    }
 
     @Composable private fun Harness(h: Handles) {
         val scroll = rememberScrollState()
-        val follow = remember { TerminalFollow() }
+        val follow = h.follow
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        h.scroll = scroll; h.follow = follow; h.scope = scope
+        h.scroll = scroll; h.scope = scope
         TerminalFollowEffects(scroll, follow, h.text)
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
@@ -156,8 +160,8 @@ class TerminalFollow2212UiTest {
         var dialog by mutableStateOf(true)
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
-            h.scroll = scroll; h.follow = follow
+            val follow = h.follow
+            h.scroll = scroll
             TerminalFollowEffects(scroll, follow, h.text)
             TerminalDialogFollowEffect(fullTerminal = true, dialogIdentity = if (dialog) "dialog:test" else null, follow = follow)
             Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) { h.text.lines().forEach { Text(it) } }
@@ -231,11 +235,9 @@ class TerminalFollow2212UiTest {
         var status by mutableStateOf(Status.NEEDS_YOU)
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
-            h.scroll = scroll; h.follow = follow
-            val dialogIdentity = remember(h.text, status) {
-                terminalDialogIdentity(h.text, "claude", null, null, status)
-            }
+            val follow = h.follow
+            h.scroll = scroll
+            val dialogIdentity = terminalDialogIdentity(h.text, "claude", null, null, status)
             TerminalFollowEffects(scroll, follow, h.text)
             TerminalDialogFollowEffect(fullTerminal = true, dialogIdentity = dialogIdentity, follow = follow)
             Box(Modifier.fillMaxSize()) {
@@ -319,12 +321,9 @@ class TerminalFollow2212UiTest {
         rule.setContent {
             HerdrTheme(dark = false) {
                 val scroll = rememberScrollState()
-                val follow = remember { TerminalFollow() }
+                val follow = h.follow
                 h.scroll = scroll
-                h.follow = follow
-                val dialogState = remember(h.text) {
-                    terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
-                }
+                val dialogState = terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
                 Column(Modifier.fillMaxSize()) {
                     TerminalFollowEffects(scroll, follow, h.text, focusedLine = dialogState.focusedLine)
                     Box(Modifier.height(220.dp)) {
@@ -413,10 +412,10 @@ class TerminalFollow2212UiTest {
         val h = Handles().apply { text = composerScreen }
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
+            val follow = h.follow
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val state = remember(h.text) { terminalDialogState(h.text, "claude", null, null, Status.IDLE) }
-            h.scroll = scroll; h.follow = follow; h.scope = scope
+            val state = terminalDialogState(h.text, "claude", null, null, Status.IDLE)
+            h.scroll = scroll; h.scope = scope
             TerminalFollowEffects(scroll, follow, h.text, focusedLine = state.focusedLine)
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
@@ -468,10 +467,10 @@ class TerminalFollow2212UiTest {
         val h = Handles().apply { text = oldSingleOptionWithOutput }
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
+            val follow = h.follow
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val state = remember(h.text) { terminalDialogState(h.text, "claude", null, null, Status.IDLE) }
-            h.scroll = scroll; h.follow = follow; h.scope = scope
+            val state = terminalDialogState(h.text, "claude", null, null, Status.IDLE)
+            h.scroll = scroll; h.scope = scope
             TerminalFollowEffects(scroll, follow, h.text, focusedLine = state.focusedLine)
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
@@ -504,15 +503,15 @@ class TerminalFollow2212UiTest {
         val h = Handles().apply { text = rawTallScreen }
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
+            val follow = h.follow
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val dialogState = remember(fullTerminal, h.text) {
+            val dialogState = run {
                 if (!fullTerminal) TerminalDialogState(identity = null, focusedLine = null)
                 else terminalDialogState(h.text, "claude", null, null, Status.NEEDS_YOU)
             }
             val terminalFocusedLine = if (fullTerminal) dialogState.focusedLine else null
             assertEquals(null, terminalFocusedLine)
-            h.scroll = scroll; h.follow = follow; h.scope = scope
+            h.scroll = scroll; h.scope = scope
             TerminalFollowEffects(scroll, follow, h.text, focusedLine = terminalFocusedLine)
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.height(200.dp).testTag("chat").verticalScroll(scroll)) {
@@ -559,12 +558,10 @@ class TerminalFollow2212UiTest {
         val h = Handles().apply { text = historicalMenu }
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
+            val follow = h.follow
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val dialogState = remember(h.text) {
-                terminalDialogState(h.text, "claude", null, null, Status.IDLE)
-            }
-            h.scroll = scroll; h.follow = follow; h.scope = scope
+            val dialogState = terminalDialogState(h.text, "claude", null, null, Status.IDLE)
+            h.scroll = scroll; h.scope = scope
             TerminalFollowEffects(scroll, follow, h.text, focusedLine = dialogState.focusedLine)
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {
@@ -614,12 +611,10 @@ class TerminalFollow2212UiTest {
         val h = Handles().apply { text = buttonRowDuplicateScreen }
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember { TerminalFollow() }
+            val follow = h.follow
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val dialogState = remember(h.text) {
-                terminalDialogState(h.text, "vibe", null, null, Status.NEEDS_YOU)
-            }
-            h.scroll = scroll; h.follow = follow; h.scope = scope
+            val dialogState = terminalDialogState(h.text, "vibe", null, null, Status.NEEDS_YOU)
+            h.scroll = scroll; h.scope = scope
             TerminalFollowEffects(scroll, follow, h.text, focusedLine = dialogState.focusedLine)
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.height(200.dp).testTag("term").verticalScroll(scroll)) {

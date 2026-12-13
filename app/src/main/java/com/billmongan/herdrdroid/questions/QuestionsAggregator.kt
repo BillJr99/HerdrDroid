@@ -95,12 +95,10 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
 
     /**
      * The approvals inbox: every READY question on every server, oldest waiting first. The Questions
-     * screen shows these across servers; `entries()` still groups them by server for the per-server
-     * views.
+     * screen shows all visible rows in this same oldest-first order via [inboxOrdered]; `entries()`
+     * still groups them by server for the per-server views.
      */
-    fun inboxEntries(): List<QuestionEntry> = byKey.values
-        .filter { shown(it) && it.state == EntryState.READY }
-        .sortedBy { it.since }
+    fun inboxEntries(): List<QuestionEntry> = inboxOrdered(byKey.values.filter { shown(it) && it.state == EntryState.READY })
 
     fun entry(key: String): QuestionEntry? = byKey[key]
 
@@ -227,3 +225,11 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
             a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys }
     }
 }
+
+/**
+ * Orders visible inbox rows oldest-waiting first across all servers, keeping non-READY status rows
+ * in their chronological position with deterministic tie-breaking.
+ */
+internal fun inboxOrdered(entries: List<QuestionEntry>): List<QuestionEntry> = entries.sortedWith(
+    compareBy<QuestionEntry>({ it.since }, { it.source.serverLabel.lowercase() }, { it.source.serverId }, { it.source.pane.id }),
+)
