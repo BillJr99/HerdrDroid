@@ -81,18 +81,23 @@ class IdleMainLooperRule : ExternalResource() {
         /**
          * Repairs AndroidUiDispatcher.Main if a test before this one left it waiting for a callback
          * that Robolectric dropped (point 1 above), so Compose's main-thread work runs again. Called
-         * before a test, when the main looper has nothing queued at all, so anything the dispatcher
-         * or its Choreographer still counts as scheduled has been lost:
+         * before a test. The dispatcher's own flags decide: while one of them says a dispatch is
+         * scheduled, the wait is real, whether or not the looper still holds that callback:
          *
          * - The dispatcher's own callback: running it does what the lost one would have done. It
          *   runs the waiting tasks and clears both of the dispatcher's flags once nothing is left.
          * - The kept Choreographer's next frame (mFrameScheduled): while it stays set, that
          *   Choreographer never asks for another frame, so a recomposition that waits for one never
          *   comes. It is cleared, and work still waiting for a frame gets a new frame callback.
+         *
+         * A queued task on the looper is not a reason to skip: a test that writes Compose state and
+         * then ends (LostComposeCallbackTest, and ComposeFrameTimeOrderTest right after it) leaves
+         * exactly the dispatcher's trampoline queued, so the wait and the queue are the same thing.
+         * Skipping here is what made the next activity's composition depend on which classes ran
+         * before it.
          */
         fun repairComposeDispatcher() {
             val dispatcher = composeDispatcher() ?: return
-            if (shadowOf(Looper.getMainLooper()).nextScheduledTaskTime != Duration.ZERO) return
             guarded {
                 val type = dispatcher.javaClass
                 fun field(name: String) = type.getDeclaredField(name).apply { isAccessible = true }
@@ -100,9 +105,17 @@ class IdleMainLooperRule : ExternalResource() {
                 val tramp = field("scheduledTrampolineDispatch")
                 val frame = field("scheduledFrameDispatch")
                 val choreographer = field("choreographer").get(dispatcher) as Choreographer
+                val (trampolineScheduled, frameScheduled) = synchronized(lock) {
+                    tramp.getBoolean(dispatcher) to frame.getBoolean(dispatcher)
+                }
+                if (!trampolineScheduled && !frameScheduled) return@guarded
+                // A queued task on the looper is not a reason to skip when the dispatcher's own
+                // trampoline is queued (LostComposeCallbackTest leaves exactly that), but a real queued
+                // task with only the frame wait stuck is another test's work in flight: leave it alone.
+                if (!trampolineScheduled &&
+                    shadowOf(Looper.getMainLooper()).nextScheduledTaskTime != Duration.ZERO
+                ) return@guarded
                 Choreographer::class.java.getDeclaredField("mFrameScheduled").apply { isAccessible = true }.setBoolean(choreographer, false)
-                val stuck = synchronized(lock) { tramp.getBoolean(dispatcher) || frame.getBoolean(dispatcher) }
-                if (!stuck) return@guarded
                 val callback = field("dispatchCallback").get(dispatcher)
                 (callback as Runnable).run()
                 val waitsForFrame = synchronized(lock) { frame.getBoolean(dispatcher) }
