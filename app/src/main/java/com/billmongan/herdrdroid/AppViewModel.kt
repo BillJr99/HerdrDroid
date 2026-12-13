@@ -4345,11 +4345,8 @@ class AppViewModel internal constructor(
 
     // Keep one snapshot so the aggregate wait and its attribution cannot get out of sync.
     private var hermesLiveStates by mutableStateOf<List<HermesLiveState>>(emptyList())
-    private val hermesState: Status? get() = when {
-        hermesLiveStates.any { it.status == "waiting" } -> Status.NEEDS_YOU
-        hermesLiveStates.any { it.status == "working" || it.status == "streaming" || it.status == "starting" } -> Status.WORKING
-        else -> null
-    }
+    private val hermesState: Status? get() =
+        com.billmongan.herdrdroid.hermes.hermesLiveRollupStatus(hermesLiveStates, hermes?.externalPromptSnapshotSession?.id)
     private var hermesPoll: Job? = null
 
     private fun pollHermes() {
