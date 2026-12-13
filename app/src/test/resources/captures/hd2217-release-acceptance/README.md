@@ -5,3 +5,7 @@ The Claude pair came from the sanitized Claude 2.1.341 captures for the chat sub
 The Grok file preserves the ANSI styling of the composer and footer from the existing live Grok 4.7 empty-composer capture. It omits preceding terminal output. It is the empty control, and it does not show ghost text or a clear event.
 
 The remaining capture and replay requirements are in release-acceptance-cases.txt at the repository root.
+
+New ANSI captures came from seven disposable panes. The Claude pair records the Circle to Square selection change after Down in an AskUserQuestion with Template, Trim and Submit tabs. The parent capture records a real helper invocation and completion, but does not expose the helper's private view. Claude, Codex, Freehand, Pi, Omp and Junie idle sends have matched before/receipt frames. The Claude working pair preserves the busy footer before the follow-up was sent and the agent's later Green Kite Followup receipt.
+
+Capture export removes rows with local paths or host addresses and trims terminal padding. The source snapshots used only public craft prompts.

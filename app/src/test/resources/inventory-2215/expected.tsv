@@ -420,3 +420,23 @@ captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | D
 captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2216/claude/passage2-single-question-capture-1207	CARD	CIE100 handout, Passage 2: its last sentence matches the pub	Keep it, marked unverified | Cut it | Type something else	
+captures/hd2217-release-acceptance/claude-ask-after-arrow	CARD	Which template should the paper lantern use?	Circle | Square | Type something else
+captures/hd2217-release-acceptance/claude-ask-before-arrow	CARD	Which template should the paper lantern use?	Circle | Square | Type something else
+captures/hd2217-release-acceptance/claude-helper-parent	NONE
+captures/hd2217-release-acceptance/claude-idle-send-after	NONE
+captures/hd2217-release-acceptance/claude-idle-send-before	NONE
+captures/hd2217-release-acceptance/claude-main-view	NONE
+captures/hd2217-release-acceptance/claude-subagent-view	NONE
+captures/hd2217-release-acceptance/claude-working-before	NONE
+captures/hd2217-release-acceptance/claude-working-receipt	NONE
+captures/hd2217-release-acceptance/codex-idle-after	NONE
+captures/hd2217-release-acceptance/codex-idle-before	NONE
+captures/hd2217-release-acceptance/freehand-idle-send-after	NONE
+captures/hd2217-release-acceptance/freehand-idle-send-before	NONE
+captures/hd2217-release-acceptance/grok-empty-control	NONE
+captures/hd2217-release-acceptance/pi-idle-send-before	NONE
+captures/hd2217-release-acceptance/pi-idle-send-after	NONE
+captures/hd2217-release-acceptance/omp-idle-send-before	NONE
+captures/hd2217-release-acceptance/omp-idle-send-after	NONE
+captures/hd2217-release-acceptance/junie-idle-send-before	NONE
+captures/hd2217-release-acceptance/junie-idle-send-after	NONE
