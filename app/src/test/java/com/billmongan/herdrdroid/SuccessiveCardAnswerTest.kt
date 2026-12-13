@@ -25,6 +25,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.QuestionLog
 import com.billmongan.herdrdroid.voice.VoiceControls
 import com.billmongan.herdrdroid.voice.ConfirmationGrammar
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -782,6 +783,23 @@ class SuccessiveCardAnswerTest {
         assertTrue(vm.sameChatAnswerDestination(target, target.copy(connection = Any())))
         assertFalse(vm.sameChatAnswerDestination(target, target.copy(server = "other")))
     }
+
+    /**
+     * U1 K1 reconnect: a Kiro migration choice captured before a reconnect cannot emit keys
+     * on the new connection. Same terminal, same screen; only the connection object changed,
+     * so the captured target's isCurrent check refuses before any write.
+     */
+    @Test fun kiroMigrationAnswerAfterReconnectSendsNoKeys() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+            swapConnection()
+            reconnected()
+            answer(card, target)
+            assertTrue("stale pre-reconnect migration answer must send nothing: $sent", sent.isEmpty())
+        }
 
 
     private fun Fixture.confirmedClaudeChatCard(): Prompt {
@@ -1737,10 +1755,41 @@ class SuccessiveCardAnswerTest {
             val card = checkNotNull(detectPrompt(vm.paneText, false, "omp")).forCard()
             assertTrue(card.ompApproval)
             assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
+            // 2.2.17 cheap review: the capability agrees with this guard, so the card shows no button for it.
+            assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("omp", card, "no thanks"))
             vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, null, "no thanks") { error("Typed reply sent") }
             drainWithTime { !vm.answerInFlight("p1") }
             assertTrue(sent.toString(), sent.isEmpty())
         }
+    }
+
+    /**
+     * 2.2.17 cheap review: where unbound text is allowed, the fallback really reaches the harness: the
+     * helper claims a plan and [AppViewModel.answerTyped] sends the typed line with its Enter.
+     */
+    @Test fun fallbackTextReachesTheHarnessWhenThePromptAllowsIt() = fixture("claude",
+        "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
+        readSelectedPane()
+        val card = displayed()
+        assertFalse(card.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) })
+        assertNotNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "hello there") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:hello there", "enter"), sent)
+    }
+
+    /** 2.2.17 cheap review: OpenCode's permission row refuses unbound text+Enter so Enter cannot confirm Allow once. */
+    @Test fun openCodePermissionRefusesUnboundTypedAnswer() = fixture(
+        "opencode",
+        checkNotNull(javaClass.getResource("/screens/opencode/captured-2.3.2-dialogs/perm-134.ansi")).readText().trimEnd(),
+    ) {
+        readSelectedPane()
+        val card = checkNotNull(detectPrompt(vm.paneText, true, "opencode")).forCard()
+        assertTrue(card.openCodePermission)
+        assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("opencode", card, "no thanks"))
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "no thanks") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
     }
 
     /** 2.2.12 (review of omp-ask2): a form button never types its internal id into the field. */
@@ -3676,6 +3725,23 @@ class SuccessiveCardAnswerTest {
             }
         }
 
+    /**
+     * U1 K1: a stale Kiro V3 migration approval cannot send keys after the pane's terminal is
+     * replaced. Refresh the selected pane, capture the displayed migration card and its
+     * non-null paneTextTarget, swap the fixture terminal, then invoke the captured card and
+     * target: the occupant guard refuses and zero keys go out.
+     */
+    @Test fun kiroMigrationAnswerOnAReplacedTerminalSendsNoKeys() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+            terminal = "replacement"
+            answer(card, target)
+            assertTrue("stale migration answer must send nothing: $sent", sent.isEmpty())
+        }
+
     @Test fun copilotAllowAllWaitsForConfirmation() =
         fixture("copilot", res("/screens/copilot/derived-2.2.11/permission-mode.txt").trimEnd()) {
             readSelectedPane()
@@ -3710,6 +3776,36 @@ class SuccessiveCardAnswerTest {
             }
         }
 
+    /**
+     * U1 K1 idle arrival: a late tap on the captured migration card after the same terminal
+     * has advanced to a fresh idle composer (a newer read applied, no send in between) sends
+     * nothing. Distinct from the replaced-terminal case (same terminal throughout) and both
+     * K2 cases (approval spend and a delayed read): here the screen itself moved on.
+     */
+    @Test fun kiroMigrationTapAfterIdleArrivalSendsNothing() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+
+            // Same terminal, no send: the pane advances on its own to the verified idle composer,
+            // and a newer read applies it (paneText is the idle screen, no card parses).
+            frame = "❯ ask a question or describe a task ↵"
+            readSelectedPane()
+            assertEquals(frame, vm.paneText)
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
+            assertTrue(sent.isEmpty())
+
+            // The late tap on the captured card/target is refused by the fresh-read guard:
+            // zero keys to the original terminal, and no card is resurrected.
+            answer(card, target)
+            assertTrue("late migration tap after idle arrival must send nothing: $sent", sent.isEmpty())
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
+        }
+
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
         val f = Fixture(agent, frame)
         try {
@@ -3741,6 +3837,8 @@ class SuccessiveCardAnswerTest {
         private lateinit var herdrClient: Herdr
         /** The next plain paste reaches the pane but its acknowledgement is lost (an uncertain delivery). */
         var failNextText = false
+        /** The next `pane run` records its write, then returns exit -2 (an uncertain delivery). */
+        @Volatile var failNextRunUncertain: Boolean = false
         var afterSend: String? = null
         /** The frame after a plain pasted text (no Enter), when a test needs the typed row on screen. */
         var afterText: String? = null
@@ -3749,6 +3847,8 @@ class SuccessiveCardAnswerTest {
         /** 2.2.15: herdr's agent prompt (an idle pane's send) is recorded for every agent, not only Hermes. */
         var recordPrompts = false
         var terminal = "t1"
+        /** Mint a fresh connection object, as a real reconnect does for this fake. */
+        fun swapConnection() { connection = Any() }
         /** 2.2.15: another agent in the pane (herdr's pane list and pane get report it), or null for [agent]. */
         var liveAgent: String? = null
         var liveScrollOffset = 0
@@ -3969,6 +4069,8 @@ class SuccessiveCardAnswerTest {
         /** 2.2.17 (review M2 follow-up): how many of the next pane reads take [delayReadsMs] (a slow follow-up read). */
         var slowReads = 0
         var delayReadsMs = 0L
+        /** When set, the next recent read suspends on it (Kiro IDLE readPane enters recent first). */
+        @Volatile var suspendNextRecentRead: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         /** 2.2.17 (review H1 follow-up): pane reads fail until cleared, for a screen that cannot be read. */
         var readFails = false
         /** 2.2.15: runs as a resume launch is taken (the agent coming back), when a test sets it. */
@@ -4043,6 +4145,8 @@ class SuccessiveCardAnswerTest {
                 return last.copy(out = mark + echoed + last.out)
             }
             return when {
+                // Terminal revalidation lists the live panes when a public ID now has a different occupant.
+                command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
                 command.endsWith("'pane' 'get' 'p1'") -> {
                     if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
                         slowSendGets--; kotlinx.coroutines.delay(delayGetMs)
@@ -4051,6 +4155,7 @@ class SuccessiveCardAnswerTest {
                 }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
+                    suspendNextRecentRead?.let { gate -> suspendNextRecentRead = null; gate.await() }
                     if (slowReads > 0) { slowReads--; kotlinx.coroutines.delay(delayReadsMs) }
                     if (readFails) ExecResult(1, "", "fixture: read lost") else recentResult ?: ok(recentCapture?.let { capture ->
                         val limit = checkNotNull(Regex("""'--lines' '(\d+)'""").find(command)).groupValues[1].toInt()
@@ -4091,7 +4196,10 @@ class SuccessiveCardAnswerTest {
                     sent += "text:" + command.substringAfter("'p1' ").removeSurrounding("'")
                     sent += "enter"
                     afterSend?.let { frame = it }
-                    if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
+                    if (failNextRunUncertain) {
+                        failNextRunUncertain = false
+                        ExecResult(-2, "", "fixture: acknowledgement lost")
+                    } else if (failAfterSend) ExecResult(1, "", "fixture lost acknowledgement") else ok("")
                 }
                 command.contains("'pane' 'send-text' 'p1' ") &&
                     command.contains(" && echo @@herdrdroid-text-pasted@@ && ") -> {
@@ -4168,6 +4276,81 @@ class SuccessiveCardAnswerTest {
         @Suppress("UNCHECKED_CAST")
         private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
+
+    /**
+     * U1 K2 (pre-redraw scope only): a second tap on the same spent Kiro approval card, while
+     * the screen has not yet redrawn, sends no second key. Deny once is the first guarded `n`;
+     * the approval still shows (afterSend keeps the frame), the card is held by answeredCards,
+     * and an immediate re-tap on the captured card/target is refused with exactly one `n` total.
+     */
+    @Test fun kiroSecondTapOnSpentApprovalSendsNoSecondKeyBeforeRedraw() =
+        fixture("kiro", res("/screens/kiro/derived-1.4.9/0901-default-page-label-set.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertTrue(card.kiroOnceShortcuts)
+            val deny = card.choices.first { it.label == "Deny once" }
+            val target = checkNotNull(vm.paneTextTarget)
+            // No redraw: the approval screen stays exactly as captured after the key.
+            afterSend = frame
+            vm.answerChoice("p1", card, deny, target = target)
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("n"), sent)
+            // The approval is still present on screen and on the wire (afterSend kept the frame,
+            // and the answer's own re-read confirms it a second time, so the lookup shows it).
+            // The spent protection is the recent-answer hold in answerChoice, not the lookup:
+            // a second tap on the same captured card and target reaches that guard and sends
+            // no second key, exactly one guarded `n` total.
+            assertEquals(card.question, vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro")?.question)
+            vm.answerChoice("p1", card, deny, target = target)
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals("second tap on the spent card must send nothing: $sent", listOf("n"), sent)
+        }
+
+    /**
+     * U1 K2 late read: an old migration read suspended in flight must not resurrect the card
+     * after a guarded answer and a newer verified idle read have landed. The old read is held
+     * on a deferred gate (deterministic, no sleeps), the answer dismisses to the idle composer,
+     * and only then is the stale migration screen released into the completed read path.
+     * UI stays idle, no revived card, and no second key.
+     */
+    @Test fun kiroDelayedMigrationReadDoesNotResurrectCardAfterGuardedAnswer() =
+        fixture("kiro", res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()) {
+            readSelectedPane()
+            val card = displayed()
+            assertEquals("Kiro CLI 3.0 is here", card.question)
+            val target = checkNotNull(vm.paneTextTarget)
+
+            // Suspend the NEXT read (the old in-flight one) on a deferred gate. Kiro IDLE
+            // readPane always enters the recent branch first (never visible for this card),
+            // so the gate lives there; the recentReads counter proves it truly suspends.
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            suspendNextRecentRead = gate
+            val startsBefore = recentReads
+            val staleRead = vm.viewModelScope.launch { vm.readPane("p1") }
+            drainUntil { recentReads > startsBefore }
+            assertFalse("old read must still be suspended", staleRead.isCompleted)
+
+            // Guarded answer dismisses to the verified idle composer; a newer read lands it.
+            afterSend = "❯ ask a question or describe a task ↵"
+            vm.answerChoice("p1", card, card.choices.first(), target = target)
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("enter"), sent)
+            drainUntil { vm.paneText == afterSend }
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertFalse(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
+
+            // Release the stale migration screen into the completed old read: it must be
+            // dropped by the attempt guard, leaving idle UI and exactly one key.
+            frame = res("/screens/kiro/derived-2.2.11/v3-migration.txt").trimEnd()
+            gate.complete(Unit)
+            drainUntil { staleRead.isCompleted }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(afterSend, vm.paneText)
+            assertNull(vm.cardParse("p1", vm.paneText))
+            assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
+            assertFalse(vm.hasPendingQuestion(checkNotNull(vm.pane("p1"))))
+            assertEquals(listOf("enter"), sent)
+        }
 
     private companion object {
         fun backgroundAsk(step: String) = checkNotNull(SuccessiveCardAnswerTest::class.java.getResource(
