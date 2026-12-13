@@ -430,4 +430,94 @@ class RenamePane2217Test {
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
+
+    /**
+     * Codex M1: when quotaRound is the first to observe a reused pane ID (new terminal_id), it
+     * must invalidate work, endedProcs, workScreens and movedToBackground via the same path as
+     * refreshPanes so stale per-occupant maps do not survive into the next normal refresh.
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test fun quotaRoundClearsStaleWorkMapsOnPaneIdReuseBeforeNextNormalRefresh() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = AppViewModel(app)
+        var phase = 0
+        var quotaSawReuse = false
+        try {
+            val s1 = Server(id = "s1", name = "Srv1", host = "127.0.0.1", port = 22, user = "u", herdrPath = "herdr")
+            val fake = Fake()
+            fake.onBulk = { cmd ->
+                fake.commands += cmd
+                when {
+                    cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
+                        0,
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x","terminal_id":"t1"}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
+                        "",
+                    )
+                    cmd.contains("'pane' 'list'") -> {
+                        if (phase == 1) quotaSawReuse = true
+                        ExecResult(
+                            0,
+                            """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x","terminal_id":"t2"}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
+                            "",
+                        )
+                    }
+                    else -> ExecResult(0, """{"ok":true}""", "")
+                }
+            }
+
+            val herdrField = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
+            val currentState = AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Server?>
+            val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
+            val linkState = AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>
+            val showQuotasState = AppViewModel::class.java.getDeclaredField("showQuotas\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
+            val workState = AppViewModel::class.java.getDeclaredField("work\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, com.billmongan.herdrdroid.herdr.WorkInfo>>
+            val endedProcsState = AppViewModel::class.java.getDeclaredField("endedProcs\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, Any>>
+            val workScreensState = AppViewModel::class.java.getDeclaredField("workScreens\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, String>>
+            val movedToBgState = AppViewModel::class.java.getDeclaredField("movedToBackground\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, Pair<Set<Int>, Long>>>
+
+            serversState.value = listOf(s1)
+            currentState.value = s1
+            herdrField.set(vm, fake.client)
+            linkState.value = Link.CONNECTED
+            showQuotasState.value = true
+
+            // 1. Normal refresh establishes w1:p1 with terminal_id = t1 and per-occupant work maps.
+            vm.refreshPanes()
+            shadowOf(Looper.getMainLooper()).idle()
+            workState.value = mapOf("w1:p1" to com.billmongan.herdrdroid.herdr.WorkInfo(emptyList(), emptyList(), emptyList()))
+            endedProcsState.value = mapOf("w1:p1" to emptyList<Any>())
+            workScreensState.value = mapOf("w1:p1" to "stale-screen")
+            movedToBgState.value = mapOf("w1:p1" to (setOf(1) to 123L))
+
+            // 2. quotaRound sees w1:p1 reused by terminal_id = t2.
+            phase = 1
+            vm.refreshQuotasSoon(force = true)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && !quotaSawReuse) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(50)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            // 3. Subsequent normal refresh sees the same reused occupant t2.
+            phase = 2
+            vm.refreshPanes()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertTrue("quotaRound must have observed pane reuse", quotaSawReuse)
+            assertFalse("stale work map must be cleared on pane reuse", "w1:p1" in vm.work)
+            assertFalse("stale endedProcs must be cleared on pane reuse", "w1:p1" in endedProcsState.value)
+            assertFalse("stale workScreens must be cleared on pane reuse", "w1:p1" in workScreensState.value)
+            assertFalse("stale movedToBackground must be cleared on pane reuse", "w1:p1" in movedToBgState.value)
+        } finally {
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
 }
