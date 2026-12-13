@@ -15,6 +15,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -136,9 +140,12 @@ internal fun AgentExitCard(exit: AgentExit, note: String?, onRestart: () -> Unit
             Text("${exit.agentName} quit to a shell.", fontSize = 14.sp, color = Palette.Ink)
             if (note != null) Text(note, fontSize = 13.sp, color = Palette.OrangeInk)
             if (resumeLaunch(exit.agent, exit.sessionId) != null) {
+                // Latch the tap: once tapped, stay disabled until this card leaves (the agent returns
+                // or the pane changes). Re-enabling on the note flip let a second tap send a second launch.
+                var tapped by remember(exit.agent, exit.sessionId) { mutableStateOf(false) }
                 TextButton(
-                    onClick = onRestart,
-                    enabled = note == null || !note.startsWith("Restarting"),
+                    onClick = { tapped = true; onRestart() },
+                    enabled = !tapped && (note == null || !note.startsWith("Restarting")),
                 ) { Text("Restart") }
             }
         }

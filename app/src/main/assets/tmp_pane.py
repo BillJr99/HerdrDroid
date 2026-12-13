@@ -98,11 +98,22 @@ def load_config():
 
 
 def never_open(cfg):
-    """NEVER_OPEN plus the setup file's optional "never_open" list (string entries only)."""
-    extra = cfg.get("never_open")
-    if not isinstance(extra, list):
+    """NEVER_OPEN plus the setup file's optional "never_open" list. Fail closed: when the
+    key is present but is not a list of strings, refuse (the setup file is the only guard
+    for server-private agents, so a malformed value must never widen what may open).
+    A missing key keeps the default set; the probe surfaces a warning for it."""
+    if "never_open" not in cfg:
         return set(NEVER_OPEN)
-    return NEVER_OPEN | {n for n in extra if isinstance(n, str)}
+    extra = cfg["never_open"]
+    if not isinstance(extra, list) or not all(isinstance(n, str) for n in extra):
+        raise Fail("validate", "the pane setup file's never_open list is malformed; refusing to open any temporary pane", 2)
+    return NEVER_OPEN | set(extra)
+
+
+def never_open_warning(cfg):
+    if "never_open" not in cfg:
+        return "the pane setup file sets no never_open list; only the built-in exclusions apply. Add never_open for agents this server keeps private."
+    return None
 
 
 # ---- registry ----
@@ -239,8 +250,12 @@ def op_probe(_args):
         except (subprocess.SubprocessError, OSError, ValueError):
             agents.append({"name": name, "model_flag": None, "default_model": None, "unknown": True})
     ws = tabs[0]["workspace_id"] if tabs else None
-    return {"ok": True, "launcher": True, "agents": agents, "workspace": ws,
-            "tmp": tmp_view(tabs, read_rows())}
+    out = {"ok": True, "launcher": True, "agents": agents, "workspace": ws,
+           "tmp": tmp_view(tabs, read_rows())}
+    warning = never_open_warning(cfg)
+    if warning is not None:
+        out["warning"] = warning
+    return out
 
 
 def op_status(args):

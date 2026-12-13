@@ -138,6 +138,7 @@ internal fun NewTmpPaneDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("On $serverLabel", color = Palette.Muted, fontSize = 12.sp)
+                (probe as? TmpProbeResult.Supported)?.probe?.warning?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
                 if (sendMode) {
                     val locked = pendingSend
                     val shownAgent = locked?.agent ?: agent.orEmpty()

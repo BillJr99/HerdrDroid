@@ -62,6 +62,18 @@ class TmpPaneProbeTest {
         assertNull(parseTmpProbe("x".repeat(TMP_STATUS_OUTPUT_LIMIT + 1)))
     }
 
+    @Test fun probeWarningIsCarriedThroughVerbatim() {
+        val warning = "the pane setup file sets no never_open list; only the built-in exclusions apply."
+        val parsed = parseTmpProbe(
+            """{"ok":true,"launcher":true,"agents":[],"workspace":null,"tmp":[],"warning":"$warning"}"""
+        )
+        assertEquals(warning, parsed?.warning)
+        // A warning of the wrong type is ignored, never invented.
+        assertNull(
+            parseTmpProbe("""{"ok":true,"launcher":true,"agents":[],"workspace":null,"tmp":[],"warning":42}""")?.warning
+        )
+    }
+
     @Test fun emptyAgentsAndTmpAreListsNotNull() {
         assertEquals(
             TmpProbe(launcher = true, agents = emptyList(), workspace = null, tmp = emptyList()),

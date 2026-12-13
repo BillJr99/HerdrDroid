@@ -2101,6 +2101,7 @@ class AppViewModel internal constructor(
             if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t
             agentExits.remember("$seenServer|${p.id}", p)
         }
+        agentExits.prune(seenServer ?: "", fresh0.map { "${seenServer ?: ""}|${it.id}" }.toSet())
         val fresh = fresh0.map { p ->
             val was = before[p.id]?.agent
             if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {

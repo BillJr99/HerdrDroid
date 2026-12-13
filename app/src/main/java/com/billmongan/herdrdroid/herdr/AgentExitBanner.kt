@@ -69,6 +69,17 @@ internal class AgentExitBanner(
     private val exitedAgentPanes = mutableMapOf<String, Pane>()
     private val notes = mutableStateMapOf<String, String>()
 
+    /**
+     * Drops every pane that is not in [keys] (one raw list read's keys, for one server), so closed
+     * panes do not linger in [lastAgentPanes], [exitedAgentPanes] and [notes] forever. L1.
+     */
+    fun prune(serverPrefix: String, keys: Set<String>) {
+        val prefix = "$serverPrefix|"
+        lastAgentPanes.keys.retainAll { !it.startsWith(prefix) || it in keys }
+        exitedAgentPanes.keys.retainAll { !it.startsWith(prefix) || it in keys }
+        notes.keys.retainAll { !it.startsWith(prefix) || it in keys }
+    }
+
     /** One raw list read: remember a pane's agent, or mark the pane as one whose agent is gone. */
     fun remember(key: String, p: Pane) {
         if (p.agent != null) {
