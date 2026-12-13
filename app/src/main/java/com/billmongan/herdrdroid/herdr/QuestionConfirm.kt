@@ -84,6 +84,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             claudeVisibleSubmitReview(plain) == p ||
+            claudeClippedAskReview(plain)?.takeIf { !it.terminalReview } == p ||
             rebuiltClaudeAsk(plain, styled = text) == p ||
             (p.topOffScreen && !p.terminalReview &&
                 claudeTailAskWithVisibleOptions(plain, text)?.let { claudeTailMatchesLiveOptions(it, p) } == true)))
@@ -1199,6 +1200,7 @@ internal fun claudeClippedCheckboxCard(frame: List<String>): Prompt? {
         }
     }
     if (options.size < 2 || options.count { isCheckbox(it.label) } < 2) return null
+    if (options.any { isTypedAnswerChoice(it.label) }) return null
     val numbers = options.mapNotNull { it.key.toIntOrNull() }
     if (numbers != (1..options.size).toList()) return null
     val chatNum = chatMatch.groupValues[2].toIntOrNull() ?: return null
@@ -1222,7 +1224,7 @@ internal fun claudeClippedCheckboxCard(frame: List<String>): Prompt? {
         checkboxChoices + Choice("Chat about this", chatNum.toString(), false),
         selected = selectedKey, multi = true,
         claudeCheckboxAction = Choice(actionMatch.groupValues[2], CLAUDE_CHECKBOX_ACTION, false),
-        claudeAsk = true, topOffScreen = true, terminalReview = true)
+        claudeAsk = true, topOffScreen = true, terminalReview = false)
 }
 
 /** Prove a focused native Next or Submit in a complete Ask whose generic parse has no selection. */

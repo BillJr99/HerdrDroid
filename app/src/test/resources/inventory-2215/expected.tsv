@@ -22,7 +22,7 @@ captures/claude-2214-multi/four-narrow-q2	CARD	Which level of detail should each
 captures/claude-2214-multi/four-narrow-q3	CARD	Which preview mode should the widget report render in: plain	Plain text ✔ | Markdown (Recommended) | HTML | Type something. | Chat about this	
 captures/claude-2214-multi/four-narrow-q4	CARD	How much note text should accompany each fictional widget re	Short note ✔ | Full note | Skip note | Type something. | Chat about this	
 captures/claude-2217-multiselect/q2-full	CARD	From the Hiram firmware site (same radio, built on Ferrite	[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this	
-captures/claude-2217-multiselect/q2-clipped	REVIEW		[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this	top clipped, visible rows and Submit kept answerable
+captures/claude-2217-multiselect/q2-clipped	CARD		[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this	top clipped, visible rows and Submit kept answerable
 captures/claude-2214-multi/four-wide-q1	CARD	Which setup should the fictional widget report fixture use f	Minimal (Recommended) | Standard | Extended | Type something. | Chat about this	
 captures/claude-2214-multi/four-wide-q2	CARD	Which level of detail should each fictional widget report in	Totals only | Per-batch (Recommended) | Per-batch with notes | Type something. | Chat about this	
 captures/claude-2214-multi/four-wide-q3	CARD	Which preview mode should the widget report render in: plain	Plain text | Markdown (Recommended) | HTML | Type something. | Chat about this	

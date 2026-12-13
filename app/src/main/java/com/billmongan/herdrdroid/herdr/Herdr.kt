@@ -3642,11 +3642,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
-    // 2.2.17: a clipped multi-select still shows whole verified rows and its Submit/Next action,
-    // so its rows stay answerable even though the title scrolled off (terminal review).
-    if ((prompt.terminalReview || prompt.historyReviewOnly) &&
-        !(prompt.topOffScreen && prompt.multi && prompt.claudeCheckboxAction != null)
-    ) return null
+    if (prompt.terminalReview || prompt.historyReviewOnly) return null
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
@@ -5882,12 +5878,6 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         val askFooter = claudeAskFooterStart(askRows)
         val ask = askFooter >= 0
         val clippedTop = claudeAskTopClipped(askRows, askFooter)
-        // 2.2.17: a clipped viewport that still parses to whole checkbox rows keeps them and
-        // their Submit/Next action, so the chat can render toggles and the button.
-        if (ask && clippedTop && p.multi && p.choices.isNotEmpty() && p.claudeCheckboxAction != null &&
-            !claudeAskHasFocusedAction(askRows))
-            return p.copy(terminalReview = true, topOffScreen = true,
-                region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
         if (ask) return if (clippedTop || (p.selected == null && !claudeAskHasFocusedAction(askRows)))
             (if (clippedTop) p.copy(choices = emptyList(), claudeCheckboxAction = null, terminalReview = true) else p.reviewKeepingOptions(askRows.take(askFooter)))
                 .copy(topOffScreen = clippedTop || p.topOffScreen, region = p.region ?: plain.lines(), claudeAsk = true).withSpanOf(p)
