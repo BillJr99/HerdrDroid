@@ -118,4 +118,15 @@ class ClaudeMultiSelect2217Test {
         assertEquals(listOf("down", "down", "down", "enter"), menuKeys(clipped, checkNotNull(clipped.claudeCheckboxAction)))
         assertEquals(listOf("up", "space"), menuKeys(clipped, clipped.choices[0]))
     }
+
+    @Test fun clippedMultiSelectConfirmsInTwoReads() {
+        val raw = screen("q2-clipped")
+        val clipped = card("q2-clipped")
+        val read = questionRead(raw, clipped, "claude", null, blocked = true)
+        assertTrue("clipped checkbox card must be topped", read.topped)
+        assertTrue("clipped checkbox card must be complete", read.complete)
+        val confirm = QuestionConfirm()
+        assertEquals(CardShows.READING, confirm.decide("s|p1", read).shows)
+        assertEquals(CardShows.CARD, confirm.decide("s|p1", read).shows)
+    }
 }

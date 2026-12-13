@@ -47,11 +47,12 @@ class ClaudeMultiSelectVm2217Test {
 
         init {
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
+            state("servers", listOf(server))
             state("current", server)
             state("link", Link.CONNECTED)
             state(
                 "panes",
-                listOf(Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", tabLabel = "claude", terminalId = "t1", sessionId = "s1")),
+                listOf(Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", tabLabel = "claude", scrollOffset = 0, terminalId = "t1", sessionId = "s1")),
             )
             field("lastWorkAt").setLong(vm, Long.MAX_VALUE)
             field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
@@ -147,24 +148,39 @@ class ClaudeMultiSelectVm2217Test {
         assertNull(vm.error)
     }
 
-    @Test fun spaceToggleAndSubmitOnClippedMultiSelectAreDelivered() = fixture(screen("q2-clipped")) {
-        vm.openPane("p1")
-        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
-        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", screen), "claude", screen)) {
-            "expected answerable clipped multi-select card"
+    @Test fun spaceToggleAndSubmitOnClippedMultiSelectAreDelivered() {
+        fixture(screen("q2-clipped")) {
+            vm.openPane("p1")
+            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+            val parsed = checkNotNull(vm.cardParse("p1", vm.paneText)) {
+                "expected parsed clipped card; paneTextLen=${vm.paneText.length} problem=${vm.paneReadProblem}"
+            }
+            val card = checkNotNull(vm.questionCardFor("p1", parsed, "claude", vm.paneText)) {
+                "expected answerable clipped multi-select card"
+            }
+            assertEquals("card=${card.question} parsed=${parsed.question} reading=${card.readingQuestion} paneTextLen=${vm.paneText.length}", "", card.question)
+            assertTrue(card.topOffScreen)
+            assertFalse(card.terminalReview)
+
+            sent.clear()
+            vm.answerChoice("p1", card, card.choices[2])
+            settle()
+            assertEquals("down space", sent.lastOrNull())
+            assertNull(vm.error)
         }
-        assertEquals("", card.question)
-        assertTrue(card.topOffScreen)
-        assertFalse(card.terminalReview)
+        fixture(screen("q2-clipped")) {
+            vm.openPane("p1")
+            runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+            val parsed = checkNotNull(vm.cardParse("p1", vm.paneText))
+            val card = checkNotNull(vm.questionCardFor("p1", parsed, "claude", vm.paneText))
+            assertEquals("", card.question)
+            assertFalse(card.terminalReview)
 
-        vm.answerChoice("p1", card, card.choices[2])
-        settle()
-        assertEquals("down space", sent.lastOrNull())
-        assertNull(vm.error)
-
-        vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction))
-        settle()
-        assertEquals("down down down enter", sent.lastOrNull())
-        assertNull(vm.error)
+            sent.clear()
+            vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction))
+            settle()
+            assertEquals("down down down enter", sent.lastOrNull())
+            assertNull(vm.error)
+        }
     }
 }
