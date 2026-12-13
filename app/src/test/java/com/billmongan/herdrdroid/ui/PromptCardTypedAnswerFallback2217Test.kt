@@ -99,9 +99,9 @@ class PromptCardTypedAnswerFallback2217Test {
         rule.onAllNodesWithText("Type a different answer").assertCountEquals(0)
     }
 
-    /** Hermes has no typed fallback at all, so even a plain question offers none. */
-    @Test fun hermesPlainQuestionOffersNoTypeADifferentAnswer() {
-        plain("Hermes") {}
+    /** Hermes' approval box is Oh My Pi's, which refuses unbound text, so it offers no button that could not send. */
+    @Test fun hermesApprovalOffersNoTypeADifferentAnswer() {
+        approval("hermes") {}
         rule.onAllNodesWithText("Type a different answer").assertCountEquals(0)
     }
 

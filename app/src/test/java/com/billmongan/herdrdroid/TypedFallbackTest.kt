@@ -20,7 +20,17 @@ class TypedFallbackTest {
         checkNotNull(detectPrompt(screen(h, n), blocked = true, agent = h)) { "$h/$n did not parse" }
     
     private fun Prompt.choice(label: String) = choices.single { it.label.startsWith(label) }
-    
+
+    /**
+     * A plain question with no screen flag. freeTextPlan reads the prompt's flags, and OpenCode's own question
+     * frame refuses unbound text, so these agent branches are checked against a neutral question rather than a
+     * capture that belongs to one harness.
+     */
+    private fun plainPrompt() = Prompt(
+        question = "Which one?",
+        choices = listOf(Choice("Yes", "1", pressEnter = false), Choice("No", "2", pressEnter = false)),
+    )
+
     @Test fun claudeHasTypedFallback() {
         val p = card("claude", "20-reask-1")
         val text = TypedFallback.freeTextPlan("claude", p, "hello there")
@@ -29,47 +39,42 @@ class TypedFallbackTest {
     }
     
     @Test fun codexHasTypedFallback() {
-        // Note: Using existing opencode capture as codex capture not available
-        val p = card("opencode", "30-narrow-question")
+        val p = plainPrompt()
         val text = TypedFallback.freeTextPlan("codex", p, "custom answer")
         assertNotNull(text)
         assertEquals("custom answer", text)
     }
     
     @Test fun grokHasTypedFallback() {
-        // Note: Using existing opencode capture as grok capture not available in hd2215
-        val p = card("opencode", "30-narrow-question")
+        val p = plainPrompt()
         val text = TypedFallback.freeTextPlan("grok", p, "custom answer")
         assertNotNull(text)
         assertEquals("custom answer", text)
     }
     
     @Test fun copilotHasTypedFallback() {
-        // Note: Using existing opencode capture as copilot capture not available in hd2215
-        val p = card("opencode", "30-narrow-question")
+        val p = plainPrompt()
         val text = TypedFallback.freeTextPlan("copilot", p, "tiger")
         assertNotNull(text)
         assertEquals("tiger", text)
     }
     
     @Test fun ompHasTypedFallback() {
-        // Note: Using existing opencode capture as omp capture not available
-        val p = card("opencode", "30-narrow-question")
+        val p = plainPrompt()
         val text = TypedFallback.freeTextPlan("omp", p, "custom color")
         assertNotNull(text)
         assertEquals("custom color", text)
     }
     
     @Test fun opencodeHasTypedFallback() {
-        val p = card("opencode", "30-narrow-question")
+        val p = plainPrompt()
         val text = TypedFallback.freeTextPlan("opencode", p, "a very large striped jungle cat from far away India")
         assertNotNull(text)
         assertEquals("a very large striped jungle cat from far away India", text)
     }
     
     @Test fun agyHasTypedFallback() {
-        // Note: Using existing opencode capture as agy capture not available in hd2215
-        val p = card("opencode", "30-narrow-question")
+        val p = plainPrompt()
         val text = TypedFallback.freeTextPlan("agy", p, "custom answer")
         assertNotNull(text)
         assertEquals("custom answer", text)
