@@ -252,18 +252,19 @@ class AgentUpdates2215Test {
         "omp" to "New version 19.4.0 is available. Run: omp update",
         "pi" to "New version 1.8.0 is available. Run `pi update`",
         "hermes" to "⚠ update available",
+        "freehand" to "Update available: v9.9.9",
     )
 
-    @Test fun allTwelveAgentVersionsHarnessesMatchExplicitUpdatePolicyMatrix() {
+    @Test fun allThirteenAgentVersionsHarnessesMatchExplicitUpdatePolicyMatrix() {
         val approval = setOf("codex", "vibe")
         val restart = setOf("claude", "grok")
         val terminalOnly = setOf("omp", "pi", "hermes")
-        val unsupported = setOf("agy", "copilot", "kiro", "muse", "opencode")
+        val unsupported = setOf("agy", "copilot", "kiro", "muse", "opencode", "freehand")
 
         val allBuckets = listOf(approval, restart, terminalOnly, unsupported)
-        assertEquals(12, AgentVersions.programs.size)
+        assertEquals(13, AgentVersions.programs.size)
         assertEquals(AgentVersions.programs.keys, allBuckets.flatten().toSet())
-        assertEquals(12, allBuckets.sumOf { it.size })
+        assertEquals(13, allBuckets.sumOf { it.size })
         assertEquals(approval + restart, AgentUpdates.followed)
 
         // Captured approval dialogs: codex and vibe only.
