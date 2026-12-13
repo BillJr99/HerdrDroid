@@ -1093,4 +1093,22 @@ class BackgroundVm228Test {
         assertTrue(ask.onConfirm != null)
         com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
+
+    private val readyBehindTask get() = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
+
+    @Test fun readyOfferKeepsSendImmediatelyBlockedForClaude() = fixture("claude", readyBehindTask) {
+        refreshWorkScreen()
+        val reason = vm.sendImmediatelyBlock("p1")
+        assertNotNull("Ready stays on the Background button; Send immediately stays disabled", reason)
+        assertTrue(reason!!, reason.contains("Background button"))
+    }
+
+    @Test fun readyOfferTapFlashesReasonAndSendsNothing() = fixture("claude", readyBehindTask) {
+        refreshWorkScreen()
+        startPending()
+        drain(rounds = 10)
+        assertEquals(emptyList<String>(), keys)
+        assertNull(vm.claudeSendNowAsk)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Background button"))
+    }
 }
