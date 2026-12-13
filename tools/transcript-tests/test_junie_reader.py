@@ -1,7 +1,8 @@
 """The Junie reader in app/src/main/assets/transcript.py (26.12.1), on a session store laid out the
 way Junie writes it: <home>/sessions/index.jsonl naming each session folder, and the rendered
 transcript.md inside it. Only the sessions folder is read. Synthetic fixtures only (no real
-session, no secret file). Run: python3 -I -m pytest tools/transcript-tests/test_junie_reader.py -q
+session, no secret file). Verified 9/9 failing against pre-fix transcript.py (b6b2e10bd~1).
+Run: python3 -I -m pytest tools/transcript-tests/test_junie_reader.py -q
 """
 import json
 import os
