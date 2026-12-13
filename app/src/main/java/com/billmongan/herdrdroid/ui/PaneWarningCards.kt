@@ -23,7 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.herdr.AgentExit
 import com.billmongan.herdrdroid.herdr.codexFooterWarningText
+import com.billmongan.herdrdroid.herdr.resumeLaunch
 
 @Composable
 internal fun PaneWarningCards(
@@ -112,6 +114,32 @@ internal fun PaneWarningSummaryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onViewWarnings) { Text("View warnings") }
                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
+            }
+        }
+    }
+}
+
+/**
+ * 2.2.17: an agent that quit and left a shell in its pane. One tap sends that agent's own resume launch at the
+ * shell prompt (never the user's words); where the app has no resume launch for the agent, it says so instead.
+ */
+@Composable
+internal fun AgentExitCard(exit: AgentExit, note: String?, onRestart: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Palette.Card,
+        border = BorderStroke(1.dp, Palette.OrangeEdge),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("agent-not-running"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("agent not running", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.OrangeInk)
+            Text("${exit.agentName} quit to a shell.", fontSize = 14.sp, color = Palette.Ink)
+            if (note != null) Text(note, fontSize = 13.sp, color = Palette.OrangeInk)
+            if (resumeLaunch(exit.agent, exit.sessionId) != null) {
+                TextButton(
+                    onClick = onRestart,
+                    enabled = note == null || !note.startsWith("Restarting"),
+                ) { Text("Restart") }
             }
         }
     }

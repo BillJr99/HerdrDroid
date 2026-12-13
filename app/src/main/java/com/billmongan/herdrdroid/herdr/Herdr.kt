@@ -1231,28 +1231,46 @@ class Herdr internal constructor(
     /**
      * 2.2.15: the documented resume launch of [run]'s harness, typed into [pane] only when a fresh read shows the
      * same terminal at its shell prompt, and only while the occupant and screen are byte for byte what that read saw
-     * (the same check as a sign-in command). herdr starts the kinds it knows (`herdr agent start ... -- <resume
-     * arguments>`, which itself refuses a pane that is not at its shell prompt and returns once the agent is ready);
-     * Vibe, which herdr does not start, gets its launch typed with `pane run`. The launch is fixed text from
-     * [AgentUpdates] plus a session id of letters, digits and dashes: nothing read from the screen is typed otherwise.
-     * [DeliveryUncertain] when the check passed and the launch may have gone.
+     * (the same check as a sign-in command).
      */
     internal suspend fun submitUpdateRestart(pane: Pane, run: UpdateRun, connection: Any, allowed: () -> Boolean): UpdateRestart {
+        val spec = run.spec
+        return submitResumeLaunch(pane, run.harness, run.terminalId, spec.herdrKind, spec.executable, spec.resumeArgs(run.sessionId), connection, allowed)
+    }
+
+    /**
+     * 2.2.17: an agent that quit out of [pane] (its pane had one, herdr now reports none, and the screen is at a
+     * shell prompt). Restart sends [resumeLaunch]'s documented launch the same guarded way an update restart does:
+     * herdr starts the kinds it knows (`herdr agent start ... -- <resume arguments>`, which itself refuses a pane
+     * that is not at its shell prompt and returns once the agent is ready); an agent herdr does not start gets its
+     * launch typed with `pane run`. The launch is fixed words from [resumeLaunch] plus a session id of letters,
+     * digits and dashes: nothing read from the screen is ever typed. [DeliveryUncertain] when the check passed and
+     * the launch may have gone.
+     */
+    internal suspend fun submitResumeLaunch(
+        pane: Pane, agent: String?, sessionId: String?, connection: Any, allowed: () -> Boolean,
+    ): UpdateRestart {
+        val launch = resumeLaunch(agent, sessionId) ?: return UpdateRestart.NotSent
+        return submitResumeLaunch(pane, agent, pane.terminalId, launch.kind, launch.executable, launch.args, connection, allowed)
+    }
+
+    private suspend fun submitResumeLaunch(
+        pane: Pane, expectAgent: String?, expectedTerminal: String?, kind: String?, executable: String, args: List<String>,
+        connection: Any, allowed: () -> Boolean,
+    ): UpdateRestart {
         if (core || !allowed()) return UpdateRestart.NotSent
         val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return UpdateRestart.NotSent
-        if (occupant == null || run.terminalId != null && live.terminalId != run.terminalId || !allowed()) return UpdateRestart.NotSent
+        if (occupant == null || expectedTerminal != null && live.terminalId != expectedTerminal || !allowed()) return UpdateRestart.NotSent
         val liveAgent = ruleAgent(live.agent)
-        if (liveAgent != null && liveAgent != run.harness) return UpdateRestart.NotSent
+        if (liveAgent != null && expectAgent != null && liveAgent != expectAgent) return UpdateRestart.NotSent
         val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
         val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return UpdateRestart.NotSent
         if (occupant != afterOccupant || after.terminalId != live.terminalId || !allowed()) return UpdateRestart.NotSent
         if (!AgentUpdates.atShellPrompt(viewport)) return UpdateRestart.NotSent
-        val spec = run.spec
-        val args = spec.resumeArgs(run.sessionId)
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
-        val launch = spec.herdrKind?.let { kind ->
-            cmd("agent", "start", pane.tabLabel.ifBlank { kind }, "--kind", kind, "--pane", pane.id, "--timeout", "90000", "--", *args.toTypedArray())
-        } ?: cmd("pane", "run", pane.id, (listOf(spec.executable) + args).joinToString(" "))
+        val launch = kind?.let { k ->
+            cmd("agent", "start", pane.tabLabel.ifBlank { k }, "--kind", k, "--pane", pane.id, "--timeout", "90000", "--", *args.toTypedArray())
+        } ?: cmd("pane", "run", pane.id, (listOf(executable) + args).joinToString(" "))
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $launch", connection, WritePermit(allowed), timeoutSeconds = 120)
         if (result.exit == 0) return UpdateRestart.Started
         val passed = result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }
@@ -4689,6 +4707,54 @@ internal fun isOpenCode(agent: String?): Boolean = agent?.lowercase()?.let { it 
 
 /** The name the per-agent rules (panels, model footer, sessions) key on: "opencode" for any [isOpenCode] agent. */
 internal fun ruleAgent(agent: String?): String? = if (isOpenCode(agent)) "opencode" else agent?.lowercase()
+
+/** 2.2.17: an agent that was in a pane and is gone, so the chat can offer one-tap Restart. */
+data class AgentExit(val agent: String, val agentName: String, val sessionId: String?)
+
+/**
+ * 2.2.17: whether a pane whose agent quit is known to be at its shell, so its chat shows the exited banner.
+ * Only when herdr now reports no agent (or a plain "shell") for a pane that had one, the pane is idle or done,
+ * it is the same terminal, and [screen] ends at a shell prompt. A working or waiting pane, a screen that is not a
+ * shell prompt, and a pane that never had an agent all say no.
+ */
+fun detectAgentExit(
+    previous: Pane, agentNow: String?, status: Status, terminalId: String?, screen: String?,
+): AgentExit? {
+    if (previous.agent.isNullOrBlank()) return null
+    if (!agentNow.isNullOrBlank() && !agentNow.equals("shell", ignoreCase = true)) return null
+    if (status == Status.WORKING || status == Status.NEEDS_YOU) return null
+    if (previous.terminalId != null && terminalId != null && previous.terminalId != terminalId) return null
+    if (screen.isNullOrBlank() || !AgentUpdates.atShellPrompt(screen)) return null
+    return AgentExit(previous.agent, previous.agentName, previous.sessionId)
+}
+
+/** A resume launch the shell can run: herdr starts [kind] where it knows it, otherwise [executable] runs. */
+internal data class ResumeLaunch(val kind: String?, val executable: String, val args: List<String>)
+
+/**
+ * 2.2.17: each agent's own documented launch that resumes its most recent session (or [sessionId] where it takes
+ * one), checked in the installed program's help. Null for an agent the app has no resume launch for: the banner
+ * still says it is not running, but offers no Restart.
+ */
+internal fun resumeLaunch(agent: String?, sessionId: String?): ResumeLaunch? {
+    val id = sessionId?.takeIf { AgentUpdates.SESSION_ID.matches(it) }
+    return when (ruleAgent(agent)) {
+        "claude" -> ResumeLaunch("claude", "claude", id?.let { listOf("--resume", it) } ?: listOf("--continue"))
+        "codex" -> ResumeLaunch("codex", "codex", id?.let { listOf("resume", it) } ?: listOf("resume", "--last"))
+        "grok" -> ResumeLaunch("grok", "grok", listOf("--continue"))
+        "vibe" -> ResumeLaunch(null, "vibe", listOf("--continue"))
+        // GitHub Copilot CLI 1.0.125: -r/--resume [<session id>]; the id is its session-state folder.
+        "copilot" -> ResumeLaunch("copilot", "copilot", id?.let { listOf("--resume", it) } ?: listOf("--resume"))
+        // Junie: the host launcher resumes this lane's last session; --session-id picks one (bill-junie-start).
+        "junie" -> ResumeLaunch(null, "bill-junie-start", id?.let { listOf("--resume", "--session-id=$it") } ?: listOf("--resume"))
+        "opencode" -> ResumeLaunch("opencode", "opencode", id?.let { listOf("--session", it) } ?: listOf("--continue"))
+        "pi" -> ResumeLaunch("pi", "pi", listOf("--resume"))
+        "omp" -> ResumeLaunch("omp", "omp", id?.let { listOf("--resume=$it") } ?: listOf("--resume"))
+        "agy" -> ResumeLaunch("agy", "agy", id?.let { listOf("--conversation", it) } ?: listOf("--continue"))
+        "muse" -> ResumeLaunch("muse", "muse", id?.let { listOf("resume", it) } ?: listOf("resume", "--last"))
+        else -> null
+    }
+}
 
 private val OPENCODE_DRAWER_TABS = Regex("""\bSubagents\b.*\bShell\b.*\bTerminals\b""", RegexOption.IGNORE_CASE)
 private val OPENCODE_DRAWER_FOOTER = Regex("""\besc\b.*\bshow inactive\s+ctrl\+a\s+tabs\b""", RegexOption.IGNORE_CASE)

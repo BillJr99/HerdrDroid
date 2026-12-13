@@ -45,6 +45,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
+import com.billmongan.herdrdroid.herdr.AgentExit
 import com.billmongan.herdrdroid.herdr.DirEntry
 import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.herdr.PaneClose
@@ -2061,6 +2062,12 @@ class AppViewModel internal constructor(
 
     /** When each pane last reported an agent, keyed "server|pane". */
     private val agentSeenAt = mutableMapOf<String, Long>()
+    /** 2.2.17: the last pane that reported an agent, keyed "server|pane", for the exited banner. */
+    private val lastAgentPanes = mutableMapOf<String, Pane>()
+    /** 2.2.17: panes whose raw herdr list now has no agent but that had one, keyed "server|pane". */
+    private val exitedAgentPanes = mutableMapOf<String, Pane>()
+    /** 2.2.17: restart feedback for an exited pane's banner, keyed "server|pane". */
+    private val agentExitNotes = mutableStateMapOf<String, String>()
 
     private var paneInventorySequence = 0L
     private var appliedPaneInventorySequence = 0L
@@ -2090,7 +2097,19 @@ class AppViewModel internal constructor(
             val before = panes.associateBy { it.id }
             val t = System.currentTimeMillis()
             val seenServer = current?.id
-            fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
+            fresh0.forEach { p ->
+                val key = "$seenServer|${p.id}"
+                if (p.agent != null) {
+                    agentSeenAt[key] = t
+                    lastAgentPanes[key] = p
+                    // A restart or a new agent in this pane ends its exited banner and any note.
+                    exitedAgentPanes.remove(key)
+                    agentExitNotes.remove(key)
+                } else if (lastAgentPanes[key] != null) {
+                    // herdr says no agent now, but this pane had one: remember it for the exited banner.
+                    exitedAgentPanes[key] = lastAgentPanes[key]!!
+                }
+            }
             val fresh = fresh0.map { p ->
                 val was = before[p.id]?.agent
                 // Only for a minute: an agent that really quit leaves a plain shell behind.
@@ -13108,6 +13127,64 @@ class AppViewModel internal constructor(
             if (serverId == current?.id && (screen as? Screen.Agent)?.paneId == p.id && foreground) { seenInApp[k] = tNow; changed = true }
         }
         if (changed) saveSeen()
+    }
+
+    /**
+     * 2.2.17: the agent that quit out of [paneId], when the open pane's screen is at its shell prompt. Null
+     * otherwise (still running, never had an agent, busy, or no readable shell screen yet).
+     */
+    internal fun agentExitFor(paneId: String): AgentExit? {
+        val p = pane(paneId) ?: return null
+        val previous = exitedAgentPanes[ck(paneId)] ?: return null
+        val screen = if (paneTextPane == paneId) paneText else null
+        return com.billmongan.herdrdroid.herdr.detectAgentExit(previous, null, p.status, p.terminalId, screen)
+    }
+
+    /** 2.2.17: restart feedback for the exited banner in [paneId], or null. */
+    internal fun agentExitNote(paneId: String): String? = agentExitNotes[ck(paneId)]
+
+    /**
+     * 2.2.17: one tap on the exited banner. Sends that agent's own resume launch at its shell prompt, through the
+     * same guarded path as an update restart; the pane must be at its shell prompt again when it runs. Nothing of
+     * the user's own words is ever typed.
+     */
+    fun restartExitedAgent(paneId: String) {
+        val target = cardTarget(paneId) ?: return
+        val exit = agentExitFor(paneId) ?: return
+        val key = ck(paneId)
+        val launch = com.billmongan.herdrdroid.herdr.resumeLaunch(exit.agent, exit.sessionId)
+        if (launch == null) {
+            agentExitNotes[key] = "${exit.agentName} can't be restarted automatically yet. Open Terminal to start it."
+            return
+        }
+        viewModelScope.launch {
+            val release = paneDispatch.tryAcquire(key) ?: run {
+                agentExitNotes[key] = "Another change is still being checked in this pane. Try again."
+                return@launch
+            }
+            fun allowed() = foreground && herdr === target.client && target.client.connectionIdentity === target.connection &&
+                !writeGate.isClosing(key) && agentExitFor(paneId) != null
+            try {
+                controlling(paneId, "Restarting ${exit.agentName}…") {
+                    agentExitNotes[key] = "Restarting ${exit.agentName}…"
+                    when (val r = target.client.submitResumeLaunch(target.pane, exit.agent, exit.sessionId, target.connection, ::allowed)) {
+                        Herdr.UpdateRestart.Started -> agentExitNotes[key] = "${exit.agentName} is starting on its session."
+                        is Herdr.UpdateRestart.Failed -> agentExitNotes[key] = "Couldn't restart ${exit.agentName}: ${r.message}"
+                        Herdr.UpdateRestart.NotSent -> agentExitNotes[key] = "Nothing was sent: the pane wasn't at its shell prompt."
+                    }
+                }
+                readPane(paneId)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: DeliveryUncertain) {
+                // It may have gone: never typed again. The next reads watch for the agent coming back.
+                agentExitNotes[key] = "The restart may have gone through. Check the pane before restarting again."
+            } catch (_: Exception) {
+                agentExitNotes[key] = "The restart could not be sent. Open Terminal to look, then try again."
+            } finally {
+                release()
+            }
+        }
     }
 
     internal fun requiresLivePiQuestion(pane: Pane): Boolean =
