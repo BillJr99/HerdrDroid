@@ -74,19 +74,41 @@ class ClaudeViews2217Test {
         assertNull(claudeViewSwitchKeys(text, "main"))
     }
 
+    @Test fun switchKeysRefusedWhenComposerIsCroppedWithBangDraft() {
+        // Codex H1: cropped capture missing the opening rule with "! draft" has no positive
+        // evidence of an empty composer and must be refused.
+        val replaced = screen("subagent-view.txt").replace("! Message @general-purpose…", "! draft")
+        val cropped = replaced.substring(replaced.indexOf("! draft"))
+        assertNull(claudeViewSwitchKeys(cropped, "main"))
+    }
+
+    @Test fun switchKeysRefusedWhenMessageAtPrefixHoldsUnsentText() {
+        // Codex H1: "! Message @team please review" is unsent text, not the exact placeholder.
+        val text = screen("subagent-view.txt").replace("! Message @general-purpose…", "! Message @team please review")
+        assertNull(claudeViewSwitchKeys(text, "main"))
+    }
+
+    @Test fun switchKeysRefusedWhenComposerHasNonblankContinuation() {
+        val text = screen("main-view.txt").replace("❯ ", "❯ \ncontinued draft line")
+        assertNull(claudeViewSwitchKeys(text, claudeViews(screen("main-view.txt"))[1].label))
+    }
+
+    @Test fun switchKeysRefusedWhenComposerHasUnrecognizedPromptRow() {
+        val text = screen("main-view.txt").replace("❯ ", "$ echo hi")
+        assertNull(claudeViewSwitchKeys(text, claudeViews(screen("main-view.txt"))[1].label))
+    }
+
     @Test fun switchKeysRefusedWhenListVanished() {
         // Round 3 H1: the list is gone on the fresh read: refuse entirely.
         assertNull(claudeViewSwitchKeys("❯ \n  ? for shortcuts\n", "main"))
     }
 
     @Test fun switchKeysTargetByLabelAfterSelectionMoved() {
-        // Round 3 H1: selection moved between display and tap; keys are recomputed
-        // on the fresh read to reach the intended row by label.
+        // Round 3 H1 / Codex L1: selection moved between display and tap; keys are recomputed
+        // on the fresh read and must match the exact movement sequence.
         val main = screen("main-view.txt")
         val keys = claudeViewSwitchKeys(main, claudeViews(screen("subagent-view.txt")).first { it.name == "general-purpose" }.label)
-        assertNotNull(keys)
-        assertEquals("enter", keys!!.last())
-        assertTrue(keys.size >= 1)
+        assertEquals(listOf("down", "enter"), keys)
     }
 
     @Test fun theMoreRowIsNotAView() {
