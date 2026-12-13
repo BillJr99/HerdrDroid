@@ -62,7 +62,8 @@ internal fun claudeSwitchKeys(views: List<ClaudeView>, target: Int): List<String
 internal fun claudeViewSwitchKeys(screen: String, targetLabel: String): List<String>? {
     val views = claudeViews(screen)
     if (views.isEmpty()) return null
-    if (claudeComposerHasDraft(screen)) return null
+    val active = views.firstOrNull { it.selected }?.name ?: return null
+    if (!claudeComposerConfirmedEmpty(screen, active)) return null
     val targets = views.filter { it.label == targetLabel }
     if (targets.size != 1) return null
     return claudeSwitchKeys(views, targets.single().row)
@@ -72,21 +73,25 @@ internal fun claudeViewSwitchKeys(screen: String, targetLabel: String): List<Str
 private val COMPOSER_LEAD = Regex("""^[!❯>]\s?(.*)$""")
 
 /**
- * True when the composer box on this screen holds unsent text. The box is the block
- * between the last two full-width rules above the agent list; its prompt row leads
- * with ❯ (or ! in bash mode). The empty placeholder ("Message @…" and friends) is
- * not a draft. [composerDraftOf] is tried first for framed boxes; this covers the
- * unframed box the view list sits under.
+ * Positive confirmation that Claude Code's composer box above the agent list is whole and empty.
+ * Refuses incomplete/cropped boxes (missing opening or closing rule), empty boxes with no prompt
+ * row, multi-line non-blank continuations, unrecognized prompt rows, and any text other than an
+ * empty prompt, a known Claude composer hint, or the exact placeholder for [selectedName]
+ * ("Message @<name>…").
  */
-internal fun claudeComposerHasDraft(screen: String): Boolean {
-    if (composerDraftOf(screen, "claude") != null) return true
+internal fun claudeComposerConfirmedEmpty(screen: String, selectedName: String? = claudeActiveView(screen)): Boolean {
+    if (composerDraftOf(screen, "claude") != null) return false
     val lines = stripAnsi(screen).lines()
-    // A rule line is a long run of ─ at the start; the opening rule may carry the box title after it.
-    val rules = lines.indices.filter { lines[it].trim().takeWhile { c -> c == '─' }.length >= 20 }
-    if (rules.size < 2) return false
-    val box = lines.subList(rules[rules.size - 2] + 1, rules.last())
-    return box.any { row ->
-        val text = COMPOSER_LEAD.find(row.trim())?.groupValues?.get(1)?.trim().orEmpty()
-        text.isNotEmpty() && !text.startsWith("Message @") && !isComposerHint("claude", text)
-    }
+    val closeRule = lines.indexOfLast { it.trim().all { c -> c == '─' } && it.trim().length >= 20 }
+    if (closeRule < 2) return false
+    // The opening rule may carry a box title after its leading ─ run.
+    val openRule = (closeRule - 1 downTo 0).firstOrNull {
+        lines[it].trim().takeWhile { c -> c == '─' }.length >= 20
+    } ?: return false
+    val nonBlank = lines.subList(openRule + 1, closeRule).map { it.trim() }.filter { it.isNotEmpty() }
+    if (nonBlank.size != 1) return false
+    val match = COMPOSER_LEAD.matchEntire(nonBlank.single()) ?: return false
+    val text = match.groupValues[1].trim()
+    if (text.isEmpty() || isComposerHint("claude", text)) return true
+    return selectedName != null && (text == "Message @$selectedName…" || text == "Message @$selectedName...")
 }

@@ -6697,6 +6697,10 @@ class AppViewModel internal constructor(
         val refusal = "Couldn't switch view: the screen changed; try again."
         viewModelScope.launch {
             val fresh = reverifiedTerminalFrame(paneId, shown, typing = false) ?: run { error = refusal; return@launch }
+            if (detectPrompt(fresh.text, blocked = false, fresh.live.agent, versionOf(paneId))?.forCard() != null) {
+                error = refusal
+                return@launch
+            }
             val keys = com.billmongan.herdrdroid.herdr.claudeViewSwitchKeys(fresh.text, targetLabel)
                 ?: run { error = refusal; return@launch }
             dispatchTerminalInput(paneId, fresh, {}, {}) { h, live, connection, current ->
