@@ -2024,6 +2024,13 @@ data class Prompt(
     internal val codexQuestion: Boolean = false,
     /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
     internal val codexQueued: Boolean = false,
+    /**
+     * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
+     * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
+     * join into one run-on question in the generic read, so the card never confirmed and the chat showed the dark
+     * terminal region; this parser proves its frame itself.
+     */
+    internal val codexResumePicker: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
@@ -2741,49 +2748,6 @@ fun questionParts(lines: List<QLine>): QuestionParts {
     }
     return QuestionParts(tabs, (head + cmds + rest).filter { it.text.isNotBlank() })
 }
-
-/**
- * The hints agents draw in an empty input line (1.4.4, Bill: the warning said "press up to edit
- * queued messages"). Each is the agent's own text, confirmed from its program or a live pane:
- * Claude Code's queued-message hints (2.1.325), Codex's empty composer (0.169, and the screen
- * library) and Kiro's (a live pane, with its "↵"). Keyed by herdr's agent name. Hints that read
- * like a real request (Hermes's example prompts, "Find and fix a failing test") are left out, so
- * the same words typed at the computer are never taken for an empty line (from Grok's review).
- * 2.1.1 (Bill, 2026-11-20: "don't see the grey suggestion template text as active text"): Claude's
- * background-session prompt, Codex's follow-up hint and Hermes's two hints that are not requests
- * (its locales/en.yaml placeholder p01 and p11), from the program and a live pane.
- */
-private val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
-    "claude" to setOf(
-        "Press up to edit queued messages",
-        "Press up to edit queued messages, Enter to send them immediately",
-        "Press up to select a queued message to edit, or Enter to send them now",
-        "Press up to select a queued message, then Enter to edit it",
-        "describe a task for a new session",
-    ),
-    "codex" to setOf("Ask Codex to do anything", "Ask a follow-up question"),
-    "kiro" to setOf("ask a question or describe a task ↵", "ask a question, or describe a task ↵"),
-    "hermes" to setOf("Ask anything, or type / for commands…", "Type / to browse commands, or Ctrl+P for the palette",
-        // 2.2.12: the hint under a slash-command confirm (cli.tui.placeholder_choice).
-        "type 1/2/3, or use ↑/↓ then Enter"),
-)
-
-/**
- * Hermes's example prompts (locales/en.yaml placeholder p02 to p10), which read like requests and
- * so never count on a plain read. On a styled read they count as a placeholder only when the whole
- * row is one of them and every character is drawn in a colour, faint or italic: Hermes draws typed
- * text in the terminal's default colour ("input-area": "") and these in its dim skin colour, italic
- * (2.1.1; a skin without the italic still reads as empty, the same words in normal type as typing).
- */
-private val STYLED_HINTS: Map<String, Set<String>> = mapOf(
-    "hermes" to setOf(
-        "Summarize what's in this folder", "Draft a reply to the last email in my inbox",
-        "Plan a feature, then build it step by step", "Find and fix a failing test",
-        "Research this topic and write me a brief", "What changed in this repo recently?",
-        "Turn these notes into a to-do list", "Explain this error and how to fix it",
-        "Set a reminder or schedule a recurring task",
-    ),
-)
 
 /**
  * 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
@@ -6039,54 +6003,6 @@ internal fun grokWorkingBelowAnyQuestion(plain: String): Boolean {
     return running > maxOf(question, grokPlanOrTrustBottom(rows))
 }
 
-/**
- * 2.2.8 (Bill: codex "sat blocked" on its own update prompt, which the app showed nothing for): Codex's
- * "Update available · <from> → <to>" prompt, its release-notes row, then "› 1. Update now (runs `…`)",
- * "2. Skip", "3. Skip until next version" and the footer "enter continue · esc skip". A card with the
- * three options, "Update now" with the exact command it runs; answered with the arrows from the
- * highlighted row and Enter, under the usual check. Only with that footer as the screen's last row
- * (blank rows aside), the heading over it and a single highlight; otherwise null.
- */
-private val CODEX_UPDATE_HEAD = Regex("""^Update available · \S+ → \S+$""")
-private val CODEX_UPDATE_FOOTER = Regex("""^enter continue · esc skip$""")
-private val CODEX_UPDATE_OPTION = Regex("""^(›\s*)?(\d)\.\s+(\S.*)$""")
-
-internal fun codexUpdatePrompt(text: String): Prompt? {
-    val rows = text.lines().takeLast(80).map { it.trim() }
-    val footer = rows.indexOfLast { it.isNotBlank() }
-    if (footer < 0 || !CODEX_UPDATE_FOOTER.matches(rows[footer])) return null
-    val head = (footer - 1 downTo maxOf(0, footer - 30)).firstOrNull { CODEX_UPDATE_HEAD.matches(rows[it]) } ?: return null
-    val notes = mutableListOf<String>()
-    val options = mutableListOf<Triple<String, String, Boolean>>()
-    val optionAt = mutableListOf<Int>()
-    var lastRow = -1
-    for (i in head + 1 until footer) {
-        val r = rows[i]
-        if (r.isBlank()) continue
-        val m = CODEX_UPDATE_OPTION.matchEntire(r)
-        when {
-            m != null -> { optionAt += i; lastRow = i; options += Triple(m.groupValues[2], m.groupValues[3].trim(), m.groupValues[1].isNotEmpty()) }
-            // A long option the terminal wrapped goes on its row, as the terminal cut it.
-            options.isNotEmpty() -> { lastRow = i; options[options.size - 1] = options.last().let { Triple(it.first, it.second + r, it.third) } }
-            else -> notes += r
-        }
-    }
-    if (options.size < 2 || options.map { it.first } != (1..options.size).map { it.toString() } || options.count { it.third } != 1) return null
-    // "1.2.0 → 1.3.0" reads "1.2.0 to 1.3.0": a lone arrow on a card or alert reads as a row mark.
-    val heading = rows[head].replace(" → ", " to ")
-    val lines = listOf(QLine(heading)) + notes.map { QLine(it) }
-    return Prompt(
-        (listOf(heading) + notes).joinToString(" "),
-        options.map { Choice(it.second, it.first, false) },
-        selected = options.single { it.third }.first,
-        parts = questionParts(lines),
-        updateAvailable = true,
-    ).also { p ->
-        val screen = text.lines().takeLast(80)
-        p.dialogRows = DialogRows(screen.subList(head, lastRow + 1).map { cardRegionRow(it) }, optionAt.map { it - head })
-    }
-}
-
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
 internal val GROK_EXPAND_HINT = Regex("""^(?:…|\.\.\.)\s*ctrl[-+]f to expand$""", RegexOption.IGNORE_CASE)
 private val GROK_RADIO_ROW = Regex("""^\s*[│┃|]?\s*\d{1,2}\s+\([○●]\)\s+\S""")
@@ -6337,6 +6253,7 @@ private fun detectPlainPrompt(
     if ((agent == null || agent.equals("claude", true)) && claudeBtwOverlay(text) != null) return null
     if (agent.equals("claude", true)) claudeBackgroundList(text)?.let { return it }
     if (agent.equals("codex", true)) codexUpdatePrompt(text)?.let { return it }
+    if (agent.equals("codex", true)) codexResumePickerPrompt(text)?.let { return it }
     if (agent.equals("codex", true)) {
         val rows = text.lines().takeLast(80)
         fun hints(row: String) = row.split('|').map(String::trim)
