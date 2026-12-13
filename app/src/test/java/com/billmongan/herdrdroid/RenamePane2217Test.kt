@@ -257,4 +257,87 @@ class RenamePane2217Test {
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
+
+    /**
+     * Delta review M1: a partial normal refresh (one pane of a split tab), followed by a complete
+     * quota refresh (both panes), followed by the work-count overlay (applyWorkStatus) must keep
+     * both panes and their completeness flag coupled, never reverting panes to the stale one-pane
+     * rawWorkPanes list with panesComplete=true.
+     */
+    @Test fun workOverlayAfterQuotaRoundKeepsCompleteSplitInventoryAndDoesNotMigrateLegacyPin() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = AppPrefs(app)
+        prefs.pinnedSessions = "s1|SplitTab"
+        val vm = AppViewModel(app)
+        val commands = mutableListOf<String>()
+        var phase = 0
+        try {
+            val s1 = Server("s1", "Srv1", "127.0.0.1", 22, "u", "herdr")
+            val h1 = Herdr(FakeExec { cmd ->
+                commands += cmd
+                when {
+                    cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
+                        // Partial normal refresh: valid pane list with only one pane, but broken tabs JSON
+                        // so paneSnapshot().complete == false.
+                        0,
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"}]}}
+@@herdrdroid-tabs@@
+not-json""",
+                        "",
+                    )
+                    cmd.contains("'pane' 'list'") -> ExecResult(
+                        // Complete quota refresh: both split panes in w1:t1.
+                        0,
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"},{"pane_id":"w1:p2","tab_id":"w1:t1","workspace_id":"w1","agent":null,"agent_status":"idle","title":"","cwd":"/x"}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"SplitTab"}]}}""",
+                        "",
+                    )
+                    else -> ExecResult(0, """{"ok":true}""", "")
+                }
+            }, "herdr")
+
+            vm.setState("servers", listOf(s1))
+            vm.setState("current", s1)
+            AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.set(vm, h1)
+
+            // 1. Partial normal refresh: sees only w1:p1 with panesComplete = false.
+            vm.refresh()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("w1:p1"), vm.panes.map { it.id })
+
+            // 2. Complete quota refresh: sees both w1:p1 and w1:p2 with panesComplete = true.
+            phase = 1
+            vm.refreshQuotasSoon(force = true)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && vm.panes.size < 2) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertEquals(listOf("w1:p1", "w1:p2"), vm.panes.map { it.id })
+
+            // 3. Work-count overlay runs applyWorkStatus(): must NOT revert panes to [w1:p1].
+            AppViewModel::class.java.getDeclaredMethod("applyWorkStatus").apply { isAccessible = true }.invoke(vm)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals("work overlay must preserve complete split inventory from quotaRound", listOf("w1:p1", "w1:p2"), vm.panes.map { it.id })
+            vm.sessions()
+            assertEquals("split tab legacy pin must not be migrated to one pane", "s1|SplitTab", prefs.pinnedSessions)
+
+            commands.clear()
+            vm.renameSession(s1, vm.panes.first { it.id == "w1:p1" }, "PaneOne")
+            shadowOf(Looper.getMainLooper()).idle()
+            val renameDeadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < renameDeadline && commands.none { it.contains("rename") }) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertTrue("split tab must use per-pane rename, not tab rename: $commands", commands.any { it.contains("'pane'") && it.contains("rename") })
+            assertFalse("split tab must not use whole-tab rename: $commands", commands.any { it.contains("'tab'") && it.contains("rename") })
+        } finally {
+            prefs.pinnedSessions = ""
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
 }
