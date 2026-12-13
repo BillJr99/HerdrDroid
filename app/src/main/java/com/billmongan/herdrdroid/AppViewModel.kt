@@ -4847,6 +4847,14 @@ class AppViewModel internal constructor(
             .map { it.text to it.at }
     }
 
+    /** hd2217-chat-queued: why the oldest held (never typed) send is waiting, or null. */
+    fun heldNoteFor(paneId: String): String? {
+        val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
+            .minByOrNull { it.at }
+        return held?.held?.let { "Not sent yet: $it" }
+    }
+
+
     /**
      * Stop: the agent's interrupt keys, once, now (2.2.7: never queued or kept for a reconnect, no screen
      * check). 2.2.15: only another agent on two reads holds it (Stop anyway); a new connection retries once.
