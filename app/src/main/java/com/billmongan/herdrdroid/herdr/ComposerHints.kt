@@ -4,7 +4,8 @@ package com.billmongan.herdrdroid.herdr
  * The hints agents draw in an empty input line (1.4.4, Bill: the warning said "press up to edit
  * queued messages"). Each is the agent's own text, confirmed from its program or a live pane:
  * Claude Code's queued-message hints (2.1.325), Codex's empty composer (0.169, and the screen
- * library) and Kiro's (a live pane, with its "↵"). Keyed by herdr's agent name.
+ * library), Kiro's (a live pane, with its "↵") and Junie's idle and working composer placeholders
+ * (26.12.1, fixture-idle and fixture-working-*). Keyed by herdr's agent name.
  * 2.1.1 (Bill, 2026-11-20: "don't see the grey suggestion template text as active text"): Claude's
  * background-session prompt, Codex's follow-up hint and Hermes's hints (locales/en.yaml).
  */
