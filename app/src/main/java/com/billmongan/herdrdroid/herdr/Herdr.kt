@@ -104,7 +104,7 @@ private val ANSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007]*\u0007
  */
 fun stripAnsi(s: String): String {
     if (s.indexOf('\u001B') < 0) return s
-    if (s.indexOf('←') < 0 || s.indexOf('→') < 0) return ANSI.replace(s, "")
+    if ((s.indexOf('←') < 0 || s.indexOf('→') < 0) && !SGR_REVERSE.containsMatchIn(s)) return ANSI.replace(s, "")
     val rows = s.split('\n')
     if (rows.none(::tabBarCandidate)) return ANSI.replace(s, "")
     return ANSI.replace(rows.joinToString("\n") { row -> if (tabBarCandidate(row)) markCurrentTab(row) ?: row else row }, "")
@@ -124,7 +124,8 @@ internal fun stripUntrustedAnsi(raw: String): String =
 internal const val TAB_CURRENT_MARK = '\u2060'
 
 private fun tabBarCandidate(row: String): Boolean =
-    row.indexOf('\u001B') >= 0 && row.indexOf('←') >= 0 && row.indexOf('→') >= 0 && row.any { it in "☐☒✔✓☑" }
+    row.indexOf('\u001B') >= 0 && row.indexOf('←') >= 0 && row.indexOf('→') >= 0 && row.any { it in "☐☒✔✓☑" } ||
+        (SGR_REVERSE.containsMatchIn(row) && plainAskBar(ANSI.replace(row, "")))
 
 /**
  * Terminal glyphs that the app's fonts lack, mapped to plain ones. Android draws a missing glyph
@@ -1026,14 +1027,14 @@ class Herdr internal constructor(
     internal suspend fun pasteTerminalText(pane: Pane, text: String, connection: Any, stillCurrent: () -> Boolean) =
         sendTerminalInput(pane, connection, stillCurrent, emptyList(), text)
 
-    private suspend fun sendTerminalInput(
-        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null,
+    internal suspend fun sendTerminalInput(
+        pane: Pane, connection: Any, stillCurrent: () -> Boolean, keys: List<String>, text: String? = null, step: StepPermit? = null,
     ) {
         fun checkTarget() {
             if (connectionIdentity !== connection || !stillCurrent())
                 throw HerdrError("the computer, connection, or open terminal changed. Open the terminal and try again.", 1)
         }
-        fun permit() = WritePermit { connectionIdentity === connection && stillCurrent() }
+        fun permit() = step.attempt { connectionIdentity === connection && stillCurrent() }
         checkTarget()
         if (core) {
             val input = text?.map { c -> if (c == ' ') "space" else c.toString() } ?: keys
@@ -2018,6 +2019,13 @@ data class Prompt(
     internal val codexQuestion: Boolean = false,
     /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
     internal val codexQueued: Boolean = false,
+    /**
+     * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
+     * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
+     * join into one run-on question in the generic read, so the card never confirmed and the chat showed the dark
+     * terminal region; this parser proves its frame itself.
+     */
+    internal val codexResumePicker: Boolean = false,
     /** Muse Code's quota warning: its highlight shows only in colour, so it is answered from a styled live read (2.1.0). */
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
@@ -2161,16 +2169,6 @@ internal fun Prompt.isClaudeWriteInChoice(choice: Choice?): Boolean = claudeAsk 
     (isClaudeTypeSomethingLabel(choice.label) ||
         (claudeCheckboxAction != null && claudeWriteInMax > 0 && isCheckbox(choice.label) &&
             isClaudeTypeSomethingLabel(choice.label.drop(3).trimStart())))
-
-internal fun Prompt.maskClaudeWriteIn(key: String): Prompt {
-    val checkbox = claudeCheckboxAction != null
-    return copy(
-        claudeWriteIn = null, claudeWriteInFocused = false, claudeWriteInMax = 0,
-        choices = if (checkbox) choices.map { if (it.keys == key) it.copy(label = "[ ] Type something") else it } else choices,
-        parts = if (checkbox) parts?.let { body -> body.copy(tabs = body.tabs.map { if (it.current) it.copy(done = false) else it }) }
-            else parts,
-    )
-}
 
 private val CLAUDE_ANSWER_SPACE = Regex("""[\s\u00a0]+""")
 
@@ -2490,7 +2488,7 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     val markAt = line.indexOf(TAB_CURRENT_MARK).takeIf { it >= 0 && line.indexOf(TAB_CURRENT_MARK, it + 1) < 0 }
         ?.let { it - (unmarked.length - unmarked.trimStart().length) }
     val items = TAB_ITEM.findAll(t).toList()
-    if (items.size < 2) return null
+    if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
     if (!t.startsWith("←") && titles.none { it.equals("Submit", true) }) return null
     val rest = if (t.contains("→")) t.substringAfterLast("→").trim() else ""
@@ -2518,6 +2516,10 @@ internal fun markCurrentTab(row: String): String? {
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != row.replace(ANSI_SEQ, "") || plain.indexOf(TAB_CURRENT_MARK) >= 0) return null
     if (parseTabBar(plain) == null) return null
+    if (TAB_ITEM.findAll(plain).count() < 2) {
+        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]).
+        return markPlainCurrentTab(chars, plain)
+    }
     val items = TAB_ITEM.findAll(plain).toList()
     val lit = items.filter { chars[it.range.first].background.isNotEmpty() }
     if (lit.size != 1) return null
@@ -4760,7 +4762,7 @@ private fun openCodeSlashMenu(rows: List<String>, mode: Int, bar: Int, width: In
 
 /** The normal OpenCode composer draws model/mode above its commands footer, not modal controls. */
 private fun openCodeComposerMode(rows: List<String>): Int {
-    val footer = rows.indexOfLast { it.isNotBlank() }
+    val footer = openCodeFooterRow(rows)
     if (footer < 1 || !OPENCODE_COMMANDS.containsMatchIn(rows[footer])) return -1
     return (footer - 1 downTo maxOf(0, footer - 3)).firstOrNull { i ->
         OPENCODE_MODE.matches(rows[i].trim()) && rows.subList(i + 1, footer).all {
@@ -4826,7 +4828,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
  * empty only when it is drawn wholly in grey or faint, on a read with styles.
  */
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(20)
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     val mode = openCodeComposerMode(rows)
     if (mode < 3) return false
@@ -6039,54 +6041,6 @@ internal fun grokWorkingBelowAnyQuestion(plain: String): Boolean {
     return running > maxOf(question, grokPlanOrTrustBottom(rows))
 }
 
-/**
- * 2.2.8 (Bill: codex "sat blocked" on its own update prompt, which the app showed nothing for): Codex's
- * "Update available · <from> → <to>" prompt, its release-notes row, then "› 1. Update now (runs `…`)",
- * "2. Skip", "3. Skip until next version" and the footer "enter continue · esc skip". A card with the
- * three options, "Update now" with the exact command it runs; answered with the arrows from the
- * highlighted row and Enter, under the usual check. Only with that footer as the screen's last row
- * (blank rows aside), the heading over it and a single highlight; otherwise null.
- */
-private val CODEX_UPDATE_HEAD = Regex("""^Update available · \S+ → \S+$""")
-private val CODEX_UPDATE_FOOTER = Regex("""^enter continue · esc skip$""")
-private val CODEX_UPDATE_OPTION = Regex("""^(›\s*)?(\d)\.\s+(\S.*)$""")
-
-internal fun codexUpdatePrompt(text: String): Prompt? {
-    val rows = text.lines().takeLast(80).map { it.trim() }
-    val footer = rows.indexOfLast { it.isNotBlank() }
-    if (footer < 0 || !CODEX_UPDATE_FOOTER.matches(rows[footer])) return null
-    val head = (footer - 1 downTo maxOf(0, footer - 30)).firstOrNull { CODEX_UPDATE_HEAD.matches(rows[it]) } ?: return null
-    val notes = mutableListOf<String>()
-    val options = mutableListOf<Triple<String, String, Boolean>>()
-    val optionAt = mutableListOf<Int>()
-    var lastRow = -1
-    for (i in head + 1 until footer) {
-        val r = rows[i]
-        if (r.isBlank()) continue
-        val m = CODEX_UPDATE_OPTION.matchEntire(r)
-        when {
-            m != null -> { optionAt += i; lastRow = i; options += Triple(m.groupValues[2], m.groupValues[3].trim(), m.groupValues[1].isNotEmpty()) }
-            // A long option the terminal wrapped goes on its row, as the terminal cut it.
-            options.isNotEmpty() -> { lastRow = i; options[options.size - 1] = options.last().let { Triple(it.first, it.second + r, it.third) } }
-            else -> notes += r
-        }
-    }
-    if (options.size < 2 || options.map { it.first } != (1..options.size).map { it.toString() } || options.count { it.third } != 1) return null
-    // "1.2.0 → 1.3.0" reads "1.2.0 to 1.3.0": a lone arrow on a card or alert reads as a row mark.
-    val heading = rows[head].replace(" → ", " to ")
-    val lines = listOf(QLine(heading)) + notes.map { QLine(it) }
-    return Prompt(
-        (listOf(heading) + notes).joinToString(" "),
-        options.map { Choice(it.second, it.first, false) },
-        selected = options.single { it.third }.first,
-        parts = questionParts(lines),
-        updateAvailable = true,
-    ).also { p ->
-        val screen = text.lines().takeLast(80)
-        p.dialogRows = DialogRows(screen.subList(head, lastRow + 1).map { cardRegionRow(it) }, optionAt.map { it - head })
-    }
-}
-
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
 internal val GROK_EXPAND_HINT = Regex("""^(?:…|\.\.\.)\s*ctrl[-+]f to expand$""", RegexOption.IGNORE_CASE)
 private val GROK_RADIO_ROW = Regex("""^\s*[│┃|]?\s*\d{1,2}\s+\([○●]\)\s+\S""")
@@ -6337,6 +6291,7 @@ private fun detectPlainPrompt(
     if ((agent == null || agent.equals("claude", true)) && claudeBtwOverlay(text) != null) return null
     if (agent.equals("claude", true)) claudeBackgroundList(text)?.let { return it }
     if (agent.equals("codex", true)) codexUpdatePrompt(text)?.let { return it }
+    if (agent.equals("codex", true)) codexResumePickerPrompt(text)?.let { return it }
     if (agent.equals("codex", true)) {
         val rows = text.lines().takeLast(80)
         fun hints(row: String) = row.split('|').map(String::trim)
@@ -6519,17 +6474,18 @@ private fun detectPlainPrompt(
     // End each old dialog at its footer, then inspect any newer UI below it.
     val claudeFooterPattern = Regex(QUESTION_FOOTER.pattern + "|\\bEsc to (cancel|reject)\\s*[│┃|]*\\s*$", RegexOption.IGNORE_CASE)
     while (raw.isNotEmpty()) {
-        val tab = raw.indexOfLast { parseTabBar(clean(it)) != null }
+        val tab = lastLiveTabBar(raw, clean)
         if (tab >= 0) raw = raw.drop(tab)
         if (tab < 0 && agent?.lowercase() != "claude") break
         val footer = raw.indices.firstOrNull { claudeFooterPattern.containsMatchIn(raw[it]) || claudeAskFooterAt(raw, it) } ?: break
         val span = claudeAskFooterSpan(raw, footer)
         val footerEnd = if (span > 1) footer + span - 1 else footer
         val tail = raw.drop(footerEnd + 1)
-        val newer = tail.any { l ->
+        val newer = tail.withIndex().any { (i, l) ->
             val input = INPUT_ROW_UNDER.containsMatchIn(l)
             val typedAnswer = input && TYPED_ANSWER_HINT.containsMatchIn(clean(l))
-            !typedAnswer && (input || (clean(l).any(Char::isLetterOrDigit) &&
+            // A plain-bar look-alike is not new UI (delta review M2).
+            !typedAnswer && !proseBarAt(tail, i, clean) && (input || (clean(l).any(Char::isLetterOrDigit) &&
                 !isChrome(l) && !(if (agent.equals("claude", true)) CLAUDE_STANDALONE_CARD_HINT else STANDALONE_CARD_HINT).matches(clean(l))))
         }
         if (!newer) { raw = raw.take(footerEnd + 1); break }
@@ -6544,7 +6500,7 @@ private fun detectPlainPrompt(
     val styledRaw = if (claudeAskScreen) alignStyledWindow(styled, raw) else null
     val hasClaudeGreyAnsi = styledRaw != null && styledRaw.any { '\u001B' in it && isClaudeGreyStyledRow(it) }
     val activeText = raw.joinToString("\n")
-    val dialogAt = raw.indexOfLast { parseTabBar(clean(it)) != null }
+    val dialogAt = lastLiveTabBar(raw, clean)
     // "❯ 1. Yes", "  2. Yes, and don't ask again for …" (labels can be long; up to 200 characters).
     // Grok draws radio buttons instead: "1 (○) Yes, and don't ask again", "2 (●) Yes, proceed", with
     // (●) on the highlighted option, which ↑/↓ move and Enter picks (checked in Grok 4.7, 2026-11-13).
