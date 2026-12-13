@@ -722,7 +722,7 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
  * A pane at or over its usage hold shows this badge: "Held until <short reset>" when its tightest
  * limit carries a readable reset time, "Held" when it does not, and null when there is no reading or
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
- * `bill-pane-send --list` shows the badge here.
+ * the coordinator's pane list shows the badge here.
  */
 fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
     val tightest = reading?.tightest ?: return null

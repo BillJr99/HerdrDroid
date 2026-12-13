@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * 2.2.17 (Bill, 2026-12-10): a pane at or over its quota hold shows a "Held until <reset>" badge in
  * the session drawer and the server list. The hold is the same rule the coordinator marks "(held)"
- * with in `bill-pane-send --list`: used percent at or above CrossServerNotice.DEFAULT_QUOTA_THRESHOLD
+ * with in its pane list: used percent at or above CrossServerNotice.DEFAULT_QUOTA_THRESHOLD
  * (per-pane overrides live server-side, so the app uses the default it already parses).
  */
 class QuotaHeld2217Test {
@@ -42,13 +42,13 @@ class QuotaHeld2217Test {
     }
 
     @Test fun theResetIsRenderedInTheDevicesOwnZone() {
-        // "3:00am" in New York is 7:00am UTC; the phone set to UTC shows the converted time.
+        // "3:00am" in New York is 8:00am UTC once DST has ended; the phone set to UTC shows that.
         val utc = ZonedDateTime.of(2026, 11, 18, 23, 30, 0, 0, java.time.ZoneId.of("UTC"))
-        assertEquals("Held until 7:00a", quotaHeldLabel(reading(96.0, "Nov 19, 3:00am (America/New_York)"), utc))
+        assertEquals("Held until 8:00a", quotaHeldLabel(reading(96.0, "Nov 19, 3:00am (America/New_York)"), utc))
     }
 
     @Test fun theMarkerMatchesTheCoordinatorsHeldSuffix() {
-        // A scrubbed `bill-pane-send --list` row: the percent comes from Hermes, "(held)" from
+        // A scrubbed coordinator pane-list row: the percent comes from Hermes, "(held)" from
         // block_percent(agent). The badge derives the same decision from the reading it parses.
         listOf(
             "copilot        copilot    idle     quota=97.3%@27m26s(held)   id=w2:tF0",
