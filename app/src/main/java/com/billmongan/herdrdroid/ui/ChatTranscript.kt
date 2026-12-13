@@ -101,7 +101,6 @@ import kotlinx.coroutines.launch
 /** What the chat needs from its screen. */
 class ChatActions(
     val onQuote: (String) -> Unit,
-    val onStop: (() -> Unit)?,
     /** Sends a reply on to another agent (opens it with the reply in its message box). */
     val onForward: ((String) -> Unit)? = null,
     /** Reads the part of the log before what is shown, and adds it at the top. */
@@ -326,7 +325,7 @@ fun TranscriptChat(
             item(key = "_tail") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) {
-                        WorkingLine(workingLabel, agentName, actions.onStop)
+                        WorkingLine(workingLabel, agentName)
                     }
                     footer?.invoke()
                 }
@@ -846,7 +845,7 @@ fun DiffCard(d: DiffData, size: Float) {
 // ---- Working ---------------------------------------------------------------------------------
 
 @Composable
-private fun WorkingLine(label: String, agentName: String, onStop: (() -> Unit)?) {
+private fun WorkingLine(label: String, agentName: String) {
     var since by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -862,29 +861,12 @@ private fun WorkingLine(label: String, agentName: String, onStop: (() -> Unit)?)
             color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.weight(1f),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (onStop != null) StopChip(onStop)
     }
 }
 
-/** The chat Stop button's colors (2.2.11): light red, apart from the question cards' orange. */
-internal object StopLook {
-    val container get() = Palette.StopSoft
-    val edge get() = Palette.StopEdge
-    val ink get() = Palette.StopInk
-}
-
-/** The chat Stop button (2.2.11), drawn in [StopLook]. */
-@Composable
-internal fun StopChip(onStop: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = StopLook.container,
-        border = BorderStroke(1.dp, StopLook.edge),
-        modifier = modifier.clickable(onClick = onStop),
-    ) {
-        Text("Stop", color = StopLook.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
-    }
-}
+// The separate red Stop chip (2.2.11) is gone at Bill's request: stopping now lives only in the
+// composer, where the square shows while working with a blank draft and the blue Send menu offers
+// Stop while working with a draft (Composer.kt). Both invoke the same guarded onStop.
 
 /** The plain text of a whole conversation, for "Copy all". */
 fun conversationText(items: List<Item>): String = items.joinToString("\n\n") { i ->

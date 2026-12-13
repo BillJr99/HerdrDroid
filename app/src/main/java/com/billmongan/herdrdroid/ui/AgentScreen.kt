@@ -3,8 +3,10 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
@@ -115,11 +117,12 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 /** A modifier key: off, on for the next key only (tap), or held until tapped again (long-press). */
 enum class Hold { OFF, ONCE, LOCKED }
 
-/** Builds herdr's key name, such as "ctrl+r" or "ctrl+alt+up". */
-private fun chord(ctrl: Hold, alt: Hold, key: String): String =
+/** Builds herdr's key name, such as "ctrl+r", "ctrl+alt+up" or "shift+left" (selection). */
+internal fun chord(ctrl: Hold, alt: Hold, shift: Hold, key: String): String =
     buildString {
         if (ctrl != Hold.OFF) append("ctrl+")
         if (alt != Hold.OFF) append("alt+")
+        if (shift != Hold.OFF) append("shift+")
         append(key)
     }
 
@@ -168,6 +171,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     var ctrl by remember { mutableStateOf(Hold.OFF) }
     var alt by remember { mutableStateOf(Hold.OFF) }
+    var shift by remember { mutableStateOf(Hold.OFF) }
     /** The slash command whose screen is showing, until you go back to the chat. */
     var commandScreen by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     LaunchedEffect(fullTerminal) {
@@ -315,7 +319,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Terminal text and its key target come from the same occupant-checked read.
     val screenView = !structured && !live
     // 2.2.15: Background and Ctrl+Enter left this menu for the running pill's view, so an open menu no longer reads the pane.
-    val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF ||
+    val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF ||
         commandScreen != null || paneId in vm.backgroundingPanes
     val terminalChat = screenView && !fullTerminal
     LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
@@ -332,12 +336,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
-        vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, key))
+        vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, shift, key))
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
         if (alt == Hold.ONCE) alt = Hold.OFF
+        if (shift == Hold.ONCE) shift = Hold.OFF
     }
-    val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF
+    val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF
     val quote: (String) -> Unit = { q -> editMessage(q.lines().joinToString("\n") { "> $it" } + "\n\n") }
 
     // As the list shows it: Done becomes Idle once you have opened it here.
@@ -579,6 +584,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
+                agentId = pane?.agent,
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 carried = vm.carriedAnswerFor(paneId, p),
@@ -592,6 +598,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }) else null,
                 readOnlyPreview = openingPreview != null ||
                     ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
+                // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
+                autoExpand = shownTarget != null && openingPreview == null &&
+                    pane?.agent.equals("grok", true) && p.clipped,
                 onChoice = { c -> vm.answerChoice(paneId, p, c, target = shownTarget) },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
@@ -704,7 +713,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
     }
     // 2.2.7 (pre-review L3): a queued message that may already have reached the agent is sent again only after this.
-    vm.resendConfirm?.takeIf { it.paneId == paneId && it.serverId == vm.current?.id }?.let {
+    if (vm.resendConfirm?.let { it.paneId == paneId && it.serverId == vm.current?.id } == true ||
+        vm.pendingResend?.isFor(vm.current?.id, paneId) == true) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.cancelResend() },
             modifier = Modifier.semantics { contentDescription = "Send the message again" },
@@ -827,6 +837,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                    noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
@@ -1005,7 +1016,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 size = liveSize,
                 family = family,
                 actions = ChatActions(
-                    onQuote = quote, onStop = pane?.let { p -> { vm.stopPane(p) } },
+                    onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
                     onOpen = { t -> opened = t },
@@ -1104,8 +1115,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (modifiersOn) {
-                val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }).joinToString("+")
-                val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED
+                val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")
+                val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED || shift == Hold.LOCKED
                 Text(
                     if (held) "$names is held for every key and letter. Tap it to let go."
                     else "$names goes with the next key or letter you type.",
@@ -1151,13 +1162,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 note = p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                                 onRemove = { vm.dismissPending(p.id) },
                                 sendLabel = when {
-                                    !canForcePending -> null
-                                    p.waiting -> "Force send immediately"
-                                    p.undelivered -> "Resend"
+                                    p.canResend -> "Resend"
+                                    p.waiting && canForcePending -> "Force send immediately"
                                     else -> null
                                 },
-                                onSend = if (canForcePending) ({ vm.forceSendPending(p.id) }) else null,
-                                sendEnabled = vm.canForceSendPending && !usageBlocksInput && !waitingForHermes && prompt == null && !typingAnswer && status != Status.NEEDS_YOU,
+                                onSend = when {
+                                    p.canResend -> ({ vm.askPendingResend(p.id) })
+                                    p.waiting && canForcePending -> ({ vm.forceSendPending(p.id) })
+                                    else -> null
+                                },
+                                menuSendLabel = if (p.canResend) "Resend" else "Force send immediately",
+                                sendEnabled = canForcePending && vm.canForceSendPending && !usageBlocksInput && !waitingForHermes && prompt == null && !typingAnswer && status != Status.NEEDS_YOU,
                                 forceSendMenu = true,
                             )
                         }
@@ -1191,8 +1206,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Shown whenever you ask for them, keyboard up or not.
             if (fullTerminal || vm.showKeys || modifiersOn || commandScreen != null) {
                 KeyPad(
-                    ctrl = ctrl, alt = alt,
-                    onCtrl = { ctrl = it }, onAlt = { alt = it },
+                    ctrl = ctrl, alt = alt, shift = shift,
+                    onCtrl = { ctrl = it }, onAlt = { alt = it }, onShift = { shift = it },
                     onKey = ::press,
                     onCtrlC = { confirmCtrlC = true },
                     background = com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent),
@@ -1217,7 +1232,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         editMessage(new)
                     }
                 },
-                placeholder = if (modifiersOn) "Type a letter to send it with ${if (ctrl != Hold.OFF) "Ctrl" else "Alt"}"
+                placeholder = if (modifiersOn) "Type a letter to send it with ${listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")}"
                 else if (fullTerminal && (usageBlocksInput || backgroundDrawer)) "Paste into Terminal. Use Enter to submit."
                 else if (fullTerminal && questionCard != null) "Send after answer"
                 else if (fullTerminal) "Message ${pane?.agentName ?: "this tab"}"
@@ -1253,9 +1268,22 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
                     add(SEND_SECRET_ITEM to { showSecret = true })
+                    // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
+                    if (!typingAnswer && !pane?.agent.isNullOrBlank()) add(SEND_AS_SUBAGENT_ITEM to {
+                        val route = vm.sendAsSubagent(
+                            pane = pane,
+                            rawText = message,
+                            liveQuestion = questionCard,
+                            terminalView = fullTerminal,
+                            holdForAgent = waitingForHermes,
+                            displayedServer = draftServer,
+                            preview = openingPreview != null,
+                            overlayBlocking = usageBlocksInput || backgroundDrawer || (fullTerminal && pastingTerminal),
+                            clearTerminalDraft = if (fullTerminal) ({ if (terminalDraft == message) terminalDraft = "" }) else null,
+                        )
+                        if (fullTerminal && route != AppViewModel.ComposerRoute.NONE) follow.reopen()
+                    })
                 },
-                insert = vm.secretInsertFor(paneId)?.first,
-                takeInsert = { id -> vm.takeSecretInsert(paneId, id) },
             )
         }
     }
@@ -1383,8 +1411,8 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
     // and a choice made while the agent works waits for it and goes by itself (AppViewModel.runCommand).
     val idle = status == Status.IDLE || status == Status.DONE || com.billmongan.herdrdroid.herdr.idleForInput(pane)
     AlertDialog(
-        onDismissRequest = { onClose() },
-        title = { Text("Model for ${pane.agentName}") },
+        onDismissRequest = { vm.closeOpenCodeModels(paneId); onClose() },
+        title = { Text("Change model for ${pane.agentName}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
@@ -1422,6 +1450,7 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
                         }
                     }
                 }
+                ModelChangeExtras(vm, paneId, pane, onClose)
                 val note = ModelPresets.pickerNote(pane.agent)
                 Text(
                     note ?: ModelPresets.pickerHint(pane.agent),
@@ -1430,13 +1459,60 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
             }
         },
         confirmButton = {
-            if (ModelPresets.pickerNote(pane.agent) == null) TextButton(onClick = {
+            if (ModelPresets.pickerNote(pane.agent) == null &&
+                com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)?.kind != com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED) TextButton(onClick = {
                 onClose()
                 vm.runCommand(paneId, ModelPresets.pickerCommand(pane.agent)) { onPicker() }
             }) { Text("Open the picker") }
         },
-        dismissButton = { TextButton(onClick = { onClose() }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { vm.closeOpenCodeModels(paneId); onClose() }) { Text("Cancel") } },
     )
+}
+
+/**
+ * 2.2.17: the part of the model dialog every agent shares: a typed model name where the agent's /model takes one,
+ * OpenCode's live list with a filter, and what the read-back found (never "changed" unless the pane's footer says so).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModelChangeExtras(vm: AppViewModel, paneId: String, pane: com.billmongan.herdrdroid.herdr.Pane, onClose: () -> Unit) {
+    val support = com.billmongan.herdrdroid.herdr.ModelSwitch.support(pane.agent)
+    var typed by remember(paneId) { mutableStateOf("") }
+    vm.modelResult[paneId]?.let { Text(it, color = Palette.Ink, fontSize = 13.5.sp, modifier = Modifier.testTag("model-result")) }
+    if (support == null) {
+        Text(com.billmongan.herdrdroid.herdr.ModelSwitch.unavailableReason(pane.agent) + ". Its model command isn't known to the app; change it in Terminal.",
+            color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("model-unavailable"))
+        return
+    }
+    val rows = vm.modelChoices[paneId]
+    val guided = support.kind == com.billmongan.herdrdroid.herdr.ModelSwitch.Kind.GUIDED
+    if (guided && rows == null) {
+        TextButton(onClick = { vm.loadOpenCodeModels(paneId) }, modifier = Modifier.testTag("model-load-list")) { Text("Load the model list from ${pane.agentName}") }
+    }
+    if (rows != null) {
+        Text("Models in ${pane.agentName}'s list", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+    if (support.freeText && (!guided || rows != null)) {
+        TextField(typed, { typed = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("model-text"),
+            placeholder = { Text(if (guided) "Filter, or type a model name" else "Other model name", color = Palette.Muted) })
+    }
+    if (rows != null) {
+        val shown = rows.filter { typed.isBlank() || it.contains(typed.trim(), ignoreCase = true) }
+        shown.forEach { m ->
+            Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
+                modifier = Modifier.fillMaxWidth().clickable { onClose(); vm.chooseOpenCodeModel(paneId, m) }) {
+                Text(m, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+        }
+        if (typed.isNotBlank() && shown.none { it.equals(typed.trim(), ignoreCase = true) }) {
+            TextButton(onClick = { onClose(); vm.chooseOpenCodeModel(paneId, typed) }, modifier = Modifier.testTag("model-use-text")) { Text("Search for \"${typed.trim()}\" and pick the first match") }
+        }
+    } else if (support.freeText && !guided) {
+        TextButton(onClick = { onClose(); vm.changeModelByName(paneId, typed) }, enabled = typed.isNotBlank(),
+            modifier = Modifier.testTag("model-send-text")) { Text("Send ${support.command} ${typed.trim()}".trim()) }
+    } else if (!guided) {
+        Text("${pane.agentName}'s ${support.command} opens a list, so there is no typed name. Use \"Open the picker\".", color = Palette.Muted, fontSize = 12.5.sp)
+    }
 }
 
 /** The sessions menu of [AgentScreen] (2.2.12: its own function, see tools/dex-register-check.sh). */
@@ -1557,8 +1633,9 @@ internal fun PanelBanner(
 }
 
 /**
- * Two rows that always fit the screen: Ctrl, Alt and the four arrows together on top, then
- * Esc, Tab, Backspace, Enter and Ctrl+C.
+ * Two rows that always fit the screen: Ctrl, Alt, Shift and the four arrows together on top, then
+ * Esc, Tab, Backspace, Enter and Ctrl+C. Shift is a full modifier here: tap it for the next key
+ * only (one shifted arrow selects text), long-press to hold it for every key until tapped again.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1626,8 +1703,10 @@ internal fun PendingMessageRow(
 internal fun KeyPad(
     ctrl: Hold,
     alt: Hold,
+    shift: Hold,
     onCtrl: (Hold) -> Unit,
     onAlt: (Hold) -> Unit,
+    onShift: (Hold) -> Unit,
     onKey: (String) -> Unit,
     onCtrlC: () -> Unit,
     /** The agent backgrounds a running command with Ctrl+B: show that key as its own button. */
@@ -1637,7 +1716,8 @@ internal fun KeyPad(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ModifierKey("Ctrl", ctrl, onCtrl, Modifier.weight(1.2f))
             ModifierKey("Alt", alt, onAlt, Modifier.weight(1.2f))
-            ArrowKeys(onKey, Modifier.weight(4f))
+            ModifierKey("Shift", shift, onShift, Modifier.weight(1.2f), testTag = "key-shift")
+            ArrowKeys(onKey, Modifier.weight(3.4f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             KeyButton("Esc", Modifier.weight(1f)) { onKey("esc") }
@@ -1694,7 +1774,7 @@ private fun KeyButton(label: String, modifier: Modifier = Modifier, danger: Bool
 /** Tap: on for the next key. Long-press: held until tapped again. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, modifier: Modifier) {
+private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, modifier: Modifier, testTag: String? = null) {
     val on = state != Hold.OFF
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1702,6 +1782,7 @@ private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, mo
         border = BorderStroke(if (state == Hold.LOCKED) 2.dp else 1.dp, if (on) Palette.Blue else Palette.KeyEdge),
         modifier = modifier
             .height(KEY_HEIGHT)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .combinedClickable(
                 onClick = { onChange(if (state == Hold.OFF) Hold.ONCE else Hold.OFF) },
                 onLongClick = { onChange(if (state == Hold.LOCKED) Hold.OFF else Hold.LOCKED) },
@@ -1905,6 +1986,8 @@ private fun QuestionBacktrackRow(
 internal fun PromptCard(
     p: Prompt,
     agent: String,
+    /** The pane's stable agent id, for the typed-fallback check; [agent] is its display name. */
+    agentId: String? = null,
     onChoice: (Choice) -> Unit,
     onKey: (String) -> Unit,
     onTypeAnswer: () -> Unit,
@@ -1914,6 +1997,7 @@ internal fun PromptCard(
     onShowTerminal: (() -> Unit)? = null,
     sending: Boolean = false,
     readOnlyPreview: Boolean = false,
+    autoExpand: Boolean = false,
     /** The line an agent draws under an option, by its keys (2.1.1): shown under the label, display only. */
     optionNotes: Map<String, String> = emptyMap(),
     /** 2.2.8: the card was just brought up to the question on screen at a tap (nothing was sent). */
@@ -2005,18 +2089,12 @@ internal fun PromptCard(
                 }
                 return@Column
             }
-            // 2.2.8: Grok shows only part of the command ("… Ctrl+F to expand"): no answer until it is
-            // shown whole. Ctrl+F expands it in Grok's own box (checked like any card key), then the card reads it again.
             if (p.clipped) {
-                Text("$agent shows only part of this command. Show it whole here before you answer.",
+                LaunchedEffect(p, autoExpand) {
+                    if (autoExpand) onKey("ctrl+f")
+                }
+                Text("The full command must be visible before you can answer.",
                     color = Palette.Muted, fontSize = 12.5.sp)
-                Button(
-                    enabled = !sending,
-                    onClick = { onKey("ctrl+f") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card-expand"),
-                ) { Text("Show the whole command (Ctrl+F)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
                 }
@@ -2207,7 +2285,7 @@ internal fun PromptCard(
                 }
             }
             QuestionBacktrackRow(p = p, sending = sending, onStep = onStep, onBack = onBack)
-            if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && !sending && !(p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && !p.codexQueued && !sending && !(p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 KeyButton("Esc") { onKey("esc") }
                 // OpenCode's question dialog takes Esc ("esc dismiss") and its digits, nothing else from here (2.1.2).
                 if (p.openCodeQuestionFrame == null) {
@@ -2219,7 +2297,21 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            } else if (offersUnboundTypedAnswer(p)) {
+                // 2.2.17: only offer unbound "Type a different answer" for harnesses with a proven
+                // raw-text-plus-Enter path (keyed on the pane's stable agent id).
+                val agentKey = agentId ?: agent
+                val hasTypedRow = p.choices.any { isTypedAnswerChoice(it.label) }
+                if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
+                    TextButton(
+                        onClick = onTypeAnswer,
+                        enabled = !sending,
+                        modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                    ) {
+                        Text("Type a different answer")
+                    }
+                }
+            }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +

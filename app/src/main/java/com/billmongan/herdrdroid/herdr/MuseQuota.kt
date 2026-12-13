@@ -18,12 +18,15 @@ package com.billmongan.herdrdroid.herdr
  *
  * Options it doesn't offer are left out (a captured dialog had no contributor-mode row). The rows
  * have no numbers, no cursor glyph and no key hints: the highlighted one differs only in colour, so
- * it is known only from a read with styles. On a plain read the card shows, but an answer is sent
+ * it is known only from a read with styles (muse-wonder-full-1.0 also puts "▸ " in front of it, 2.2.17; the
+ * contributor-mode row then comes first). On a plain read the card shows, but an answer is sent
  * only after the guarded live read finds the highlight; then the arrows move it and Enter picks.
  */
 internal val MUSE_QUOTA_TITLES = listOf("Switch to Spark", "Turn on contributor mode", "Both", "Keep going")
 
-private val MUSE_OPTION = Regex("""^( {1,4})(Switch to Spark|Turn on contributor mode|Both|Keep going)(\s+\u2014\s+(?:about|over) [\d.]+\u00D7 more turns)?\s*$""")
+/** 2.2.17: the marked row ("▸ Turn on contributor mode") has the marker where the others have two spaces. */
+private const val MUSE_MARK = "[▸▶❯⟩›] "
+private val MUSE_OPTION = Regex("""^( {1,4}|$MUSE_MARK)(Switch to Spark|Turn on contributor mode|Both|Keep going)(\s+\u2014\s+(?:about|over) [\d.]+\u00D7 more turns)?\s*$""")
 private val MUSE_RULE = Regex("""^\s*[─━═]{8,}""")
 private val MUSE_SGR = Regex("""\u001B\[([0-9;]*)m""")
 private val MUSE_ANY_ESC = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)""")
@@ -37,7 +40,7 @@ internal fun museQuotaTail(rows: List<String>): Boolean {
     return options.size >= 2 && options.last().groupValues[2] == "Keep going" &&
         options.any { it.groupValues[3].isNotEmpty() } &&
         options.map { it.groupValues[2] }.distinct().size == options.size &&
-        options.all { it.groupValues[1] == options.last().groupValues[1] }
+        options.all { it.groupValues[1].length == options.last().groupValues[1].length }
 }
 
 /** How the first letter of a row is drawn: enough to tell the highlighted option from the rest. */
@@ -103,9 +106,9 @@ internal fun detectMuseQuotaDialog(text: String): Prompt? {
     val rows = rawRows.map { it.replace(MUSE_ANY_ESC, "").trimEnd() }
     val options = rows.indices.mapNotNull { i -> MUSE_OPTION.matchEntire(rows[i])?.let { i to it } }
     if (options.size < 2) return null
-    val indent = options.last().second.groupValues[1]
+    val indent = " ".repeat(options.last().second.groupValues[1].length)
     // One list: every option at the same indent, "Keep going" last, and at least one offer of more turns.
-    if (options.any { it.second.groupValues[1] != indent }) return null
+    if (options.any { it.second.groupValues[1].length != indent.length }) return null
     if (options.last().second.groupValues[2] != "Keep going") return null
     if (options.none { it.second.groupValues[3].isNotEmpty() }) return null
     if (options.map { it.second.groupValues[2] }.distinct().size != options.size) return null
@@ -142,8 +145,11 @@ internal fun detectMuseQuotaDialog(text: String): Prompt? {
     }
     blocks += QBlock(QKind.TEXT, "Keep going closes this and changes nothing.")
     // The highlight, from the styles: the one option drawn with the most emphasis.
+    // 2.2.17: a "▸ " marker in front of one row is the highlight, read from a plain screen; two marks say nothing.
+    val marked = options.indices.filter { options[it].second.groupValues[1].isNotBlank() }
     val looks = options.map { museLook(rawRows[it.first]) }
-    val selected = if (looks.any { it == null }) null else {
+    val selected = if (marked.isNotEmpty()) marked.singleOrNull()?.let { (it + 1).toString() }
+    else if (looks.any { it == null }) null else {
         val scores = looks.map { it!!.emphasis }
         val top = scores.maxOrNull()!!
         val distinctLooks = looks.distinct().size
