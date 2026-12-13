@@ -468,7 +468,7 @@ private fun QuestionEntryCard(
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     } else PromptCard(
-                        p, agent = pane.agentName, sending = sending,
+                        p, agent = pane.agentName, agentId = pane.agent, sending = sending,
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried,
                         scanningTallAsk = scanningTallAsk,
