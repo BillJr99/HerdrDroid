@@ -56,4 +56,10 @@ class ClaudeSubagentView2217Test {
         }.readText()
         assertNull(claudeSubagentView(styled))
     }
+
+    @Test fun aStyledSubagentPlaceholderIsStillDetected() {
+        val rule = "\u001B[2m────────────────────────\u001B[0m"
+        val screen = "$rule\n\u001B[1m❯\u001B[0m \u001B[2mMessage @code-reviewer…\u001B[0m\n$rule"
+        assertEquals("code-reviewer", claudeSubagentView(screen))
+    }
 }
