@@ -50,10 +50,15 @@ class NotifAnswers2217Test {
         Prompt(question = question, choices = choices.toList(), parts = parts)
 
     @Test fun approvalGetsAllowDenyAndRecommendedButtons() {
+        // Five options: the first three shown are fills, so the guaranteed slots
+        // (Allow, Deny, Recommended) must be pulled forward, not left to the card.
         val p = prompt("Run this command?",
-            Choice("Allow once", "1"),
-            Choice("Deny", "2"),
-            Choice("Yes (Recommended)", "3"),
+            Choice("Show diff", "1"),
+            Choice("Show logs", "2"),
+            Choice("Show stack trace", "3"),
+            Choice("Allow once", "4"),
+            Choice("Deny", "5"),
+            Choice("Yes (Recommended)", "6"),
         )
         val plan = alertPlan(p, agent = "codex")
         val titles = plan.buttons.map { it.title }
@@ -61,14 +66,16 @@ class NotifAnswers2217Test {
         assertTrue("deny button present: $titles", titles.any { it.contains("Deny", true) })
         assertTrue("recommended button present: $titles", titles.any { it.contains("Recommended") })
         assertEquals(3, plan.buttons.size)
+        assertTrue("overflow stays in app: ${plan.inApp}", plan.inApp.size == 3)
     }
 
     @Test fun recommendedEnglishOnlyMenuMarksTheRecommendedChoice() {
         val p = prompt("Which color?",
             Choice("Red", "1"),
-            Choice("Blue (Recommended)", "2"),
-            Choice("Green", "3"),
-            Choice("Purple", "4"),
+            Choice("Green", "2"),
+            Choice("Purple", "3"),
+            Choice("Blue (Recommended)", "4"),
+            Choice("Yellow", "5"),
         )
         val plan = alertPlan(p, agent = "claude")
         assertTrue(plan.buttons.any { it.title.contains("Recommended") })
