@@ -114,8 +114,11 @@ class AndroidUpdatePlatform(context: Context) : UpdatePlatform {
     companion object {
         @Suppress("DEPRECATION")
         fun signersOf(info: PackageInfo): Set<String> {
-            val signing: android.content.pm.SigningInfo? = if (Build.VERSION.SDK_INT >= 28) info.signingInfo else null
-            val certs: Array<android.content.pm.Signature>? = signing?.apkContentsSigners ?: info.signatures
+            val certs = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners ?: info.signatures
+            } else {
+                info.signatures
+            }
             return certs?.map { sha256Hex(it.toByteArray()) }?.toSet() ?: emptySet()
         }
 
