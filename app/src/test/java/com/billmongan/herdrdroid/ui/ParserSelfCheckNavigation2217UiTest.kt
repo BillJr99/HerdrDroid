@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 /**
  * 2.2.17 (hd2217-parser-selfcheck, L1): opening Parser self-check from Settings must return to
  * Settings on Back while preserving the underlying screen and initial Agent pane selection.
+ * Verified failing on pre-fix commit 035b73ee9 before the SettingsScreen/ParserSelfCheckScreen fix.
  */
 @RunWith(AndroidJUnit4::class)
 class ParserSelfCheckNavigation2217UiTest {
