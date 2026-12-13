@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.herdr.AgentUpdates
+import com.billmongan.herdrdroid.herdr.codexResumePickerPrompt
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.selfFramed
 import com.billmongan.herdrdroid.herdr.stripAnsi
@@ -74,12 +75,12 @@ class CodexUpdate2217Test {
         assertEquals(listOf("1", "2", "3", "4"), p.choices.map { it.keys })
         assertTrue(selfFramed(p))
 
-        // Heading more than 12 rows above option 1 is still rejected.
+        // Heading more than 12 rows above option 1 is still rejected by the resume picker parser.
         val tooFar = picker.replace(
             "Current = your current working directory\n",
             "Current = your current working directory\n" + "  extra line\n".repeat(10),
         )
-        assertNull(detectPrompt(stripAnsi(tooFar), blocked = true, agent = "codex"))
+        assertNull(codexResumePickerPrompt(stripAnsi(tooFar)))
     }
 
     @Test fun theUpdateOutputCarriesNoAnsiAndUsesTheThemeCodeColors() {
