@@ -69,6 +69,11 @@ class TerminalSendUi2215Test {
             }
             else -> ExecResult(0, "", "")
         }
+        // The chat menu's temporary-close probe sends tmp_pane.py on stdin when the menu opens;
+        // this pane is not a registered temporary one, so the registry reads as unknown and no
+        // close item is offered.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            ExecResult(0, "", "")
     }
 
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
