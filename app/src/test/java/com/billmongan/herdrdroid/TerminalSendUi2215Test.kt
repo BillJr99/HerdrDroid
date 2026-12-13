@@ -110,6 +110,7 @@ class TerminalSendUi2215Test {
         val why = rule.runOnIdle { "writes=${idle.writes} notice=${v.notice} error=${v.error} pending=${v.pendingSends.map { it.text to it.held }} queued=${v.queued.map { it.text }}" }
         assertTrue("one tap goes as a submitted send: $why", submitted() || tracked())
         assertTrue("never pasted without Enter: $why", idle.writes.none { it.contains("'send-text'") && it.contains("hello") && !it.contains("'enter'") })
+        assertTrue("no unexpected stdin command: ${idle.unexpectedInputs}", idle.unexpectedInputs.isEmpty())
         rule.runOnIdle { assertEquals("the Chat view's draft is untouched", "", v.composerDraft("p1")) }
         // The message box is empty again (the pending send's own row still names it).
         rule.onNode(hasSetTextAction() and hasText("hello")).assertDoesNotExist()
