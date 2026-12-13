@@ -1,7 +1,0 @@
-  Earlier output may mention /exit Exit the app.
-  ┃
-  ┃  /exit
-  ┃
-  ┃  Build · Sample Model
-  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  ctrl+p commands

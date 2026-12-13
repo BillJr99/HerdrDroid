@@ -1,1 +1,0 @@
-Backgrounded early to handle an incoming message; the command keeps running.

@@ -1,3 +1,0 @@
-$ copilot login --device-code
-To authenticate, visit https://github.com/login/device and enter code ABCD-1234
-Waiting for authorization...

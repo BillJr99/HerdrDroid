@@ -1,4 +1,0 @@
-  (the agent's earlier output)
-
-thread 'tokio-runtime-worker' panicked at src/agent.rs:88:14:
-user@devbox2:~/agents/grok$

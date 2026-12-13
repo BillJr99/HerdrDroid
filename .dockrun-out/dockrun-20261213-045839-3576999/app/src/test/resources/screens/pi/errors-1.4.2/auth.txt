@@ -1,5 +1,0 @@
-  (the agent's earlier output)
-
-Error: 403 Forbidden: this key cannot use llmproxy/flagship__free
-
- π > ⬢ llmproxy/flagship__free > 📁 ~/agents/pi ▶──────────────────...12%╎...128K
