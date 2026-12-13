@@ -133,6 +133,65 @@ class ReleaseAcceptanceTest {
         }
     }
 
+    @Test fun claudeMultiSelectFullFourCheckboxesTypeSomethingAndSubmitReachAgent() {
+        val full = checkNotNull(detectPrompt(capture("hd2217-release-acceptance/claude-multiselect-full.txt"), true, "claude")).forCard()
+        val withType = checkNotNull(detectPrompt(capture("hd2217-release-acceptance/claude-submit-multi.ansi"), true, "claude")).forCard()
+        val fullAction = checkNotNull(full.claudeCheckboxAction)
+        val multiAction = checkNotNull(withType.claudeCheckboxAction)
+        assertEquals("Submit", fullAction.label)
+        assertEquals("Next", multiAction.label)
+
+        val step = mutableStateOf(0)
+        val composerOpen = mutableStateOf(false)
+        val draft = mutableStateOf("")
+        val keys = mutableListOf<List<String>>()
+        val typed = mutableListOf<String>()
+        present {
+            val prompt = if (step.value == 0) full else withType
+            PromptQuestion(prompt, agent = "Claude")
+            PromptCard(
+                prompt,
+                agent = "Claude",
+                onChoice = { keys += checkNotNull(menuKeys(prompt, it)) },
+                onKey = {},
+                onTypeAnswer = { composerOpen.value = true },
+                onTypedChoice = { composerOpen.value = true },
+            )
+            if (composerOpen.value) {
+                ChatComposer(
+                    draft.value,
+                    { draft.value = it },
+                    "Type an answer",
+                    draft.value.isNotBlank(),
+                    onSend = { typed += draft.value },
+                )
+            }
+        }.use {
+            listOf("Backup before flash", "RX self-calibration", "Browser flasher", "RX-only tools", "Submit").forEach { label ->
+                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            }
+            compose.onNodeWithText("Browser flasher").performScrollTo().performClick()
+            compose.onNodeWithText("Submit").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("down", "down", "space"), keys[0])
+                assertTrue("Submit must send navigation and enter: ${keys[1]}", keys[1].last() == "enter")
+                keys.clear()
+                step.value = 1
+            }
+            listOf("Ribbon", "Tassel", "Next").forEach { label ->
+                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            }
+            compose.onNodeWithText("Type your answer").performScrollTo().performClick()
+            compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("Gold fringe")
+            compose.onNodeWithContentDescription("Send").performScrollTo().performClick()
+            compose.onNodeWithText("Next").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("Gold fringe"), typed)
+                assertTrue("Next must send navigation and enter: $keys", keys.isNotEmpty() && keys.last().last() == "enter")
+            }
+        }
+    }
+
     @Test fun capturedApprovalChoicesRouteKeysAndTheirReceiptsClearTheCard() {
         val allow = checkNotNull(detectPrompt(capture("hd2215-submit/vibe/probe-allow-once-before.ansi"), true, "vibe"))
         val deny = checkNotNull(detectPrompt(capture("approval-receipts-2214/claude-approval.ansi"), true, "claude"))
