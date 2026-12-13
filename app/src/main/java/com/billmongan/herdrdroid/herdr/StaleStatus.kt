@@ -70,19 +70,23 @@ internal class StaleStatus(private val now: () -> Long) {
             .joinToString("\n")
 
         /**
-         * A row that is only the agent's key hints or status chrome, never a content change. The literals
-         * mirror the hint rows the tab parser already treats as chrome (the `cardLine` list in TabsScreen):
-         * a new or reworded hint belongs here too, or its row counts as content and restarts the clock.
+         * Anchored whole-line hint chrome patterns matching the known agent status/footer hints
+         * (mirroring `TabsScreen.cardLine`). Anchoring ensures a real content line that merely
+         * starts with a hint phrase plus extra text is never dropped as chrome.
          */
+        private val CHROME_LINES = listOf(
+            Regex("""^esc to (interrupt|cancel)(?:\s*\([^)]{1,20}\))?$""", RegexOption.IGNORE_CASE),
+            Regex("""^tab to add notes(?:\s*·.*)?$""", RegexOption.IGNORE_CASE),
+            Regex("""^ctrl\+f fullscreen(?:\s*·.*)?$""", RegexOption.IGNORE_CASE),
+            Regex("""^Press ctrl\+b to move running work(?:\s+to the(?:\s+background)?)?$"""),
+            Regex("""^\? for shortcuts$"""),
+            Regex("""^← for agents(?:\s*·\s*\? for shortcuts)?$"""),
+            Regex("""^enter submit(?:\s{2,}(?:\^\]|\S+)\s+\S+(?:\s+\S+)?)*$"""),
+        )
+
         private fun isChrome(line: String): Boolean {
             val t = line.trim()
-            return t.startsWith("esc to interrupt") ||
-                t.startsWith("tab to add notes") ||
-                t.startsWith("ctrl+f fullscreen") ||
-                t.startsWith("Press ctrl+b to move running work") ||
-                t == "? for shortcuts" ||
-                t == "← for agents" ||
-                t.startsWith("enter submit")
+            return CHROME_LINES.any { it.matches(t) }
         }
     }
 }
