@@ -253,6 +253,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 - **Debug bundle.** In **Settings › Diagnostics** (since 2.2.15; before, in the agent's menu), **Copy debug bundle** and **Share debug bundle** put one pane's state (the app and agent versions, the parser's decision on the last screen, recent diagnostic lines) on the phone's clipboard or share sheet, with API keys, tokens, passwords, web addresses and e-mail addresses taken out. The agent is the one you opened Settings from (through the drawer); **Agent:** picks another agent on the same server. **Pane reads…**, the pane reads kept on this phone, is there too.
 - **Connection log.** In **Settings › Diagnostics**, **Copy** copies the current log, keeping the newest whole lines if the clipboard limit is reached. **Save…** exports the full retained log to a text file. **Clear** empties the in-memory log.
 - **Export pane screen.** In **Settings › Diagnostics** (since 2.2.15), **Export pane screen…** reads the chosen pane's visible screen once, in plain text and in ANSI exactly as herdr returns them, and puts them in one text file with the agent, its status and what the app's parser made of the screen (the detected question and its card fields, or none). The dialog shows the file's size and a warning that pane text is not redacted and may hold private content; only **Share** hands the file to the Android share sheet. Nothing is uploaded or written on a computer.
+- **Crash and freeze reports.** If the app crashes, or the main thread freezes for more than five seconds, HerdrDroid writes one sanitized report file: the stack, the app version and the agent list, with secrets taken out and no screen text. The next start offers **Send crash report** under **Report a problem**, and **Settings › Diagnostics** shows the same offer while a report is pending. One file per event; it is deleted after you send it or dismiss it.
 
 ### Board
 
@@ -661,6 +662,8 @@ Edit the server, choose **SSH over WebSocket**, and fill in the address (it star
 ## Usage limits
 
 Usage limits have no Settings section because there are no settings to configure: readings always show on each agent's card and the **Usage** screen, with no model call. The app reads limits automatically where it can do so without typing into a pane: CLI reports (Oh My Pi and Muse Code) and a visible footer (Mistral Vibe). Readings are shared across panes of the same agent on a server. Agents that require typing a command into a pane do not get automatic checks (the app never submits a command or starts a session to check usage); for those agents, a reading comes from their own usage command when you run it.
+
+**Held badge.** A pane at or over its hold (95% used by default; per-pane holds live on the server) shows a **Held until <reset time>** badge in the session drawer, beside its agent in the servers list, and in the per-agent Usage list. When the reading carries no reset time, the badge says only **Held**. This is the same rule the coordinator marks `(held)` with, so a held pane is badged here too.
 
 **Usage alerts.** Settings › **Usage alerts** › **Tell me when a limit passes 80% or 95%, or resets** (on by default) raises an alert when a reading crosses one of those marks or a limit resets. It is checked each time the app reads an agent's usage, on this server and the others it watches.
 

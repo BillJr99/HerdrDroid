@@ -50,10 +50,13 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneQuotaReading
+import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
+import java.time.Instant
 
 /**
  * The drawer: every agent on every server in one list, grouped by status and tagged with its
@@ -145,6 +148,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
                         s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                        quota = vm.quotaFor(s.server.id, s.pane, s.current),
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         chatDraft = s.pending,
@@ -309,7 +313,7 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
+private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val paneName = sessionName(s.pane)
     val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
@@ -337,7 +341,14 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, w
                     listOfNotNull(s.server.label, model, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
                     color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                s.pane.quotaReading?.let { PaneQuotaText(it) }
+                // Both lines read the app's usage reading, so the percent and the badge cannot
+                // disagree about the same pane; the pane's own reading is the fallback when the
+                // app has none.
+                val paneQuota = quota?.tightest?.let {
+                    PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(quota.at))
+                } ?: s.pane.quotaReading
+                paneQuota?.let { PaneQuotaText(it) }
+                if (quota != null) QuotaHeldBadge(quota)
                 lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             if (chatDraft) {
