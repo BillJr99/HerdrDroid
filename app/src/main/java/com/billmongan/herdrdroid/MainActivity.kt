@@ -79,17 +79,11 @@ class MainActivity : FragmentActivity() {
     private val command: (String) -> Unit = { dispatchVoice(it, handsFree = false) }
     private val handsFreeCommand: (String) -> Unit = { dispatchVoice(it, handsFree = true) }
 
-    /** The servers and the agents the crash report names; read only if a crash or freeze happens. */
-    private fun agentList(): String = buildString {
-        val current = vm.current
-        if (current != null) {
-            append(current.label)
-            val agents = vm.panes.mapNotNull { it.agent }.distinct().filter { it.isNotBlank() }
-            if (agents.isNotEmpty()) append(": ").append(agents.joinToString(","))
-            append("; ")
-        }
-        append(vm.servers.joinToString(",") { it.label })
-    }
+    /** The agents and server count the crash report names (never server labels/hostnames); read only on crash or freeze. */
+    private fun agentList(): String = com.billmongan.herdrdroid.diag.CrashReport.formatAgents(
+        vm.panes.mapNotNull { it.agent },
+        vm.servers.size,
+    )
 
     private fun dispatchVoice(text: String, handsFree: Boolean) {
         fun allowed() = voiceEnabled && !vm.locked && (!handsFree || HandsFreeService.active)

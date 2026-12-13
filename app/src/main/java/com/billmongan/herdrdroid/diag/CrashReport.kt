@@ -66,6 +66,9 @@ object CrashReport {
             watchdog?.let { return it }
             val app = context.applicationContext
             val wd = Watchdog(FREEZE_AFTER_MS, mainThread = { Looper.getMainLooper().thread })
+            // Round 3 M2: set the initial baseline synchronously so a startup stall before the
+            // first queued beat runs still triggers a freeze report.
+            wd.beat()
             watchdog = wd
             val handler = Handler(Looper.getMainLooper())
             val beat = object : Runnable {
@@ -123,13 +126,24 @@ object CrashReport {
         val body = buildString {
             appendLine("HerdrDroid ${BuildConfig.VERSION_NAME} $kind report")
             appendLine("app version: ${BuildConfig.VERSION_NAME}")
-            // L1: a server label can hold an address; drop a bare IP rather than the name itself.
-            val safeAgents = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""").replace(agents, "[address redacted]")
+            // Round 3 M1: redact bare IPv4 addresses and user@host labels so unnamed servers never leak.
+            val noUserHost = Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b""").replace(agents, "[server redacted]")
+            val safeAgents = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""").replace(noUserHost, "[address redacted]")
             appendLine("agents: ${safeAgents.ifBlank { "none" }}")
             appendLine()
             appendLine(stack)
         }
         File(dir, name).writeText(Redact.text(body))
+    }
+
+    /** Formats agent names and server count without server labels (which may contain private hostnames). */
+    internal fun formatAgents(agents: Collection<String>, serverCount: Int): String = buildString {
+        val clean = agents.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isNotEmpty()) append(clean.joinToString(","))
+        if (serverCount > 0) {
+            if (isNotEmpty()) append("; ")
+            append("$serverCount server").append(if (serverCount == 1) "" else "s")
+        }
     }
 
     /** L1: clears the once-per-process guards so a test can install again. Never called by the app. */

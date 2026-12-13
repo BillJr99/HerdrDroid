@@ -162,6 +162,7 @@ class CrashReportTest {
         assertFalse(text, text.contains("alice"))
         assertFalse(text, text.contains("workstation-01"))
         assertTrue(text, text.contains("claude"))
+        assertEquals("claude,pi; 2 servers", CrashReport.formatAgents(listOf("claude", "pi", "claude", ""), 2))
     }
 
     /** Round 3 M2: startWatchdog sets the baseline synchronously so a startup stall before the first beat reports. */
