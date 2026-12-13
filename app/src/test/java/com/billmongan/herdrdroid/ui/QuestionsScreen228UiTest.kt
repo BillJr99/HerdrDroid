@@ -314,6 +314,39 @@ class QuestionsScreen228UiTest {
             expectedTarget = targetA,
         )
         assertTrue("confirmSwipeChange must refuse a changed target: $directDispatched", directDispatched.isEmpty())
+
+        // UI-level: mirror the equal-refresh positive control with prompt and row key held constant,
+        // publishing a different target mid-drag (at 25%, well below settle threshold), synchronizing
+        // recomposition, finishing the drag, and asserting zero dispatches.
+        var current by mutableStateOf(entryA)
+        val uiDispatched = mutableListOf<String>()
+        rule.setContent {
+            Column {
+                QuestionsList(
+                    entries = listOf(current), now = now, sending = { false },
+                    onOpen = {},
+                    onPress = { _, _ -> },
+                    onChoice = { _, _, c -> uiDispatched += c.keys },
+                    onKey = { _, _, _ -> },
+                    onType = { _, _, _ -> },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(left + 10f, centerY))
+            moveTo(androidx.compose.ui.geometry.Offset(left + width * 0.25f, centerY))
+        }
+        current = current.copy(target = targetB, readAt = current.readAt + 1_000L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            moveTo(androidx.compose.ui.geometry.Offset(right - 10f, centerY))
+            up()
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue("swipe after a real target change mid-drag must be refused: $uiDispatched", uiDispatched.isEmpty())
+        }
     }
 
     private val events = mutableListOf<String>()
