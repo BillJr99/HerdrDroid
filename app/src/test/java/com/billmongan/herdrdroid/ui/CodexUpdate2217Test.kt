@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.questionRead
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +56,30 @@ class CodexUpdate2217Test {
         assertEquals("Working directory · resume", p.question)
         assertEquals(listOf("1", "2", "3", "4"), p.choices.map { it.keys })
         assertTrue(selfFramed(p))
+    }
+
+    @Test fun resumePickerAcceptsWrappedExplanationWhenHeadingExceedsTwelveRowsAboveFooter() {
+        // Narrow terminal wraps the explanation by 4 continuation rows: heading is 8 rows above option 1
+        // and 13 rows above the footer, while all four options stay within 12 rows of the footer.
+        val wrapped = "1. Old scrollback item\n" + picker.replace(
+            "Current = your current working directory\n",
+            "Current = your current working directory\n" +
+                "  wrapped explanation line one\n" +
+                "  wrapped explanation line two\n" +
+                "  wrapped explanation line three\n" +
+                "  wrapped explanation line four\n",
+        )
+        val p = checkNotNull(detectPrompt(stripAnsi(wrapped), blocked = true, agent = "codex"))
+        assertEquals("Working directory · resume", p.question)
+        assertEquals(listOf("1", "2", "3", "4"), p.choices.map { it.keys })
+        assertTrue(selfFramed(p))
+
+        // Heading more than 12 rows above option 1 is still rejected.
+        val tooFar = picker.replace(
+            "Current = your current working directory\n",
+            "Current = your current working directory\n" + "  extra line\n".repeat(10),
+        )
+        assertNull(detectPrompt(stripAnsi(tooFar), blocked = true, agent = "codex"))
     }
 
     @Test fun theUpdateOutputCarriesNoAnsiAndUsesTheThemeCodeColors() {
