@@ -42,7 +42,6 @@ class NotifAnswers2217Test {
 
     @After fun close() {
         vm.clearForTest()
-        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun prompt(question: String, vararg choices: Choice, parts: QuestionParts? = null) =
