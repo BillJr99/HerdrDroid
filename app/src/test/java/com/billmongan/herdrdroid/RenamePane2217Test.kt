@@ -331,7 +331,11 @@ not-json""",
 
             assertEquals("work overlay must preserve complete split inventory from quotaRound", listOf("w1:p1", "w1:p2"), vm.panes.map { it.id })
             vm.sessions()
-            assertEquals("split tab legacy pin must not be migrated to one pane", "s1|SplitTab", prefs.pinnedSessions)
+            assertEquals(
+                "complete split inventory must migrate legacy pin to both panes, never drop w1:p2",
+                setOf("s1|#w1:p1", "s1|#w1:p2"),
+                prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(),
+            )
 
             fake.commands.clear()
             vm.renameSession(s1.id, vm.panes.first { it.id == "w1:p1" }, "PaneOne")
