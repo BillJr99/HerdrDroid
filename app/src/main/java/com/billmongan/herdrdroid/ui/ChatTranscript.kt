@@ -297,14 +297,17 @@ fun TranscriptChat(
             // Keep the queue below the complete card in its own bounded, labelled section.
             val grokQueue = agentName == "Grok"
             val pendingMessages: @Composable () -> Unit = {
+                // hd2217-chat-queued round 2: a held send is removable, so it is not in
+                // [pending]; its note composes on its own, above the pending section.
+                actions.heldNote?.let { note ->
+                    Text(
+                        note,
+                        color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 AnimatedVisibility(pending.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (actions.heldNote != null) {
-                            Text(
-                                actions.heldNote,
-                                color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else if (grokQueue || pending.size > 1 || working) {
+                        if (grokQueue || pending.size > 1 || working) {
                             Text(
                                 if (grokQueue) "Queued in Grok · not yet in the conversation"
                                 else if (working) actions.queuedNote ?: "${pending.size} waiting for ${agentName}"
