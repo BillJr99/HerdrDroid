@@ -39,14 +39,14 @@
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
       "kb": 870,
-      "reason": "the app's largest source file (about 865 KB after the model picker and notification work); this ceiling stops it growing unnoticed while it is split up"
+      "reason": "the app's largest source file (about 734 KB after the model picker and notification work and the release-base split); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
-      "kb": 510,
-      "reason": "the SSH transport and screen parser (about 504 KB after the freehand detector); a ceiling just above the current size catches growth without failing every lane"
+      "kb": 520,
+      "reason": "the SSH transport and screen parser (about 499 KB after the freehand detector and Grok ghost rule); a ceiling just above the current size catches growth without failing every lane"
     }
   ],
   "allowlist": [

@@ -171,6 +171,8 @@ fun ChatComposer(
      */
     compact: Boolean = false,
     menuItems: List<Pair<String, () -> Unit>> = emptyList(),
+    /** 2.2.17: explicit send button label (e.g., "Run as command" for a typed "! " shell command). */
+    sendLabel: String? = null,
 ) {
     // The box keeps its caret; text set from outside puts the caret at its end.
     var held by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
@@ -208,7 +210,7 @@ fun ChatComposer(
 
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
-        val label = if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        val label = sendLabel ?: if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
         // The split surface shows for every working draft that carries Stop or a steer+queue
         // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
         // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
@@ -258,6 +260,20 @@ fun ChatComposer(
                     if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
                         enabled = true,
                         onClick = { sendOptions = false; onStop() })
+                }
+            }
+        } else if (!stopMode && sendLabel != null) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (canSend) Palette.Blue else Palette.Gray,
+                contentColor = if (canSend) Palette.OnBlue else Palette.Muted,
+            ) {
+                Box(
+                    Modifier.height(40.dp).clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = sendLabel, onClick = onSend).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(sendLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
         } else FilledIconButton(

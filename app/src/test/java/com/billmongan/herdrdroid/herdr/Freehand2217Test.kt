@@ -25,7 +25,7 @@ class Freehand2217Test {
         assertEquals("freehand", canonicalAgent("freehand-ai"))
         assertEquals("freehand", canonicalAgent("microsoft-freehand"))
         assertEquals("Freehand", Pane("p", "t", "w", "freehand", Status.IDLE, "freehand", "/").agentName)
-        assertTrue("freehand" in HERDR_KINDS)
+        assertFalse("freehand" in HERDR_KINDS)
         assertTrue("freehand" in INSTALLED_AGENT_NAMES)
     }
 
@@ -56,6 +56,11 @@ class Freehand2217Test {
     @Test fun workingAndIdleFromTheScreen() {
         assertTrue(composerFooterSaysWorking(working))
         assertFalse(composerFooterSaysWorking(idle))
+        // The startup banner can scroll off the preview tail; the footer still identifies the agent.
+        val noBanner = "  llmproxy/flagship__free · high   ? for shortcuts\n  esc to stop"
+        assertTrue(composerFooterSaysWorking(noBanner, "freehand"))
+        assertFalse(composerFooterSaysWorking(noBanner))
+        assertEquals("freehand", screenAgent(noBanner))
         val unknown = freehandPane()
         val marked = markScreenNeedsYou(listOf(unknown), mapOf(unknown.id to idle)).single()
         assertTrue(marked.status != Status.UNKNOWN)
@@ -102,6 +107,11 @@ class Freehand2217Test {
         assertNotNull(undoPrompt)
         assertEquals(listOf("No, keep them", "Yes, restore these files"), undoPrompt!!.choices.map { it.label })
         assertTrue(undoPrompt.selected == "1")
+
+        val second = undo.replace(" ❯ No, keep them", "   No, keep them").replace("   Yes, restore these files", " ❯ Yes, restore these files")
+        val moved = detectPrompt(second, blocked = true, agent = "freehand")
+        assertNotNull(moved)
+        assertEquals("2", moved!!.selected)
     }
 
     @Test fun herdrJsonWithAgentParses() {
