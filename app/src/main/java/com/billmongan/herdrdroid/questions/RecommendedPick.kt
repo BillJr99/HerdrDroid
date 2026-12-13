@@ -16,18 +16,16 @@ internal fun recommendedChoice(prompt: Prompt): Choice? {
 }
 
 /**
- * The answers a swipe sends: [allow] is the first choice whose label starts with "Yes" or "Allow",
- * [deny] the first that starts with "Esc", "No" or "Deny". Null when there is no such choice, so
- * the swipe does nothing and the entry's note says why.
+ * The answers a swipe sends: [allow] is the first choice whose label starts with "Yes" or
+ * "Allow", [deny] the first whose label is exactly "Esc", "No" or "Deny" (case-insensitive).
+ * A label like "No, cancel" is a normal option, not a deny, so the swipe does nothing when
+ * there is no exact deny row; null when there is no such choice.
  */
 internal fun approvalChoices(prompt: Prompt): ApprovalChoices {
     val allow = prompt.choices.firstOrNull {
         it.label.startsWith("Yes", ignoreCase = true) || it.label.startsWith("Allow", ignoreCase = true)
     }
-    val deny = prompt.choices.firstOrNull {
-        it.label.startsWith("Esc", ignoreCase = true) ||
-            it.label.startsWith("No", ignoreCase = true) ||
-            it.label.startsWith("Deny", ignoreCase = true)
-    }
+    val denyLabels = setOf("esc", "no", "deny")
+    val deny = prompt.choices.firstOrNull { it.label.lowercase() in denyLabels }
     return ApprovalChoices(allow, deny)
 }

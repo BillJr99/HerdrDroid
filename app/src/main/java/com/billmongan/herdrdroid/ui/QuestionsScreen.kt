@@ -58,6 +58,8 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.Risk
+import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.recommendedChoice
@@ -127,18 +129,19 @@ fun QuestionsScreen(vm: AppViewModel) {
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     var typing by remember { mutableStateOf<TypedAnswer?>(null) }
     // 2.2.17: the READY inbox, for the top bar's Take all recommended and the confirm sheet.
-    val inbox = vm.questionsFeed.aggregator.inboxEntries()
-        .filterNot { vm.probePane(it.source.serverId, it.source.pane.id) }
-    var takeAll by remember { mutableStateOf(false) }
+    val inbox = vm.visibleQuestions().filter { it.state == EntryState.READY }.sortedBy { it.since }
+    // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
+    // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
+    var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
-    LaunchedEffect(front) { if (!front) typing = null }
+    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null } }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Questions", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
             TextButton(
-                onClick = { takeAll = true },
+                onClick = { takeAll = inbox },
                 enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
                 modifier = Modifier.testTag("questions-take-all"),
             ) { Text("Take all recommended") }
@@ -213,16 +216,17 @@ fun QuestionsScreen(vm: AppViewModel) {
             },
         )
     }
-    if (takeAll) {
-        val picks = inbox.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { e to it } }
+    takeAll?.let { snapshot ->
+        val picks = snapshot.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { Triple(e, p, it) } }
         AlertDialog(
-            onDismissRequest = { takeAll = false },
+            onDismissRequest = { takeAll = null },
             title = { Text("Take all recommended?") },
             text = {
                 Column {
-                    picks.forEach { (e, c) ->
+                    picks.forEach { (e, p, c) ->
                         Text(
-                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}",
+                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}" +
+                                (if (riskOf(p) == Risk.HIGH) " [HIGH]" else ""),
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 2.dp),
                         )
@@ -230,9 +234,9 @@ fun QuestionsScreen(vm: AppViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.takeAllRecommended(inbox); takeAll = false }) { Text("Confirm") }
+                TextButton(onClick = { vm.takeAllRecommended(snapshot); takeAll = null }) { Text("Confirm") }
             },
-            dismissButton = { TextButton(onClick = { takeAll = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { takeAll = null }) { Text("Cancel") } },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -407,14 +411,18 @@ private fun QuestionEntryCard(
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
-    val choices = e.prompt?.let { approvalChoices(it) }
+    val prompt = e.prompt
+    val choices = prompt?.let { approvalChoices(it) }
     val allow = choices?.allow
     val deny = choices?.deny
-    if (allow != null && deny != null) {
+    if (allow != null && deny != null && prompt != null) {
         val state = rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
-                val answer = swipeAnswer(value, e.prompt!!)
-                if (answer != null) { onChoice(e.prompt!!, answer); true } else false
+                // Only a ready, not-in-flight card's swipe sends; a refusal snaps back and keeps the card.
+                if (!sending && e.state == EntryState.READY) {
+                    val answer = swipeAnswer(value, prompt)
+                    if (answer != null) { onChoice(prompt, answer); true } else false
+                } else false
             },
         )
         SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {

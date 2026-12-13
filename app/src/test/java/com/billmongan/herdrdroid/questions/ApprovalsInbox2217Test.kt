@@ -3,6 +3,9 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -52,10 +55,26 @@ class ApprovalsInbox2217Test {
     }
 
     @Test fun approvalChoicesMapsAllowAndDeny() {
-        val c = approvalChoices(prompt("Run it?", "Yes, proceed", "No, reject"))
+        val c = approvalChoices(prompt("Run it?", "Yes, proceed", "No"))
         assertEquals("Yes, proceed", c.allow?.label)
-        assertEquals("No, reject", c.deny?.label)
+        assertEquals("No", c.deny?.label)
         assertNull(approvalChoices(prompt("Run it?", "Maybe", "Later")).allow)
+    }
+
+    /** H2/L3: a Normal option like "No, cancel" is not a deny; only an exact row is. */
+    @Test fun approvalChoicesOnlyExactDenyRow() {
+        assertNull(approvalChoices(prompt("Run it?", "No, cancel", "No, thanks")).deny)
+        assertEquals("Deny", approvalChoices(prompt("Run it?", "Yes", "Deny")).deny?.label)
+    }
+
+    /** M1: risk also reads the laid-out command block, not only the question words. */
+    @Test fun riskOfFlagsACommandInTheLaidOutBlock() {
+        val labelled = Prompt("Run it?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin main"))))
+        assertEquals(Risk.HIGH, riskOf(labelled))
+        val plain = Prompt("Run it?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "ls -la"))))
+        assertEquals(Risk.LOW, riskOf(plain))
     }
 
     @Test fun riskOfFlagsRemovePushAndPlainLs() {

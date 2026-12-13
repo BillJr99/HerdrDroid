@@ -8438,8 +8438,11 @@ class AppViewModel internal constructor(
             val target = e.target as? CardTarget ?: continue
             val current = questionsFeed.aggregator.entry(e.key) ?: continue
             if (current.prompt != prompt || current.state != e.state) continue
-            answerChoice(e.source.pane.id, prompt, choice, target = target)
+            // Same per-entry path as a tap, with the entry's refusal note (M2) and a round after.
+            answerChoice(e.source.pane.id, prompt, choice, target = target,
+                feedback = { s -> questionsFeed.note(e.key, s) })
         }
+        questionsFeed.poke()
     }
 
     internal fun probePane(serverId: String, paneId: String): Boolean =
