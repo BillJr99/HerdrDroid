@@ -146,4 +146,17 @@ class LastActivity2217Test {
         assertNull(tracker.at("s1", "p1"))
         assertEquals(45_000L, tracker.at("s2", "p1"))
     }
+
+    @Test fun reopenedPaneIdAfterCompletePollStartsFreshStamp() {
+        var now = 10_000L
+        val tracker = LastActivityTracker { now }
+        tracker.lastActivity("s1", pane("p1", Status.WORKING), null)
+        assertEquals(10_000L, tracker.at("s1", "p1"))
+        now = 60_000L
+        tracker.observeAll("s1", emptyList(), emptyMap(), complete = true)
+        assertNull(tracker.at("s1", "p1"))
+        now = 90_000L
+        tracker.observeAll("s1", listOf(pane("p1", Status.IDLE)), emptyMap(), complete = true)
+        assertEquals(90_000L, tracker.at("s1", "p1"))
+    }
 }
