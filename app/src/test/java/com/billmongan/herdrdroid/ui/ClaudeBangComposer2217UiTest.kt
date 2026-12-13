@@ -20,6 +20,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.holdReconnectForTest
+import com.billmongan.herdrdroid.terminalLaneClear
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -223,5 +224,17 @@ class ClaudeBangComposer2217UiTest {
         val write = seam.writes.firstOrNull { it.contains("'agent' 'prompt' 'p1' 'hello'") }
         assertNotNull("expected forced prompt write, got ${seam.writes} notice=${v.notice}", write)
         assertTrue("forced send over typed bash draft must not send backspace: $write", !write!!.contains("backspace"))
+    }
+
+    @Test fun terminalLaneClearAcceptsMatchingExpectedDraftAndRejectsMismatch() {
+        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
+        val v = openAgent(Seam(mainScreen))
+        val sid = checkNotNull(v.current).id
+        rule.runOnUiThread {
+            v.setComposerDraft("p1", "! ls")
+            assertTrue(v.terminalLaneClear(sid, "p1", expectedDraft = "! ls"))
+            assertTrue(!v.terminalLaneClear(sid, "p1", expectedDraft = "! pwd"))
+            assertTrue(!v.terminalLaneClear(sid, "p1"))
+        }
     }
 }
