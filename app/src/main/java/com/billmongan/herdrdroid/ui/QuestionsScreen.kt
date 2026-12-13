@@ -379,12 +379,14 @@ internal fun AlwaysAllowButton(
     LaunchedEffect(proposer) { visible = proposer.probe() }
     if (!visible) return
     val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = policyPaneLabel(pane), card = card) ?: return
-    var confirm by remember { mutableStateOf(false) }
-    var sent by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var confirm by remember(proposal) { mutableStateOf(false) }
+    var sending by remember(proposal) { mutableStateOf(false) }
+    var sent by remember(proposal) { mutableStateOf(false) }
+    var failed by remember(proposal) { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     OutlinedButton(
         onClick = { confirm = true },
+        enabled = !sending && !sent,
         modifier = Modifier.testTag("always-allow-button"),
     ) { Text("Always allow this") }
     if (confirm) {
@@ -407,10 +409,17 @@ internal fun AlwaysAllowButton(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (sending || sent) return@TextButton
                     confirm = false
+                    sending = true
+                    failed = false
                     scope.launch {
-                        val r = proposer.propose(proposal)
-                        if (r.isSuccess) sent = true else failed = true
+                        try {
+                            val r = proposer.propose(proposal)
+                            if (r.isSuccess) sent = true else failed = true
+                        } finally {
+                            sending = false
+                        }
                     }
                 }, modifier = Modifier.testTag("always-allow-confirm")) { Text("Send proposal") }
             },
