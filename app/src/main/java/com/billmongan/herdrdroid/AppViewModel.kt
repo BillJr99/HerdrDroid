@@ -2583,11 +2583,16 @@ class AppViewModel internal constructor(
     ) = runGuardedPaneWrite(cardTarget(paneId), onResult) { t, allowed -> submit(t, code, allowed) }
 
     /** One guarded write into [target]'s pane (sign-in steps; 2.2.15 "!" command cards): foreground, current, lane clear, one at a time. */
-    internal fun runGuardedPaneWrite(to: CardTarget?, onResult: (LoginResult) -> Unit, submit: suspend (CardTarget, () -> Boolean) -> Boolean) {
+    internal fun runGuardedPaneWrite(
+        to: CardTarget?,
+        onResult: (LoginResult) -> Unit,
+        expectedDraft: String = "",
+        submit: suspend (CardTarget, () -> Boolean) -> Boolean,
+    ) {
         val target = to ?: return onResult(LoginResult.NOT_SENT)
         val paneId = target.pane.id
         val key = target.server to paneId
-        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId) &&
+        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId, expectedDraft) &&
             !writeGate.isClosing(key)
         if (!allowed()) return onResult(LoginResult.NOT_SENT)
         val release = paneDispatch.tryAcquire(key) ?: return onResult(LoginResult.BUSY)
@@ -5035,6 +5040,7 @@ class AppViewModel internal constructor(
             val verifyOpenCode = isOpenCode(pane.agent) && h.backend == Backend.TUI
             val verifyHermes = pane.agent == "hermes" && h.backend == Backend.TUI
             var openCodeRead: OpenCodeSendRead? = null
+            var clearBashMode = false
             // 2.1.4: a usage command opens a dialog that only Esc closes, so it goes only to an idle
             // agent with an empty input box, and never through a held retry that types it later.
             // 2.1.4: so does Claude's /btw, whose side answer is read into the chat and then closed.
@@ -5059,6 +5065,12 @@ class AppViewModel internal constructor(
                     return@act
                 }
                 val now = pane(pane.id) ?: pane
+                clearBashMode = now.agent.equals("claude", true) && !screenNow.isNullOrBlank() &&
+                    com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screenNow) &&
+                    com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) == null
+                val claudeHelper = if (now.agent.equals("claude", true) && !screenNow.isNullOrBlank()) {
+                    com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
+                } else null
                 val why = (if (opensUsage) usageOpenRefusal(pane, pendingId, h) else null) ?: when {
                     earlier -> "an earlier message to it is still waiting"
                     screenNow.isNullOrBlank() -> "its screen couldn't be read first"
@@ -5066,6 +5078,9 @@ class AppViewModel internal constructor(
                     usageDialogShown(now.agent, screenNow) -> panelHold(serverId, now, screenNow)
                     now.agent == "hermes" && hermesUsageWaiting(screenNow) -> "Hermes hasn't returned to its composer after Usage"
                     openCodeBackgroundDrawer(now.agent, screenNow) -> "its background drawer is open; close it in Terminal"
+                    // 2.2.17: a helper's view queues the text to that helper, not the main session.
+                    claudeHelper != null ->
+                        "Claude Code is showing the $claudeHelper helper's view, not the main session; switch it back to main in Terminal first"
                     checkedSendBlocked(now, screenNow, openCodeRead) -> "a question is open in it; answer it first"
                     verifyHermes && now.status != Status.WORKING &&
                         com.billmongan.herdrdroid.herdr.inputLineOf(screenNow, "hermes") == null -> "Hermes's composer isn't visible yet"
@@ -5160,7 +5175,7 @@ class AppViewModel internal constructor(
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
                     bound.onDropped?.invoke("herdr-core cannot verify the pane occupant before sending")
                     return@act
-                } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection)
+                } else h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection, clearBashMode = clearBashMode)
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})")
                 if (opensUsage && serverId != null) usageWaitSince.remove("$serverId|${pane.id}|$text")
                 acknowledge()
@@ -6034,8 +6049,6 @@ class AppViewModel internal constructor(
 
     internal fun noteVoiceComposerDraft(server: String, pane: String, hasDraft: Boolean) = noteVoiceComposerDraftImpl(server, pane, hasDraft)
 
-
-
     internal val promptRelay by lazy {
         com.billmongan.herdrdroid.herdr.PromptRelay(paneDispatch, ::relayPort, writeGate, laneClear = ::promptLaneClear) { serverId, paneId ->
             promptLaneClear(serverId, paneId) && fleetStates[serverId]?.panes?.singleOrNull { it.id == paneId }
@@ -6103,9 +6116,6 @@ class AppViewModel internal constructor(
 
 
     internal fun readyBoardEndpoint(server: String): BoardEndpoint? = readyBoardEndpointImpl(server)
-
-
-
 
     internal fun refreshBoards(ids: List<String>) = refreshBoardsImpl(ids)
 
