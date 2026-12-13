@@ -11012,7 +11012,13 @@ class AppViewModel internal constructor(
     /** Refresh due usage from CLI reports and visible footers, never from typed commands. */
     private suspend fun quotaRound(force: Boolean) = quotaLock.withLock {
         val serverId = current?.id ?: return@withLock
+        val client = herdr ?: return@withLock
+        val readConnection = client.connectionIdentity
+        val sequence = ++paneInventorySequence
         val snap = quietly { it.paneSnapshot() } ?: return@withLock
+        if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
+            sequence < appliedPaneInventorySequence) return@withLock
+        appliedPaneInventorySequence = sequence
         val fresh = snap.panes
         panesComplete = snap.complete
         panes = fresh
