@@ -48,6 +48,15 @@ class CodexUpdate2217Test {
         assertTrue(selfFramed(p))
     }
 
+    @Test fun resumePickerProvesItsFrameWithANumberedScrollbackRowAboveIt() {
+        // Scrollback can carry a numbered row of its own; the picker's heading still scopes its options.
+        val scrolled = "1. Update complete\n" + picker
+        val p = checkNotNull(detectPrompt(stripAnsi(scrolled), blocked = true, agent = "codex"))
+        assertEquals("Working directory · resume", p.question)
+        assertEquals(listOf("1", "2", "3", "4"), p.choices.map { it.keys })
+        assertTrue(selfFramed(p))
+    }
+
     @Test fun theUpdateOutputCarriesNoAnsiAndUsesTheThemeCodeColors() {
         val o = AgentUpdates.outcome(checkNotNull(AgentUpdates.spec("codex")), installer)
         assertTrue(o is AgentUpdates.Outcome.Succeeded)
