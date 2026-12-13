@@ -214,9 +214,19 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     if (prompt.choices.isEmpty()) return AlertPlan(listOfNotNull(esc) + answers, emptyList())
     if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), emptyList())
     val escSlot = esc ?: answers.firstOrNull { escChoice != null && it.choice == escChoice }
-    val rest = answers.filter { it !== escSlot }
-    val shown = rest.take(MAX_ALERT_BUTTONS - (if (escSlot != null) 1 else 0))
-    return AlertPlan(shown + listOfNotNull(escSlot), rest.drop(shown.size).map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+    // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
+    // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
+    val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
+    val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
+    val kept = listOfNotNull(
+        answers.firstOrNull { it.choice === picks.allow },
+        answers.firstOrNull { it.choice === picks.deny },
+        answers.firstOrNull { it.choice === recommended },
+    ).distinct()
+    val rest = answers.filter { it !== escSlot && it !in kept }
+    val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escSlot != null) 1 else 0))
+    val leftover = (answers.filter { it !in shown && it !== escSlot })
+    return AlertPlan(shown + listOfNotNull(escSlot), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
 }
 
 /**
