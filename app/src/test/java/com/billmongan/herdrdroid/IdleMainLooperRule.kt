@@ -105,12 +105,14 @@ class IdleMainLooperRule : ExternalResource() {
                 val tramp = field("scheduledTrampolineDispatch")
                 val frame = field("scheduledFrameDispatch")
                 val choreographer = field("choreographer").get(dispatcher) as Choreographer
-                val stuck = synchronized(lock) { tramp.getBoolean(dispatcher) || frame.getBoolean(dispatcher) }
-                if (!stuck) return@guarded
+                val (trampolineScheduled, frameScheduled) = synchronized(lock) {
+                    tramp.getBoolean(dispatcher) to frame.getBoolean(dispatcher)
+                }
+                if (!trampolineScheduled && !frameScheduled) return@guarded
                 // A queued task on the looper is not a reason to skip when the dispatcher's own
                 // trampoline is queued (LostComposeCallbackTest leaves exactly that), but a real queued
                 // task with only the frame wait stuck is another test's work in flight: leave it alone.
-                if (!tramp.getBoolean(dispatcher) &&
+                if (!trampolineScheduled &&
                     shadowOf(Looper.getMainLooper()).nextScheduledTaskTime != Duration.ZERO
                 ) return@guarded
                 Choreographer::class.java.getDeclaredField("mFrameScheduled").apply { isAccessible = true }.setBoolean(choreographer, false)
