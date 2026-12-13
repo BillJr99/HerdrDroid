@@ -48,7 +48,16 @@ class BlockedOnPrompt2217Test {
         assertTrue(screenAskable(listOf(pane("amp", Status.DONE))).isNotEmpty())
     }
 
-    /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
+    /** 2.2.17 review M2: an answered Junie dialog scrolled above newer output is not a live card. */
+    @Test fun anAnsweredJuniePermissionAboveNewerOutputDoesNotPromote() {
+        val answered = res("/screens/junie/captured-2.2.17/fixture-permission.txt") +
+            "\n  ✓ Allowed once\n\n  junie> " // Junie's idle prompt below the old dialog
+        val shown = markScreenNeedsYou(listOf(pane("junie", Status.IDLE)), mapOf("pane" to answered)).single()
+        assertEquals(Status.IDLE, shown.status)
+        assertNull(detectPrompt(answered, blocked = false, agent = "junie")?.takeIf { it.claudeAsk })
+    }
+
+    /** A marker that no row matches    /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
     @Test fun theFreehandPickerFallsBackWhenItsMarkerMatchesNoRow() {
         val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt")
             .replace("\n ❯ No, keep them", "\n ❯\n   No, keep them")

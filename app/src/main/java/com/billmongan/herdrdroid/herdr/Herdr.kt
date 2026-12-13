@@ -3867,8 +3867,11 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
-        (!it.isProbe && (it.scrollOffset ?: 0) == 0 && it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING) &&
-            extraScreenAskable(it.agent)) ||
+        // 2.2.17 review M1: any agent's pane, not only those with a wake regex. A pane without a
+        // wake regex is still read, so its screen can promote it; the wake regex only decides when
+        // the watcher is woken to read.
+        (!it.isProbe && !it.agent.isNullOrBlank() && (it.scrollOffset ?: 0) == 0 &&
+            it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
