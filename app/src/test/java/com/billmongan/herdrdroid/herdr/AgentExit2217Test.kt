@@ -74,11 +74,11 @@ class AgentExit2217Test {
         assertEquals(listOf("--resume", "0199abcdef-1234"), byId!!.args)
     }
 
-    @Test fun junieRestartsThroughTheHostLauncher() {
+    @Test fun junieRestartsWithItsOwnResumeFlag() {
         val last = resumeLaunch("junie", null)
         assertNotNull(last)
         assertNull(last!!.kind)
-        assertEquals("bill-junie-start", last.executable)
+        assertEquals("junie", last.executable)
         assertEquals(listOf("--resume"), last.args)
         val byId = resumeLaunch("junie", "0199abcdef-1234")
         assertEquals(listOf("--resume", "--session-id=0199abcdef-1234"), byId!!.args)

@@ -425,3 +425,5 @@ captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type someth
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-on-type-row	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-typed	CARD	Pick a colour?	Red | Blue | Type something.	
+captures/hd2217-agent-exited/fixture-copilot-shell	NONE			not a live question: the agent quit and left a shell prompt
+captures/hd2217-agent-exited/fixture-junie-shell	NONE			not a live question: the agent quit and left a shell prompt

@@ -42,8 +42,8 @@ internal fun resumeLaunch(agent: String?, sessionId: String?): ResumeLaunch? {
         "vibe" -> ResumeLaunch(null, "vibe", listOf("--continue"))
         // GitHub Copilot CLI 1.0.125: -r/--resume [<session id>]; the id is its session-state folder.
         "copilot" -> ResumeLaunch("copilot", "copilot", id?.let { listOf("--resume", it) } ?: listOf("--resume"))
-        // Junie: the host launcher resumes this lane's last session; --session-id picks one (bill-junie-start).
-        "junie" -> ResumeLaunch(null, "bill-junie-start", id?.let { listOf("--resume", "--session-id=$it") } ?: listOf("--resume"))
+        // Junie: --resume continues the last session; --session-id picks one.
+        "junie" -> ResumeLaunch(null, "junie", id?.let { listOf("--resume", "--session-id=$it") } ?: listOf("--resume"))
         "opencode" -> ResumeLaunch("opencode", "opencode", id?.let { listOf("--session", it) } ?: listOf("--continue"))
         "pi" -> ResumeLaunch("pi", "pi", listOf("--resume"))
         "omp" -> ResumeLaunch("omp", "omp", id?.let { listOf("--resume=$it") } ?: listOf("--resume"))
