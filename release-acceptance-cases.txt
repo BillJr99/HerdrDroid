@@ -3,5 +3,5 @@ PENDING Claude chat-view question cards: tabs, move between questions, submit, m
 PENDING Terminal arrow keys reach the agent. Existing Claude menu capture supplies the visible screen; New native menu confirms Down selects Square from Circle. Still need full arrow transport in the APK replay.
 PENDING Approval allow and deny reach the agent. Fixture replay checks Vibe probe-allow-once before/after and Claude claude-approval/claude-denied. Still need full APK transport replay.
 PENDING Subagent view: Existing parent/helper selection, live parent completion and a Ctrl+O transcript with distinct helper output are bundled. Still need the APK subagent-view replay route.
-PENDING Codex resume picker: The captured working-directory picker from hd2217-codex-update/dir-picker.txt tests the resume directory choice. Still need the session-list picker, selected-session receipt and APK transport replay.
+COVERED Codex resume working-directory picker. ReleaseAcceptanceTest replays hd2217-codex-update/dir-picker.txt from d18a0025588c and checks that tapping the current directory produces Down and Enter. The session list and selected conversation are checked on the phone.
 PENDING Grok ghost text: Existing live empty-composer control is bundled. Still need true ghost text plus clear and real-draft controls.
