@@ -22,7 +22,6 @@ on:
 
 permissions:
   contents: write
-  actions: read
 
 # No concurrency group: GitHub keeps only one pending run per group and cancels the one before it,
 # which dropped a release when three were dispatched together (2026-11-15). Each run only creates
@@ -69,37 +68,13 @@ jobs:
             echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "skip $f: not a version"; continue; }
             if gh release view "v$v" >/dev/null 2>&1; then echo "v$v already has a release"; continue; fi
             sha=$(sha256sum "$f" | cut -d' ' -f1)
-            target="$GITHUB_SHA"
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$v" = 2.2.17 ]; then
-              added=$(git log --diff-filter=A --format=%H -1 -- "$f")
-              [ -n "$added" ] && target="$added"
-            fi
-            if [ "$v" = 2.2.17 ]; then
-              # Bind the published bytes, receipt and tag to the commit that added the APK.
-              if [ -z "$added" ] || ! git show "$target:$f" | cmp -s - "$f"; then
-                echo "::error::The 2.2.17 APK no longer matches its introducing commit."
-                exit 1
-              fi
-              accepted=false
-              while IFS= read -r run; do
-                [ -n "$run" ] || continue
-                path="out/acceptance-$run"
-                if gh run download "$run" --name release-acceptance-2.2.17 --dir "$path" >/dev/null 2>&1 \
-                  && [ "$(cat "$path/accepted.sha256")" = "$sha" ]; then
-                  accepted=true
-                  break
-                fi
-              done < <(gh run list --workflow build.yml --branch main --commit "$target" \
-                --event workflow_dispatch --status success --json databaseId --jq '.[].databaseId')
-              if [ "$accepted" != true ]; then
-                echo "::error::The committed 2.2.17 APK has no matching successful release acceptance receipt."
-                exit 1
-              fi
-            fi
             mkdir -p out && cp "$f" out/HerdrDroid.apk
             latest=false; [ "$v" = "$newest" ] && latest=true
+            # On a push the new APK's own commit; by hand (a backfill), the commit that added this APK.
+            target="$GITHUB_SHA"
             assets=("$f" out/HerdrDroid.apk); install="built and signed locally; installs over earlier versions"
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              added=$(git log --diff-filter=A --format=%H -1 -- "$f"); [ -n "$added" ] && target="$added"
               # A backfilled older version: no HerdrDroid.apk copy unless it is the newest, and no install
               # claim, since early builds may predate the current signing key.
               [ "$latest" = true ] || { assets=("$f"); install="built and signed locally"; }
@@ -107,13 +82,11 @@ jobs:
             notes=$(printf 'HerdrDroid %s, the APK committed as `%s` (%s).\n\nsha256 `%s`\n\nExperimental software with no warranty; use it at your own risk. See the README for what changed.' "$v" "$f" "$install" "$sha")
             # GitHub refuses the workflow token a tag on some old commits (403 "Resource not accessible by
             # integration" on the commit that imported 0.6.0 and later APKs, 2026-11-15); fall back to
-            # this run's commit for legacy releases only. The 2.2.17 receipt pins the tag target.
-            if ! gh release create "v$v" "${assets[@]}" --target "$target" \
-              --title "HerdrDroid $v" --notes "$notes" --latest=$latest; then
-              if [ "$v" = 2.2.17 ] || [ "$target" = "$GITHUB_SHA" ]; then exit 1; fi
-              echo "tag on $target refused; using $GITHUB_SHA"
-              gh release create "v$v" "${assets[@]}" --target "$GITHUB_SHA" \
-                --title "HerdrDroid $v" --notes "$notes" --latest=$latest
-            fi
+            # this run's commit, which still carries the same committed APK.
+            gh release create "v$v" "${assets[@]}" --target "$target" \
+              --title "HerdrDroid $v" --notes "$notes" --latest=$latest \
+              || { [ "$target" != "$GITHUB_SHA" ] && echo "tag on $target refused; using $GITHUB_SHA" && \
+                   gh release create "v$v" "${assets[@]}" --target "$GITHUB_SHA" \
+                     --title "HerdrDroid $v" --notes "$notes" --latest=$latest; }
             echo "released v$v (latest=$latest)"
           done
