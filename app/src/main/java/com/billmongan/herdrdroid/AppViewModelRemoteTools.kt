@@ -905,10 +905,8 @@ else relayPort(s.server.id)?.connectionIdentity != null
 private fun AppViewModel.noticeRecipients(): List<Session> =
     sessions().filter { !it.pane.isProbe && noticeReachable(it) }
 
-private fun AppViewModel.noticeQuota(s: Session): QuotaReading? {
-    val key = QuotaProfiles.key(s.pane.agent) ?: return null
-    return (if (s.current) quotas else serverQuotas[s.server.id].orEmpty())[key]
-}
+private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
+    quotaFor(s.server.id, s.pane, s.current)
 
 internal fun AppViewModel.agentFacingNameImpl(s: Session): String =
     "${com.billmongan.herdrdroid.ui.sessionName(s.pane)} on ${com.billmongan.herdrdroid.store.agentServerLabel(s.server, servers)}"
