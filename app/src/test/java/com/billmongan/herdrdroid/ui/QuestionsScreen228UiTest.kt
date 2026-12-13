@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -196,6 +199,23 @@ class QuestionsScreen228UiTest {
         val remoteReadingTop = rule.onNodeWithContentDescription("remote-reading on Desk", substring = true).getBoundsInRoot().top
         assertTrue("older remote approval ($remoteOldTop) must appear above newer local ($localMidTop)", remoteOldTop < localMidTop)
         assertTrue("newer local approval ($localMidTop) must appear above newest remote reading row ($remoteReadingTop)", localMidTop < remoteReadingTop)
+    }
+
+    /** UI-level gesture check: drives a fast drag through QuestionEntryCard's SwipeToDismissBox. */
+    @Test fun uiSwipeGestureOnQuestionEntryCardDispatchesAllowAndDeny() {
+        val card = entry("laptop", "claude-1", current = true)
+        rule.setContent { list(listOf(card)) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(listOf("choice:1"), events) }
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 150)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(listOf("choice:1", "choice:3"), events) }
     }
 
     private val events = mutableListOf<String>()
