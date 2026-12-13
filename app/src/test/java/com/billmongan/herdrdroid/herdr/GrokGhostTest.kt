@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Test for grok ghost autocomplete text issue (hd2217). */
