@@ -65,13 +65,13 @@ internal fun codexResumePickerPrompt(text: String): Prompt? {
     val footer = rows.indexOfLast { it.isNotBlank() }
     if (footer < 0 || !CODEX_RESUME_FOOTER.matches(rows[footer])) return null
     data class Option(val at: Int, val key: String, val label: String, val marked: Boolean)
-    val options = (footer - 1 downTo maxOf(0, footer - 12)).mapNotNull { i ->
+    // The heading is its own row and scopes the options below it: scrollback or a version banner above it must
+    // not take its place, and a numbered scrollback row above it must not be read as one of the picker's options.
+    val head = (footer - 1 downTo maxOf(0, footer - 12)).firstOrNull { CODEX_RESUME_HEAD.matches(rows[it]) } ?: return null
+    val options = (head + 1 until footer).mapNotNull { i ->
         CODEX_RESUME_OPTION.matchEntire(rows[i])?.let { Option(i, it.groupValues[2], it.groupValues[3].trim(), it.groupValues[1].isNotEmpty()) }
     }.sortedBy { it.at }
     if (options.size != 4 || options.map { it.key } != listOf("1", "2", "3", "4") || options.count { it.marked } != 1) return null
-    // The heading is its own row; scrollback or a version banner above it must not take its place.
-    val head = (options.first().at - 1 downTo maxOf(0, options.first().at - 12))
-        .firstOrNull { CODEX_RESUME_HEAD.matches(rows[it]) } ?: return null
     val heading = rows[head]
     val notes = rows.subList(head + 1, options.first().at).filter { it.isNotBlank() }
     return Prompt(
