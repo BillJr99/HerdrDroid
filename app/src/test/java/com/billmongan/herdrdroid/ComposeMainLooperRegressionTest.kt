@@ -90,7 +90,7 @@ class ComposeMainLooperRegressionTest {
         Handler(Looper.getMainLooper()).post {}
         assertFalse("no task was queued on the main looper", shadowOf(Looper.getMainLooper()).isIdle)
 
-        val dispatcher = AndroidUiDispatcher.Main[ContinuationInterceptor]
+        val dispatcher = checkNotNull(AndroidUiDispatcher.Main[ContinuationInterceptor])
         val type = dispatcher.javaClass
         val lock = type.getDeclaredField("lock").apply { isAccessible = true }.get(dispatcher)!!
         val tramp = type.getDeclaredField("scheduledTrampolineDispatch").apply { isAccessible = true }
