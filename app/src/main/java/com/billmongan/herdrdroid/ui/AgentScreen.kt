@@ -3,8 +3,10 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
@@ -582,6 +584,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
+                agentId = pane?.agent,
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 carried = vm.carriedAnswerFor(paneId, p),
@@ -1983,6 +1986,8 @@ private fun QuestionBacktrackRow(
 internal fun PromptCard(
     p: Prompt,
     agent: String,
+    /** The pane's stable agent id, for the typed-fallback check; [agent] is its display name. */
+    agentId: String? = null,
     onChoice: (Choice) -> Unit,
     onKey: (String) -> Unit,
     onTypeAnswer: () -> Unit,
@@ -2292,7 +2297,21 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            } else if (offersUnboundTypedAnswer(p)) {
+                // 2.2.17: only offer unbound "Type a different answer" for harnesses with a proven
+                // raw-text-plus-Enter path (keyed on the pane's stable agent id).
+                val agentKey = agentId ?: agent
+                val hasTypedRow = p.choices.any { isTypedAnswerChoice(it.label) }
+                if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
+                    TextButton(
+                        onClick = onTypeAnswer,
+                        enabled = !sending,
+                        modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                    ) {
+                        Text("Type a different answer")
+                    }
+                }
+            }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +
