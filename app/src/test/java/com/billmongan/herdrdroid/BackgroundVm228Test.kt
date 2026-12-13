@@ -871,7 +871,11 @@ class BackgroundVm228Test {
         val behindTask = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
         fixture("claude", behindTask) {
             refreshWorkScreen()
-            assertEquals(null, vm.sendImmediatelyBlock("p1"))
+            // Ready agrees with askClaudeSendNow (QueuedOnly only): disabled with the
+            // Background-button reason, never an enabled tap that is always refused.
+            val reason = vm.sendImmediatelyBlock("p1")
+            assertNotNull("Ready stays on the Background button; Send immediately stays disabled", reason)
+            assertTrue(reason!!, reason.contains("Background button"))
         }
     }
 
