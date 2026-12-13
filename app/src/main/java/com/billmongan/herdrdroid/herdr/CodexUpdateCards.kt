@@ -67,11 +67,13 @@ internal fun codexResumePickerPrompt(text: String): Prompt? {
     data class Option(val at: Int, val key: String, val label: String, val marked: Boolean)
     // The heading is its own row and scopes the options below it: scrollback or a version banner above it must
     // not take its place, and a numbered scrollback row above it must not be read as one of the picker's options.
-    val head = (footer - 1 downTo maxOf(0, footer - 12)).firstOrNull { CODEX_RESUME_HEAD.matches(rows[it]) } ?: return null
-    val options = (head + 1 until footer).mapNotNull { i ->
+    // Options stay within 12 rows of the footer; the heading may sit up to 12 rows above option 1 (up to 24 above footer).
+    val head = (footer - 1 downTo maxOf(0, footer - 24)).firstOrNull { CODEX_RESUME_HEAD.matches(rows[it]) } ?: return null
+    val options = (maxOf(head + 1, footer - 12) until footer).mapNotNull { i ->
         CODEX_RESUME_OPTION.matchEntire(rows[i])?.let { Option(i, it.groupValues[2], it.groupValues[3].trim(), it.groupValues[1].isNotEmpty()) }
     }.sortedBy { it.at }
-    if (options.size != 4 || options.map { it.key } != listOf("1", "2", "3", "4") || options.count { it.marked } != 1) return null
+    if (options.size != 4 || options.map { it.key } != listOf("1", "2", "3", "4") ||
+        options.count { it.marked } != 1 || options.first().at - head > 12) return null
     val heading = rows[head]
     val notes = rows.subList(head + 1, options.first().at).filter { it.isNotBlank() }
     return Prompt(
