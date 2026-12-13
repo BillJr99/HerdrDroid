@@ -12045,12 +12045,18 @@ class AppViewModel internal constructor(
 
     fun renameSession(serverId: String, pane: Pane, label: String) {
         // The server's live panes: current from `panes`, watched from fleet state (issue 44 H1).
-        val serverPanesNow = if (serverId == current?.id) panes else fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
-        // Re-key pins made under the old label before it changes; the full list keeps siblings' pins (L1).
-        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, serverPanesNow).joinToString("\n")
+        val watched = if (serverId == current?.id) null else fleetStates[serverId]
+        val completeInventory = if (serverId == current?.id) true else watched != null && watched.error == null && watched.complete
+        val serverPanesNow = if (serverId == current?.id) panes else watched?.panes ?: serverPanes[serverId].orEmpty()
+        // Only migrate legacy label-keyed pins when the inventory is complete, so a partial snapshot cannot consume a shared-label pin.
+        if (completeInventory) {
+            prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.migrate(prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(), serverId, serverPanesNow).joinToString("\n")
+        }
+        // Only permit whole-tab rename when a complete inventory proves this pane is alone in its tab; otherwise use pane-scoped rename.
+        val panesInTab = if (completeInventory) serverPanesNow.count { it.tabId == pane.tabId } else maxOf(2, serverPanesNow.count { it.tabId == pane.tabId })
         viewModelScope.launch {
             val h = clientFor(serverId) ?: return@launch
-            runCatching { h.renameSession(pane, label, serverPanesNow.count { it.tabId == pane.tabId }) }.onFailure { error = "Couldn't rename it: ${it.message}" }
+            runCatching { h.renameSession(pane, label, panesInTab) }.onFailure { error = "Couldn't rename it: ${it.message}" }
             if (serverId == current?.id) refreshPanes()
         }
     }
