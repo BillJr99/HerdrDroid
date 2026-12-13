@@ -1,0 +1,20 @@
+// GitHub Codespaces and local dev containers for HerdrDroid.
+//
+// The image (Dockerfile here) has JDK 17 and the Android SDK packages the build workflow installs, so
+// `./gradlew testDebugUnitTest assembleDebug lintDebug` runs without further setup. CI on pull requests
+// stays the main check; a codespace is extra capacity for runs CI does not cover.
+//
+// No prebuilds and no signing: debug builds only. Never put the sideload key, signing properties or any
+// token in a codespace; release APKs are built and signed elsewhere.
+{
+  "name": "HerdrDroid",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+  // `gh codespace ssh` and `gh codespace cp` need an SSH server in the container.
+  "features": { "ghcr.io/devcontainers/features/sshd:1": { "version": "latest" } },
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  "postCreateCommand": "echo \"sdk.dir=$ANDROID_HOME\" > local.properties && java -version",
+  "customizations": {
+    "vscode": { "extensions": ["vscjava.vscode-java-pack", "mathiasfrohlich.Kotlin"] }
+  }
+}

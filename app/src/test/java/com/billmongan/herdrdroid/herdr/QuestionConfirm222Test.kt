@@ -338,7 +338,7 @@ class QuestionConfirm222Test {
         val before = requireNotNull(alertCard(p, confirmed = false, agent = "Claude"))
         assertEquals("Claude is asking a question. Open HerdrDroid to see it.", alertText(before))
         assertTrue(before.choices.isEmpty())
-        assertTrue(alertPlan(before, before.terminalReview, reply = false).buttons.isEmpty())
+        assertTrue(alertPlan(before, terminalReview = before.terminalReview, reply = false).buttons.isEmpty())
         assertFalse(alertText(before).contains("redirect"))
         // Once confirmed, the alert is the question itself, with its options.
         val after = alertCard(p, confirmed = true, agent = "Claude")
