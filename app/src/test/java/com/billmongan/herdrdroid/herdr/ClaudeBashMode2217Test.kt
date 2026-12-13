@@ -46,6 +46,7 @@ class ClaudeBashMode2217Test {
         assertFalse(isTypedBangCommand("claude", "!"))
         assertFalse(isTypedBangCommand("claude", "! "))
         assertFalse(isTypedBangCommand("claude", "! ls\npwd"))
-        assertFalse(isTypedBangCommand("codex", "! ls"))
+        assertTrue(isTypedBangCommand("codex", "! ls"))
+        assertFalse(isTypedBangCommand("hermes", "! ls"))
     }
 }
