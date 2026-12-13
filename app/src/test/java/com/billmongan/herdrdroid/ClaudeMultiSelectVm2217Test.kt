@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -140,6 +141,27 @@ class ClaudeMultiSelectVm2217Test {
         vm.sendTerminalKeys("p1", frame, "down")
         settle()
         assertTrue("down arrow was refused after the scan: $sent", sent.lastOrNull() == "down")
+        assertNull(vm.error)
+    }
+
+    @Test fun spaceToggleAndSubmitOnClippedMultiSelectAreDelivered() = fixture(screen("q2-clipped")) {
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", screen), "claude", screen)) {
+            "expected answerable clipped multi-select card"
+        }
+        assertEquals("", card.question)
+        assertTrue(card.topOffScreen)
+        assertFalse(card.terminalReview)
+
+        vm.answerChoice("p1", card, card.choices[2])
+        settle()
+        assertEquals("down space", sent.lastOrNull())
+        assertNull(vm.error)
+
+        vm.answerChoice("p1", card, checkNotNull(card.claudeCheckboxAction))
+        settle()
+        assertEquals("down down down enter", sent.lastOrNull())
         assertNull(vm.error)
     }
 }

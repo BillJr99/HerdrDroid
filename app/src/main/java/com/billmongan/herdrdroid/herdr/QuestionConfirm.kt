@@ -1158,9 +1158,12 @@ internal fun claudeClippedCheckboxRows(frame: List<String>): List<String>? {
 
 /**
  * A clipped viewport that still shows whole checkbox rows, their action, rule and chat builds
- * an answerable card from the visible tail (2.2.17): the title scrolled off, but the rows on
- * screen are exactly what the dialog shows, so the chat can render its toggles and Submit/Next.
- * Null when the tail is not a complete ask from option 1 (it stays a terminal review).
+ * an answerable card from the visible tail (2.2.17): the title scrolled off, so [Prompt.question]
+ * is intentionally `""` (`ChatTranscript` hides blank question headers while `PromptCard` shows
+ * "Your answer"), and the rows on screen are exactly what the dialog shows, so the chat can render
+ * its toggles and Submit/Next. Null when the tail is not a complete ask from option 1 or includes
+ * a "Type something" free-text row (clipped free-text rows stay a terminal review; free-text entry
+ * is only handled on the full, non-clipped path).
  */
 internal fun claudeClippedCheckboxCard(frame: List<String>): Prompt? {
     if (claudeClippedCheckboxRows(frame) == null) return null
