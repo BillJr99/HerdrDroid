@@ -3124,6 +3124,9 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
     // Claude's and Grok's faint suggestions are the exception (Bill, "Claude-only exception" extended to Grok hd2217): a trailing faint run after normal text is never typed text. A wholly styled row is kept here (so a multi-row box stays a draft); the one-row case is judged by [isPlaceholderText]. Grok's ghost style is faint or its dim 128 grey only, so text typed in a 150/170 grey theme is never stripped (hd2217 review).
+    // 2.2.17 (hd2217 review H2): this runs on the composer row inside the input box only, never on a
+    // footer or any other row. The live capture shows Grok draws 128 grey in the footer chrome ("Grok
+    // 4.7 (high)"), which is not a ghost and must not be read as one.
     // 2.2.13: a placeholder shows only in an empty one-row box, so in a box of several rows a wholly styled row (nothing normal
     // before it) is never stripped, whatever it says: the rows are counted before any hint is taken out.
     if (keep < text.length && multiRow && keep == 0) return text

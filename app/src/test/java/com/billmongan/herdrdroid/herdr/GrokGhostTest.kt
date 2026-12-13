@@ -73,7 +73,10 @@ class GrokGhostTest {
     @Test fun `the 128 grey footer is chrome, not a ghost or a draft`() {
         val cap = checkNotNull(javaClass.getResource("/screens/grok/live-2026-12-12-ghost/grok-composer-empty.ansi")) { "capture" }.readText()
         val footer = cap.lines().firstOrNull { "Grok 4.7 (high)" in it } ?: error("footer row missing")
-        assertFalse("the footer is chrome", isPlaceholderText(footer, "Grok 4.7 (high)", "grok"))
+        // The footer is not a composer row, so it is never treated as a draft, and its 128-grey text
+        // is chrome: the row still reads whole, not stripped as a ghost.
+        assertNull("the footer is not a Grok draft", composerDraftOf(footer, "grok"))
+        assertTrue("the footer's 128-grey chrome is not stripped", paneDraftOf(footer, "grok")?.text?.contains("Grok 4.7 (high)") == true)
     }
 
     @Test fun `grok typed text with ghost after it strips ghost`() {
