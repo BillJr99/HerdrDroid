@@ -5808,7 +5808,7 @@ class AppViewModel internal constructor(
             else com.billmongan.herdrdroid.herdr.inputLineOf(raw, agent, menuWrite = true)?.let {
                 it.isEmpty() || live.status in setOf(Status.IDLE, Status.DONE, Status.WORKING)
             } == true
-        val working = com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw)
+        val working = com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw, agent)
         val parsed = if (agent == "pi" && live.status == Status.WORKING) activePiQuestion(text, version)
             else detectPrompt(
                 if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw) else raw,
@@ -7886,7 +7886,7 @@ class AppViewModel internal constructor(
             if (submit || singleAnswer != null) {
                 if (after == null && newReceipt(styled)) {
                     if (live.status == Status.NEEDS_YOU) {
-                        val status = if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw)) Status.WORKING else Status.IDLE
+                        val status = if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw, live.agent)) Status.WORKING else Status.IDLE
                         val frame = TerminalFrame(this, live, styled, null, System.currentTimeMillis())
                         val watch = TerminalAnswerWatch(frame, null, null, null).also {
                             it.status = status

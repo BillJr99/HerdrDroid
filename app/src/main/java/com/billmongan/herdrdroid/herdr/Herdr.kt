@@ -1181,7 +1181,7 @@ class Herdr internal constructor(
         if (ruleAgent(agent) != shown.harness || after.status !in setOf(Status.IDLE, Status.DONE)) return false
         val now = AgentUpdates.notice(agent, viewport) ?: return false
         if (now != shown || inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null ||
-            composerFooterSaysWorking(viewport) || detectPrompt(viewport, blocked = false, agent = agent) != null) return false
+            composerFooterSaysWorking(viewport, agent) || detectPrompt(viewport, blocked = false, agent = agent) != null) return false
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
         if (result.exit == 0) return true
@@ -1208,7 +1208,7 @@ class Herdr internal constructor(
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport) ||
+        if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport, agent) ||
             detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
         val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
@@ -2933,11 +2933,11 @@ private val INTERRUPT_CHIP = Regex("""\besc\b.{0,12}\binterrupt""", RegexOption.
  * Background work chips ("3 shells", "1 subagent", "2 background tasks", "↓ to manage") are not
  * a running turn.
  */
-internal fun composerFooterSaysWorking(screen: String): Boolean {
+internal fun composerFooterSaysWorking(screen: String, agent: String? = null): Boolean {
     if (composerFooterChips(screen).any { INTERRUPT_CHIP.containsMatchIn(it) }) return true
     // Freehand 0.1.5 draws its working row above the input box, not in the footer under it.
     val plain = stripAnsi(screen)
-    if (screenAgent(plain) == "freehand") {
+    if (screenAgent(plain) == "freehand" || agent.equals("freehand", true)) {
         return plain.lines().takeLast(14).any { INTERRUPT_CHIP.containsMatchIn(it) }
     }
     return false
@@ -3904,7 +3904,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             val picker = detectFreehandPicker(stripAnsi(t))
             return@map when {
                 picker != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
-                composerFooterSaysWorking(t) -> p.copy(status = Status.WORKING)
+                composerFooterSaysWorking(t, p.agent) -> p.copy(status = Status.WORKING)
                 else -> p.copy(status = Status.IDLE)
             }
         }
@@ -7085,7 +7085,7 @@ internal val TYPED_PROMPT_AGENTS = setOf("vibe")
 
 internal fun typedPromptFallback(agent: String?): Boolean = agent?.lowercase() in TYPED_PROMPT_AGENTS
 
-val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse", "freehand")
+val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse")
 
 /**
  * An agent herdr doesn't recognize, known by the title its program gives the terminal.  Mistral
@@ -7107,7 +7107,7 @@ internal fun screenAgent(screen: String): String? {
     val plain = stripAnsi(screen)
     if (Regex("""^\s*Freehand\s+v\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "freehand"
     val lines = plain.lines().map { it.trim() }
-    if (lines.any { it == "? for shortcuts" } && lines.any { it.contains("Ask anything · / commands · @ files") }) return "freehand"
+    if (lines.any { it.endsWith("? for shortcuts") } && lines.any { it.contains("Ask anything · / commands · @ files") }) return "freehand"
     return null
 }
 
