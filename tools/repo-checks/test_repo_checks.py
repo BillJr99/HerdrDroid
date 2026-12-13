@@ -72,7 +72,7 @@ class Base(unittest.TestCase):
 class GradleRetry(Base):
     def run_tests_step(self, workflow, first_output, first_status=23, retry_status=0):
         with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
-            step = re.search(r"(?m)^      - name: Tests\n(?:^        \#[^\n]*\n)*^        run: \|\n((?:^          [^\n]*\n)+)",
+            step = re.search(r"(?m)^      - name: Tests\n(?:^        \#[^\n]*\n)*^        run: \|\n((?:^          [^\n]*\n|^\n)+)",
                              f.read()).group(1)
         d = tempfile.mkdtemp(dir=self.tmp)
         write(d, {
