@@ -9,3 +9,5 @@ The remaining capture and replay requirements are in release-acceptance-cases.tx
 New ANSI captures came from seven disposable panes. The Claude pair records the Circle to Square selection change after Down in an AskUserQuestion with Template, Trim and Submit tabs. The parent capture records a real helper invocation and completion, but does not expose the helper's private view. Claude, Codex, Freehand, Pi, Omp and Junie idle sends have matched before/receipt frames. The Claude working pair preserves the busy footer before the follow-up was sent and the agent's later Green Kite Followup receipt.
 
 Capture export removes rows with local paths or host addresses and trims terminal padding. The source snapshots used only public craft prompts.
+
+A second Claude question trace shows the Shape menu before Down+Enter and the following Trim multiselect menu with Shape marked answered. It stops before a multiselect or typed answer was submitted. The Silver Lantern pair shows the parent view before Ctrl+O and the expanded transcript afterwards, with distinct helper and parent replies.

@@ -440,3 +440,7 @@ captures/hd2217-release-acceptance/omp-idle-send-before	NONE
 captures/hd2217-release-acceptance/omp-idle-send-after	NONE
 captures/hd2217-release-acceptance/junie-idle-send-before	NONE
 captures/hd2217-release-acceptance/junie-idle-send-after	NONE
+captures/hd2217-release-acceptance/claude-submit-shape	CARD	Which shape should the paper kite use?	Diamond | Circle | Type something else
+captures/hd2217-release-acceptance/claude-submit-multi	CARD	Which trim should the paper kite use?	Ribbon | Tassel | Type something else | Next
+captures/hd2217-release-acceptance/claude-lantern-parent	NONE
+captures/hd2217-release-acceptance/claude-lantern-expanded	NONE
