@@ -41,7 +41,8 @@ class RenamePane2217Test {
         val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
         val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
         override val connection: Any? = Any()
-        override suspend fun bulk(command: String): ExecResult = answer(command)
+        var onBulk: ((String) -> ExecResult)? = null
+        override suspend fun bulk(command: String): ExecResult = onBulk?.invoke(command) ?: answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = answer(command)
         private fun answer(command: String): ExecResult { commands += command; return ExecResult(0, "", "") }
     }
@@ -183,6 +184,73 @@ class RenamePane2217Test {
             assertTrue("incomplete foreground snapshot must use pane rename, got ${fake.commands}", renameCmd != null && "'pane' 'rename' 'w1:p2' 'Mine'" in renameCmd)
             assertFalse("incomplete foreground snapshot must not rename shared tab: $renameCmd", "'tab' 'rename'" in renameCmd!!)
             assertEquals("incomplete foreground snapshot must not consume legacy shared-label pin", "fg|OldTab", prefs.pinnedSessions)
+        } finally {
+            prefs.pinnedSessions = ""
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun staleQuotaRoundDoesNotOverwriteNewServerPanesOrCompleteness() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = AppPrefs(app)
+        prefs.pinnedSessions = "s2|OldTab"
+        val vm = AppViewModel(app)
+        try {
+            val s1 = Server(id = "s1", name = "S1", host = "127.0.0.1", port = 3, user = "fake", herdrPath = "herdr")
+            val s2 = Server(id = "s2", name = "S2", host = "127.0.0.1", port = 4, user = "fake", herdrPath = "herdr")
+            val fake1 = Fake()
+            val fake2 = Fake()
+            val herdrField = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
+            val currentState = AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Server?>
+            val serversState = AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>
+            val linkState = AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>
+            val panesState = AppViewModel::class.java.getDeclaredField("panes\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Pane>>
+            val panesCompleteField = AppViewModel::class.java.getDeclaredField("panesComplete").apply { isAccessible = true }
+            val showQuotasState = AppViewModel::class.java.getDeclaredField("showQuotas\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
+
+            serversState.value = listOf(s1, s2)
+            currentState.value = s1
+            herdrField.set(vm, fake1.client)
+            linkState.value = Link.CONNECTED
+            showQuotasState.value = true
+
+            var switched = false
+            fake1.onBulk = { cmd ->
+                fake1.commands += cmd
+                // Server switches to s2 while s1's quotaRound paneSnapshot() is in flight.
+                if (!switched) {
+                    switched = true
+                    currentState.value = s2
+                    herdrField.set(vm, fake2.client)
+                    panesState.value = emptyList()
+                    panesCompleteField.setBoolean(vm, false)
+                }
+                ExecResult(
+                    0,
+                    """{"result":{"panes":[{"pane_id":"w1:p2","tab_id":"w1:t1","workspace_id":"w1","agent":null,"agent_status":"idle","title":"","cwd":"/x"}]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"OldTab"}]}}""",
+                    "",
+                )
+            }
+
+            vm.refreshQuotasSoon(force = true)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && !switched) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(50)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertTrue("quotaRound must have issued paneSnapshot on s1", switched)
+            assertTrue("stale quotaRound must not overwrite s2 panes: ${vm.panes}", vm.panes.isEmpty())
+            assertFalse("stale quotaRound must not mark s2 panesComplete=true", panesCompleteField.getBoolean(vm))
+            vm.sessions()
+            assertEquals("stale quotaRound must not cause s2 legacy pin migration", "s2|OldTab", prefs.pinnedSessions)
         } finally {
             prefs.pinnedSessions = ""
             vm.clearForTest()
