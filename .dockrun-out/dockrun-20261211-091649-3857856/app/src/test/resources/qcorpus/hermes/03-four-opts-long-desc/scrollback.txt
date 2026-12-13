@@ -1,0 +1,108 @@
+user@hostnm2:~/Projects/sample/probe-dirs0/hd2215-questio
+n-corpus/_work/hermeuser@ho
+────────────────────────────────────────
+❯ Call the clarify tool (the built-in multiple-choice que
+stion tool of this harness, not an MCP or connector tool)
+ to ask the user the question(s) given as JSON in the fil
+e case-01-long-question-2opt.json in this folder. Read th
+e file first, then pass its header, question, label and d
+escription strings EXACTLY unchanged as the tool argument
+s (no extra prefixes or words). Do not answer it yourself
+ and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-01-long-question-2opt.json  0.1s
+
+guments (no extra prefixes or words). Do not answer it yo
+urself and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-01-long-question-2opt.json  0.1s
+
+────────────────────────────────────────
+**Checking valid fields**
+∴ Thought for 0s
+────────────────────────────────────────
+
+? Clarify: Before I touch the release pipeline I need one
+ decision about how the nightly build should handle its d
+ependency cache.… → Named volume (Recommended)
+
+❓ Clarify Before I touch the release pipeline I need one
+ decision about how the nightly build should handle its d
+ependency cache. Today the job takes about 47 minutes and
+ 31 of those are spent downloading the same packages agai
+n. A named volume is fast but can grow past 12 GB on the
+build host, a clean rebuild is slow but always reproducib
+le, and the weekly full rebuild on Sundays stays exactly
+as it is whichever way you decide. Which caching strategy
+ should the nightly job use from now on?  4.8s
+
+────────────────────────────────────────
+☤ Hermes
+rategy should the nightly job use from now on?  4.8s
+
+────────────────────────────────────────
+☤ Hermes
+You selected “Named volume.” The clarify tool preserved t
+he question and option labels exactly, but it doesn’t acc
+ept a header or option descriptions.
+────────────────────────────────────────
+
+─ 20.3s · read 1 file · called 1 tool · 3:24 PM
+
+
+────────────────────────────────────────
+❯ Call the clarify tool (the built-in multiple-choice que
+stion tool of this harness, not an MCP or connector tool)
+ to ask the user the question(s) given as JSON in the fil
+e case-02-three-opts-long-desc.json in this folder. Read
+the file first, then pass its header, question, label and
+ description strings EXACTLY unchanged as the tool argume
+nts (no extra prefixes or words). Do not answer it yourse
+lf and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-02-three-opts-long-desc.json
+
+? Clarify: Which release strategy should we use for the n
+ext version? → Rolling release (Recommended)
+❓ Clarify Which release strategy should we use for the n
+ext version?  4.9s
+
+────────────────────────────────────────
+☤ Hermes
+You selected “Rolling release.” The built-in clarify tool
+ does not support headers or option descriptions, so thos
+e were omitted.
+────────────────────────────────────────
+
+─ 11.0s · read 1 file · called 1 tool · 3:25 PM
+
+
+────────────────────────────────────────
+❯ Call the clarify tool (the built-in multiple-choice que
+stion tool of this harness, not an MCP or connector tool)
+ to ask the user the question(s) given as JSON in the fil
+e case-03-four-opts-long-desc.json in this folder. Read t
+he file first, then pass its header, question, label and
+description strings EXACTLY unchanged as the tool argumen
+ts (no extra prefixes or words). Do not answer it yoursel
+f and do nothing else until I answer.
+────────────────────────────────────────
+
+📖 Read case-03-four-opts-long-desc.json
+╭─ Hermes Agent needs your input ─────────────────────╮
+│ 1 question                                          │
+│ ▸ Which cache layout should the nightly job use?    │
+│   ❯ 1. Named volume (Recommended)                   │
+│     2. Rebuild nightly                              │
+│     3. Remote cache                                 │
+│     4. Volume wiped Sundays                         │
+│     5. Other (type your answer)                     │
+╰─────────────────────────────────────────────────────╯
+
+  ↑/↓ to select, Enter to lock, Tab next question  (86395
+── ⠦ ❓ Which cache layout should the nightly job use?...
+?
+ ☤ gpt-6.2-sol · 5% · ◎ 74% · 1m · …ocuments/workspace

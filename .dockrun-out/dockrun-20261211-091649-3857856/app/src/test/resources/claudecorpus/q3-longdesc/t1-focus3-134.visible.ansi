@@ -1,0 +1,46 @@
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+  
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which log line format should we use? (Compact / Verbose / JSON)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-preview-multiline.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input [0m[48;2;55;55;55m         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m(verbatim, every field including preview). No other text or tools.[0m[48;2;55;55;55m                                                                  [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+  
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which retry helper should I add? (Loop (Recommended) / Flow / Library)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q2-mixed.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfield including preview). No other text or tools.[0m[48;2;55;55;55m                                                                                   [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+  
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which branch should the fix land on? (release/2.2.12 (Recommended) / main)[0m
+     [0m[38;2;153;153;153m· Which platforms should the smoke test cover? (Android 14 / Android 15 / Android 16)[0m
+  
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q3-longdesc.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfield including preview). No other text or tools.[0m[48;2;55;55;55m                                                                                   [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Layout [0m ☐ Notify  ☐ Details  ✔ Submit  →
+
+[0m[1m[38;2;255;255;255mHow should cards show long questions?[0m
+
+  [0m[38;2;153;153;153m1. [0mScroll inside the card
+     [0m[38;2;153;153;153mScroll. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the[0m
+     [0m[38;2;153;153;153mparser has to join the wrapped pieces back into one description without losing words.[0m
+  [0m[38;2;153;153;153m2.[0m Expand on tap
+     [0m[38;2;153;153;153mExpand. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the[0m
+     [0m[38;2;153;153;153mparser has to join the wrapped pieces back into one description without losing words.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m3.[0m [0m[38;2;177;185;249mOpen the terminal[0m
+     [0m[38;2;153;153;153mTerminal. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and [0m
+     [0m[38;2;153;153;153mthe parser has to join the wrapped pieces back into one description without losing words.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+  
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

@@ -1,0 +1,28 @@
+  question, label and description strings EXACTLY
+  unchanged as the tool arguments (no extra
+  prefixes or words). Make the question a
+  multi-select question so several options can be
+  chosen. Do not answer it yourself and do nothing
+  else until I answer.
+
+  Read 1 file
+───────────────────────────────────────────────────
+←  ☐ Checks  ✔ Submit  →
+
+Which checks should run on every pull request? You
+may pick several.
+
+❯ 1. [ ] Unit tests
+         Fast tests for each module.
+  2. [ ] Lint
+         Style and static checks.
+  3. [ ] Leak scan
+         Scans for secrets and host names.
+  4. [ ] Release build
+         Builds the signed package, slow.
+  5. [ ] Type something
+     Submit
+───────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

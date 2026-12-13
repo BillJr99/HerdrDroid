@@ -1,0 +1,22 @@
+[0m[38;5;8m──────────────────────────────────────────[0m
+
+[0m[1mQuestion 1/1: Before I touch the release[0m
+[0m[1mpipeline I need one decision about how the[0m
+[0m[1mnightly build should handle its dependency[0m
+[0m[1mcache. Today the job takes about 47[0m
+[0m[1mminutes and 31 of those are spent[0m
+[0m[1mdownloading the same packages again. A[0m
+[0m[1mnamed volume is fast but can grow past 12[0m
+[0m[1mGB on the build host, a clean rebuild is[0m
+[0m[1mslow but always reproducible, and the[0m
+[0m[1mweekly full rebuild on Sundays stays[0m
+[0m[1mexactly as it is whichever way you decide.[0m
+[0m[1mWhich caching strategy should the nightly[0m
+[0m[1mjob use from now on?[0m
+
+[0m[38;5;12m> 1. Named volume[0m
+  2. Rebuild nightly
+  3. Write-in...
+
+  [0m[1m[38;5;12m↑/↓[0m[38;5;8m Navigate · [0m[1m[38;5;12menter[0m[38;5;8m Select · [0m[1m[38;5;12mesc[0m[38;5;8m Skip[0m
+[0m[38;5;8mesc to cancel                 [0m[2mOrchestrator[0m

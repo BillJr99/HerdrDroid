@@ -1,0 +1,4 @@
+card: options
+blocked: true
+options: Approve | Approve bash for this session | Deny | Type to deny and steer
+source: Real omp 2.2.12 lab bash approval capture

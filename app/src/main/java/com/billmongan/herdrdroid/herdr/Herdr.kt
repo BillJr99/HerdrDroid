@@ -7143,7 +7143,10 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     if (rows.size !in 2..20) return null
     val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
     // The arrow marks the row the phone should report as selected, which is not always the first.
-    val selected = rows.indexOfFirst { it.first == marked } + 1
+    // A marker left over from a redraw that no longer matches any row keeps the first row rather
+    // than reporting a key the picker does not have.
+    val markedIndex = rows.indexOfFirst { it.first == marked }
+    val selected = if (markedIndex >= 0) markedIndex + 1 else 1
     // The question is the nearest line above the options that ends in a question mark, so a long
     // warning line between the question and the list ("Either way, commands run with your
     // permissions...") does not replace it. Without a question mark the nearest plain line is used.

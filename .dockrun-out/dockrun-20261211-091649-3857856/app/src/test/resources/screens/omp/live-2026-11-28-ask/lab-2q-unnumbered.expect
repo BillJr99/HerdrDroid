@@ -1,0 +1,4 @@
+blocked: false
+card: options
+heading: Which color should the lab use?
+options: Red Description of Red for the lab. | Blue Description of Blue for the lab. | Other: type your own | Cancel the questions (Esc)

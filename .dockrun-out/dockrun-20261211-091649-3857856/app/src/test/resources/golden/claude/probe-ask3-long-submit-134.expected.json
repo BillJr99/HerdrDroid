@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Review your answers ⚠ Some questions are unanswered",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "claude",
+  "options": [
+    "Submit answers",
+    "Cancel"
+  ],
+  "source": "live probe capture (claude/ask3-long-submit-134.visible.txt)",
+  "multi": false
+}

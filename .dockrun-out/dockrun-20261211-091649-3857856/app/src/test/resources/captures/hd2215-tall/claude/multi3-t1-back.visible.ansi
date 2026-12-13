@@ -1,0 +1,19 @@
+[0m[2m│ [0m[1mfaster stable channel, others for fewer [0m
+[0m[2m│[0m [0m[1mupdates. Which channel policy should the[0m
+[0m[2m│ [0m[1mnext release use?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mBeta then stable[0m
+     [0m[38;2;153;153;153mKeep the two-day beta soak before [0m
+     [0m[38;2;153;153;153mevery stable release.[0m
+  [0m[38;2;153;153;153m2.[0m Stable only
+     [0m[38;2;153;153;153mShip straight to stable; faster, but [0m
+     [0m[38;2;153;153;153mriskier for everyone.[0m
+  [0m[38;2;153;153;153m3.[0m Weekly stable
+     [0m[38;2;153;153;153mBatch changes into one stable release[0m
+     [0m[38;2;153;153;153ma week.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 6 more lines [0m
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to [0m
+[0m[38;2;153;153;153mnavigate · Esc to cancel[0m

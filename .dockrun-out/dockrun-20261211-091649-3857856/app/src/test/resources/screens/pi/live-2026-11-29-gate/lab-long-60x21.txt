@@ -1,0 +1,21 @@
+ tail -5 && echo "lab long command marker for wrapping at
+ narrow widths" > /tmp/lab-long.txt
+
+
+────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: gh/env classifier
+ unavailable, so this asks)
+ for f in build/out/*.log; do grep -c ERROR "$f" >>
+ /tmp/lab-errors.txt; done && sort -n /tmp/lab-errors.txt |
+ tail -5 && echo "lab long command marker for wrapping at
+ narrow widths" > /tmp/lab-long.txt
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+/home/lab/labwork/long-60x21
+↑50 ↓20 0.1%/128k (auto)                           lab-model

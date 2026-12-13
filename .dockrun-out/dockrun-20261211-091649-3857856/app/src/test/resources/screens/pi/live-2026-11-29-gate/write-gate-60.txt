@@ -1,0 +1,47 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Checking the notes, then sending the reply.
+
+
+ $ write /etc/demo.conf
+
+
+────────────────────────────────────────────────────────────
+
+ Write a file outside the workspace?
+ /etc/demo.conf
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+~/work/demo-root/probe-wd/pi-approve-long-folder-na...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  sample/model-fr

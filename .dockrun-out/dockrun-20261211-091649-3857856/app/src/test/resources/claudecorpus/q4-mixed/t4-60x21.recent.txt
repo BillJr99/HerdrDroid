@@ -1,0 +1,17 @@
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+←  ☐ Theme  ☐ Font  ☐ Pins  ☐ Haptics  ✔ Submit  →
+
+Enable haptics?
+
+❯ 1. Yes
+     Short buzz on answer.
+  2. No
+     No vibration.
+  3. Type something.
+──────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

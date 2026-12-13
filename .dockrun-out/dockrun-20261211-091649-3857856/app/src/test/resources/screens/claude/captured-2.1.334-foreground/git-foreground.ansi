@@ -1,0 +1,20 @@
+
+  [0m[38;2;153;153;153mRan [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m shell command [0m
+ 
+[0m[38;2;255;255;255m●[0m The last line of [0m[38;2;177;185;249m./check.sh [0mis [0m[38;2;177;185;249mcheck 60[0m. The script printed [0m[38;2;177;185;249mcheck 1 [0mthrough [0m[38;2;177;185;249mcheck 60 [0mand exited, so the output doesn't show an
+  explicit pass or fail. Its first line was the [0m[38;2;177;185;249mgit status[0m listing of [0m[38;2;177;185;249mREADME.md[0m and [0m[38;2;177;185;249mcheck.sh[0m as untracked.
+ 
+[0m[38;2;153;153;153m✻ Churned for 2m 7s · done 9:46 PM[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRun with the Bash tool, foreground, timeout 600000, exactly: git -c core.pager=cat log --oneline -1 2>&1; ./check.sh[0m[48;2;55;55;55m               [0m
+
+[0m[38;2;153;153;153m● [0mShowing last commit and running check script in foreground[0m[38;2;153;153;153m · 24s[0m
+[0m[38;2;153;153;153m  ⎿  $ git -c core.pager=cat log --oneline -1 2>&1; ./check.sh (24s · 16 lines)[0m
+     [0m[38;2;153;153;153m(ctrl+b to run in background)[0m
+
+[0m[38;2;215;119;87m✻[0m [0m[38;2;233;154;122mHashing…[0m[38;2;215;119;87m [0m[38;2;153;153;153m(27s · ↓[0m [0m[38;2;153;153;153m157 tokens)[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m❯ [0m
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  [0m[38;2;255;193;7m⏵⏵ auto mode on[0m[38;2;153;153;153m (shift+tab to cycle) · esc to interrupt[0m

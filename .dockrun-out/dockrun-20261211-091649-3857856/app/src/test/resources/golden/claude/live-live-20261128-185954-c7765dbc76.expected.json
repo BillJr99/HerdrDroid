@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "On a short phone screen (60x21), a tall Claude question menu shows only part of itself, and HerdrDroid can't see the whole question on screen. Today it is review-only (safe; you answer in Terminal). HerdrDroid could make it answerable by rebuilding the full menu from the pane's scrollback, which is ",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "claude",
+  "options": [
+    "Answerable when proven (Recommended)",
+    "Keep review-only",
+    "Type something.",
+    "Chat about this"
+  ],
+  "source": "claude-live capture live-20261128-185954-c7765dbc76.visible.txt",
+  "multi": false
+}

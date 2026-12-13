@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "SQLite ▸ Which test runners?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": [
+    "[ ] pytest",
+    "[x] tox",
+    "[ ] Other (type your answer)"
+  ],
+  "source": "fixture screens/hermes/derived-1.4.9/1002-clarify-multi-question-batch.txt",
+  "multi": true
+}

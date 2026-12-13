@@ -1,0 +1,11 @@
+
+  Muse Code 1.4.24
+
+  Skills: 43 loaded · 1 warning · 3 details hidden (ctrl+o to expand)
+
+⚠ Usage exhausted (last reported) · 5h: 0% left · resets 12:59 PM · as of 12:16 PM · /usage
+This task may stop before it finishes.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-wonder-1.0 · high · ~/Documents/workspace/outputs/probe-root-dir00/probe-wd/muse-approve · Launch overrides

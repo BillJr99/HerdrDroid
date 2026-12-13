@@ -1,0 +1,47 @@
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mevery field including preview). No other text or tools.[0m[48;2;55;55;55m                                                                             [0m
+     
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Proceed with the dry run? (Yes / No)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-multi.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfield including preview). No other text or tools.[0m[48;2;55;55;55m                                                                                   [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+     
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which checks should run before every push? (Unit tests / Lint / Link check / Screenshot diff)[0m
+  
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-multi-longq-longlabels.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m(verbatim, every field including preview). No other text or tools.[0m[48;2;55;55;55m                                                                  [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Extras  [0m✔ Submit  →
+
+[0m[2m│[0m [0m[1m[38;2;255;255;255mBefore I change the release pipeline, I need one decision from you: which build cache strategy should the nightly job use (it [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mcurrently takes about 47 minutes, and 31 of those are spent re-downloading dependencies)? Option A keeps the Gradle cache in a named[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mvolume called hd_cache_v2, which is fast but can grow past 12 GB. Option B rebuilds from scratch every night, which is slow but [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255malways clean. Option C uses a remote cache keyed by the lockfile hash (see build.gradle.kts, line 118: `buildCache { [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mremote<HttpBuildCache>() }`), which needs a small server. Note: whatever you pick, the weekly full rebuild (Sundays at 03:00) stays [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mas it is. Which of these should also apply (pick any)?[0m
+  
+  [0m[38;2;153;153;153m1.[0m [ ] Also prune cache entries older than thirty days on every Sunday run
+         [0m[38;2;153;153;153mPrune. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and [0m
+         [0m[38;2;153;153;153mthe parser has to join the wrapped pieces back into one description without losing words.[0m
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m2.[0m [0m[38;2;78;186;101m[✔][0m [0m[38;2;177;185;249mAlso upload the build scan to the internal dashboard after each run[0m
+         [0m[38;2;153;153;153mScan. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and [0m
+         [0m[38;2;153;153;153mthe parser has to join the wrapped pieces back into one description without losing words.[0m
+  [0m[38;2;153;153;153m3.[0m [ ] Also mail a short summary to the release channel when the job fails
+         [0m[38;2;153;153;153mMail. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and [0m
+         [0m[38;2;153;153;153mthe parser has to join the wrapped pieces back into one description without losing words.[0m
+  [0m[38;2;153;153;153m4. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

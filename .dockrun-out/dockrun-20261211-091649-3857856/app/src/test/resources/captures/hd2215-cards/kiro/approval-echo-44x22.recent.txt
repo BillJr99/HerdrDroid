@@ -1,0 +1,35 @@
+      Welcome to Kiro CLI V3
+      Learn more:
+      https://kiro.dev/docs/cli/v3/
+
+KIRO  kiro-cli --v2   Launch the
+                      previous
+                      experience
+                      instead
+
+
+▸ What's new
+  Approve for me, cloud sessions, memory
+  updates, local sandbox and specs.
+─────────────────────────────────────────
+  › Run exactly this shell command in the
+    current folder with your shell tool,
+    nothing else: echo probe
+
+↓ Shell echo probe
+    ╰ cwd=/tmp/probe-cards-kiro,
+      run_in_background=false
+
+─────────────────────────────────────────
+ Run Command requires approval
+ shell → echo probe
+
+ ❯ Allow once
+   Deny once
+   Create allow rule to approve
+   future similar actions
+   Create deny rule to block future
+   similar actions
+─────────────────────────────────────────
+ esc close · ↑↓ navigate · ↵ select
+ Tab edit

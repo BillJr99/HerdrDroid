@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "",
+  "review": true,
+  "kind": "NO_CARD",
+  "harness": "muse",
+  "options": [],
+  "source": "live probe capture (muse/startup-usage-exhausted-60.visible.txt)",
+  "multi": false
+}

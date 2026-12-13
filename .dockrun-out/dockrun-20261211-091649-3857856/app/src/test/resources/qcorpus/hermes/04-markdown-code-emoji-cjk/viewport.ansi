@@ -1,0 +1,28 @@
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in multiple-cho[0m
+[0m[1mice question tool of this harness, not an MCP or c[0m
+[0m[1monnector tool) to ask the user the question(s) giv[0m
+[0m[1men as JSON in the file case-04-markdown-code-emoji[0m
+[0m[1m-cjk.json in this folder. Read the file first, the[0m
+[0m[1mn pass its header, question, label and description[0m
+[0m[1m strings EXACTLY unchanged as the tool arguments ([0m
+[0m[1mno extra prefixes or words). Do not answer it your[0m
+[0m[1mself and do nothing else until I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-04-markdown-code-emoji-cjk.json
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────────────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                                  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m▸ Which output style do you want for the    [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  report? Note `inline code` and **bold**   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  here.                                     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. `--json` flag (Recommended)          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m2. Emoji summary 🚀✅                       [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m3. 日本語レポート                           [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    4. Other (type your answer)             [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next question[0m[38;5;173m [0m
+[0m[38;5;102m── ⠏ ❓ Which output style do you want for the...[0m
+[0m[3m[38;5;136m? [0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 2m · ~/Projects/sample0001[0m

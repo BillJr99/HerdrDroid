@@ -1,0 +1,4 @@
+blocked: false
+card: options
+heading: Message for claude pane
+options: Submit as shown | Type a new message | Skip (send a reply instead)

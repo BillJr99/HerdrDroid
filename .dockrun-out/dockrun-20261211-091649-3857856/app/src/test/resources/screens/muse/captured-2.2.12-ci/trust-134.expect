@@ -1,0 +1,4 @@
+card: options
+blocked: true
+options: Trust and continue | Quit
+source: Real muse 2.2.12 lab workspace trust capture

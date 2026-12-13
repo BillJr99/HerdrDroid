@@ -1,0 +1,13 @@
+   - A doing card waiting on a non-model job (shell call, tests, build, CI, X pull) moves to blocked with a note naming the job; take
+   another backlog card only if `tool-kanban.py capacity` says ok; move it back to doing when the job ends (exempt from the limit).
+   - Give cards a done_test and close with a "verified:" note.
+   The old ~/kanban folder is gone (stashed in ~/scratch/stash-20261129); use only tool-kanban.py.
+ 
+[0m[38;2;135;175;255m•[0m ok
+ 
+▸ Credits: turn 0.20 • session 4.04 | Time: 2s
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;135;175;255mbill_default[0m · auto · [0m[38;5;2m◔[0m [0m[38;5;2m7%[0m                                                                                              [0m[38;5;13m~/agents/kiro[0m
+
+› [0m[7m [0mask a question or describe a task ↵

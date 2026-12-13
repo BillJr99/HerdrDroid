@@ -1,0 +1,38 @@
+[0m[1m[38;2;255;130;4m> [0m[1mCall the ask_user_question tool (the built-in…[0m
+[0m[2m────────────────────────────────────────────────────────[0m
+  The question was shown but was cancelled without any    
+  selections. Let me know if you'd like to answer it now  
+  or something else.                                      
+                                                          
+                                                          
+[0m[1m[38;2;255;130;4m> [0m[1mCall the ask_user_question tool (the built-in[0m           
+[0m[1m[38;2;255;130;4m  [0m[1mmultiple-choice question tool of this harness, not an  [0m 
+[0m[1m[38;2;255;130;4m  [0m[1mMCP or connector tool) to ask the user the question(s) [0m 
+[0m[1m[38;2;255;130;4m  [0m[1mgiven as JSON in the file case-06-two-questions.json[0m    
+[0m[1m[38;2;255;130;4m  [0m[1min this folder. Read the file first, then pass its[0m      
+[0m[1m[38;2;255;130;4m  [0m[1mheader, question, label and description strings[0m        [0m[38;5;4m▃[0m
+[0m[1m[38;2;255;130;4m  [0m[1mEXACTLY unchanged as the tool arguments (no extra[0m      [0m[38;5;4m█[0m
+[0m[1m[38;2;255;130;4m  [0m[1mprefixes or words). Put all 2 questions in ONE call of [0m[38;5;4m█[0m
+[0m[1m[38;2;255;130;4m  [0m[1mthe tool, as separate entries of the questions list.[0m   [0m[38;5;4m█[0m
+[0m[1m[38;2;255;130;4m  [0m[1mDo not answer it yourself and do nothing else until I[0m  [0m[38;5;4m█[0m
+[0m[1m[38;2;255;130;4m  [0m[1manswer.[0m                                                [0m[38;5;4m█[0m
+[0m[2m──────────────────────────────────────────────────────── [0m[38;5;4m█[0m
+                                                         [0m[38;5;4m█[0m
+[0m[38;5;2m⏵[0m [0m[1m[2m[38;5;4mRead[0m [0m[2m38 lines from case-06-two-questions.json[0m          [0m[38;5;4m█[0m
+                                                         [0m[38;5;4m█[0m
+■ [0m[1m[2m[38;5;4mAsking[0m [0m[2m2 questions[0m                                     [0m[38;5;4m█[0m
+                                                          
+[0m[38;2;255;130;4m⠐⠒[0m [0m[38;2;255;130;4mUser input r[0m[38;2;255;175;1mequired… [0m[2m(3s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m      
+[0m[2m┌────────────────────────────────────────────────────────┐[0m
+[0m[2m│[0m [0m[1m[38;5;0m[48;5;7m Size [0m   Theme                                         [0m[2m│[0m
+[0m[2m│[0m                                                        [0m[2m│[0m
+[0m[2m│[0m [0m[1m[38;5;4mWhat size should the new dashboard card be?[0m            [0m[2m│[0m
+[0m[2m│[0m                                                        [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;0m[48;5;7m  1. Small - One row tall.                            [0m [0m[2m│[0m
+[0m[2m│[0m   2. Large - Four rows tall with a chart.              [0m[2m│[0m
+[0m[2m│[0m   3. [0m[2mType your answer...[0m                               [0m[2m│[0m
+[0m[2m│[0m                                                        [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mTab/←→[0m[2m switch tab  [0m[1m[38;5;4m↑↓/jk[0m[2m navigate  [0m[1m[38;5;4mEnter[0m[2m select[0m        [0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mEsc[0m[2m cancel[0m                                             [0m[2m│[0m
+[0m[2m└────────────────────────────────────────────────────────┘[0m
+[0m[2m…question-corpus/_work/vibe[0m ⧉        [0m[2musage [0m[38;5;15m[48;5;8m▁[0m[2m 1% · ctx [0m[38;5;15m[48;5;8m▁[0m[2m 6%[0m

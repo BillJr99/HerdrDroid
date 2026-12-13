@@ -1,0 +1,40 @@
+[0m[1m[38;2;255;130;4m> [0m[1mReply with only the word pong.[0m
+[0m[2m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+
+  pong
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[0m[2m─────────────────────────────────────────────────────────────────────────────── [0mGLM 5.3 Flash (Mistral Hosted)[0m[2m[high] · [0m[38;5;3maccept edits [0m[2m─[0m
+[0m[1m[38;2;255;130;4m> [0mfirst line of a long relayed request that is wide enough to wrap past the right edge of the composer box in this probe pane, more  
+  words here                     
+  second line
+  third line 
+[0m[2m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[2m~/Documents/workspace/outputs/probe-xxxxxxxxxxxxxxxxxxxxxx[0m                                    [0m[2musage [0m[38;5;15m[48;5;8m▏     [0m[2m 2% · ctx [0m[38;5;15m[48;5;8m▍     [0m[2m 11.9k/202k[0m

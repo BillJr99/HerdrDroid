@@ -1,0 +1,47 @@
+
+● Declined to answer Claude's questions:
+  ⎿  · codex (just relaunched) is stopped on its own update screen: 0.172.0 -> 0.173.0, options 1 Update now (runs OpenAI's install
+     script), 2 Skip, 3 Skip until next version. Under your new rule I need your explicit OK to press a key in another agent's pane.
+     What should I press? (Skip (2) (Recommended) / Update now (1) / Skip until next version (3))
+
+❯ Read q12.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · codex is on its update screen again. 'Update now' can't succeed from inside codex: its installer pipes curl into sh and
+     deletes files, which our guards block (exit 77), and codex then drops to a shell. Your new request (a Hermes cron that proposes
+     harness updates with buttons, then restarts and verifies) is the right path for this update. Press Skip (2) now so codex gets
+     back to work on 0.172.0? (Skip now (Recommended) / I'll run the update myself)
+
+❯ Read q13.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · codex 0.173.0 is installed, but the codex pane is the old 0.172.0 process still showing the stale update screen, so the
+     restart tool won't touch it (it counts as blocked). May I press Esc once in the codex pane (closes that screen, the 'esc skip'
+     option it lists) and then restart codex so it comes back on 0.173.0? (Yes, Esc then restart (Recommended) / I'll do it myself)
+
+❯ Read q14.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Class notes  ☐ Demo draw  ✔ Submit  →
+
+│ Class OneNote is still stale in two places the earlier fix missed: the 12/8 agenda and the Week 15 Class Notes still list 'Lab:
+│ Lambda Calculus Due' and the exam 'Monday at 11:15'. The lab is gone and the exam is Mon 12/14 8:00-11:00 AM. Fix them in place?
+
+❯ 1. Fix in place (Recommended)
+     A subagent removes the lab-due line and sets the exam to 8:00-11:00 AM on those pages, in place, no dated labels, then reads
+     back.
+  2. Leave them
+     The 12/8 brief already tells you to say nothing is due for the lab.
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

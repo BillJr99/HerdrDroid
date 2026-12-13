@@ -1,0 +1,45 @@
+     every night, which is slow but always clean. Option C
+     uses a remote cache keyed by the lockfile hash (see
+     build.gradle.kts, line 118: `buildCache {
+     remote<HttpBuildCache>() }`), which needs a small
+     server. Note: whatever you pick, the weekly full
+     rebuild (Sundays at 03:00) stays as it is. Which one?
+     (Named volume (Recommended) / Rebuild nightly /
+     Remote cache)
+
+❯ Read q1-nodesc-2opt.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Proceed with the dry run? (Yes / No)
+
+❯ Read q1-multi.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+←  ☒ Checks  ✔ Submit  →
+
+Which checks should run before every push?
+
+  1. [✔] Unit tests
+         About 4 minutes.
+  2. [ ] Lint
+         About 40 seconds.
+  3. [ ] Link check
+         Needs the network.
+  4. [ ] Screenshot diff
+         Needs an emulator.
+❯ 5. [ ] Type something
+     Submit
+──────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in Vim
+· Esc to cancel

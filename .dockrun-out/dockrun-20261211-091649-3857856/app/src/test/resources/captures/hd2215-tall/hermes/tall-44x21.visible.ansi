@@ -1,0 +1,20 @@
+📖 [0m[1mRead[0m q.txt  [0m[2m0.1s[0m
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ─────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                         [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Named volume: Fast, but the [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m      volume can grow past 12 GB.  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m      (Recommended)                [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Rebuild nightly: Slow but   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m      always clean.                [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Remote cache: Needs a small [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m      cache server kept running.   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    4. Volume wiped Sundays: Fast  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m      on weekdays, clean once a    [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m      week.                        [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    5. Other (type your answer)    [0m[38;5;173m │[0m
+[0m[38;5;173m╰─────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next [0m
+[0m[38;5;102m── ⠸ ❓ Before I change the release pi...[0m
+[0m[3m[38;5;136m? [0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 33s · …ents/workspace[0m

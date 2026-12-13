@@ -1,0 +1,47 @@
+
+● Declined to answer Claude's questions:
+  ⎿  · Sensor1 backup copy (Hermes card ha-sensor1-notification-mirror). Confirm: copy
+     /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to
+     X:\Archives\System\SingleBoard\sbc-backup\homeautomate1\261201.tar. If 261201.tar already exists there I stop and report (no
+     replace, no next letter without asking). Original stays in place until the X checksum matches. OK? (Yes, copy it (Recommended) /
+     Different name/place / Not now)
+     · Sensor1 guide: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnotifications.txt (8,265 bytes, sha256 7006f347...
+     verified, secret-free) to X:\Archives\System\Home Assistant\notifications.txt, replacing the existing notifications.txt there
+     (you authorized overwriting this one text). OK? (Yes, replace it (Recommended) / Keep the old one too / Not now)
+     · HerdrDroid 2.2.13: the public branch origin/feat/2213-question-render still holds a real Claude terminal capture with your
+     institution, a program, a building, a course code and a /srv/xxxxx path (the release branch has a sanitized version). Agents are
+     not allowed to delete branches. Will you delete it? (I'll delete it (Recommended) / Agent pushes a clean commit)
+
+❯ Read q04.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Leak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxleak-flo.txt to
+     X:\Archives\System\Home Assistant\leak-flo.txt, replacing the existing leak-flo.txt there (you authorized overwriting only this
+     named text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other
+     files or TARs. OK? (Yes, replace it (Recommended) / Not now)
+
+❯ Read q05.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every
+  question, header, option label and description byte for byte). Do nothing else.
+
+  Read 1 file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ RAD950 RX
+
+│ Lodestone RAD950 receive (card lodestone-rad950): codex found that on the real RT-950 Pro the GPS module talks only over a serial
+│ port (no 1PPS pulse line), so the radio cannot measure or bound a fixed delay between GPS time and its NMEA sentences. RAD950
+│ receive needs that timing. Which way?
+
+❯ 1. A: simulator-only for now (Recommended)
+     Ship RAD950 receive as simulator-only and fail-safe (withheld on this hardware), with a README note explaining why; revisit if a
+     bench measurement or a 1PPS mod appears. Safe; no radio behavior depends on unmeasured timing.
+  2. B: allow uncalibrated on hardware
+     Let RAD950 receive run on the radio anchored to the start of each NMEA sentence, uncalibrated until you can do a bench
+     measurement; decoding may be unreliable until then.
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

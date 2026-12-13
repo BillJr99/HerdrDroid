@@ -1,0 +1,19 @@
+❯ Read q1-nodesc-2opt.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────
+ ☐ Confirm
+
+Proceed with the dry run?
+
+  1. Yes
+  2. No
+❯ 3. Type something.
+──────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in Vim
+· Esc to cancel

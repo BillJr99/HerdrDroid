@@ -1,0 +1,21 @@
+
+
+ $ echo "README READY lab" > /tmp/scan.txt && cat
+ /tmp/scan.txt
+
+
+────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: gh/env classifier
+ unavailable, so this asks)
+ echo "README READY lab" > /tmp/scan.txt && cat
+ /tmp/scan.txt
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+/home/lab/labwork/approval-60x21
+↑50 ↓20 0.1%/128k (auto)                           lab-model

@@ -1,0 +1,45 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.19
+     ▀▀▀▀▀▀       user@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini 3.8 Flash (Low)
+   ▄▀▀    ▀▀▄     ~/Documents/workspace/outputs/probe-root-dir00/probe-wd/agy-cmd
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Run exactly this shell command in the current folder: touch probe-marker.txt
+
+● Ran (touch probe-marker.txt) (ctrl+o to expand)
+
+  Executed touch probe-marker.txt in the current working directory (probe-marker.txt).
+
+> /config
+  ⎿  Exited /config command
+
+────────────────────────────────────────────────────────────
+> Read the file /etc/hostname with your file view tool and tell me its contents.
+
+● Explored 1 file (hostname) (ctrl+o to expand)
+
+File access
+  ⎿  User declined the tool call
+
+────────────────────────────────────────────────────────────
+> Run exactly this shell command with your command tool: rm probe-marker.txt
+
+● Ran (rm probe-marker.txt) (ctrl+o to expand)
+
+Command
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Reason: user policy: core list 2: rm or sudo
+Requesting permission for:
+   rm probe-marker.txt
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'rm probe-marker.txt'
+  3. Yes, and always allow for commands that start with 'rm probe-marker.txt' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                                                                  Gemini 3.8 Flash · low

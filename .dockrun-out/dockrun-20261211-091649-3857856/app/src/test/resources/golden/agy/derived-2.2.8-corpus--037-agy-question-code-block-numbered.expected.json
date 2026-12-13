@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Question 1/1: Build loop The release build fails on its second step, after the cache is restored: ```bash # 1. check syntax for f in src/*.py; do python3 -m py_compile \"$f\" || exit 1 done # 2. run test target make -C build test JOBS=4 ``` ```python # 1. single-call alternative import compileall, sys",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "agy",
+  "options": [
+    "Keep the loop",
+    "Use compileall",
+    "Write-in"
+  ],
+  "source": "fixture screens/agy/derived-2.2.8-corpus/037-agy-question-code-block-numbered.txt",
+  "multi": false
+}

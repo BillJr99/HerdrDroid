@@ -1,0 +1,47 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.336[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mOpus 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m~/work/sample/captures-for-the-tests-herework/claude/work[0m
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mUse AskUserQuestion to ask which color: red, green, blue. After I answer, IMMEDIATELY call AskUserQuestion again with a different [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion (which animal: cat, dog) and after that answer in one line what I chose.[0m[48;2;55;55;55m                                                  [0m
+
+[0m[38;2;153;153;153m● [0mAnswered Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which color do you choose: red, green, or blue? → Red[0m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Animal [0m
+
+[0m[1mWhich animal do you choose: cat or dog?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mCat[0m
+     [0m[38;2;153;153;153mChoose cat[0m
+  [0m[38;2;153;153;153m2. [0mDog
+     [0m[38;2;153;153;153mChoose dog[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

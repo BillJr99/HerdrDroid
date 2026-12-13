@@ -1,0 +1,28 @@
+[0m[38;2;238;238;238m[48;2;68;68;68m  nothing else until I answer.                     [0m
+[0m[38;2;238;238;238m[48;2;68;68;68m                                                   [0m
+ 
+[0m[2m• [0mI’ll read the file, then ask each question in
+  order using its exact wording.
+ 
+[0m[2m•[0m [0m[1mQuestions[0m[2m 1/1 answered[0m
+  • First question: should the build use caching?
+[0m[2m    answer: [0m[38;2;99;168;248mYes[0m
+ 
+[0m[2m    ▸ Read case-10-reask-in-place.json             [0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mSecond question: which cache backend should it[0m
+  [0m[38;2;99;168;248muse, a local disk volume or a remote server,[0m
+  [0m[38;2;99;168;248mgiven the answer above?[0m
+ 
+  [0m[1m[7m› 1. Local disk         [0m[7mSimple.[0m[1m[7m                [0m
+    2. Remote server      [0m[2mShared by all runners.[0m
+    3. Both               [0m[2mLocal first, then[0m
+                          [0m[2mremote.[0m
+    4. None of the above  [0m[2mOptionally, add details[0m
+                          [0m[2min notes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer
+  [0m[1mesc[0m to interrupt
+ 

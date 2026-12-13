@@ -1,0 +1,20 @@
+ [Current]  Sessions   Issues  →
+
+ re-downloading dependencies. Option A
+ keeps the cache in a named volume, fast
+ but it can grow past 12 GB. Option B
+ rebuilds from scratch each night, slow
+ but clean. Option C uses a remote cache
+ keyed by the lockfile hash, which needs
+ a small server. Option D is a named
+ volume wiped every Sunday. The weekly
+ full rebuild stays as it is whatever
+ you pick. Which one should the nightly
+ job use?
+
+ Choice:
+ ❯ Named volume: Fast, but the volume
+
+ ↑/↓ select · enter accept · ctrl+d
+ decline · esc cancel
+─────────────────────────────────────────

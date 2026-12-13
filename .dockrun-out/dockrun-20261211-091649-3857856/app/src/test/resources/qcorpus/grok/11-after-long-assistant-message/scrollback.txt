@@ -1,0 +1,21 @@
+
+  ~/D/w/o/h/_wo… 40k / 256k │ [Dashboard]
+
+     ❯ First write a plain-     3:31 PM
+       text numbered list of
+
+   ◆ Waiting for ans…   25s ⇣40.1k [stop]
+
+  ┃
+  ┃  Which of the practices above…
+  ┃
+  ┃
+  ┃  1 (○) Small commits  Easier
+  ┃                       review.
+  ┃  2 (○) Fast CI        Short…
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  ↑/↓ navigate        Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback

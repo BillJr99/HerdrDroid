@@ -1,0 +1,32 @@
+[0m[1m[38;5;2muser@devbox2[0m:[0m[1m[38;5;4m~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd[0m$ claude --model haiku --permission-mode default
+
+[0m[2mResume this session with:[0m
+[0m[2mclaude --model haiku --permission-mode default --resume 00000000-0000-0000-0000-000000000000[0m
+[0m[1m[38;5;2muser@devbox2[0m:[0m[1m[38;5;4m~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd[0m$ claude --model haiku --permission-mode plan
+
+[0m[2mResume this session with:[0m
+[0m[2mclaude --model haiku --permission-mode plan --resume 00000000-0000-0000-0000-000000000000[0m
+[0m[1m[38;5;2muser@devbox2[0m:[0m[1m[38;5;4m~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd[0m$ claude --model haiku --permission-mode default --setting
+s '{"permissions":{"ask":["Bash(touch probe-marker.txt)"]}}'
+
+[0m[2mResume this session with:[0m
+[0m[2mclaude --resume 00000000-0000-0000-0000-000000000000[0m
+[0m[1m[38;5;2muser@devbox2[0m:[0m[1m[38;5;4m~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd[0m$ cd ~/scratch/hd2212cc-trust-wd && claude --model haiku
+[0m[1m[38;5;2muser@devbox2[0m:[0m[1m[38;5;4m~/scratch/hd2212cc-trust-wd[0m$ cd /var/tmp/hd2212cc-trust-wd && claude --model haiku
+
+[0m[38;2;255;193;7m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;255;193;7mAccessing workspace:[0m
+
+ [0m[1m/var/tmp/hd2212cc-trust-wd[0m
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work
+ from your team). If not, take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ [0m[38;2;153;153;153mSecurity guide[0m
+
+   No, exit
+ [0m[38;2;177;185;249m❯ Yes, I trust this folder[0m
+
+ [0m[38;2;153;153;153mEnter to confirm · Esc to cancel[0m

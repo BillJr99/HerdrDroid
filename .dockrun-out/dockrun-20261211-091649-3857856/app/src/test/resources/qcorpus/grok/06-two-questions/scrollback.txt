@@ -1,0 +1,37 @@
+
+  ~/D/w/o/h/_work/grok          31k / 256k │ [Dashboard]
+
+
+     ❯ Call the ask-user (ask user a           3:29 PM
+       question) tool (the built-in
+       multiple-choice question tool of …
+
+
+     I'll read the two-question file, then     3:29 PM
+     ask both in one multi-question call
+     with the strings unchanged.
+
+     ◈ Explored case-06-two-questions.json
+
+     The file has two single-select            3:29 PM
+     questions. I'll send both in one call,
+     with the header, question, label, and
+     description strings unchanged.
+
+     ◆ Ask 2 questions
+
+
+   ◆ Waiting for answers: 2 questio…   17s ⇣31.8k [stop]
+
+  ┃
+  ┃  What size should the new dashboard card be?
+  ┃
+  ┃
+  ┃  1 (○) Small  One row tall.
+  ┃  2 (○) Large  Four rows tall with a chart.
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  [1/2] ↑/↓ navigate · ←/→ question  Enter:select
+  ┃
+
+  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss

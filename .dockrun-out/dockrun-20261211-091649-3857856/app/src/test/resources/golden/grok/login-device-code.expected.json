@@ -1,0 +1,10 @@
+{
+  "harness": "grok",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (probe: grok login --device-auth (standalone; the dash in the notice replaced)); parsed by LoginScreen2213Test, not by the question corpus"
+}

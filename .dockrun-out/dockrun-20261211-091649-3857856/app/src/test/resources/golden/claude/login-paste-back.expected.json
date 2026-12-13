@@ -1,0 +1,10 @@
+{
+  "harness": "claude",
+  "blocked": true,
+  "review": true,
+  "kind": "NO_CARD",
+  "question": "",
+  "options": [],
+  "multi": false,
+  "source": "2.2.13 login fixture (capture: claude-live/live-20261130-065700 (last 20 rows, link query replaced)); parsed by LoginScreen2213Test, not by the question corpus"
+}

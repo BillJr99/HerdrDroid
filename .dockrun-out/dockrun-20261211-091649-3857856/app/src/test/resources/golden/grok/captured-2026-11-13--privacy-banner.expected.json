@@ -1,0 +1,13 @@
+{
+  "blocked": false,
+  "question": "Help improve Grok: share coding data with SpaceXAI?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "grok",
+  "options": [
+    "Opt out (keep it off)",
+    "Opt in"
+  ],
+  "source": "fixture screens/grok/captured-2026-11-13/privacy-banner.txt",
+  "multi": false
+}

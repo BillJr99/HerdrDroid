@@ -1,0 +1,53 @@
+{
+ "harness": "opencode",
+ "kind": "question",
+ "question_text": "What size should the new dashboard card be?",
+ "options": [
+  "Small",
+  "Large"
+ ],
+ "option_descriptions": [
+  "One row tall.",
+  "Four rows tall with a chart."
+ ],
+ "multi": {
+  "index": 1,
+  "total": 2
+ },
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type your own answer"
+ ],
+ "all_questions": [
+  {
+   "question": "What size should the new dashboard card be?",
+   "options": [
+    "Small",
+    "Large"
+   ]
+  },
+  {
+   "question": "Which theme should the dashboard card use?",
+   "options": [
+    "Light",
+    "Dark",
+    "Auto"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true
+  ]
+ }
+}

@@ -1,0 +1,28 @@
+         [0m[2mis slow but always reproducible, and the[0m
+         [0m[2mweekly full rebuild on Sundays stays[0m
+         [0m[2mexactly as it is whichever way you[0m
+         [0m[2mdecide. Which caching strategy should[0m
+         [0m[2mthe nightly job use from now on?         [0m[38;5;4m█[0m
+
+[0m[38;2;255;130;4m⠐⠒ User in[0m[38;2;250;80;15mput required… [0m
+[0m[2m(4s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m
+[0m[2m┌─────────────────────────────────────────────────┐[0m
+[0m[2m│ [0m[1m[38;5;4mBefore I touch the release pipeline I need one [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mdecision about how the nightly build should    [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mhandle its dependency cache. Today the job     [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mtakes about 47 minutes and 31 of those are     [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mspent downloading the same packages again. A   [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mnamed volume is fast but can grow past 12 GB on[0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mthe build host, a clean rebuild is slow but    [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4malways reproducible, and the weekly full       [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mrebuild on Sundays stays exactly as it is      [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mwhichever way you decide. Which caching        [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mstrategy should the nightly job use from now   [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mon?                                            [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│                                                [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;0m[48;5;7m  1. Named volume - Fast, but the volume can   [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;0m[48;5;7mgrow past 12 GB.                               [0m[38;5;4m▀[0m[2m│[0m
+[0m[2m│   [0m2. Rebuild nightly - Slow but always clean.   [0m[2m│[0m
+[0m[2m│   [0m3. Remote cache - Needs a small server.       [0m[2m│[0m
+[0m[2m└─────────────────────────────────────────────────┘[0m
+[0m[2m…question-corpus/_work/vibe [0m⧉ [0m[2musage [0m[38;5;15m[48;5;8m▁[0m[2m 2% · ctx [0m[38;5;15m[48;5;8m▁[0m[2m 8%[0m

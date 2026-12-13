@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Would you like to make the following edits? Description: Apply proposed file edits Destination: /home/user/agents/codex/cv-tours/c20/out/course-site-lambdacalculus2-8.json",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "codex",
+  "options": [
+    "Yes, proceed (y)",
+    "Yes, and don't ask again for these files (a)",
+    "No, and tell Codex what to do differently (esc)"
+  ],
+  "source": "fixture screens/codex/captured-2026-11-14/edit-approval.txt",
+  "multi": false
+}

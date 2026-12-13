@@ -1,0 +1,44 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.332[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mHaiku 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m~/Documents/workspace/outputs/sample-outputs/sample-wd/claude-ask[0m
+
+[0m[38;2;255;193;7m⚠ Your login expires in 2 days[0m[38;2;153;153;153m · run /login to renew[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mThis is a UI test. Do not use any tool except AskUserQuestion. Call AskUserQuestion exactly once with 3 questions (headers: [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mStorage, Testing, Deploy). Each question text must be two full sentences. Each question gets 3 options, and every option [0m[48;2;55;55;55m          [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdescription must be about 45 words long, explaining tradeoffs in detail. Do nothing else.[0m[48;2;55;55;55m                                          [0m
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+←  ☐ Storage [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Testing  [0m☐ Deploy  ✔ Submit  →
+
+[0m[2m│[0m [0m[1m[38;2;255;255;255mHow much automated testing should be set up before the first release? More testing catches regressions sooner but costs setup time [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mon every change.[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mUnit tests only[0m
+     [0m[38;2;153;153;153mCovers individual functions and modules with fast, isolated checks that run in seconds. This is cheap to write and pinpoints [0m
+     [0m[38;2;153;153;153mfailures well. The downside is that it can miss problems where components fail to work together, so integration gaps may only [0m
+     [0m[38;2;153;153;153msurface in production.[0m
+  [0m[38;2;153;153;153m2. [0mUnit plus integration
+     [0m[38;2;153;153;153mAdds tests that exercise several components together, including the database and external services where practical. This catches[0m
+     [0m[38;2;153;153;153mthe interface mistakes that unit tests miss and gives strong confidence before release. The cost is slower runs, more fragile [0m
+     [0m[38;2;153;153;153msetup, and extra maintenance whenever the component boundaries change.[0m
+  [0m[38;2;153;153;153m3. [0mFull end-to-end suite
+     [0m[38;2;153;153;153mDrives the whole application through its user interface, as a person would. It gives the closest match to production behavior, [0m
+     [0m[38;2;153;153;153mbut these tests are slow and expensive to maintain. Teams usually add them only for critical paths such as signup, checkout, or [0m
+     [0m[38;2;153;153;153msubmission, after cheaper tests exist.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

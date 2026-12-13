@@ -1,0 +1,21 @@
+ Checking the notes, then sending the reply.
+
+
+ $ echo "README READY demo" > /tmp/scan.txt && ~/bin/demo-s
+
+
+────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: gh/env classifier
+ unavailable, so this asks)
+ echo "README READY demo" > /tmp/scan.txt &&
+ ~/bin/demo-send.py lead --prompt-file /tmp/scan.txt
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+~/work/demo-root/probe-wd/pi-approve-long-folder-na...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  sample/model-fr

@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Which color do you prefer?",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "codex",
+  "options": [
+    "Red (Recommended)",
+    "Green",
+    "Blue",
+    "None of the above"
+  ],
+  "source": "live probe capture (codex/request-user-input-q1-60.visible.txt)",
+  "multi": false
+}

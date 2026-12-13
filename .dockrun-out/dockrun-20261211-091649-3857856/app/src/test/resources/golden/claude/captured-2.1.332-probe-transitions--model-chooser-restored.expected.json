@@ -1,0 +1,10 @@
+{
+  "blocked": false,
+  "question": "Select model",
+  "review": false,
+  "kind": "TERMINAL:claude-review",
+  "harness": "claude",
+  "options": [],
+  "source": "fixture screens/claude/captured-2.1.332-probe-transitions/model-chooser-restored.txt",
+  "multi": false
+}

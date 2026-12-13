@@ -1,0 +1,22 @@
+
+  Now I'll read the question file.
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m 
+───────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Next [0m
+      
+[0m[1mWhich of the practices above should we [0m
+[0m[1madopt first?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mSmall commits[0m
+     [0m[38;2;153;153;153mEasier review.[0m
+  [0m[38;2;153;153;153m2. [0mFast CI
+     [0m[38;2;153;153;153mShort feedback loops.[0m
+  [0m[38;2;153;153;153m3.[0m Feature flags
+     [0m[38;2;153;153;153mShip dark.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m───────────────────────────────────────────[0m
+  5. Chat about this
+     
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

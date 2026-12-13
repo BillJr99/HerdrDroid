@@ -1,0 +1,19 @@
+  2. [ ] Elapsed time
+         Time. This option is described at length on
+         purpose, so that the description wraps across
+         several rows at narrow widths and the parser has
+         to join the wrapped pieces back into one
+         description without losing words.
+  3. [ ] Working folder
+         Folder. This option is described at length on
+         purpose, so that the description wraps across
+         several rows at narrow widths and the parser has
+         to join the wrapped pieces back into one
+         description without losing words.
+  4. [ ] Type something
+     Submit
+──────────────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 10 more lines
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel

@@ -1,0 +1,75 @@
+{
+ "ok": true,
+ "subagents_verified": true,
+ "active_procs": [
+  {
+   "pid": 4242,
+   "ppid": 4000,
+   "depth": 3,
+   "cmd": "/bin/bash -c source /home/dev/.claude/shell-snapshots/snapshot-bash-1.sh ...",
+   "name": "bash",
+   "age": 30,
+   "cpu": 0.1,
+   "rss": 4096,
+   "pgid": 4242,
+   "parent_pgid": 4000,
+   "shell": "while true; do date; sleep 5; done",
+   "output": "/tmp/claude-1000/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/tasks/b3running1.output"
+  },
+  {
+   "pid": 4243,
+   "ppid": 4242,
+   "depth": 4,
+   "cmd": "sleep 5",
+   "name": "sleep",
+   "age": 2,
+   "cpu": 0.0,
+   "rss": 1024,
+   "pgid": 4242,
+   "parent_pgid": 4242
+  }
+ ],
+ "subagents": [
+  {
+   "id": "a0f1e2d3c4b5a6978",
+   "file": "/home/dev/.claude/projects/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/subagents/agent-a0f1e2d3c4b5a6978.jsonl",
+   "title": "Survey the parser",
+   "updated": 1764842409,
+   "active": false,
+   "kb": 2
+  }
+ ],
+ "tasks": [
+  {
+   "id": "b3running1",
+   "file": "/tmp/claude-1000/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/tasks/b3running1.output",
+   "title": "while true; do date; sleep 5; done",
+   "updated": 1764842521,
+   "running": true,
+   "kb": 1,
+   "command": "while true; do date; sleep 5; done"
+  },
+  {
+   "id": "b2secret9",
+   "file": "/tmp/claude-1000/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/tasks/b2secret9.output",
+   "title": "Poll the status endpoint",
+   "updated": 1764842460,
+   "running": false,
+   "kb": 0,
+   "command": "curl -s -H \"Authorization: Bearer ••• --token ••• https://example.test/api/status",
+   "status": "failed",
+   "exit": 7
+  },
+  {
+   "id": "b1abc2def",
+   "file": "/tmp/claude-1000/-home-dev-proj/5f0c1e2a-0000-4000-8000-00000000beef/tasks/b1abc2def.output",
+   "title": "Run Foo tests",
+   "updated": 1764842400,
+   "running": false,
+   "kb": 3,
+   "command": "./gradlew --no-daemon testDebugUnitTest --tests 'com.example.FooTest' 2>&1 | tail -50",
+   "status": "completed",
+   "exit": 0
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "shell requires approval · trust options",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "kiro",
+  "options": [
+    "Trust \"git push origin demo-branch\"",
+    "Trust \"git push\"",
+    "Trust entire tool (shell)"
+  ],
+  "source": "fixture screens/kiro/derived-1.4.9/0902-trust-options-page-and-scope-page.txt",
+  "multi": false
+}

@@ -39,6 +39,14 @@ class BlockedOnPrompt2217Test {
         assertEquals(Status.NEEDS_YOU, shown.status)
     }
 
+    /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
+    @Test fun theFreehandPickerFallsBackWhenItsMarkerMatchesNoRow() {
+        val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt")
+            .replace(" ❯ No, keep them", "   No, keep them") // the arrow is gone from every row
+        val prompt = detectPrompt(screen, blocked = false, agent = "freehand") ?: error("no prompt")
+        assertEquals("1", prompt.selected)
+    }
+
     private fun pane(agent: String, status: Status) =
         Pane("pane", "tab", "window", agent, status, "", "/work", terminalId = "terminal")
 

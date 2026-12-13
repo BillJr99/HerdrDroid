@@ -1,0 +1,22 @@
+         [0m[2mon the build host, a clean rebuild is slow but always reproducible,[0m
+         [0m[2mand the weekly full rebuild on Sundays stays exactly as it is[0m
+         [0m[2mwhichever way you decide. Which caching strategy should the nightly[0m
+         [0m[2mjob use from now on?                                                [0m[38;5;4m█[0m
+
+[0m[38;2;255;175;1m⠇  User i[0m[38;2;255;130;4mnput required… [0m[2m(4s [0m[1m[38;5;4mEsc/Ctrl+C[0m[2m to interrupt)[0m
+[0m[2m┌────────────────────────────────────────────────────────────────────────────┐[0m
+[0m[2m│ [0m[1m[38;5;4mBefore I touch the release pipeline I need one decision about how the     [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mnightly build should handle its dependency cache. Today the job takes     [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mabout 47 minutes and 31 of those are spent downloading the same packages  [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4magain. A named volume is fast but can grow past 12 GB on the build host, a[0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mclean rebuild is slow but always reproducible, and the weekly full rebuild[0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mon Sundays stays exactly as it is whichever way you decide. Which caching [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;4mstrategy should the nightly job use from now on?                          [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│                                                                           [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│ [0m[1m[38;5;0m[48;5;7m  1. Named volume - Fast, but the volume can grow past 12 GB.             [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│   [0m2. Rebuild nightly - Slow but always clean.                             [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│   [0m3. Remote cache - Needs a small server.                                 [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│   [0m4. [0m[2mType your answer...                                                  [0m[38;5;4m█[0m[2m│[0m
+[0m[2m│                                                                           [0m[38;5;4m▔[0m[2m│[0m
+[0m[2m└────────────────────────────────────────────────────────────────────────────┘[0m
+[0m[2m…/workspace/outputs/probe-question-corpus0/_work/vibe [0m⧉  [0m[2musage [0m[38;5;15m[48;5;8m▁[0m[2m 2% · ctx [0m[38;5;15m[48;5;8m▁[0m[2m 8%[0m

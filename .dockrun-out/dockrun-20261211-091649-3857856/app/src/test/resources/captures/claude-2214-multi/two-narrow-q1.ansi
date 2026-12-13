@@ -1,0 +1,22 @@
+─────────────────────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Format [0m ☐ Length  ✔ Submit  →
+
+[0m[2m│ [0m[1mWhich format should the fictional shipping report use for its [0m
+[0m[2m│ [0m[1mfindings? For example, a table could list each route in rows [0m
+[0m[2m│ [0m[1mwith columns such as "Carrier", "Transit (days)", and "On-time [0m
+[0m[2m│ [0m[1m%", so a reader can compare lanes at a glance, while a [0m
+[0m[2m│ [0m[1mparagraph would walk through the same results in prose, such as[0m
+[0m[2m│ [0m[1m"Most parcels arrived on schedule, though the coastal route [0m
+[0m[2m│ [0m[1mlagged behind the others."[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;78;186;101mTable ✔[0m
+     [0m[38;2;153;153;153mRows and columns for routes, carriers, and on-time rates, [0m
+     [0m[38;2;153;153;153measy to scan and compare side by side.[0m
+  [0m[38;2;153;153;153m2. [0mParagraph
+     [0m[38;2;153;153;153mFlowing prose that explains trends and causes, reads well as[0m
+     [0m[38;2;153;153;153ma narrative summary for executives.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

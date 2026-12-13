@@ -1,0 +1,47 @@
+[0m[2m│ [0m[1m[38;2;255;255;255mContext sentence 5 explains one more constraint on how the[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mnotes wrap on a narrow phone screen and in the terminal. [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mContext sentence 6 explains one more constraint on how the[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mnotes wrap on a narrow phone screen and in the terminal. [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mContext sentence 7 explains one more constraint on how the[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mnotes wrap on a narrow phone screen and in the terminal. [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mContext sentence 8 explains one more constraint on how the[0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mnotes wrap on a narrow phone screen and in the terminal.[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m```[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mlab_layout = {'columns': 2, 'wrap': True}[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mprint(lab_layout)[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m```[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m| size | rows |[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m|---|---|[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m| 60x21 | short |[0m
+[0m[2m│ [0m[1m[38;2;255;255;255m| 134x47 | tall |[0m
+[0m[2m│[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mEnd of the long lab question: which layout should the lab [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mpick?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSingle column[0m
+     [0m[38;2;153;153;153mA long description of Single column that keeps going so[0m
+     [0m[38;2;153;153;153mthe option row wraps over several lines at sixty [0m
+     [0m[38;2;153;153;153mcolumns and pushes the menu past the bottom of a short [0m
+     [0m[38;2;153;153;153mscreen.[0m
+  [0m[38;2;153;153;153m2. [0mTwo columns
+     [0m[38;2;153;153;153mA long description of Two columns that keeps going so [0m
+     [0m[38;2;153;153;153mthe option row wraps over several lines at sixty [0m
+     [0m[38;2;153;153;153mcolumns and pushes the menu past the bottom of a short [0m
+     [0m[38;2;153;153;153mscreen.[0m
+  [0m[38;2;153;153;153m3. [0mStacked cards
+     [0m[38;2;153;153;153mA long description of Stacked cards that keeps going so[0m
+     [0m[38;2;153;153;153mthe option row wraps over several lines at sixty [0m
+     [0m[38;2;153;153;153mcolumns and pushes the menu past the bottom of a short [0m
+     [0m[38;2;153;153;153mscreen.[0m
+  [0m[38;2;153;153;153m4. [0mPlain text
+     [0m[38;2;153;153;153mA long description of Plain text that keeps going so [0m
+     [0m[38;2;153;153;153mthe option row wraps over several lines at sixty [0m
+     [0m[38;2;153;153;153mcolumns and pushes the menu past the bottom of a short [0m
+     [0m[38;2;153;153;153mscreen.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m────────────────────────────────────────────────────────────[0m
+  6. Chat about this
+[0m[38;2;255;193;7m ↑ 12 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

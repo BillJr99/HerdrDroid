@@ -1,0 +1,8 @@
+{
+  "flow": "LINK_ONLY",
+  "url": "https://auth.openai.com/oauth/authorize?q=PLACEHOLDER",
+  "deviceCode": null,
+  "loginCommand": null,
+  "cancelKey": "esc",
+  "source": "synthetic: strings in the installed codex 0.172.0 binary"
+}

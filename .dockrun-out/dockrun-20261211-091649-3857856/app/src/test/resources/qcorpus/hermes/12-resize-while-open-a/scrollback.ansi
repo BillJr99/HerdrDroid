@@ -1,0 +1,433 @@
+[0m[1m[38;5;2muser@hostnm2[0m:[0m[1m[38;5;4m~/Projects/sample/probe-dirs0[0m
+[0m[1m[38;5;4m/probe-question-corpus0/_work/herme[0m[1m[38;5;2muser@ho[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-01-long-question-2opt.json in th[0m
+[0m[1mis folder. Read the file first, then pass [0m
+[0m[1mits header, question, label and descriptio[0m
+[0m[1mn strings EXACTLY unchanged as the tool ar[0m
+[0m[1mguments (no extra prefixes or words). Do n[0m
+[0m[1mot answer it yourself and do nothing else [0m
+[0m[1muntil I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-01-long-question-2opt.json  [0m[2m0[0m
+[0m[2m.1s[0m
+
+[0m[1mguments (no extra prefixes or words). Do n[0m
+[0m[1mot answer it yourself and do nothing else [0m
+[0m[1muntil I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-01-long-question-2opt.json  [0m[2m0[0m
+[0m[2m.1s[0m
+
+[0m[2m────────────────────────────────────────[0m
+[0m[2m**Checking valid fields**[0m
+[0m[2m[3m∴ Thought for 0s[0m
+[0m[2m────────────────────────────────────────[0m
+
+[0m[2m[3m? Clarify: Before I touch the release pipe[0m
+[0m[2m[3mline I need one decision about how the nig[0m
+[0m[2m[3mhtly build should handle its dependency ca[0m
+[0m[2m[3mche.… → Named volume (Recommended)[0m
+
+❓ [0m[1mClarify[0m Before I touch the release pipe
+line I need one decision about how the nig
+htly build should handle its dependency ca
+che. Today the job takes about 47 minutes 
+and 31 of those are spent downloading the 
+same packages again. A named volume is fas
+t but can grow past 12 GB on the build hos
+t, a clean rebuild is slow but always repr
+oducible, and the weekly full rebuild on S
+undays stays exactly as it is whichever wa
+y you decide. Which caching strategy shoul
+d the nightly job use from now on?  [0m[2m4.8s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+rategy should the nightly job use from now
+ on?  [0m[2m4.8s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “Named volume.” The clarify t[0m
+[0m[38;5;230mool preserved the question and option labe[0m
+[0m[38;5;230mls exactly, but it doesn’t accept a header[0m
+[0m[38;5;230m or option descriptions.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 20.3s · read 1 file · called 1 tool · 3:[0m
+[0m[2m24 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-02-three-opts-long-desc.json in [0m
+[0m[1mthis folder. Read the file first, then pas[0m
+[0m[1ms its header, question, label and descript[0m
+[0m[1mion strings EXACTLY unchanged as the tool [0m
+[0m[1marguments (no extra prefixes or words). Do[0m
+[0m[1m not answer it yourself and do nothing els[0m
+[0m[1me until I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-02-three-opts-long-desc.json
+
+[0m[2m[3m? Clarify: Which release strategy should w[0m
+[0m[2m[3me use for the next version? → Rolling rele[0m
+[0m[2m[3mase (Recommended)[0m
+❓ [0m[1mClarify[0m Which release strategy should w
+e use for the next version?  [0m[2m4.9s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[2m[3m? Clarify: Which release strategy should w[0m
+[0m[2m[3me use for the next version? → Rolling rele[0m
+[0m[2m[3mase (Recommended)[0m
+❓ [0m[1mClarify[0m Which release strategy should w
+e use for the next version?  [0m[2m4.9s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “Rolling release.” The built-[0m
+[0m[38;5;230min clarify tool does not support headers o[0m
+[0m[38;5;230mr option descriptions, so those were omitt[0m
+[0m[38;5;230med.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 11.0s · read 1 file · called 1 tool · 3:[0m
+[0m[2m25 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-03-four-opts-long-desc.json in t[0m
+[0m[1mhis folder. Read the file first, then pass[0m
+[0m[1m its header, question, label and descripti[0m
+[0m[1mon strings EXACTLY unchanged as the tool a[0m
+[0m[1mrguments (no extra prefixes or words). Do [0m
+[0m[1mnot answer it yourself and do nothing else[0m
+[0m[1m until I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-03-four-opts-long-desc.json
+
+[0m[2m[3m? Clarify: Which cache layout should the n[0m
+[0m[2m[3mightly job use? → Named volume (Recommende[0m
+[0m[2m[3md)[0m
+❓ [0m[1mClarify[0m Which cache layout should the n
+ightly job use?  [0m[2m4.2s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[2m[3m? Clarify: Which cache layout should the n[0m
+[0m[2m[3mightly job use? → Named volume (Recommende[0m
+[0m[2m[3md)[0m
+❓ [0m[1mClarify[0m Which cache layout should the n
+ightly job use?  [0m[2m4.2s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “Named volume.” The built-in [0m
+[0m[38;5;230mclarify tool doesn’t accept headers or opt[0m
+[0m[38;5;230mion descriptions, so those were omitted.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 10.2s · read 1 file · called 1 tool · 3:[0m
+[0m[2m25 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-04-markdown-code-emoji-cjk.json [0m
+[0m[1min this folder. Read the file first, then [0m
+[0m[1mpass its header, question, label and descr[0m
+[0m[1miption strings EXACTLY unchanged as the to[0m
+[0m[1mol arguments (no extra prefixes or words).[0m
+[0m[1m Do not answer it yourself and do nothing [0m
+[0m[1melse until I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-04-markdown-code-emoji-cjk.js
+on
+
+[0m[2m[3m? Clarify: Which output style do you want [0m
+[0m[2m[3mfor the report? Note `inline code` and **b[0m
+[0m[2m[3mold** here. → `--json` flag (Recommended)[0m
+❓ [0m[1mClarify[0m Which output style do you want 
+for the report? Note `inline code` and **b
+old** here.  [0m[2m4.6s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “--json flag.” The built-in c[0m
+[0m[38;5;230mlarify tool doesn’t accept headers or opti[0m
+[0m[38;5;230mon descriptions, so those were omitted.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m[3mold** here. → `--json` flag (Recommended)[0m
+❓ [0m[1mClarify[0m Which output style do you want 
+for the report? Note `inline code` and **b
+old** here.  [0m[2m4.6s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “--json flag.” The built-in c[0m
+[0m[38;5;230mlarify tool doesn’t accept headers or opti[0m
+[0m[38;5;230mon descriptions, so those were omitted.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “--json flag.” The built-in c[0m
+[0m[38;5;230mlarify tool doesn’t accept headers or opti[0m
+[0m[38;5;230mon descriptions, so those were omitted.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 11.3s · read 1 file · called 1 tool · 3:[0m
+[0m[2m25 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-09-write-in-open.json in this fo[0m
+[0m[1mlder. Read the file first, then pass its h[0m
+[0m[1meader, question, label and description str[0m
+[0m[1mings EXACTLY unchanged as the tool argumen[0m
+[0m[1mts (no extra prefixes or words). Do not an[0m
+[0m[1mswer it yourself and do nothing else until[0m
+[0m[1m I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-09-write-in-open.json
+
+[0m[2m[3m? Clarify: Which pet should the mascot be?[0m
+[0m[2m[3m → a fluffy red panda with a very long nam[0m
+[0m[2m[3me1Call the clarify tool (the built-in mult[0m
+[0m[2m[3miple-choice question tool of this harn…[0m
+❓ [0m[1mClarify[0m Which pet should the mascot be?
+  [0m[2m19.4s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mWrite-in received. The built-in clarify to[0m
+[0m[38;5;230mol doesn’t support headers or option descr[0m
+[0m[38;5;230miptions, so those were omitted.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m─ 28.5s · read 1 file · called 1 tool · 3:[0m
+[0m[2m26 PM[0m
+  💾 Self-improvement review: Skill 'user-
+hermes-agent' patched
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mFirst write a plain-text numbered list o[0m
+[0m[1mf 25 software engineering practices, one s[0m
+[0m[1mentence each, as your normal reply text. T[0m
+[0m[1mhen, in the same turn, call the clarify to[0m
+[0m[1mol (the built-in multiple-choice question [0m
+[0m[1mtool of this harness, not an MCP or connec[0m
+[0m[1mtor tool) to ask the user the question(s) [0m
+[0m[1mgiven as JSON in the file case-11-after-lo[0m
+[0m[1mng-assistant-message.json in this folder. [0m
+[0m[1mRead the file first, then pass its header,[0m
+[0m[1m question, label and description strings E[0m
+[0m[1mXACTLY unchanged as the tool arguments (no[0m
+[0m[1m extra prefixes or words). Do not answer i[0m
+[0m[1mt yourself and do nothing else until I ans[0m
+[0m[1mwer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+1. Write down the problem and how you’ll k
+now it’s solved before changing the code.
+2. Read the surrounding code and its tests
+ before deciding where to make a change.
+3. Keep each change small enough for a rev
+iewer to understand in one pass.
+4. Use names that tell readers what a valu
+e represents or what an operation does.
+5. Write comments to explain decisions the
+ code itself can’t convey.
+6. Validate inputs where they enter your s
+ystem.
+7. Return errors that explain what went wr
+ong and what the caller can do about it.
+8. Write a regression test that fails for 
+the reported bug before fixing it.
+9. Test observable behavior rather than pr
+ivate implementation details.
+10. Control clocks, randomness, and extern
+al dependencies in tests that require repe
+atable results.
+11. Run the relevant tests and linters bef
+ore requesting review.
+12. Review your own diff for accidental ch
+anges, missing tests, and exposed secrets.
+13. Explain the reason for a change in its
+ commit message.
+14. Ask reviewers to focus on specific ris
+ks or open questions.
+15. Preserve compatibility for existing ca
+llers or document a migration path.
+16. Pin dependency versions with a lockfil
+e when your ecosystem supports one.
+17. Keep secrets out of source control, lo
+gs, and test fixtures.
+18. Give services and automation only the 
+permissions they need.
+19. Make retries safe by designing operati
+ons that can tolerate duplicate requests.
+20. Set timeouts for remote calls so one u
+nresponsive dependency can’t stall the who
+le system.
+21. Add structured logs that let operators
+ trace a failure without exposing sensitiv
+e data.
+22. Measure performance before optimizing 
+and repeat the same measurement afterward.
+23. Rehearse rollback and data recovery be
+fore deploying changes that are hard to re
+verse.
+24. Record significant architectural decis
+ions alongside the alternatives and tradeo
+ffs.
+25. Verify the deployed system with a smok
+e test rather than treating a successful b
+uild as proof.
+
+📖 [0m[1mRead[0m case-11-after-long-assistant-messa
+ge.json  [0m[2m0.1s[0m
+
+[0m[2m[3m? Clarify: Which of the practices above sh[0m
+[0m[2m[3mould we adopt first? → Small commits (Reco[0m
+[0m[2m[3mmmended)[0m
+❓ [0m[1mClarify[0m Which of the practices above sh
+ould we adopt first?  [0m[2m5.0s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “Small commits.” The clarify [0m
+[0m[38;5;230mtool preserved the question and option lab[0m
+[0m[38;5;230mels exactly, but it doesn’t support header[0m
+[0m[2m[3mmmended)[0m
+❓ [0m[1mClarify[0m Which of the practices above sh
+ould we adopt first?  [0m[2m5.0s[0m
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m☤ Hermes[0m
+[0m[38;5;230mYou selected “Small commits.” The clarify [0m
+[0m[38;5;230mtool preserved the question and option lab[0m
+[0m[38;5;230mels exactly, but it doesn’t support header[0m
+[0m[38;5;230ms or option descriptions.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m────────────────────────────────────────[0m
+[0m[2m1. Write down the problem and how you’ll k[0m
+[0m[2mnow it’s solved before changing the code.[0m
+[0m[2m2. Read the surrounding code and its tests[0m
+[0m[2m before deciding where to make a change.[0m
+[0m[2m3. Keep each change small enough for a rev[0m
+[0m[2miewer to understand in one pass.[0m
+[0m[2m4. Use names that tell readers what a valu[0m
+[0m[2me represents or what an operation does.[0m
+[0m[2m5. Write comments to explain decisions the[0m
+[0m[2m code itself can’t convey.[0m
+[0m[2m6. Validate inputs where they enter your s[0m
+[0m[2mystem.[0m
+[0m[2m7. Return errors that explain what went wr[0m
+[0m[2mong and what the caller can do about it.[0m
+[0m[2m8. Write a regression test that fails for [0m
+[0m[2mthe reported bug before fixing it.[0m
+[0m[2m9. Test observable behavior rather than pr[0m
+[0m[2mivate implementation details.[0m
+[0m[2m10. Control clocks, randomness, and extern[0m
+[0m[2mal dependencies in tests that require repe[0m
+[0m[2matable results.[0m
+[0m[2m  ... (15 more lines - /reasoning full to [0m
+[0m[2mshow)[0m
+[0m[2m[3m∴ Thought[0m
+[0m[2m────────────────────────────────────────[0m
+
+[0m[2m─ 20.1s · read 1 file · called 1 tool · 3:[0m
+[0m[2m31 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-12-resize-while-open.json in thi[0m
+[0m[1ms folder. Read the file first, then pass i[0m
+[0m[1mts header, question, label and description[0m
+[0m[1m strings EXACTLY unchanged as the tool arg[0m
+[0m[1muments (no extra prefixes or words). Do no[0m
+[0m[1mt answer it yourself and do nothing else u[0m
+[0m[1mntil I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-12-resize-while-open.json
+[0m[2m  ... (15 more lines - /reasoning full to [0m
+[0m[2mshow)[0m
+[0m[2m[3m∴ Thought[0m
+[0m[2m────────────────────────────────────────[0m
+
+[0m[2m─ 20.1s · read 1 file · called 1 tool · 3:[0m
+[0m[2m31 PM[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-12-resize-while-open.json in thi[0m
+[0m[1ms folder. Read the file first, then pass i[0m
+[0m[1mts header, question, label and description[0m
+[0m[1m strings EXACTLY unchanged as the tool arg[0m
+[0m[1muments (no extra prefixes or words). Do no[0m
+[0m[1mt answer it yourself and do nothing else u[0m
+[0m[1mntil I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-12-resize-while-open.json
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m▸ Before I touch the release        [0m[38;5;173m │[0m
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  the same packages again. A named  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  volume is fast but can grow past  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  12 GB on the build host, a clean  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  rebuild is slow but always        [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  reproducible, and the weekly full [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  rebuild on Sundays stays exactly  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  as it is whichever way you decide.[0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  Which caching strategy should the [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  nightly job use from now on?      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Named volume (Recommended)   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Rebuild nightly              [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Remote cache                 [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    4. Other (type your answer)     [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next q[0m
+[0m[38;5;102m── ⠧ ❓ Before I touch the release pipe...[0m
+[0m[3m[38;5;136m? [0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 8m · …uments/workspace[0m

@@ -1,0 +1,19 @@
+❯ Read q1-longq.json in this folder, then call the AskUs…
+ ☐ Retry
+
+Which retry helper should I add?
+
+  1. Loop (Recommended)         ┌──────────────────────┐
+  2. Flow                       │ val r =              │
+❯ 3. Library                    ├─── ✂ ─── 4 lines hidden
+                                ┤
+                                └──────────────────────┘
+
+                                Notes: press n to add
+                                       notes
+
+──────────────────────────────────────────────────────────
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc
+to cancel  Waiting for your answer (ctrl+End) ↓

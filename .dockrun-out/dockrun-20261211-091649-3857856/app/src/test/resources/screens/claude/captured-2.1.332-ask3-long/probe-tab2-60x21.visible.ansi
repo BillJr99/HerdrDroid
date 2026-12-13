@@ -1,0 +1,21 @@
+     [0m[38;2;153;153;153mstorage layer. This catches most bugs early, keeps [0m
+     [0m[38;2;153;153;153mthe suite quick enough to run on every save, and [0m
+     [0m[38;2;153;153;153mstays maintainable as the app grows.[0m
+  [0m[38;2;153;153;153m2.[0m Unit tests only
+     [0m[38;2;153;153;153mTest individual functions in isolation with mocked [0m
+     [0m[38;2;153;153;153mdependencies. The suite runs in seconds and is easy [0m
+     [0m[38;2;153;153;153mto write, but it can miss problems where components [0m
+     [0m[38;2;153;153;153mmeet, such as schema mismatches, file permissions, or[0m
+     [0m[38;2;153;153;153mserialization bugs in the storage layer.[0m
+  [0m[38;2;153;153;153m3.[0m Full end-to-end
+     [0m[38;2;153;153;153mDrive the running app through its real interface with[0m
+     [0m[38;2;153;153;153ma browser or CLI automation tool. This gives the [0m
+     [0m[38;2;153;153;153mhighest confidence that user flows work, but tests [0m
+     [0m[38;2;153;153;153mare slower, more brittle when the UI changes, and [0m
+     [0m[38;2;153;153;153mharder to debug when they fail.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 8 more lines [0m
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

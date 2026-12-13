@@ -1,0 +1,8 @@
+{
+  "flow": "DEVICE_CODE",
+  "url": "https://auth.openai.com/codex/device",
+  "deviceCode": "ABCD-12345",
+  "loginCommand": null,
+  "cancelKey": "C-c",
+  "source": "probe: codex login --device-auth (standalone command; code replaced)"
+}

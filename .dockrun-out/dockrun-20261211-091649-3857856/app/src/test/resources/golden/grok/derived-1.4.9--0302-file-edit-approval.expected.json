@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Edit src/app.py: @@ -12,2 +12,2 @@ - return \"hi \" + name + return f\"Hello, {name}!\"",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "grok",
+  "options": [
+    "Yes, and don't ask again for anything (always-approve mode)",
+    "Yes, allow all edits during this session",
+    "Yes, proceed",
+    "No, reject (type to add feedback)"
+  ],
+  "source": "fixture screens/grok/derived-1.4.9/0302-file-edit-approval.txt",
+  "multi": false
+}

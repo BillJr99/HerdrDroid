@@ -1,0 +1,16 @@
+ ❯ Ask me via ask_user which fruit: apple or pear. Wait.                                                                      05:46
+
+ [0m[38;5;2m●[0m [0m[1mAsked user [0mWhich fruit do you prefer?                                                                                        19s
+   └ User cancelled the request.
+
+ The request was cancelled.
+
+ ❯ Say hello in one word.                                                                                                     05:46
+
+ Hello
+
+ ~/fixture/copilot/work                                                   Session: 0.83 AIC used
+[0m[2m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+❯ 
+[0m[2m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m←[0m open sidebar · Interactive · Assisted Permissions · [0m[1m/[0m commands · [0m[1m?[0m help · [0m[1mtab[0m next tab                               GPT-5.6 Luna 

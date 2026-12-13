@@ -1,0 +1,42 @@
+{
+ "harness": "copilot",
+ "kind": "question",
+ "question_text": "Before I touch the release pipeline I need one decision about how the nightly build should handle its dependency cache. Today the job takes about 47 minutes and 31 of those are spent downloading the same packages again. A named volume is fast but can grow past 12 GB on the build host, a clean rebuild is slow but always reproducible, and the weekly full rebuild on Sundays stays exactly as it is whichever way you decide. Which caching strategy should the nightly job use from now on?",
+ "options": [
+  "Named volume",
+  "Rebuild nightly"
+ ],
+ "option_descriptions": [
+  "Fast, but the volume can grow past 12 GB.",
+  "Slow but always clean."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Other (type your answer)"
+ ],
+ "all_questions": [
+  {
+   "question": "Before I touch the release pipeline I need one decision about how the nightly build should handle its dependency cache. Today the job takes about 47 minutes and 31 of those are spent downloading the same packages again. A named volume is fast but can grow past 12 GB on the build host, a clean rebuild is slow but always reproducible, and the weekly full rebuild on Sundays stays exactly as it is whichever way you decide. Which caching strategy should the nightly job use from now on?",
+   "options": [
+    "Named volume",
+    "Rebuild nightly"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": false,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": false,
+  "options_in_viewport": [
+   true,
+   false
+  ],
+  "options_in_scrollback": [
+   true,
+   false
+  ]
+ }
+}

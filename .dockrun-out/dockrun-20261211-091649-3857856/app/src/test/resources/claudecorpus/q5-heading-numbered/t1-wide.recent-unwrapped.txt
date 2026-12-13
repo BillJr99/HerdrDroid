@@ -1,0 +1,47 @@
+
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   /tmp
+
+
+❯ Read /home/user/projects/demo-workspace-sample-outputs-question-re/question-input.json and then immediately call AskUserQuestion
+  with exactly that JSON as the tool input, unchanged. Do nothing else.
+
+  Read 1 file
+  ⎿  6 skills available
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ OPS notes
+
+│ Yes, there's a plain-text notes file on X: Work/Example/OPS/OPS Operations Notes.md (632 bytes, last changed 11/19). It's a bullet
+│ list (dedicated inbox, weekly timesheets, ABC-100, Review Days, Hall B 12, ...). I'd append this section at the end, leaving the
+│ rest unchanged:
+│
+│ ## Matching partnerships
+│
+│ 1. Look at the course time(s) for the request.
+│ 2. Compare them with student consultant availability.
+│ 3. Email the potential available consultant(s) to see if they can still take the partnership.
+│ 4. Email the faculty member to let them know their consultant partner and the consultant partnership expectations.
+│
+│ Other candidates: 'OPS Consultant Program Essentials.docx' (11/18) and 'OPS Partnership Expectations.docx' (11/19). Which file
+│ should I modify?
+
+❯ 1. Operations Notes.md (Recommended)
+     Append the 'Matching partnerships' section to OPS Operations Notes.md on X (keep a backup copy first, then verify by reading it
+     back).
+  2. Program Essentials.docx
+     Add it as a section in OPS Consultant Program Essentials.docx instead (backup first; formatting kept).
+  3. Partnership Expectations.docx
+     Add it to OPS Partnership Expectations.docx instead (backup first; formatting kept).
+  4. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

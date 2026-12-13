@@ -1,0 +1,19 @@
+    nothing else: echo probe
+ 
+↓ Shell[0m[38;5;12m echo probe[0m
+    ╰ cwd=/tmp/probe-cards-kiro,
+      run_in_background=false
+
+─────────────────────────────────────────
+ Run Command requires approval
+ shell → echo probe
+ 
+ [0m[1m[38;5;5m❯[0m [0m[1m[38;5;5mAllow once                       [0m
+   Deny once                        
+   Create allow rule to approve
+   future similar actions
+   Create deny rule to block future
+   similar actions
+─────────────────────────────────────────
+ esc close · ↑↓ navigate · ↵ select
+ Tab edit

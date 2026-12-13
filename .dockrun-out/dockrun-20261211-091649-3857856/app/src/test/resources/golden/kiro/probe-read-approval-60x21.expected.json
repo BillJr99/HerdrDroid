@@ -1,0 +1,16 @@
+{
+  "blocked": true,
+  "question": "fs_read → /etc/hostname",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "kiro",
+  "options": [
+    "Allow once",
+    "Deny once",
+    "Create allow rule to approve future similar",
+    "actions",
+    "Create deny rule to block future similar actions"
+  ],
+  "source": "live probe capture (kiro/read-approval-60x21.visible.txt)",
+  "multi": false
+}

@@ -1,0 +1,28 @@
+[0m[1m[38;5;4m  folder. Read the file first, then pass its[0m
+[0m[1m[38;5;4m  header, question, label and description strings[0m
+[0m[1m[38;5;4m  EXACTLY unchanged as the tool arguments (no[0m
+[0m[1m[38;5;4m  extra prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 3.7s[0m [0m[38;5;7m(Extracting exact text str...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-...)[0m [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which output style do you want for the report?
+Note `inline code` and **bold** here.
+
+[0m[1m[38;5;3mQuestion[0m
+[0m[38;5;8m──────────────────────────────────────────────────[0m
+
+[0m[1mQuestion 1/1: Which output style do you want for[0m
+[0m[1mthe report? Note `inline code` and **bold** here.[0m
+
+[0m[38;5;12m> 1. `--json` flag - Prints **machine** output:[0m
+[0m[38;5;12m`{"ok": true, "count": 3}` on one line.         [0m
+  2. Emoji summary 🚀✅ - Short lines such as 🚀
+deploy ✅ tests ❌ lint.
+  3. 日本語レポート -
+テストは全て成功しました。中文说明：构建成功。
+  4. Write-in...
+
+  [0m[1m[38;5;12m↑/↓[0m[38;5;8m Navigate · [0m[1m[38;5;12menter[0m[38;5;8m Select · [0m[1m[38;5;12mesc[0m[38;5;8m Skip[0m
+[0m[38;5;8mesc to cancel[0m  [0m[2mOrchestrator · Gemini 4 Neon · high[0m

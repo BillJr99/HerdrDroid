@@ -1,0 +1,27 @@
+{
+ "questions": [
+  {
+   "header": "Checks",
+   "question": "Which checks should run on every pull request? You may pick several.",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "Unit tests",
+     "description": "Fast tests for each module."
+    },
+    {
+     "label": "Lint",
+     "description": "Style and static checks."
+    },
+    {
+     "label": "Leak scan",
+     "description": "Scans for secrets and host names."
+    },
+    {
+     "label": "Release build",
+     "description": "Builds the signed package, slow."
+    }
+   ]
+  }
+ ]
+}

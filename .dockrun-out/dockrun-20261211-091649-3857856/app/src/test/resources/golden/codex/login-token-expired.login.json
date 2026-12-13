@@ -1,0 +1,8 @@
+{
+  "flow": "TOKEN_EXPIRED",
+  "url": null,
+  "deviceCode": null,
+  "loginCommand": "/quit",
+  "cancelKey": null,
+  "source": "capture: the codex pane's refresh failure on 2026-11-30 (message text verbatim; composer rows and footer replaced); quit first, since in-app /logout quits Codex"
+}

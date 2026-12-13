@@ -1,0 +1,19 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+                                                         ┃
+╭────────────────────────────────────────────────────────╮
+│ Hook permission request                                │
+│ ────────────────────────────────────────────────────── │
+│ user policy: core list 2: rm or sudo                   │
+│                                                        │
+│                                                        │
+│ ╭────────────────────────────────────────────────────╮ │
+│                                                        │
+│ Do you want to allow this tool call?                   │
+│                                                        │
+│ ❯ 1. Yes                                               │
+│   2. No (Esc to stop)                                  │
+│                                                        │
+│ ↑/↓ to navigate · pgup/pgdn to scroll · enter to       │
+│ select · esc to cancel                                 │
+╰────────────────────────────────────────────────────────╯

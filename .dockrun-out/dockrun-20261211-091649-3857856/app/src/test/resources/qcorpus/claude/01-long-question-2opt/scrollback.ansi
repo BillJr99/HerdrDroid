@@ -1,0 +1,22 @@
+[0m[2m│[0m [0m[1mToday the job takes about 47 minutes and[0m
+[0m[2m│ [0m[1m31 of those are spent downloading the [0m
+[0m[2m│[0m [0m[1msame packages again. A named volume is [0m
+[0m[2m│[0m [0m[1mfast but can grow past 12 GB on the build[0m
+[0m[2m│[0m [0m[1mhost, a clean rebuild is slow but always[0m
+[0m[2m│ [0m[1mreproducible, and the weekly full [0m
+[0m[2m│[0m [0m[1mrebuild on Sundays stays exactly as it is[0m
+[0m[2m│[0m [0m[1mwhichever way you decide. Which caching [0m
+[0m[2m│[0m [0m[1mstrategy should the nightly job use from [0m
+[0m[2m│[0m [0m[1mnow on?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mNamed volume[0m
+     [0m[38;2;153;153;153mFast, but the volume can grow past 12 [0m
+     [0m[38;2;153;153;153mGB.[0m
+  [0m[38;2;153;153;153m2.[0m Rebuild nightly
+     [0m[38;2;153;153;153mSlow but always clean.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m───────────────────────────────────────────[0m
+  4. Chat about this
+[0m[38;2;255;193;7m ↑ 5 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

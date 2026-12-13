@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "",
+  "review": false,
+  "kind": "NO_CARD",
+  "harness": "grok",
+  "options": [],
+  "source": "fixture screens/grok/captured-1.0.92-picker-draft/privacy-dismissed.txt",
+  "multi": false
+}

@@ -1,0 +1,26 @@
+{
+ "questions": [
+  {
+   "question": "Which retry helper should I add?",
+   "header": "Retry",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Loop (Recommended)",
+     "description": "Plain loop with a sleep.",
+     "preview": "fun <T> retry(n: Int, f: () -> T): T {\n    repeat(n - 1) {\n        runCatching { return f() }\n        Thread.sleep(500)\n    }\n    return f()\n}"
+    },
+    {
+     "label": "Flow",
+     "description": "Kotlin Flow retryWhen.",
+     "preview": "flow { emit(f()) }\n    .retryWhen { _, attempt ->\n        attempt < 3\n    }\n    .single()"
+    },
+    {
+     "label": "Library",
+     "description": "Use a resilience library.",
+     "preview": "val r = Retry.of(\"net\", cfg)\nval g = Retry.decorateSupplier(r, f)\ng.get()"
+    }
+   ]
+  }
+ ]
+}

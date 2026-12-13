@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Run this command? $ pytest -q tests/test_region_guard.py (in /home/user/work/demo-repo)",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "agy",
+  "options": [
+    "Yes, run command",
+    "Yes, and always allow in this conversation for commands that start with 'pytest -q'",
+    "Yes, and always allow for commands that start with 'pytest -q' (Persist to settings.json)",
+    "No, and tell Antigravity what to do differently"
+  ],
+  "source": "fixture screens/agy/derived-2.2.8-corpus/036-agy-command-approval-wrapped-options.txt",
+  "multi": false
+}

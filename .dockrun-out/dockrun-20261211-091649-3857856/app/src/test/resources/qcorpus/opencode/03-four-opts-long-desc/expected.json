@@ -1,0 +1,52 @@
+{
+ "harness": "opencode",
+ "kind": "question",
+ "question_text": "Which cache layout should the nightly job use?",
+ "options": [
+  "Named volume",
+  "Rebuild nightly",
+  "Remote cache",
+  "Volume wiped Sundays"
+ ],
+ "option_descriptions": [
+  "Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick.",
+  "Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick.",
+  "Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. It needs a small server kept running.",
+  "Detailed note 4: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type your own answer"
+ ],
+ "all_questions": [
+  {
+   "question": "Which cache layout should the nightly job use?",
+   "options": [
+    "Named volume",
+    "Rebuild nightly",
+    "Remote cache",
+    "Volume wiped Sundays"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   true,
+   true
+  ]
+ }
+}

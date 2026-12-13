@@ -1,0 +1,47 @@
+{
+ "harness": "grok",
+ "kind": "question",
+ "question_text": "Which release strategy should we use for the next version?",
+ "options": [
+  "Rolling release",
+  "Weekly train",
+  "Manual gate"
+ ],
+ "option_descriptions": [
+  "Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. Rolling ships every merge.",
+  "Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. The train leaves every Thursday.",
+  "Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. A human signs off each release."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type your answer here"
+ ],
+ "all_questions": [
+  {
+   "question": "Which release strategy should we use for the next version?",
+   "options": [
+    "Rolling release",
+    "Weekly train",
+    "Manual gate"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   false,
+   false
+  ],
+  "options_in_scrollback": [
+   true,
+   false,
+   false
+  ]
+ }
+}

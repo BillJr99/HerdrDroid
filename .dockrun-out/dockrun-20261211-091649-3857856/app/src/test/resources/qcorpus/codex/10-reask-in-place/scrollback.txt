@@ -1,0 +1,27 @@
+  10-reask-in-place.json in this folder. Read the
+  file first, then pass its header, question,
+  label and description strings EXACTLY unchanged
+  as the tool arguments (no extra prefixes or
+  words).  The file holds two questions but ask
+  them ONE AT A TIME in two separate calls: the
+  first alone, and after I answer, immediately the
+  second alone.  Do not answer it yourself and do
+  nothing else until I answer.
+
+
+• I’ll read the file, then ask each question in
+  order using its exact wording.
+
+    ▸ Read case-10-reask-in-place.json
+
+
+  Question 1/1 (1 unanswered)
+  First question: should the build use caching?
+
+  › 1. Yes                Use the cache.
+    2. No                 Always rebuild.
+    3. None of the above  Optionally, add details
+                          in notes (tab)
+
+  tab to add notes | enter to submit answer
+  esc to interrupt

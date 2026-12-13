@@ -1,0 +1,19 @@
+
+❯ [FROM:claude] Test fixture capture. Call the AskUserQuestion tool exactly once with exactly this input JSON and nothing else, no
+  other tools, no text: {"questions":[{"question":"Pick a
+  colour?","header":"Colour","multiSelect":false,"options":[{"label":"Red","description":"The red
+  one."},{"label":"Blue","description":"The blue one."}]},{"question":"Pick a
+  shape?","header":"Shape","multiSelect":false,"options":[{"label":"Round","description":"A
+  circle."},{"label":"Square","description":"A box."}]}]}
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour   Shape   Submit
+
+  Pick a colour?
+  ❯ 1. Red
+       The red one.
+    2. Blue
+       The blue one.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel

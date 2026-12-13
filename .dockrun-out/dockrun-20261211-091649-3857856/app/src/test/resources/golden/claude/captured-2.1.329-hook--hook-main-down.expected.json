@@ -1,0 +1,13 @@
+{
+  "blocked": false,
+  "question": "Bash command List CI run artifacts: gh api repos/O/R/actions/runs/1/artifacts -q '.artifacts[] | {name, size_in_bytes}' Hook PreToolUse:Bash requires confirmation for this command: gh policy: shared gh policy unavailable [settings] settings.json to update hooks Do you want to proceed?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "claude",
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "source": "fixture screens/claude/captured-2.1.329-hook/hook-main-down.txt",
+  "multi": false
+}

@@ -1,0 +1,4 @@
+card: options
+blocked: false
+options: [ ] Linting | [ ] Unit tests | [ ] Security scan | [ ] Manual review only | [ ] Type something | Chat about this
+source: Real Claude Code 2.1.332 multiSelect capture at 60x47 with wrapped footer (herdr reported done).

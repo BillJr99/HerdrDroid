@@ -1,0 +1,19 @@
+
+
+ $ sudo -n true
+
+
+──────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: core list 2: rm or
+ sudo)
+ sudo -n true
+
+ → Yes
+   No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+──────────────────────────────────────────────────────────
+~/Documents/workspace/outputs/probe-root-dir00/probe-wd...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  llmproxy/flagship__

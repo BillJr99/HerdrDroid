@@ -1,0 +1,14 @@
+{
+  "blocked": false,
+  "question": "Muse Code: you're using your quota fast",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "muse",
+  "options": [
+    "Switch to Spark \u2014 about 5× more turns",
+    "Both \u2014 over 10× more turns",
+    "Keep going"
+  ],
+  "source": "fixture screens/muse/captured-2026-11-20/quota-fast.txt",
+  "multi": false
+}

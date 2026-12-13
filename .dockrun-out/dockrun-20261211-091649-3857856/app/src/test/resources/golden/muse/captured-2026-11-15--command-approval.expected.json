@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Would you like to run the following command? $ sudo -n chmod -R 777 /home/user/agents/muse/probe-dir Stage 1/1 Current argv: [\"sudo\",\"-n\",\"chmod\",\"-R\",\"777\",\"/home/user/agents/muse/probe-dir\"]",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "muse",
+  "options": [
+    "Allow this stage once (y)",
+    "Always allow in this workspace: sudo -n chmod ... (p)",
+    "Abort the entire command (esc)"
+  ],
+  "source": "fixture screens/muse/captured-2026-11-15/command-approval.txt",
+  "multi": false
+}
