@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 # No concurrency group: GitHub keeps only one pending run per group and cancels the one before it,
 # which dropped a release when three were dispatched together (2026-11-15). Each run only creates
@@ -68,6 +69,24 @@ jobs:
             echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "skip $f: not a version"; continue; }
             if gh release view "v$v" >/dev/null 2>&1; then echo "v$v already has a release"; continue; fi
             sha=$(sha256sum "$f" | cut -d' ' -f1)
+            if [ "$v" = 2.2.17 ]; then
+              # The only receipt producer is the successful manual build on this exact main commit.
+              accepted=false
+              while IFS= read -r run; do
+                [ -n "$run" ] || continue
+                path="out/acceptance-$run"
+                if gh run download "$run" --name release-acceptance-2.2.17 --dir "$path" >/dev/null 2>&1 \
+                  && [ "$(cat "$path/accepted.sha256")" = "$sha" ]; then
+                  accepted=true
+                  break
+                fi
+              done < <(gh run list --workflow build.yml --branch main --commit "$GITHUB_SHA" \
+                --event workflow_dispatch --status success --json databaseId --jq '.[].databaseId')
+              if [ "$accepted" != true ]; then
+                echo "::error::The committed 2.2.17 APK has no matching successful release acceptance receipt."
+                exit 1
+              fi
+            fi
             mkdir -p out && cp "$f" out/HerdrDroid.apk
             latest=false; [ "$v" = "$newest" ] && latest=true
             # On a push the new APK's own commit; by hand (a backfill), the commit that added this APK.

@@ -28,6 +28,9 @@ tasks.matching { it.name == "preBuild" }.configureEach {
 android {
     namespace = "com.billmongan.herdrdroid"
     compileSdk = 34
+    if (providers.gradleProperty("releaseAcceptance").isPresent) {
+        testBuildType = "release"
+    }
 
     defaultConfig {
         applicationId = "com.billmongan.herdrdroid"
@@ -45,6 +48,7 @@ android {
         getByName("main").assets.srcDir(cogloadAssets)
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
+        getByName("androidTest").assets.srcDir("src/test/resources/captures")
     }
     testOptions {
         unitTests {

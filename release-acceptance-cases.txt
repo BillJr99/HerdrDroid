@@ -1,0 +1,7 @@
+PENDING Chat send on each agent kind: idle, working, after question, after approval. Need matched real before/after captures and a recording agent transport.
+PENDING Claude chat-view question cards: tabs, move between questions, submit, multiselect, typed answer reaching the agent. Existing claude-2214-multi captures cover UI inputs; wire a real chat route to recorded responses.
+PENDING Terminal arrow keys reach the agent. Existing Claude menu capture supplies the visible screen; need a recorded terminal transport and a capture of the resulting selection.
+PENDING Approval allow and deny reach the agent. Existing Vibe before/after captures supply screen states; need exact transport assertions.
+PENDING Subagent view: need a real parent screen and corresponding subagent transcript capture.
+PENDING Codex resume picker: need a real picker and selected-session receipt capture.
+PENDING Grok ghost text: need a real ghost/clear receipt capture checked into the release tree.
