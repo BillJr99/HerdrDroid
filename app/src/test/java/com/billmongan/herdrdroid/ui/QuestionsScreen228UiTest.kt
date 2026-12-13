@@ -281,19 +281,43 @@ class QuestionsScreen228UiTest {
     @Test fun uiSwipeAfterRealTargetChangeIsRefused() {
         val targetA = TestCardTarget("laptop", "claude-1")
         val targetB = TestCardTarget("laptop", "claude-2")
-        var current by mutableStateOf(entry("laptop", "claude-1", current = true, target = targetA))
-        val dispatched = mutableListOf<String>()
+        val entryA = entry("laptop", "claude-1", current = true, target = targetA)
+        val directDispatched = mutableListOf<String>()
+        // Same-frame confirm gate: equal rebuilt target dispatches, different target is refused.
+        confirmSwipeChange(
+            value = SwipeToDismissBoxValue.StartToEnd,
+            entry = entryA.copy(target = TestCardTarget("laptop", "claude-1")),
+            prompt = approval,
+            sending = false,
+            onChoice = { _, c -> directDispatched += c.keys },
+            onRejected = {},
+            expectedPrompt = approval,
+            expectedTarget = targetA,
+        )
+        assertEquals(listOf("1"), directDispatched)
+        directDispatched.clear()
+        confirmSwipeChange(
+            value = SwipeToDismissBoxValue.StartToEnd,
+            entry = entryA.copy(target = targetB),
+            prompt = approval,
+            sending = false,
+            onChoice = { _, c -> directDispatched += c.keys },
+            onRejected = {},
+            expectedPrompt = approval,
+            expectedTarget = targetA,
+        )
+        assertTrue("confirmSwipeChange must refuse a changed target: $directDispatched", directDispatched.isEmpty())
+
+        // UI-level: a real target change mid-drag resets SwipeToDismissBox so completing the gesture does not dispatch.
+        var current by mutableStateOf(entryA)
+        val uiDispatched = mutableListOf<String>()
         rule.setContent {
             Column {
                 QuestionsList(
                     entries = listOf(current), now = now, sending = { false },
                     onOpen = {},
-                    onPress = { _, down ->
-                        if (!down && current.target == targetA) {
-                            current = current.copy(target = targetB)
-                        }
-                    },
-                    onChoice = { _, _, c -> dispatched += c.keys },
+                    onPress = { _, _ -> },
+                    onChoice = { _, _, c -> uiDispatched += c.keys },
                     onKey = { _, _, _ -> },
                     onType = { _, _, _ -> },
                 )
@@ -301,11 +325,18 @@ class QuestionsScreen228UiTest {
         }
         rule.waitForIdle()
         rule.onNodeWithTag("question-entry").performTouchInput {
-            swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150)
+            down(androidx.compose.ui.geometry.Offset(left + 10f, centerY))
+            moveTo(androidx.compose.ui.geometry.Offset(centerX, centerY))
+        }
+        current = current.copy(target = targetB)
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-entry").performTouchInput {
+            moveTo(androidx.compose.ui.geometry.Offset(right - 10f, centerY))
+            up()
         }
         rule.waitForIdle()
         rule.runOnIdle {
-            assertTrue("swipe after a real target change must be refused: $dispatched", dispatched.isEmpty())
+            assertTrue("swipe after a real target change mid-drag must be refused: $uiDispatched", uiDispatched.isEmpty())
         }
     }
 
