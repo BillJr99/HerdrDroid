@@ -6,6 +6,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -143,6 +144,7 @@ class ClaudeBangComposer2217UiTest {
         val v = openAgent(seam)
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("! ls")
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
         rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
@@ -164,6 +166,7 @@ class ClaudeBangComposer2217UiTest {
         val v = openAgent(seam)
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("! ls")
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
         rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
@@ -177,5 +180,27 @@ class ClaudeBangComposer2217UiTest {
             assertTrue("expected helper-view notice, got ${v.notice}", v.notice.orEmpty().contains("helper's view"))
             assertEquals("draft preserved when refused", "! ls", v.composerDraft("p1"))
         }
+    }
+
+    @Test fun agentScreenClearsEmptyBashModeWithBackspaceWhenSendingOrdinaryText() {
+        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
+        val emptyBashScreen = mainScreen.replace("❯ ", "! ")
+        val seam = Seam(emptyBashScreen)
+        val v = openAgent(seam)
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.onNode(hasSetTextAction()).performTextInput("hello")
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
+
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline && seam.writes.none { it.contains("'agent' 'prompt' 'p1' 'hello'") }) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.waitForIdle()
+            Thread.sleep(20)
+        }
+        val write = seam.writes.firstOrNull { it.contains("'agent' 'prompt' 'p1' 'hello'") }
+        assertNotNull("expected ordinary prompt write, got ${seam.writes} notice=${v.notice}", write)
+        assertTrue("expected backspace clear before prompt: $write", write!!.contains("'pane' 'send-keys' 'p1' 'backspace' && "))
+        assertTrue("backspace must precede prompt: $write", write.indexOf("backspace") < write.indexOf("'agent' 'prompt' 'p1' 'hello'"))
     }
 }
