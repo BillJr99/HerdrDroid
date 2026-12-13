@@ -67,6 +67,28 @@ class ClaudeViews2217Test {
         assertTrue(helpers.map { it.label }.all { it.contains("general-purpose") })
     }
 
+    @Test fun switchKeysRefusedWhenComposerHasUnsentText() {
+        // Round 3 H1: a fresh read with a draft in the composer must refuse the
+        // switch keys, or Down+Enter would submit the draft.
+        val text = screen("subagent-view.txt").replace("! Message @general-purpose…", "❯ draft text here")
+        assertNull(claudeViewSwitchKeys(text, "main"))
+    }
+
+    @Test fun switchKeysRefusedWhenListVanished() {
+        // Round 3 H1: the list is gone on the fresh read: refuse entirely.
+        assertNull(claudeViewSwitchKeys("❯ \n  ? for shortcuts\n", "main"))
+    }
+
+    @Test fun switchKeysTargetByLabelAfterSelectionMoved() {
+        // Round 3 H1: selection moved between display and tap; keys are recomputed
+        // on the fresh read to reach the intended row by label.
+        val main = screen("main-view.txt")
+        val keys = claudeViewSwitchKeys(main, claudeViews(screen("subagent-view.txt")).first { it.name == "general-purpose" }.label)
+        assertNotNull(keys)
+        assertEquals("enter", keys!!.last())
+        assertTrue(keys.size >= 1)
+    }
+
     @Test fun theMoreRowIsNotAView() {
         val views = claudeViews(screen("subagent-view.txt"))
         assertTrue(views.none { it.name.startsWith("↓") || it.name.contains("more") })
