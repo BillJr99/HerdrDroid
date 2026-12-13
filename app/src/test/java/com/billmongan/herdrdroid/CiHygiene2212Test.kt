@@ -345,8 +345,8 @@ class CiHygiene2212Test {
             assertEquals(emptyList<String>(), scanDirectory(tempRoot, allow))
 
             launcher.appendText("$declaration # unrelated mini" + "pc\n")
-            launcher.appendText(declaration.replace("NEVER_OPEN", "OTHER_LIST") + "\n")
-            File(tempRoot, "docs/sample.md").writeText("$declaration\n")
+            launcher.appendText(declaration.replace("NEVER_OPEN", "OTHER_LIST") + " mini" + "pc\n")
+            File(tempRoot, "docs/sample.md").writeText("$declaration mini" + "pc\n")
             val violations = scanDirectory(tempRoot, allow)
             assertEquals(violations.joinToString("\n"), 3, violations.size)
             assertTrue(violations.any { it.startsWith("[host-names] app/src/main/assets/tmp_pane.py:2:") })
