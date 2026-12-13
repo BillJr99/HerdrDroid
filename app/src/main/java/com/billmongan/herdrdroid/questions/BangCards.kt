@@ -191,6 +191,7 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
         return
     }
     var why: Herdr.BangSend? = null
+    val draftSnapshot = vm.composerDraft(pane.id)
     vm.runGuardedPaneWrite(target, { result ->
         when (result) {
             AppViewModel.LoginResult.SENT -> {
@@ -203,7 +204,7 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
             }
             else -> vm.flashNote(bangRefusal(result, why, pane.agentName))
         }
-    }) { t, allowed ->
+    }, expectedDraft = draftSnapshot) { t, allowed ->
         val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
         why = r
         r == Herdr.BangSend.SENT

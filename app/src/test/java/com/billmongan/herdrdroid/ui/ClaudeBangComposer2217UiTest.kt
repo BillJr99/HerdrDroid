@@ -70,13 +70,13 @@ class ClaudeBangComposer2217UiTest {
 
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}""", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
-            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            command.contains("'pane' 'read'") -> ExecResult(0, viewport, "")
             command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
                 command.contains("'pane' 'send-keys'") || command.contains("'pane' 'run'") -> {
                 writes += command
                 ExecResult(0, "", "")
             }
+            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
+            command.contains("'pane' 'read'") -> ExecResult(0, viewport, "")
             else -> ExecResult(0, "", "")
         }
     }
