@@ -38,4 +38,14 @@ class ClaudeBashMode2217Test {
         val screen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
         assertEquals(false, bangCommandRefusesHelperView(screen))
     }
+
+    @Test fun typedBangCommandMatchesSingleLineSupportedAgentOnly() {
+        assertTrue(isTypedBangCommand("claude", "! ls"))
+        assertTrue(isTypedBangCommand("claude", "  ! git status  "))
+        assertFalse(isTypedBangCommand("claude", "hello"))
+        assertFalse(isTypedBangCommand("claude", "!"))
+        assertFalse(isTypedBangCommand("claude", "! "))
+        assertFalse(isTypedBangCommand("claude", "! ls\npwd"))
+        assertFalse(isTypedBangCommand("codex", "! ls"))
+    }
 }
