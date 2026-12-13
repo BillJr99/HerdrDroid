@@ -108,4 +108,34 @@ class ComposeMainLooperRegressionTest {
         val stuck = synchronized(lock) { tramp.getBoolean(dispatcher) || frame.getBoolean(dispatcher) }
         assertFalse("repairComposeDispatcher left the dispatcher stuck", stuck)
     }
+
+    /**
+     * The other half of the queued-task rule: a real queued task with only the frame wait stuck is
+     * another test's work in flight, so the repair must leave it alone. Dropping the old early return
+     * entirely made the repair run a callback into a Choreographer that already had a pending vsync.
+     */
+    @Test fun e_repairLeavesAFrameWaitWhenARealTaskIsQueued() {
+        AndroidUiDispatcher.Main
+        shadowOf(Looper.getMainLooper()).idle()
+        Handler(Looper.getMainLooper()).post {}
+        assertFalse("no task was queued on the main looper", shadowOf(Looper.getMainLooper()).isIdle)
+
+        val dispatcher = checkNotNull(AndroidUiDispatcher.Main[ContinuationInterceptor])
+        val type = dispatcher.javaClass
+        val lock = type.getDeclaredField("lock").apply { isAccessible = true }.get(dispatcher)!!
+        val tramp = type.getDeclaredField("scheduledTrampolineDispatch").apply { isAccessible = true }
+        val frame = type.getDeclaredField("scheduledFrameDispatch").apply { isAccessible = true }
+        val choreographer = type.getDeclaredField("choreographer").apply { isAccessible = true }.get(dispatcher) as Choreographer
+        val mFrameScheduled = Choreographer::class.java.getDeclaredField("mFrameScheduled").apply { isAccessible = true }
+        synchronized(lock) {
+            tramp.setBoolean(dispatcher, false)
+            frame.setBoolean(dispatcher, true)
+            mFrameScheduled.setBoolean(choreographer, true)
+        }
+
+        IdleMainLooperRule.repairComposeDispatcher()
+
+        val stillWaiting = synchronized(lock) { frame.getBoolean(dispatcher) }
+        assertTrue("repairComposeDispatcher ran a callback into a busy Choreographer", stillWaiting)
+    }
 }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import org.junit.rules.ExternalResource
 import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 import kotlin.coroutines.ContinuationInterceptor
 
 /**
@@ -104,9 +105,15 @@ class IdleMainLooperRule : ExternalResource() {
                 val tramp = field("scheduledTrampolineDispatch")
                 val frame = field("scheduledFrameDispatch")
                 val choreographer = field("choreographer").get(dispatcher) as Choreographer
-                Choreographer::class.java.getDeclaredField("mFrameScheduled").apply { isAccessible = true }.setBoolean(choreographer, false)
                 val stuck = synchronized(lock) { tramp.getBoolean(dispatcher) || frame.getBoolean(dispatcher) }
                 if (!stuck) return@guarded
+                // A queued task on the looper is not a reason to skip when the dispatcher's own
+                // trampoline is queued (LostComposeCallbackTest leaves exactly that), but a real queued
+                // task with only the frame wait stuck is another test's work in flight: leave it alone.
+                if (!tramp.getBoolean(dispatcher) &&
+                    shadowOf(Looper.getMainLooper()).nextScheduledTaskTime != Duration.ZERO
+                ) return@guarded
+                Choreographer::class.java.getDeclaredField("mFrameScheduled").apply { isAccessible = true }.setBoolean(choreographer, false)
                 val callback = field("dispatchCallback").get(dispatcher)
                 (callback as Runnable).run()
                 val waitsForFrame = synchronized(lock) { frame.getBoolean(dispatcher) }
