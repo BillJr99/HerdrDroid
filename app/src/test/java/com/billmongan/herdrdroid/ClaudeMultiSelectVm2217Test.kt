@@ -78,15 +78,16 @@ class ClaudeMultiSelectVm2217Test {
 
         override suspend fun beforeAdmit(command: String, expectedConnection: Any?) {}
 
-        override suspend fun bulk(command: String): ExecResult = ok("{}")
+        override suspend fun bulk(command: String): ExecResult = when {
+            command.contains("'pane' 'read' 'p1'") -> ok(screen)
+            else -> ok("{}")
+        }
 
         private val paneJson: String
             get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","agent_session":{"kind":"id","agent":"claude","value":"s1"},"scroll":{"offset_from_bottom":0}}"""
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             return when {
-                command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$paneJson}}""")
-                command.contains("'pane' 'read' 'p1'") -> ok(screen)
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     // The app sends check-and-act in one command (occupant check, then the
                     // keys); only the keys after the final send-keys are what the pane gets.
@@ -95,6 +96,8 @@ class ClaudeMultiSelectVm2217Test {
                     keys.split(' ').forEach { onKeySent?.invoke(it) }
                     ok("")
                 }
+                command.contains("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$paneJson}}""")
+                command.contains("'pane' 'read' 'p1'") -> ok(screen)
                 else -> ok("")
             }
         }
