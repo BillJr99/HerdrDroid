@@ -6,10 +6,12 @@ import org.junit.Test
 /**
  * 2.2.17: "Send immediately" on a greyed (queued) message in a Claude pane. The block is
  * [com.billmongan.herdrdroid.AppViewModel.sendImmediatelyBlock]: it must return null when
- * connected, no question is pending, and the latest read offers [ClaudeOffer.QueuedOnly] or
- * [ClaudeOffer.Ready], and [com.billmongan.herdrdroid.AppViewModel.sendPendingImmediately]
- * must route Claude to askClaudeSendNow (the Ctrl+Enter confirmation) instead of
- * pushUntilTaken (the Ctrl+B loop, which never runs for Claude).
+ * connected, no question is pending, and the latest read offers [ClaudeOffer.QueuedOnly], and
+ * [com.billmongan.herdrdroid.AppViewModel.sendPendingImmediately] must route Claude to
+ * askClaudeSendNow (the Ctrl+Enter confirmation) instead of pushUntilTaken (the Ctrl+B loop,
+ * which never runs for Claude). [ClaudeOffer.Ready] (a movable foreground task) intentionally
+ * stays disabled on Send immediately and directs the user to the Background button, because
+ * askClaudeSendNow rejects Ready and Ctrl+Enter on Ready would move running work.
  *
  * The offers are checked here on the real 2.1.334 captures, as in [ClaudeSendNow2213Test];
  * the view model itself is exercised in BackgroundVm228Test, whose fixture drives a real
@@ -27,7 +29,7 @@ class QueuedSendNow2217Test {
         assertEquals(listOf("❯ queued: then summarize it in one line"), (offer as ClaudeOffer.QueuedOnly).queued)
     }
 
-    @Test fun readyEnablesSendImmediatelyForClaude() {
+    @Test fun readyOfferIsDetectedButStaysOnBackgroundButton() {
         val offer = claudeKeyOffer(behindTask, draftHold = null, dialogOpen = false)
         assertTrue(offer.toString(), offer is ClaudeOffer.Ready)
     }

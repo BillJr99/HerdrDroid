@@ -840,6 +840,7 @@ To keep a new test class safe:
 ### 2.2.17
 
 - **Board dependency chart is a left-to-right graph.** **Chart** lays cards out in columns by dependency depth, with arrows from the card that is waited on to the card that waits. Each box is sized from its text, so ids and titles stay whole. The chart scrolls sideways. Tap a box to open the card.
+- **Send immediately on a queued Claude message.** When a Claude pane shows queued messages behind a running turn with no foreground task to background, **Send immediately** on a greyed message is enabled and asks to confirm Claude's own Ctrl+Enter send-now instead of staying disabled behind the Ctrl+B check. When a movable foreground task is on screen, it stays disabled and directs you to the **Background** button.
 
 ### 2.2.16
 
