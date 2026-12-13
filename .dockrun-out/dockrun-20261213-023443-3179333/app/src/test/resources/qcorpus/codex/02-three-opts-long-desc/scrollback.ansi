@@ -1,0 +1,28 @@
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mWhich release strategy should we use for the[0m
+  [0m[38;2;99;168;248mnext version?[0m
+ 
+  [0m[1m[7m› 1. Rolling release    [0m[7mDetailed note 1: this[0m[1m[7m  [0m
+  [0m[1m[7m                        [0m[7mchoice affects the[0m[1m[7m     [0m
+  [0m[1m[7m                        [0m[7mnightly job, the weekly[0m
+  [0m[1m[7m                        [0m[7mrebuild and the disk[0m[1m[7m   [0m
+  [0m[1m[7m                        [0m[7mbudget on the build[0m[1m[7m    [0m
+  [0m[1m[7m                        [0m[7mhost, so please read[0m[1m[7m   [0m
+  [0m[1m[7m                        [0m[7mthe whole description[0m[1m[7m  [0m
+  [0m[1m[7m                        [0m[7mbefore you pick.[0m[1m[7m       [0m
+  [0m[1m[7m                        [0m[7mRolling ships every[0m[1m[7m    [0m
+  [0m[1m[7m                        [0m[7mmerge.[0m[1m[7m                 [0m
+    2. Weekly train       [0m[2mDetailed note 2: this[0m
+                          [0m[2mchoice affects the[0m
+                          [0m[2mnightly job, the weekly[0m
+                          [0m[2mrebuild and the disk[0m
+                          [0m[2mbudget on the build[0m
+                          [0m[2mhost, so please read[0m
+                          [0m[2mthe whole description[0m
+                          [0m[2mbefore you pick. The[0m
+                          [0m[2mtrain leaves every[0m
+ 
+  [0m[2moption 1/4 | [0m[1mtab[0m to add notes
+  [0m[1menter[0m to submit answer[0m[2m | [0m[1mesc [0mto interrupt
+ 

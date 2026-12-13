@@ -1,0 +1,4 @@
+card: none
+blocked: true
+error: compaction failed; every model candidate failed; model rate-limited
+source: the maintainer's opencode pane on devbox2, 2026-11-14, as reported ("roughly"; reconstructed around the quoted lines) (host details replaced)

@@ -1,0 +1,47 @@
+ Approve the controlled stop/install/start (Recommended)
+
+? Clarify: Push-CI ownership: the rule is published, no checker cron exists, and Claude and Hermes have verified exact-SHA example… →
+ Close the coverage gaps with evidence and complete the work
+
+? Clarify: KI-24 approval previews: installed tests and the live CLI passed. We still need a naturally occurring gateway preview. … →
+ 2. Keep Docker parity in scope. Verify it on a throwaway Docker instance on server (docker-batch or docker-exec docker …
+╭─ Hermes Agent needs your input ──────────────────────────────────╮
+│ 4 questions                                                      │
+│ ✓ Subscription reset package: the approved quiet reload leaves   │
+│   the old gateway able to read files during the eight-file       │
+│   update. May an independent maintenance owner use a controlled  │
+│   stop, verify the gateway is down and other readers are         │
+│   excluded, install the exact approved package, then start it    │
+│   and verify it without redeeming a credit? If any prerequisite  │
+│   fails, nothing changes.                                        │
+│     Approve the controlled stop/install/start (Recommended)      │
+│ ✓ Push-CI ownership: the rule is published, no checker cron      │
+│   exists, and Claude and Hermes have verified exact-SHA          │
+│   examples. Some panes have no observed example. What should     │
+│   count as closure?                                              │
+│     Close the coverage gaps with evidence and complete the work  │
+│ ✓ KI-24 approval previews: installed tests and the live CLI      │
+│   passed. We still need a naturally occurring gateway preview.   │
+│   Should the card also require verification on a deployed Docker │
+│   instance?                                                      │
+│     2. Keep Docker parity in scope. Verify it on a throwaway     │
+│     Docker instance on server (docker-batch or docker-exec       │
+│     docker run --rm with an exact name), never on server2, and   │
+│     remove that container and any image you built by exact name  │
+│     afterwards.                                                  │
+│ ▸ Critical scratch proposals: the existing executor cannot       │
+│   guarantee that approved paths stay unchanged through cleanup.  │
+│   May I stage a deployment plan for observation-only reporting,  │
+│   with no approval buttons, deletions, or release of either      │
+│   worktree hold?                                                 │
+│   ❯ 1. Stage an observation-only plan; no rollout yet            │
+│       (Recommended)                                              │
+│     2. Keep the critical tier off and defer                      │
+│     3. Other (type your answer)                                  │
+╰──────────────────────────────────────────────────────────────────╯
+
+  ↑/↓ to select, Enter to lock, Tab next question  (86071s)
+── ⠋ ❓ Subscription reset package: the approved quiet reload leaves the old gateway able to read files during the eight-file upda...
+? ❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ gpt-6.2-sol · 182K/500K · [████░░░░░░] 36% · ◎ 95.4% · ● live 24m · ◷ 5.0s · ↑ 25 t/s · 18h 26m · ⏱ 5m 54s · …cuments/workspace

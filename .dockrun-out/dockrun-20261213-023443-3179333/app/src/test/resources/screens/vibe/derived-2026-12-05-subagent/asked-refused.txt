@@ -1,0 +1,16 @@
+  Reviewing the diff of PR #193 against the brief.
+
+⏵ Ran 2 commands, read 3 files · 41s
+
+  The hold timeout path changes the order of the final chunks. I need a decision before going on.
+
+⏷ Asked Should the review treat the reordered final chunks as a blocking bug or as a note? How should I proceed?
+  1. Block
+  2. Note only
+  └ Error: Only the main agent can ask the user a question
+
+⏵ Thought · 6s
+
+  Treating it as a note and continuing the review.
+
+⏵ Ran 1 command, read 1 file · 22s

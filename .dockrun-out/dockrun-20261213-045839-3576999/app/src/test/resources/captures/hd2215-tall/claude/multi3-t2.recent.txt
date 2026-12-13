@@ -1,0 +1,19 @@
+│ and shared only when the user taps
+│ Share. Should the next release change
+│ how crash reports are collected and kept
+│ on the phone?
+
+❯ 1. Keep on device
+     No change; the user shares reports by
+     hand.
+  2. Ask once
+     Ask on first crash whether to keep
+     sharing by hand.
+  3. Drop reports
+     Stop keeping crash reports entirely.
+  4. Type something.
+──────────────────────────────────────────
+  5. Chat about this
+ ↑ 4 more lines
+Enter to select · Tab/Arrow keys to
+navigate · Esc to cancel

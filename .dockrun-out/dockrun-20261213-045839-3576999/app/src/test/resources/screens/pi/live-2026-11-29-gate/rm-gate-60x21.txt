@@ -1,0 +1,21 @@
+ Checking the notes, then sending the reply.
+
+
+ $ rm -rf /tmp/demo-build/out
+
+
+────────────────────────────────────────────────────────────
+
+ Owner's rule: rsync --delete needs your OK
+ Run this?
+
+   rsync -a --delete build/ /tmp/demo-mirror/
+
+   Yes
+ → No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+~/work/demo-root/probe-wd/pi-approve-long-folder-na...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  sample/model-fr

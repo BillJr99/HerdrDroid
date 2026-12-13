@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "header": "Second",
+   "question": "Second question: which cache backend should it use, a local disk volume or a remote server, given the answer above?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Local disk",
+     "description": "Simple."
+    },
+    {
+     "label": "Remote server",
+     "description": "Shared by all runners."
+    },
+    {
+     "label": "Both",
+     "description": "Local first, then remote."
+    }
+   ]
+  }
+ ]
+}

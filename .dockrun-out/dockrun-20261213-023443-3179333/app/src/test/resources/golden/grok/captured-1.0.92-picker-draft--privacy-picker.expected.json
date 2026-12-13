@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "Review Grok's privacy settings",
+  "review": false,
+  "kind": "TERMINAL:preview-incomplete",
+  "harness": "grok",
+  "options": [],
+  "source": "fixture screens/grok/captured-1.0.92-picker-draft/privacy-picker.txt",
+  "multi": false
+}

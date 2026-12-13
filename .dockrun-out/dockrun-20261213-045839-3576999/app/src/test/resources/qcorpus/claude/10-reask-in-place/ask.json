@@ -1,0 +1,19 @@
+{
+ "questions": [
+  {
+   "header": "First",
+   "question": "First question: should the build use caching?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Yes",
+     "description": "Use the cache."
+    },
+    {
+     "label": "No",
+     "description": "Always rebuild."
+    }
+   ]
+  }
+ ]
+}

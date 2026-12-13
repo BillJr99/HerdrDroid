@@ -1,0 +1,21 @@
+     [0m[38;2;153;153;153mcontainer layer, startup is instant, debugging is [0m
+     [0m[38;2;153;153;153mstraightforward, and it fits a single-user tool that [0m
+     [0m[38;2;153;153;153monly ever runs on your own computer.[0m
+  [0m[38;2;153;153;153m2.[0m Docker Compose
+     [0m[38;2;153;153;153mPackage the app and any services in containers [0m
+     [0m[38;2;153;153;153mdefined by a compose file. This isolates dependencies[0m
+     [0m[38;2;153;153;153mand makes the setup reproducible across machines, at[0m
+     [0m[38;2;153;153;153mthe cost of Docker overhead, slower rebuilds, and [0m
+     [0m[38;2;153;153;153mextra configuration for volumes and ports.[0m
+  [0m[38;2;153;153;153m3.[0m System service
+     [0m[38;2;153;153;153mInstall the app as a systemd user service so it [0m
+     [0m[38;2;153;153;153mstarts automatically at login and restarts on [0m
+     [0m[38;2;153;153;153mfailure. It is convenient for an always-on tool, but [0m
+     [0m[38;2;153;153;153madds service files to maintain and makes logs and [0m
+     [0m[38;2;153;153;153mrestarts less immediate during development.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 8 more lines [0m
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

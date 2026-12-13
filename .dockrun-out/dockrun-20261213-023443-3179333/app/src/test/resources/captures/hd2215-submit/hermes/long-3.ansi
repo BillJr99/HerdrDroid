@@ -1,0 +1,47 @@
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11mproductivity:[0m [0m[38;2;255;248;220mairtable, avoid-ai-writing, +45 more[0m                                       [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11mresearch:[0m [0m[38;2;255;248;220marxiv, demo-academic-paper-intake, +14 more[0m                                    [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11msmart-home:[0m [0m[38;2;255;248;220mdemo-smart-home-operations, openhue[0m                                          [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11msocial-media:[0m [0m[38;2;255;248;220mxurl[0m                                                                       [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11msoftware-development:[0m [0m[38;2;255;248;220mapi-and-interface-design, +55 more[0m                                 [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11mteaching:[0m [0m[38;2;255;248;220mdemo-assignment-grader, demo-coding-ta, +14 more[0m                               [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11mweb:[0m [0m[38;2;255;248;220mblocked-page-recovery[0m                                                               [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                                                                                                                   [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[2m[38;2;184;134;11m33 tools · 253 skills · /help for commands[0m                                               [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m│[0m                                          [0m[1m[38;5;3m⚠ update available[0m                                                                       [0m[38;2;205;127;50m│[0m
+[0m[38;2;205;127;50m╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+
+[0m[38;2;255;248;220mWelcome to Hermes Agent! Type your message or /help for commands.[0m
+[0m[2m[38;2;184;134;11m✦ Tip: HERMES_WRITE_SAFE_ROOT restricts write_file/patch to directory prefixes; multiple paths via os.pathsep [0m[1m[2m[38;2;184;134;11m([0m[2m[38;2;184;134;11m: or ;[0m[1m[2m[38;2;184;134;11m)[0m[2m[38;2;184;134;11m.[0m
+
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mUI test. Use your clarify tool now to ask me exactly one multiple-choice question, copied verbatim: 'For the Hermes v0.23.6 cutover[0m
+[0m[1m, the fresh rollback copy would include protected profile files that Hermes cannot copy or hash. Nothing has been changed. Once the e[0m
+[0m[1mxact-version activation and overlay checks are ready, who should capture the protected rollback copy and provide a credential-free re[0m
+[0m[1mcovery receipt? No backup is needed now.' with exactly these three choices: 'Anna captures the protected rollback copy himself at cut[0m
+[0m[1mover and posts a credential-free manifest as the receipt', 'Claude captures it under a reviewed one-time policy exception', 'Skip the[0m
+[0m[1m rollback copy entirely'. Do nothing else.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────────────────────────────────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                                                      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m▸ For the Hermes v0.23.6 cutover, the fresh rollback copy would [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  include protected profile files that Hermes cannot copy or    [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  hash. Nothing has been changed. Once the exact-version        [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  activation and overlay checks are ready, who should capture   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  the protected rollback copy and provide a credential-free     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  recovery receipt? No backup is needed now.                    [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Anna captures the protected rollback copy himself at     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m      cutover and posts a credential-free manifest as the       [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m      receipt (Recommended)                                     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Claude captures it under a reviewed one-time policy      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m      exception                                                 [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Skip the rollback copy entirely                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    4. Other (type your answer)                                 [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next question[0m[38;5;173m  (86386s)[0m
+[0m[38;5;102m── ⠴ ❓ For the Hermes v0.23.6 cutover, the fresh rollback copy would include protected profile files that Hermes cannot copy or h...[0m
+[0m[3m[38;5;136m? ❯ [0m
+[0m[38;5;102m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 21.2K/500K · [0m[1m[38;5;108m[░░░░░░░░░░][0m[38;5;101m [0m[1m[38;5;108m4%[0m[38;5;101m · ◷ 3.8s · ↑ 34 t/s · 22s · ⏱ 17s · ~/Documents/workspace[0m

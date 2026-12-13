@@ -1,0 +1,44 @@
+
+  ┃
+  ┃  Use your question tool to ask which color:
+  ┃  red, green or blue. Wait.
+  ┃
+
+     → Asked 1 question
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which color would you like?
+  ┃
+  ┃  1. Red
+  ┃     Choose the color red
+  ┃  2. Green
+  ┃     Choose the color green
+  ┃  3. Blue
+  ┃     Choose the color blue
+  ┃  4. a very large striped jungle cat from
+  ┃     far away India
+  ┃
+  ┃  enter submit  esc close
+  ┃

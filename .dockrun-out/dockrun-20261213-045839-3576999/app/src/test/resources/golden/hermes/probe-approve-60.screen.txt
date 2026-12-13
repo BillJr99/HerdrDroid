@@ -1,0 +1,45 @@
+
+
+────────────────────────────────────────
+❯ This is a UI test. In the current folder run exactly: t
+ouch probe-marker.txt && chmod 777 probe-marker.txt  (one
+ terminal call, nothing else).
+────────────────────────────────────────
+╭─────────────────────────────────────────────────────╮
+│ ⚠️  Dangerous Command                                │
+│                                                     │
+│ touch probe-marker.txt && chmod 777 probe-          │
+│ marker.txt                                          │
+│                                                     │
+│ ❯ 1. Allow once                                     │
+│   2. Allow for this session                         │
+│   3. Add to permanent allowlist                     │
+│   4. Deny                                           │
+│                                                     │
+│ world/other-writable permissions                    │
+╰─────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑/↓ to select, Enter to confirm  (86361s)
+── ⠏ 💻 touch probe-marker.txt + 1 command · 45s · ↓ 2...
+⚠
+ ☤ gpt-6.2-sol · 4% · 1m · ~/Documents/workspace

@@ -1,0 +1,36 @@
+
+          ████████████
+             ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+             ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+             ▒▒  ██                  █
+                 ██       v19.3.0
+
+     Tip: Bulk data to classify or triage? Say
+   `jevify` in your message - the eval kernel's
+  `judge()` processes the batch and you read only
+     what it flags - watch it glow as you type
+
+───────────────────────────────────────────────────
+ Update Available
+ New version 19.4.3 is available. Run: omp update
+───────────────────────────────────────────────────
+
+ Connected to MCP server: mcpproxy.
+
+
+ Use your ask tool to ask which color: Red, Green
+ or Blue. Wait.
+
+╭─ Ask ───────────────────────────────────────────╮
+│ Which color?                                    │
+│   ○ Red                                         │
+│   ○ Green                                       │
+│   ○ Blue                                        │
+│ ❯ ◉ Other: tigerpasted tiger                    │
+│                                                 │
+│   Submit                                        │
+╰─────────────────────────────────────────────────╯
+
+  ⎋ Asking color preference
+ ❓ 33s > ◑ GPT-6 Astra > 📁 …/omp/work ▶─3%┃─1.1M─
+╰─

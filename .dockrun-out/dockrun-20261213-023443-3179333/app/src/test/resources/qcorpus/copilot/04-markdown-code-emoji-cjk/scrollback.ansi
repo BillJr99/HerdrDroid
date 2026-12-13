@@ -1,0 +1,28 @@
+ [0m[1m[38;5;15m[48;5;4m[Current][0m  Sessions  [0m[2m Issues [0m [0m[2m Pull requests [0m →
+
+   case-04-markdown-code-emoji-cjk.json in        ┃
+   this folder. Read the file first, then         ┃
+   pass its header, question, label and           ┃
+   description strings EXACTLY unchanged as       ┃
+   the tool arguments (no extra prefixes or       ┃
+   words). Do not answer it yourself and do       ┃
+   nothing else until I answer.                   ┃
+                                                  ┃
+ ● Read case-04-markdown-code-emoji-cjk.json      [0m[38;5;7m┃[0m
+                                                  [0m[38;5;7m┃[0m
+ ○ [0m[1mAsking user [0mWhich output style do you want fo… [0m[38;5;7m┃[0m
+                                                  [0m[38;5;7m┃[0m
+───────────────────────────────────────────────────
+ [0m[1mCopilot needs information.[0m
+ Which output style do you want for the report?
+ Note `inline code` and **bold** here.
+
+ [0m[1mFormat:[0m
+ [0m[1m[38;5;6m❯ `--json` flag[0m
+   Emoji summary 🚀✅
+   日本語レポート
+   Other (type your answer)
+
+ [0m[1m↑/↓[0m select · [0m[1menter[0m accept · [0m[1mctrl+d[0m decline · [0m[1mesc[0m  
+ cancel
+───────────────────────────────────────────────────

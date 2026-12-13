@@ -1,0 +1,27 @@
+{
+ "questions": [
+  {
+   "question": "Which migration path should we take for the settings store?",
+   "header": "Migration",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Migrate every stored profile to the new schema in one pass at startup",
+     "description": "One pass."
+    },
+    {
+     "label": "Migrate lazily, one profile at a time, when each profile is first opened",
+     "description": "Lazy."
+    },
+    {
+     "label": "Keep the old schema and add a compatibility shim around every read",
+     "description": "Shim."
+    },
+    {
+     "label": "Export everything to JSON, wipe the store and re-import it (Recommended)",
+     "description": "Clean slate."
+    }
+   ]
+  }
+ ]
+}

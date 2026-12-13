@@ -1,0 +1,20 @@
+ ~/D/w/o/hd221… 29k / 256k │ [Dashboard]
+    written.
+
+    ◈ Explored q.txt
+    ◆ Ask Before I change the release…
+
+
+  ◆ Waiting for ans…   11s ⇣29.1k [stop]
+ ┃
+ ┃  Before I change the release…
+ ┃
+ ┃
+ ┃  2 (○) Rebuild nightly       Slow
+ ┃                              but
+ ┃                              always
+ ┃  z (○) Type your answer here
+ ┃
+ ┃  ↑/↓ navigate        Enter:submit
+ ┃
+ Tab:next answer  │  Esc:scrollback

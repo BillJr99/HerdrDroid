@@ -1,0 +1,16 @@
+{
+  "blocked": true,
+  "question": "Trust project folder? /home/user/work/demo This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "pi",
+  "options": [
+    "Trust",
+    "Trust parent folder (/home/user/work)",
+    "Trust (this session only)",
+    "Do not trust",
+    "Do not trust (this session only)"
+  ],
+  "source": "fixture screens/pi/derived-1.4.9/0502-project-trust.txt",
+  "multi": false
+}

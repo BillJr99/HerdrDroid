@@ -1,0 +1,20 @@
+  me exactly the question in q.txt in
+  this folder, word for word, with
+  exactly the four options listed there
+  (label and description). Do nothing
+  else until I answer.
+────────────────────────────────────────
+                                         ▇
+⏵ Read 1 file, thought                   █
+                                         █
+▪ Cancelled by user                      █
+  └ Interrupted · What should Vibe do    █
+instead? Or /retry to resume.            █
+
+
+──────────── GLM 5.3 Fla… · accept edits ─
+>
+
+
+──────────────────────────────────────────
+…question/work ⧉     usage ▁ 1% · ctx ▁ 6%

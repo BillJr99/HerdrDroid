@@ -1,0 +1,8 @@
+{
+  "flow": "DEVICE_CODE",
+  "url": "https://view.awsapps.com/start/#/device?user_code=ABCD-1234",
+  "deviceCode": "ABCD-1234",
+  "loginCommand": null,
+  "cancelKey": null,
+  "source": "synthetic: documented device-flow text (kiro-cli login --use-device-flow refuses while signed in, so it was not probed)"
+}

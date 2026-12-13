@@ -1,0 +1,13 @@
+{
+  "blocked": false,
+  "question": "Do you want to proceed?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "claude",
+  "options": [
+    "No",
+    "Yes"
+  ],
+  "source": "fixture screens/claude/captured-2.1.329-auto-approval/approval.txt",
+  "multi": false
+}

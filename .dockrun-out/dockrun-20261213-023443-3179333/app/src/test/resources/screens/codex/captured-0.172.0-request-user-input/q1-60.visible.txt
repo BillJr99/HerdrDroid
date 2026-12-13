@@ -1,0 +1,26 @@
+  Question 1/2 (2 unanswered)
+  Which color do you prefer?
+
+  › 1. Red (Recommended)  Red is a warm, vivid color
+                          that draws the eye and often
+                          brings to mind ripe
+                          strawberries, autumn leaves,
+                          and the glow of a fire on a
+                          cold winter evening.
+    2. Green              Green is a color often
+                          associated with nature, from
+                          the soft shade of new leaves
+                          in spring to the deep tones of
+                          moss, ferns, and evergreen
+                          trees in a forest.
+    3. Blue               Blue can feel light and airy
+                          or deep and rich, bringing to
+                          mind a clear morning sky, the
+                          open ocean, or the last light
+                          on the horizon after the sun
+                          sets.
+    4. None of the above  Optionally, add details in
+                          notes (tab)
+
+  tab to add notes | enter to submit answer
+  ←/→ to navigate questions | esc to interrupt

@@ -1,0 +1,27 @@
+
+  Question 1/1 (1 unanswered)
+  Which release strategy should we use for the
+  next version?
+
+  › 1. Rolling release    Detailed note 1: this
+                          choice affects the
+                          nightly job, the weekly
+                          rebuild and the disk
+                          budget on the build
+                          host, so please read
+                          the whole description
+                          before you pick.
+                          Rolling ships every
+                          merge.
+    2. Weekly train       Detailed note 2: this
+                          choice affects the
+                          nightly job, the weekly
+                          rebuild and the disk
+                          budget on the build
+                          host, so please read
+                          the whole description
+                          before you pick. The
+                          train leaves every
+
+  option 1/4 | tab to add notes
+  enter to submit answer | esc to interrupt

@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Would you like to run the following command? Reason: Run the demo build outside the sandbox $ make -C /home/user/work/demo build",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "codex",
+  "options": [
+    "Yes, proceed (y)",
+    "Yes, and don't ask again for this command in this session (a)",
+    "No, continue without running it (d)",
+    "No, and tell Codex what to do differently (esc)"
+  ],
+  "source": "fixture screens/codex/derived-1.4.9/0201-run-command-session-only-and-skip-varian.txt",
+  "multi": false
+}

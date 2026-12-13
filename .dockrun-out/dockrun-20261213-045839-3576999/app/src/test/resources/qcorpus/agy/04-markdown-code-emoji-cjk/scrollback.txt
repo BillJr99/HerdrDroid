@@ -1,0 +1,111 @@
+
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.5.24
+  user@example.com (Google AI Ultra)
+  Orchestrator (Neon)
+  ~/Projects/sample/probe-dirs0/hd2215-question-co
+rpus/_work/agy
+
+───────────────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this harness,
+  not an MCP or connector tool) to ask the user
+  the question(s) given as JSON in the file
+  case-01-long-question-2opt.json in this folder.
+  Read the file first, then pass its header,
+  question, label and description strings EXACTLY
+  unchanged as the tool arguments (no extra
+  prefixes or words). Do not answer it yourself
+  and do nothing else until I answer.
+
+○ Thought for 30.3s (Corpus output schema mat...)
+● Explored 1 file (case-01-long-question-2opt...)
+● Explored 1 file (case-...) (ctrl+o to expand)
+
+? Before I touch the release pipeline I need one
+decision about how the nightly build should
+handle its dependency cache. Today the job takes
+about 47 minutes and 31 of those are spent
+downloading the same packages again. A named
+volume is fast but can grow past 12 GB on the
+build host, a clean rebuild is slow but always
+reproducible, and the weekly full rebuild on
+Sundays stays exactly as it is whichever way you
+decide. Which caching strategy should the nightly
+job use from now on?
+(skipped)
+
+  Understood - the question was skipped. Let me
+  know when you'd like to answer or continue.
+
+───────────────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this harness,
+  not an MCP or connector tool) to ask the user
+  the question(s) given as JSON in the file
+  case-02-three-opts-long-desc.json in this
+  folder. Read the file first, then pass its
+  header, question, label and description strings
+  EXACTLY unchanged as the tool arguments (no
+  extra prefixes or words). Do not answer it
+  yourself and do nothing else until I answer.
+
+○ Thought for 16.3s (Filenames suggest `case-...)
+● Explored 1 file (case-...) (ctrl+o to expand)
+
+? Which release strategy should we use for the
+next version?
+(skipped)
+
+  Understood - the question was skipped. Let me
+  know when you'd like to answer or continue.
+
+───────────────────────────────────────────────
+> Call the ask-user tool (the built-in
+  multiple-choice question tool of this harness,
+  not an MCP or connector tool) to ask the user
+  the question(s) given as JSON in the file
+  case-03-four-opts-long-desc.json in this
+  folder. Read the file first, then pass its
+  header, question, label and description strings
+  EXACTLY unchanged as the tool arguments (no
+  extra prefixes or words). Do not answer it
+  yourself and do nothing else until I answer.
+
+● Explored 1 file (case-...) (ctrl+o to expand)
+
+? Which cache layout should the nightly job use?
+(skipped)
+  folder. Read the file first, then pass its
+  header, question, label and description strings
+  EXACTLY unchanged as the tool arguments (no
+  extra prefixes or words). Do not answer it
+  yourself and do nothing else until I answer.
+
+○ Thought for 3.7s (Extracting exact text str...)
+● Explored 1 file (case-...) (ctrl+o to expand)
+
+? Which output style do you want for the report?
+Note `inline code` and **bold** here.
+
+Question
+──────────────────────────────────────────────────
+
+Question 1/1: Which output style do you want for
+the report? Note `inline code` and **bold** here.
+
+> 1. `--json` flag - Prints **machine** output:
+`{"ok": true, "count": 3}` on one line.
+  2. Emoji summary 🚀✅ - Short lines such as 🚀
+deploy ✅ tests ❌ lint.
+  3. 日本語レポート -
+テストは全て成功しました。中文说明：构建成功。
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel  Orchestrator · Gemini 4 Neon · high

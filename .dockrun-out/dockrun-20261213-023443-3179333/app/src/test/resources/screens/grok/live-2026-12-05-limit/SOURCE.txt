@@ -1,0 +1,1 @@
+Text of Grok's weekly-limit dialog as seen on a live pane on 2026-12-05 (rows and footer variants transcribed from the pane, not a raw byte capture). dialog-dismiss-clipped.txt cuts the footer to test a clipped screen. Esc and Ctrl+C do not close it; Shift+x does.

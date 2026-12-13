@@ -1,0 +1,35 @@
+
+          ⣀⣤⣤⣶⣶⣤⣤⣄⡀
+        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄
+        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄
+       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿
+      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience instead
+      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃
+        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁
+         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉
+
+
+▸ What's new
+  Approve for me, cloud sessions, memory, local sandbox and specs.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  › Run exactly this shell command in the current folder: touch probe-marker.txt
+
+↓ Shell touch probe-marker.txt
+    ╰ description=Create probe-marker.txt in the current folder,
+      cwd=/home/user/Documents/workspace/outputs/probe-root-dir00/probe-wd/kiro-cmd, run_in_background=false
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Create probe-marker.txt in the current folder requires approval
+ shell → touch probe-marker.txt
+
+ ❯ Allow once
+   Deny once
+   Create allow rule to approve future similar actions
+   Create deny rule to block future similar actions
+ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   Allow once and enable Approve for me
+   Approve for me lets Kiro approve routine actions, block risky ones, and ask when unsure.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ esc to close · ↑↓ to navigate · ↵ to select · Tab to edit

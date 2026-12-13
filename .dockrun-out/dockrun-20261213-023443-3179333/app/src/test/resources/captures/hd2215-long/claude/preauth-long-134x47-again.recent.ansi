@@ -1,0 +1,47 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.337[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mHaiku 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m/tmp/probe-ask-long/preauth[0m
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q.json in this folder and call your AskUserQuestion tool once with exactly that JSON as its input, every string word for word.[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mDo nothing else until I answer.[0m[48;2;55;55;55m                                                                                                     [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Pre-auth [0m
+
+[0m[2m│ [0m[1mPre-authorizing the Hermes backup: I can't run that ! command for you even with your OK. The safety hook flatly blocks agents from [0m
+[0m[2m│ [0m[1mcopying protected files like Hermes's .env and login tokens; it is a block, not a prompt, and I won't work around it. So the choice [0m
+[0m[2m│ [0m[1mis how the cutover happens once the 47-change port is sealed (likely overnight). Which do you want?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mOvernight, no-secret backup (Recommended)[0m
+     [0m[38;2;153;153;153mWhen the port is sealed, I take the backup myself without the protected files (.env, auth and token files; the update never [0m
+     [0m[38;2;153;153;153mwrites them, so they stay in place), then cut over right away, verify, and roll back on any mismatch. Hermes may be down a few [0m
+     [0m[38;2;153;153;153mminutes overnight; you get the report in the morning.[0m
+  [0m[38;2;153;153;153m2. [0mRun the ! command now
+     [0m[38;2;153;153;153mYou run the full backup now, before bed, including protected files. I cut over overnight once the port is sealed. Anything Hermes[0m
+     [0m[38;2;153;153;153mrecords between now and the cutover (sessions, cron state) is not in the backup.[0m
+  [0m[38;2;153;153;153m3. [0mMorning, with you
+     [0m[38;2;153;153;153mPort and seal overnight; you run the ! command in the morning and I cut over straight after, while you're around.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

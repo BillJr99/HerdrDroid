@@ -1,0 +1,22 @@
+     [0m[38;2;153;153;153mmyself without the protected files (.env, [0m
+     [0m[38;2;153;153;153mauth and token files; the update never [0m
+     [0m[38;2;153;153;153mwrites them, so they stay in place), then [0m
+     [0m[38;2;153;153;153mcut over right away, verify, and roll back [0m
+     [0m[38;2;153;153;153mon any mismatch. Hermes may be down a few [0m
+     [0m[38;2;153;153;153mminutes overnight; you get the report in the[0m
+     [0m[38;2;153;153;153mmorning.[0m
+  [0m[38;2;153;153;153m2. [0mRun the ! command now
+     [0m[38;2;153;153;153mYou run the full backup now, before bed, [0m
+     [0m[38;2;153;153;153mincluding protected files. I cut over [0m
+     [0m[38;2;153;153;153movernight once the port is sealed. Anything [0m
+     [0m[38;2;153;153;153mHermes records between now and the cutover [0m
+     [0m[38;2;153;153;153m(sessions, cron state) is not in the backup.[0m
+  [0m[38;2;153;153;153m3. [0mMorning, with you
+     [0m[38;2;153;153;153mPort and seal overnight; you run the ! [0m
+     [0m[38;2;153;153;153mcommand in the morning and I cut over [0m
+     [0m[38;2;153;153;153mstraight after, while you're around.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 13 more lines [0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

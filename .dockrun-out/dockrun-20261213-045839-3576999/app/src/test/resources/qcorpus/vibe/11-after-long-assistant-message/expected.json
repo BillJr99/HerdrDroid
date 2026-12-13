@@ -1,0 +1,45 @@
+{
+ "harness": "vibe",
+ "kind": "question",
+ "question_text": "Which of the practices above should we adopt first?",
+ "options": [
+  "Small commits",
+  "Fast CI",
+  "Feature flags"
+ ],
+ "option_descriptions": [
+  "Easier review.",
+  "Short feedback loops.",
+  "Ship dark."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": false,
+ "harness_extra_rows": [],
+ "all_questions": [
+  {
+   "question": "Which of the practices above should we adopt first?",
+   "options": [
+    "Small commits",
+    "Fast CI",
+    "Feature flags"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   true
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+.gradle/
+.cache/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+keystore/signing.properties
+.kotlin/
+keystore/*.jks
+keystore/*.keystore
+__pycache__/

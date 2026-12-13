@@ -1,0 +1,28 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthe question(s) given as JSON in the file [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcase-04-markdown-code-emoji-cjk.json in this [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfolder. Read the file first, then pass its [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mheader, question, label and description strings [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mEXACTLY unchanged as the tool arguments (no [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mextra prefixes or words). Do not answer it [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55myourself and do nothing else until I answer.[0m[48;2;55;55;55m     [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+───────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Format [0m
+
+[0m[2m│[0m [0m[1mWhich output style do you want for the report? [0m
+[0m[2m│[0m [0m[1mNote `inline code` and **bold** here.[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249m`--json` flag[0m
+     [0m[38;2;153;153;153mPrints **machine** output: `{"ok": true, [0m
+     [0m[38;2;153;153;153m"count": 3}` on one line.[0m
+  [0m[38;2;153;153;153m2.[0m Emoji summary 🚀✅
+     [0m[38;2;153;153;153mShort lines such as 🚀 deploy ✅ tests ❌ [0m
+     [0m[38;2;153;153;153mlint.[0m
+  [0m[38;2;153;153;153m3.[0m 日本語レポート
+     [0m[38;2;153;153;153mテストは全て成功しました。中文说明：构建成功。[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m───────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

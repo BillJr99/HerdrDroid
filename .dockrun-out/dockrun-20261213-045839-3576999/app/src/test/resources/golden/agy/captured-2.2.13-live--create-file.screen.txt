@@ -1,0 +1,14 @@
+Create file
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Reason: policy: no objection; agy rules decide
+/home/user/scratch/probe-other/created-probe.txt  +1
+  1  +  hello
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. Yes, and always allow non-workspace access
+  3. No, deny creation
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                     Orchestrator · Gemini 4 Neon · high

@@ -1,0 +1,21 @@
+
+  ~/D/w/o/h/_wo… 35k / 256k │ [Dashboard]
+
+     ❯ Call the ask-user (ask   3:30 PM
+
+   ◆ Waiting for an…   7.4s ⇣35.2k [stop]
+
+  ┃
+  ┃  Which pet should the mascot be?
+  ┃
+  ┃
+  ┃  1 (○) Cat   Quiet and independent.
+  ┃  2 (○) Dog   Loyal and loud.
+  ┃  3 (○) Fish  Calm, needs a tank.
+  ┃  z (●) ❯ za fluffy red panda with a
+  ┃          very long name
+  ┃
+  ┃  ↑/↓ navigate          Enter:edit
+  ┃
+
+  Enter:submit  │  Esc:back

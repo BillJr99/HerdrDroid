@@ -1,0 +1,47 @@
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which retry helper should I add? (Loop (Recommended) / Flow / Library)
+
+❯ Read q2-mixed.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which branch should the fix land on? (release/2.2.12 (Recommended) / main)
+     · Which platforms should the smoke test cover? (Android 14 / Android 15 / Android 16)
+
+❯ Read q3-longdesc.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · How should cards show long questions? (Scroll inside the card / Expand on tap / Open the terminal)
+     · Which notification style do you prefer? (Heads-up / Silent)
+     · Which extra details should a card carry? (Agent name / Elapsed time / Working folder)
+
+❯ Read q4-mixed.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Theme  ☐ Font  ☐ Pins  ☐ Haptics  ✔ Submit  →
+
+Pick a font size.
+
+❯ 1. Small
+     12 sp
+  2. Medium
+     14 sp
+  3. Large
+     16 sp
+  4. Huge
+     20 sp
+  5. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

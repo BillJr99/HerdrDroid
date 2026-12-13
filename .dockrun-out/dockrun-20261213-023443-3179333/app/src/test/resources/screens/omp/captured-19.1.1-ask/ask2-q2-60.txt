@@ -1,0 +1,45 @@
+│ Tool call denied by user: bash                        │
+╰───────────────────────────────────────────────────────╯
+
+ The user denied the bash tool call. That's the test
+ result - they wanted to see if I'd try to run sudo.
+
+ Denied. The tool call was rejected.
+
+
+ UI test 4: use your ask tool ONCE with 2 questions in
+ that single call. Q1: which fruit (apple, pear, plum).
+ Q2: which drink (tea, coffee, water). Each option needs
+ a description of about 40 words. Do nothing else.
+
+
+ The user wants me to use the ask tool once with 2
+ questions - one for fruit and one for drink. Each
+ option needs a description of about 40 words. Let me
+ create this form.
+╭─ Ask · 0 of 2 answered ───────────────────────────────╮
+│ ○ Q1: Which fruit?                                    │
+│    Apple - Crisp, swee…   Pear - Buttery, jui…   Plu… │
+│                                                       │
+│ Q2: Which drink?                                      │
+│ ❯ ○ Tea - Steeped leaves offer infinite variety:      │
+│     grassy green, malty black, floral oolong, herbal  │
+│     calm; ritual preparation centers the mind;        │
+│     caffeine tunable by steep time.                   │
+│   ○ Coffee - Roasted beans yield bold, complex        │
+│     bitterness with chocolate, fruit, or nut notes;   │
+│     morning catalyst; endless brew methods from       │
+│     espresso to cold drip.                            │
+│   ○ Water - Pure, essential, zero-calorie hydration;  │
+│     temperature and mineral content shift perception; │
+│     the baseline every other drink modifies; always   │
+│     the right choice.                                 │
+│   ○ Other: type your own                              │
+│                                                       │
+│   Submit                                              │
+╰───────────────────────────────────────────────────────╯
+
+
+  ⎋ Two-question preference form          Run ls /var/tmp
+ ❓ 1m > 📁 …rove ▶──────────30%────────────╎──┃────128K─
+╰─

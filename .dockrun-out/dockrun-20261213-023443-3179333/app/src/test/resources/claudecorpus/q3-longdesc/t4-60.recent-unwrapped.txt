@@ -1,0 +1,42 @@
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which branch should the fix land on?
+     (release/2.2.12 (Recommended) / main)
+     · Which platforms should the smoke test cover?
+     (Android 14 / Android 15 / Android 16)
+
+❯ Read q3-longdesc.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────
+←  ☐ Layout  ☐ Notify  ☐ Details  ✔ Submit  →
+
+Review your answers
+
+⚠ Some questions are unanswered
+
+❯ 1. Submit answers
+  2. Cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

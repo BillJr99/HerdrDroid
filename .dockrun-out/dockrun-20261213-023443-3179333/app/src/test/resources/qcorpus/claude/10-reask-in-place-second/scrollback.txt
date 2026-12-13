@@ -1,0 +1,28 @@
+  them ONE AT A TIME in two separate calls: the
+  first alone, and after I answer, immediately the
+  second alone.  Do not answer it yourself and do
+  nothing else until I answer.
+
+  Read 1 file
+
+● Answered Claude's questions:
+  ⎿  · First question: should the build use
+     caching? → Yes
+───────────────────────────────────────────────────
+ ☐ Second
+
+│ Second question: which cache backend should it
+│ use, a local disk volume or a remote server,
+│ given the answer above?
+
+❯ 1. Local disk
+     Simple.
+  2. Remote server
+     Shared by all runners.
+  3. Both
+     Local first, then remote.
+  4. Type something.
+───────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -1,0 +1,27 @@
+
+  ~/D/w/o/h/_work/grok   37k / 256k │ [Dashboard]
+
+
+     ❯ Call the ask-user (ask user a    3:30 PM
+       question) tool (the built-in
+       multiple-choice question …
+
+
+     ◆ Ask First question: should the build us…
+
+
+   ◆ Waiting for answers: Fi…   31s ⇣37.3k [stop]
+
+  ┃
+  ┃  First question: should the build use
+  ┃  caching?
+  ┃
+  ┃
+  ┃  1 (○) Yes  Use the cache.
+  ┃  2 (○) No   Always rebuild.
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  ↑/↓ navigate · y copy       Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback

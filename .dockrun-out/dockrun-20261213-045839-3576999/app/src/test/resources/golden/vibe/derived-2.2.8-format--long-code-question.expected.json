@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "The release build fails on its second step, after the cache is restored. This is the part of scripts/build.sh that runs there: ```bash for f in src/*.py; do python3 -m py_compile \"$f\" || exit 1 done make -C build test JOBS=4 ``` The same check could run as one call instead: ```python import compilea",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "vibe",
+  "options": [
+    "Keep the loop",
+    "Use compileall",
+    "Other"
+  ],
+  "source": "fixture screens/vibe/derived-2.2.8-format/long-code-question.txt",
+  "multi": false
+}

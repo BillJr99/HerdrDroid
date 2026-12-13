@@ -1,0 +1,64 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /tmp/probe-ask-long
+
+
+❯ Read q.json in this folder and call
+  your AskUserQuestion tool once with
+  exactly that JSON as its input, every
+  string word for word. Do nothing else
+  until I answer.
+
+  Read 1 file
+──────────────────────────────────────────
+ ☐ Hermes 47
+
+│ Hermes v0.23.6 cutover is stopped before
+│ any live change (Hermes still on
+│ caafe538, services untouched). Two
+│ findings: (1) Hermes's live install has
+│ 60 local changes, but the sealed v0.23.6
+│ overlay carries only 20 (18 plus the
+│ config diagnostics port, which I added).
+│ The other 47 local files would be
+│ dropped by the update, 30 of them code.
+│ They include the Telegram cron approval
+│ menu, the subscription-reset approval
+│ plugin, the API 429 policy and Codex
+│ retry, cron claim/retirement/delivery,
+│ bot chat reconcile, evening kanban
+│ receipts, gateway silence handling and
+│ MCP process ownership. The update's
+│ health checks would not notice them
+│ missing. (2) Separately, the backup must
+│ be one command you run yourself (! bash
+│ .../user-capture-backup.sh), because
+│ safety rules block agents from copying
+│ Hermes's protected files, even into a
+│ backup. How should the cutover go?
+
+❯ 1. Port the 47 first (Recommended)
+     Hold the cutover briefly. Port the 47
+     local changes onto v0.23.6 (codex
+     and native helpers, tested offline
+     like the first 20, then sealed into
+     one overlay), then you run the backup
+     command and I cut over the same
+     hour. Nothing you use today is lost.
+  2. Cut over now, lose 47
+     You run the backup command now; I
+     immediately update with the 20-change
+     overlay. Those 47 features stop
+     working until each is ported (one
+     follow-up card each). Rollback
+     restores them only if we notice.
+  3. Hold everything
+     Leave Hermes on the current version;
+     no porting work now.
+  4. Type something.
+──────────────────────────────────────────
+  5. Chat about this
+ ↑ 30 more lines
+Enter to select · ↑/↓ to navigate · Esc to
+cancel

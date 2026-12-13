@@ -1,0 +1,19 @@
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Favorite color  Favorite season  Submit
+  ┃
+  ┃  What is your favorite color?
+  ┃
+  ┃  1. Red
+  ┃     A bold, warm hue associated with energy and
+  ┃     passion.
+  ┃  2. Green
+  ┃     A calm, natural hue associated with growth
+  ┃     and balance.
+  ┃  3. Blue
+  ┃     A cool, serene hue associated with sky and
+  ┃     sea.
+  ┃  4. Type your own answer
+  ┃

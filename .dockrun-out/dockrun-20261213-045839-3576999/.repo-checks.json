@@ -1,0 +1,244 @@
+{
+  "home_users_allow": [
+    "demo",
+    "dev",
+    "fixture",
+    "lab",
+    "node",
+    "probe",
+    "u",
+    "b"
+  ],
+  "ip_allow": [
+    "10.0.2.2"
+  ],
+  "exempt_spans": [
+    {
+      "regex": "com[./][a-z]+[./]herdrdroid\\b",
+      "reason": "the app's package and applicationId (com.<owner>.herdrdroid) are public and fixed: changing them would stop the signed APK installing over itself"
+    }
+  ],
+  "size_budget_kb": 500,
+  "size_budgets": [
+    {
+      "paths": [
+        "release/*.apk"
+      ],
+      "kb": 65536,
+      "reason": "signed release APKs are committed by the release flow (about 55 MB each); a 64 MB ceiling still catches a runaway build"
+    },
+    {
+      "paths": [
+        "app/src/main/res/font/plex_sans_variable.ttf"
+      ],
+      "kb": 600,
+      "reason": "IBM Plex Sans variable font (OFL), shipped as is; 525 KB"
+    },
+    {
+      "paths": [
+        "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
+      ],
+      "kb": 850,
+      "reason": "the app's largest source file (about 805 KB); this ceiling stops it growing unnoticed while it is split up"
+    }
+  ],
+  "allowlist": [
+    {
+      "paths": [
+        "app/src/test/resources/screens/",
+        "app/src/test/resources/captures/",
+        "app/src/test/resources/golden/",
+        "app/src/test/resources/card-format/golden.txt"
+      ],
+      "rules": [
+        "em-dash"
+      ],
+      "reason": "captured and golden terminal output of third-party agent CLIs, kept byte for byte for the parser tests; CiHygiene2212Test pins each em dash line separately"
+    },
+    {
+      "paths": [
+        "LICENSE"
+      ],
+      "rules": [
+        "private-pattern"
+      ],
+      "lines": [
+        "4580943acf2d4feb"
+      ],
+      "reason": "the copyright holder's name in the MIT licence is public by design"
+    },
+    {
+      "paths": [
+        "README.md"
+      ],
+      "rules": [
+        "readme-path"
+      ],
+      "lines": [
+        "adcf37df0a8b1f4e"
+      ],
+      "reason": "test-results/ is a folder the Docker test run writes, not a repository path"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/*/herdrdroid/SendSecret227Test.kt"
+      ],
+      "rules": [
+        "token"
+      ],
+      "lines": [
+        "0899ca5c5a76120e"
+      ],
+      "reason": "fake gho_ fixture for the Send a secret test: 27 characters, real GitHub tokens are 40 (reviewed 2026-11-29)"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/*/herdrdroid/herdr/HermesClarifyTest.kt"
+      ],
+      "rules": [
+        "em-dash"
+      ],
+      "lines": [
+        "bb9ea142eaecc9e9"
+      ],
+      "reason": "asserts the Hermes CLI's own timeout banner, which contains an em dash"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/*/herdrdroid/herdr/MuseQuotaTest.kt"
+      ],
+      "rules": [
+        "em-dash"
+      ],
+      "lines": [
+        "fac87c1bd058521b"
+      ],
+      "reason": "builds the Muse CLI's quota menu text, which uses an em dash as its delimiter"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/*/herdrdroid/herdr/QuotaTest.kt"
+      ],
+      "rules": [
+        "em-dash"
+      ],
+      "lines": [
+        "f73559df5968989f"
+      ],
+      "reason": "tests the upstream CLI quota warning string, which contains an em dash"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/*/herdrdroid/herdr/Release140Test.kt"
+      ],
+      "rules": [
+        "token"
+      ],
+      "lines": [
+        "466d3ca06c76d68d",
+        "544ea3d9a62131cb",
+        "667ce770eb2cfdb2",
+        "a5fd097c57829813"
+      ],
+      "reason": "fake ghp_, sk- and AKIA fixtures for the redaction tests: wrong lengths or placeholder shapes for real keys (reviewed 2026-11-29)"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/*/herdrdroid/hermes/SecretDestination2213Test.kt"
+      ],
+      "rules": [
+        "token"
+      ],
+      "lines": [
+        "4e4c3e9620db23be"
+      ],
+      "reason": "fake gho_ fixture whose body says it is not a real secret: 27 characters, real GitHub tokens are 40 (reviewed 2026-12-04)"
+    },
+    {
+      "paths": [
+        "herdr-plugin/board/README.md"
+      ],
+      "rules": [
+        "readme-path"
+      ],
+      "lines": [
+        "59e15aec55e2f6e7",
+        "e1de0e80ec545db5"
+      ],
+      "reason": "refs/heads/ and .receipts/ are paths inside the board's own git store at run time, not repository paths"
+    },
+    {
+      "paths": [
+        "herdr-plugin/board/board.py"
+      ],
+      "rules": [
+        "private-pattern"
+      ],
+      "lines": [
+        "aa62bc9c1a523d6a"
+      ],
+      "reason": "the board plugin's commit author name, the same public name as the licence"
+    },
+    {
+      "paths": [
+        "herdr-plugin/hermes-telegram/README.md"
+      ],
+      "rules": [
+        "readme-path"
+      ],
+      "lines": [
+        "9e67c7777a66b09c"
+      ],
+      "reason": "tests/fakes/fake_llm_provider.py is a file in the Hermes agent's repository, which the live check runs against"
+    },
+    {
+      "paths": [
+        "herdr-plugin/hermes-telegram/tests/test_hermes_telegram.py"
+      ],
+      "rules": [
+        "ip"
+      ],
+      "lines": [
+        "579dc5ee43d8ecc4"
+      ],
+      "reason": "a made-up private address in a Hermes Telegram test fixture, not a real host"
+    },
+    {
+      "paths": [
+        "tools/hc-e2e/README.md"
+      ],
+      "rules": [
+        "readme-path"
+      ],
+      "lines": [
+        "19a090af16700533"
+      ],
+      "reason": "keys/ is created by the test container on first start"
+    },
+    {
+      "paths": [
+        "tools/hermes-telegram-live/README.md"
+      ],
+      "rules": [
+        "readme-path"
+      ],
+      "lines": [
+        "a88c6eb4b1bdb2cc",
+        "d9cf6b5f32d0c4c1"
+      ],
+      "reason": "tests/fakes/fake_llm_provider.py, pane/ and herdr-bridge/ are paths in the Hermes repository and the plugin install tree, not in this repository"
+    },
+    {
+      "paths": [
+        "tools/hermes-telegram-live/live_check.py"
+      ],
+      "rules": [
+        "token"
+      ],
+      "lines": [
+        "77c77640ca50ac2e"
+      ],
+      "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+$ hermes auth add anthropic --type oauth --no-browser
+Authorize Hermes with your Claude Pro/Max subscription.
+╭─ Claude Pro/Max Authorization ───────────────────╮
+│                                                   │
+│  Open this link in your browser:                  │
+╰───────────────────────────────────────────────────╯
+  https://claude.ai/oauth/authorize?q=PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHO
+LDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUER
+Y_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_
+After authorizing, you'll see a code. Paste it below.
+Authorization code:

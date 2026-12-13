@@ -1,0 +1,9 @@
+  The hold timeout path changes the order of the final chunks. I need a decision before going on.
+
+⏷ Asked Should the review treat the reordered final chunks as a blocking bug or as a note? How should I proceed?
+  1. Block
+  2. Note only
+  └ Error: Only the main agent can ask the user a question
+
+─────────────────────────────────────────────────────────── GLM 5.3 Flash (Mistral Hosted)[high] · smart approve ─
+> Send a message to steer

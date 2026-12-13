@@ -1,0 +1,21 @@
+
+
+› LABCASE codex-warn-sandbox: call the tool exactly as
+  scripted.
+
+
+• Exited (status 1) echo lab-codex-sandboxed
+  └ bwrap: No permissions to create new namespace, likely b…
+    + 1 line (^t to expand)
+
+• LAB DONE
+
+  Worked for <1s • 02:20
+
+
+› Ask Codex to do anything
+
+  gpt-5-codex default · /home/lab/labwork/codex-warn-
+  sandbox-134x47-card-action · LABCASE codex-warn-sandbox:
+  call the tool exactly as script…
+  ← for agents · ? for shortcuts   ⚠ 1 warning · f2 to view

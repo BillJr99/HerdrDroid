@@ -1,0 +1,20 @@
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Setup  ☒ Details  ☒ Preview  ☒ Notes [0m[38;2;0;0;0m[48;2;177;185;249m ✔ Submit [0m[38;2;153;153;153m →[0m
+
+[0m[1mReview your answers[0m
+
+ [0m[2m│[0m ● Which setup should the fictional widget report fixture use for rendering? (The sample figures, such as "Widget A: 42 units", are
+ [0m[2m│   [0mplaceholders only.) Choose one layout so the fixture can be checked consistently.
+   [0m[38;2;78;186;101m→ Minimal (Recommended)[0m
+ [0m[2m│ [0m● Which level of detail should each fictional widget report include in the fixture: totals only, or per-batch figures? (An example
+ [0m[2m│[0m   line such as "Batch 7: 120 units, 3 defects" is illustrative.) Pick the depth that matches what this fixture needs to exercise.
+   [0m[38;2;78;186;101m→ Totals only[0m
+ [0m[2m│[0m ● Which preview mode should the widget report render in: plain text, markdown, or HTML? (Colons, quotes like "OK", and parentheses
+ [0m[2m│[0m   are included in the sample text to test escaping.) Select the mode the renderer should exercise for this fixture.
+   [0m[38;2;78;186;101m→ Plain text[0m
+ [0m[2m│[0m ● How much note text should accompany each fictional widget report entry? (A sample note such as "Recalibrated sensor (lot B): no
+ [0m[2m│[0m   action needed." shows the expected style.) Choose the note length the fixture should use for each row.
+   [0m[38;2;78;186;101m→ Short note[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSubmit answers[0m
+  [0m[38;2;153;153;153m2. [0mCancel

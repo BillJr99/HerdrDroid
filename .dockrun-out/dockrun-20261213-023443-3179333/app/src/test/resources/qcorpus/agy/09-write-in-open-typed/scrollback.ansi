@@ -1,0 +1,186 @@
+
+      [0m[38;2;219;177;49m▄[0m[38;2;242;146;46m[48;2;246;145;46m▀[0m[38;2;240;114;54m[48;2;243;115;55m▀[0m[38;2;240;88;59m▄[0m
+     [0m[38;2;158;195;69m[48;2;134;198;78m▀[0m[38;2;181;180;62m[48;2;117;180;94m▀[0m[38;2;226;153;61m[48;2;204;149;77m▀[0m[38;2;246;122;52m[48;2;239;121;71m▀[0m[38;2;248;106;53m[48;2;225;102;82m▀[0m[38;2;239;84;66m[48;2;225;79;89m▀[0m
+    [0m[38;2;124;194;81m[48;2;128;198;84m▀[0m[38;2;113;194;92m[48;2;84;184;129m▀[0m[38;2;92;169;143m[48;2;64;151;222m▀[0m[38;2;92;145;179m▀[0m[38;2;131;115;176m▀[0m[38;2;116;111;195m[48;2;74;126;228m▀[0m[38;2;153;93;168m[48;2;112;110;206m▀[0m[38;2;156;91;151m[48;2;143;100;180m▀[0m
+   [0m[38;2;109;198;148m▄[0m[38;2;97;195;125m[48;2;98;186;213m▀[0m[38;2;67;174;171m[48;2;71;168;220m▀[0m    [0m[38;2;74;128;234m[48;2;61;137;251m▀[0m[38;2;108;115;216m[48;2;74;129;240m▀[0m[38;2;101;121;225m▄[0m
+  [0m[38;2;103;185;244m▄[0m[38;2;107;199;163m[48;2;100;182;246m▀[0m[38;2;100;182;246m▀[0m      [0m[38;2;56;134;251m▀[0m[38;2;72;129;244m[48;2;56;131;249m▀[0m[38;2;61;133;252m▄[0m
+
+  [0m[1m[38;5;12mAntigravity CLI 1.5.24[0m
+  [0m[38;5;user@example.com (Google AI Ultra)[0m
+  [0m[38;5;8mOrchestrator (Neon)[0m
+  [0m[38;5;8m~/Projects/sample/probe-dirs0/hd2215-que[0m
+[0m[38;5;8mstion-corpus/_work/agy[0m
+
+[0m[38;5;8m───────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this[0m
+[0m[1m[38;5;4m  harness, not an MCP or connector tool)[0m
+[0m[1m[38;5;4m  to ask the user the question(s) given[0m
+[0m[1m[38;5;4m  as JSON in the file[0m
+[0m[1m[38;5;4m  case-01-long-question-2opt.json in this[0m
+[0m[1m[38;5;4m  folder. Read the file first, then pass[0m
+[0m[1m[38;5;4m  its header, question, label and[0m
+[0m[1m[38;5;4m  description strings EXACTLY unchanged[0m
+[0m[1m[38;5;4m  as the tool arguments (no extra[0m
+[0m[1m[38;5;4m  prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I[0m
+[0m[1m[38;5;4m  answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 30.3s[0m [0m[38;5;7m(Corpus output sc...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(case-01-long-quest...)[0m
+[0m[38;5;1m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Before I touch the release pipeline I
+need one decision about how the nightly
+build should handle its dependency cache.
+Today the job takes about 47 minutes and
+31 of those are spent downloading the
+same packages again. A named volume is
+fast but can grow past 12 GB on the build
+host, a clean rebuild is slow but always
+reproducible, and the weekly full rebuild
+on Sundays stays exactly as it is
+whichever way you decide. Which caching
+strategy should the nightly job use from
+now on?
+[0m[38;5;7m(skipped)[0m
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+[0m[38;5;8m───────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this[0m
+[0m[1m[38;5;4m  harness, not an MCP or connector tool)[0m
+[0m[1m[38;5;4m  to ask the user the question(s) given[0m
+[0m[1m[38;5;4m  as JSON in the file[0m
+[0m[1m[38;5;4m  case-02-three-opts-long-desc.json in[0m
+[0m[1m[38;5;4m  this folder. Read the file first, then[0m
+[0m[1m[38;5;4m  pass its header, question, label and[0m
+[0m[1m[38;5;4m  description strings EXACTLY unchanged[0m
+[0m[1m[38;5;4m  as the tool arguments (no extra[0m
+[0m[1m[38;5;4m  prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I[0m
+[0m[1m[38;5;4m  answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 16.3s[0m [0m[38;5;7m(Filenames sugges...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which release strategy should we use
+for the next version?
+[0m[38;5;7m(skipped)[0m
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+[0m[38;5;8m───────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this[0m
+[0m[1m[38;5;4m  harness, not an MCP or connector tool)[0m
+[0m[1m[38;5;4m  to ask the user the question(s) given[0m
+[0m[1m[38;5;4m  as JSON in the file[0m
+[0m[1m[38;5;4m  case-03-four-opts-long-desc.json in[0m
+[0m[1m[38;5;4m  this folder. Read the file first, then[0m
+[0m[1m[38;5;4m  pass its header, question, label and[0m
+[0m[1m[38;5;4m  description strings EXACTLY unchanged[0m
+[0m[1m[38;5;4m  as the tool arguments (no extra[0m
+[0m[1m[38;5;4m  prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I[0m
+[0m[1m[38;5;4m  answer.[0m
+
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which cache layout should the nightly
+job use?
+[0m[38;5;7m(skipped)[0m
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+[0m[38;5;8m───────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this[0m
+[0m[1m[38;5;4m  harness, not an MCP or connector tool)[0m
+[0m[1m[38;5;4m  to ask the user the question(s) given[0m
+[0m[1m[38;5;4m  as JSON in the file[0m
+[0m[1m[38;5;4m  case-04-markdown-code-emoji-cjk.json in[0m
+[0m[1m[38;5;4m  this folder. Read the file first, then[0m
+[0m[1m[38;5;4m  pass its header, question, label and[0m
+[0m[1m[38;5;4m  description strings EXACTLY unchanged[0m
+[0m[1m[38;5;4m  as the tool arguments (no extra[0m
+[0m[1m[38;5;4m  prefixes or words). Do not answer it[0m
+[0m[1m[38;5;4m  yourself and do nothing else until I[0m
+[0m[1m[38;5;4m  answer.[0m
+
+[0m[38;5;7m○[0m [0m[38;5;7mThought for 3.7s[0m [0m[38;5;7m(Extracting exact...)[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which output style do you want for the
+report? Note `inline code` and **bold**
+here.
+[0m[38;5;7m(skipped)[0m
+
+  Understood - the question was
+  skipped. Let me know when you'd like
+  to answer or continue.
+
+[0m[38;5;8m───────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[1m[38;5;4m  multiple-choice question tool of this[0m
+[0m[1m[38;5;4m  harness, not an MCP or connector tool)[0m
+[0m[1m[38;5;4m  to ask the user the question(s) given[0m
+[0m[1m[38;5;4m  as JSON in the file[0m
+[0m[1m[38;5;4m  case-06-two-questions.json in this[0m
+[0m[1m[38;5;4m  folder. Read the file first, then pass[0m
+[0m[1m[38;5;4m  its header, question, label and[0m
+[0m[1m[38;5;4m  description strings EXACTLY unchanged[0m
+[0m[1m[38;5;4m  as the tool arguments (no extra[0m
+[0m[1m[38;5;4m  prefixes or words). Put all 2 questions[0m
+[0m[1m[38;5;4m  in ONE call of the tool, as separate[0m
+[0m[1m[38;5;4m  entries of the questions list. Do not[0m
+[0m[1m[38;5;4m  answer it yourself and do nothing else[0m
+[0m[1m[38;5;4m  until I answer.[0m
+
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m What size should the new dashboard card
+be?
+[0m[38;5;7m(skipped)[0m
+[0m[1m[38;5;3m?[0m Which theme should the dashboard card
+use?
+[0m[1m[38;5;4m>  questions in ONE call of the tool, as[0m
+[0m[1m[38;5;4mseparate entries of the questions list.[0m
+[0m[1m[38;5;4mDo not answer it yourself and do nothing[0m
+[0m[1m[38;5;4melse until I answer.[0m
+
+  Got it - I've recorded your responses
+  and will wait for your next
+  instruction.
+
+[0m[38;5;8m───────────────────────────────────────[0m
+[0m[1m[38;5;4m> Call the ask-user tool (the built-in[0m
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which pet should the mascot be?
+
+[0m[1m[38;5;3mQuestion[0m
+[0m[38;5;8m──────────────────────────────────────────[0m
+
+[0m[1mQuestion 1/1: Which pet should the mascot[0m
+[0m[1mbe?[0m
+
+  1. Cat - Quiet and independent.
+  2. Dog - Loyal and loud.
+  3. Fish - Calm, needs a tank.
+[0m[38;5;12m> 4. Write-in...[0m
+
+[0m[38;5;7m  Your answer:[0m
+  a fluffy red panda with a very long
+  name
+
+
+  [0m[1m[38;5;12menter[0m[38;5;8m Submit · [0m[1m[38;5;12mesc[0m[38;5;8m Back[0m
+[0m[38;5;8mesc to cancel                 [0m[2mOrchestrator[0m

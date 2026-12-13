@@ -1,0 +1,9 @@
+2.2.12 (card hd2212-omp-ask-fix): Oh My Pi 19.1.1's html-form Ask dialog.
+stuck-wrapped-question: a live capture of the single-question box ("╭─ Ask ─", no "N of M answered"),
+its question wrapped over two rows, a pre-checked choice, Other, a "Reason:" paragraph and Submit;
+paths, the project name and personal names replaced with neutral ones. herdr reported the pane idle.
+probe-*: real omp 19.1.1 in the hd2212 agent lab (herdr 0.9.5 pane, scripted fake model) with the same
+form: probe-start as drawn, probe-on-other after Down Down (the focused Other row draws its empty
+field as an inverse space before "type your own"), probe-other-typed after typing "keep it for now"
+(the typed text replaces the placeholder and the radio moves to Other).
+lab-2q-unnumbered: the lab's two-question form, its questions drawn without numbers.

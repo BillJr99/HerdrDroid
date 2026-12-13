@@ -1,0 +1,45 @@
+     these should also apply (pick any)? (Also prune cache
+     entries older than thirty days on every Sunday run /
+     Also upload the build scan to the internal dashboard
+     after each run / Also mail a short summary to the
+     release channel when the job fails)
+
+❯ Read q1-preview-short.json in this folder, then call
+  the AskUserQuestion tool once with exactly that JSON as
+  its input (verbatim, every field including preview).
+  No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which log line format should we use? (Compact /
+     Verbose / JSON)
+
+❯ Read q1-preview-multiline.json in this folder, then
+  call the AskUserQuestion tool once with exactly that
+  JSON as its input (verbatim, every field including
+  preview). No other text or tools.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────
+ ☐ Retry
+
+Which retry helper should I add?
+
+  1. Loop (Recommended)         ┌──────────────────────┐
+  2. Flow                       │ val r =              │
+❯ 3. Library                    │ Retry.of("net", cfg) │
+                                │ val g = Retry.decora │
+                                │ teSupplier(r, f)     │
+                                │ g.get()              │
+                                └──────────────────────┘
+
+                                Notes: press n to add
+                                       notes
+
+──────────────────────────────────────────────────────────
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc
+to cancel

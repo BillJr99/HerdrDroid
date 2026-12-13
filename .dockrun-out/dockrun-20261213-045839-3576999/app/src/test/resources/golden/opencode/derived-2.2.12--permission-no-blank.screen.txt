@@ -1,0 +1,9 @@
+  ┃  Reply with: the dry-run summary (operations resolved / not found), whether you applied, and the read-back result.
+     + 1 read, 1 tool
+  ┃  ⠹ cd ~/work/course && python3 tools/inline_changes.py -c 12345 -a "$API_KEY" -f /home/user/work/changes.json
+     Press ctrl+b to move running work to the background
+  ┃  △ Permission required
+  ┃  $ python3 tools/inline_changes.py -c 12345 -a "$API_KEY" -f /home/user/work/
+  ┃  changes.json
+  ┃   Allow once   Always allow   Reject                                                 ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                                                                                       ~/agents/opencode-x

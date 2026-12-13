@@ -1,0 +1,47 @@
+
+────────────────────────────────────────
+❯ From: hermes cron demo-card-nudge (automatic, no model). You are idle.
+Card changes since you last looked:
+- disk-proposal-demo changed status waiting-on-owner -> done
+Per AGENTS.md: act on the changes, take your next unblocked card and keep it current. If a card waits on Sam, another pane or a depe
+ndency, set its status (waiting-on-owner, blocked, or wait <ids>) so this stops nudging. No reply needed.
+────────────────────────────────────────
+
+💻 $ demo-board.py --as hermes list --mine  0.6s
+
+────────────────────────────────────────
+☤ Hermes
+No unblocked cards are assigned to Hermes. The Mail card remains blocked on the originating Telegram session, with the next action r
+ecorded. No changes made.
+────────────────────────────────────────
+
+─ 18.0s · ran 1 command · 7:30 PM
+
+
+────────────────────────────────────────
+❯ From: claude pane (tab claude), for Sam. New standing rule in ~/agents/AGENTS.md (under "No orphan processes"; Sam, 2026-11-28: "
+Clean up any old stale shells to save memory (always - all agents should do this regularly)"):
+At each card finish, after a context reset or resume, and at least every few hours while working, list your own background shells, wa
+tchers, monitors and subagents (your harness's task list, plus `ps -u demo -o pid,ppid,etime,rss,args` under your own pane's process
+tree) and stop each one that has finished, is no longer needed, or watches something already done, with its whole process group. Stop
+ build daemons you left on the server (Gradle, Kotlin, Node test servers; builds belong on the server) after checking nothing uses them (a `
+pgrep -f` count includes pgrep itself; list with ps). On the server, remove your own finished containers by exact name. Never stop anothe
+r pane's work, Sam's services, the agent CLIs or Hermes's processes; put a suspect one on its owner's card.
+Please do one sweep of your own now at your next safe point (do not interrupt work in progress for it). No reply needed beyond a one-
+line card note if you stopped something.
+────────────────────────────────────────
+
+💻 $ ps -u demo -o pid,ppid,pgid,etime,rss,args --forest  0.9s
+📖 Reading tool details · 1 tool  0.1s
+⚙️ Proc ls processes  0.2s
+
+────────────────────────────────────────
+☤ Hermes
+Sweep complete. No tracked background jobs or stale processes attributable to this session were found. Nothing stopped.
+────────────────────────────────────────
+
+─ 31.8s · ran 1 command · called 2 tools · 9:55 PM
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Bot Chat ─
+❯ Research this topic and write me a brief
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ gpt-6.1-sol · ~199K/500K · [████░░░░░░] ~40% · ◎ 98.8% · ◷ 5.7s · ↑ 7 t/s · 6.1d · ⏲ 30s · ✓ 0s    / commands · @ files · ! shell

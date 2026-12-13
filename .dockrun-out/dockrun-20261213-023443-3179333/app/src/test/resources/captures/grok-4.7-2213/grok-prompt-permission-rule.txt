@@ -1,0 +1,19 @@
+   ◆ Watch bug-report run until it exits… 32s                                                                2h53m ⇣60.1k [stop]
+
+   ▾ Tasks 1
+   ⁙ Run Rerun offline companion unit tests on the test host                                                                      1m05s
+
+  ┃
+  ┃  ›  Watch bug-report run until it exits
+  ┃  │ EXIT=/tmp/sample-bugreport-run.exit
+  ┃  │ while [ ! -f "$EXIT" ]; do
+  ┃  │   sleep 45
+  ┃  │ done
+  ┃  A permission rule asks before this action.
+  ┃
+  ┃  2 (●) Yes, proceed
+  ┃  3 (○) No, reject (type to add feedback)
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+
+  2/3:select  │  Tab:next option  │  Ctrl+f:collapse  │  Ctrl+c:cancel  │  Esc:scrollback

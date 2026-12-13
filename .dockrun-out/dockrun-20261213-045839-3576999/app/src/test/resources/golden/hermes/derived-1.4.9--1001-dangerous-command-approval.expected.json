@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "⚠️ Dangerous Command rm -rf /home/user/work/demo/build",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": [
+    "Allow once",
+    "Allow for this session",
+    "Add to permanent allowlist",
+    "Deny"
+  ],
+  "source": "fixture screens/hermes/derived-1.4.9/1001-dangerous-command-approval.txt",
+  "multi": false
+}

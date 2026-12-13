@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "⚠️ Dangerous Command touch probe-marker.txt && chmod 777 probe-marker.txt",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": [
+    "Allow once",
+    "Allow for this session",
+    "Add to permanent allowlist",
+    "Deny"
+  ],
+  "source": "live probe capture (hermes/approve-134.visible.txt)",
+  "multi": false
+}

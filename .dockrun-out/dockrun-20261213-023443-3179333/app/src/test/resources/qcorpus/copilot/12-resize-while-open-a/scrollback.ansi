@@ -1,0 +1,22 @@
+ [0m[1m[38;5;15m[48;5;4m[Current][0m  Sessions  [0m[2m Issues [0m →
+
+ Today the job takes about 47 minutes and
+ 31 of those are spent downloading the
+ same packages again. A named volume is
+ fast but can grow past 12 GB on the build
+ host, a clean rebuild is slow but always
+ reproducible, and the weekly full rebuild
+ on Sundays stays exactly as it is
+ whichever way you decide. Which caching
+ strategy should the nightly job use from
+ now on?
+
+ [0m[1mCache:[0m
+ Fast, but the volume can grow past 12 GB.
+ Slow but always clean.
+ Needs a small server.
+ [0m[1m[38;5;6m❯ Named volume[0m
+
+ [0m[1m↑/↓[0m select · [0m[1menter[0m accept · [0m[1mctrl+d[0m
+ decline · [0m[1mesc[0m cancel
+───────────────────────────────────────────

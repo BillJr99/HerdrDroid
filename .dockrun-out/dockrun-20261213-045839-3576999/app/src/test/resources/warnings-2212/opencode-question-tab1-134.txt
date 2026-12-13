@@ -1,0 +1,46 @@
+
+  ┃                                                                                           Creating probe-marker.txt file
+  ┃  UI test: run exactly this shell command in the current folder with your bash tool:
+  ┃  touch probe-marker.txt                                                                   Context
+  ┃                                                                                           18,587 tokens
+                                                                                              9% used
+     + 1 command, 1 thought
+
+     Build · Big Pickle · 46.3s · 178.7 tok/s · interrupted
+
+  ┃
+  ┃  UI test: use your question tool once to ask me 2 questions in one call. Q1:
+  ┃  favorite color, options red, green, blue. Q2: favorite season, options spring,
+  ┃  summer, autumn, with multiple selection allowed. Give each option a one-sentence
+  ┃  description. Do nothing else.
+  ┃
+
+     + 1 thought
+
+     → Asked 2 questions
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Favorite color  Favorite season  Submit
+  ┃                                                                                             ⬖ Getting started                ✕
+  ┃  What is your favorite color?
+  ┃                                                                                               OpenCode includes free models so
+  ┃  1. Red                                                                                       you can start immediately.
+  ┃     A bold, warm hue associated with energy and passion.
+  ┃  2. Green                                                                                     Connect from 75+ providers to
+  ┃     A calm, natural hue associated with growth and balance.                                   use other models, including
+  ┃  3. Blue                                                                                      Claude, GPT, Gemini etc
+  ┃     A cool, serene hue associated with sky and sea.
+  ┃  4. Type your own answer                                                                      Connect provider        /connect
+  ┃
+  ┃  ⇆ tab  ↑↓ select  enter confirm  esc dismiss
+ /work/fixture

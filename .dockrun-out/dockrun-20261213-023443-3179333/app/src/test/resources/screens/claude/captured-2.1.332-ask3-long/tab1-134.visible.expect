@@ -1,0 +1,4 @@
+card: options
+blocked: true
+options: Local SQLite file | Hosted Postgres | Plain JSON files | Type something. | Chat about this
+source: Real Claude Code 2.1.332 capture at 134x47.

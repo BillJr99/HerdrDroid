@@ -1,0 +1,20 @@
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mBefore I change the release pipeline[0m
+  [0m[38;2;99;168;248mI need one decision about the nightly[0m
+  [0m[38;2;99;168;248mbuild cache. The job takes about 47[0m
+  [0m[38;2;99;168;248mminutes today and 31 of those are[0m
+  [0m[38;2;99;168;248mspent re-downloading dependencies.[0m
+  [0m[38;2;99;168;248mOption A keeps the cache in a named[0m
+  [0m[38;2;99;168;248mvolume, fast but it can grow past 12[0m
+  [0m[38;2;99;168;248mGB. Option B rebuilds from scratch[0m
+  [0m[38;2;99;168;248meach night, slow but clean. Option[0m
+  [0m[38;2;99;168;248mC uses a remote cache keyed by the[0m
+  [0m[38;2;99;168;248mlockfile hash, which needs a small[0m
+  [0m[38;2;99;168;248mserver. Option D is a named volume[0m
+  [0m[38;2;99;168;248mwiped every Sunday. The weekly full[0m
+  [0m[38;2;99;168;248mrebuild stays as it is whatever you[0m
+  [0m[38;2;99;168;248mpick. Which one should the nightly[0m
+  [0m[38;2;99;168;248mjob use?[0m
+  [0m[1m[7m› 1. Named volume  [0m[7mFast, but the[0m[1m[7m     [0m
+ 

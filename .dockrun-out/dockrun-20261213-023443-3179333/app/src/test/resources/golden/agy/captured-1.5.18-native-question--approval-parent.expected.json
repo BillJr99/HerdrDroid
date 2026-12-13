@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "self needs approval for Bash",
+  "review": false,
+  "kind": "TERMINAL:preview-incomplete",
+  "harness": "agy",
+  "options": [],
+  "source": "fixture screens/agy/captured-1.5.18-native-question/approval-parent.txt",
+  "multi": false
+}

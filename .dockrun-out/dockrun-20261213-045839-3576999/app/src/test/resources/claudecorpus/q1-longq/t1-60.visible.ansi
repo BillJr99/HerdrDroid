@@ -1,0 +1,45 @@
+
+
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which migration path should we take for the [0m
+     [0m[38;2;153;153;153msettings store? (Migrate every stored profile to the [0m
+     [0m[38;2;153;153;153mnew schema in one pass at startup / Migrate lazily, [0m
+     [0m[38;2;153;153;153mone profile at a time, when each profile is first [0m
+     [0m[38;2;153;153;153mopened / Keep the old schema and add a compatibility [0m
+     [0m[38;2;153;153;153mshim around every read / Export everything to JSON, [0m
+     [0m[38;2;153;153;153mwipe the store and re-import it (Recommended))[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-longq.json in this folder, then call the [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Cache [0m
+
+[0m[2m│ [0m[1m[38;2;255;255;255mBefore I change the release pipeline, I need one [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mdecision from you: which build cache strategy should the[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mnightly job use (it currently takes about 47 minutes, [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mand 31 of those are spent re-downloading dependencies)? [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mOption A keeps the Gradle cache in a named volume called[0m
+[0m[2m│ [0m[1m[38;2;255;255;255mhd_cache_v2, which is fast but can grow past 12 GB. [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mOption B rebuilds from scratch every night, which is [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mslow but always clean. Option C uses a remote cache [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mkeyed by the lockfile hash (see build.gradle.kts, line [0m
+[0m[2m│ [0m[1m[38;2;255;255;255m118: `buildCache { remote<HttpBuildCache>() }`), which [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mneeds a small server. Note: whatever you pick, the [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mweekly full rebuild (Sundays at 03:00) stays as it is. [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mWhich one?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mNamed volume (Recommended)[0m
+     [0m[38;2;153;153;153mFast; watch the 12 GB size.[0m
+  [0m[38;2;153;153;153m2. [0mRebuild nightly
+     [0m[38;2;153;153;153mSlow but always clean.[0m
+  [0m[38;2;153;153;153m3. [0mRemote cache
+     [0m[38;2;153;153;153mNeeds a small cache server.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

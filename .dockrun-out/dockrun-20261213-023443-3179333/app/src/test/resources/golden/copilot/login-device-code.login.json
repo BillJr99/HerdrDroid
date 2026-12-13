@@ -1,0 +1,8 @@
+{
+  "flow": "DEVICE_CODE",
+  "url": "https://github.com/login/device",
+  "deviceCode": "ABCD-1234",
+  "loginCommand": null,
+  "cancelKey": "C-c",
+  "source": "probe: copilot login --device-code (standalone)"
+}

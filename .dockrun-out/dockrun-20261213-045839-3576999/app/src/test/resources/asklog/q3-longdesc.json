@@ -1,0 +1,57 @@
+{
+ "questions": [
+  {
+   "question": "How should cards show long questions?",
+   "header": "Layout",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Scroll inside the card",
+     "description": "Scroll. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    },
+    {
+     "label": "Expand on tap",
+     "description": "Expand. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    },
+    {
+     "label": "Open the terminal",
+     "description": "Terminal. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    }
+   ]
+  },
+  {
+   "question": "Which notification style do you prefer?",
+   "header": "Notify",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Heads-up",
+     "description": "Heads-up. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    },
+    {
+     "label": "Silent",
+     "description": "Silent. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    }
+   ]
+  },
+  {
+   "question": "Which extra details should a card carry?",
+   "header": "Details",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "Agent name",
+     "description": "Agent. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    },
+    {
+     "label": "Elapsed time",
+     "description": "Time. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    },
+    {
+     "label": "Working folder",
+     "description": "Folder. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the parser has to join the wrapped pieces back into one description without losing words."
+    }
+   ]
+  }
+ ]
+}

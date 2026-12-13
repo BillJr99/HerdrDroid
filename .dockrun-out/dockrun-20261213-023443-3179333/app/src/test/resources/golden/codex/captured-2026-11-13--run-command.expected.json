@@ -1,0 +1,14 @@
+{
+  "blocked": false,
+  "question": "Would you like to run the following command? Environment: local Reason: May I rerun this setup check outside the sandbox because sandbox restrictions prevented it from running normally? $ tool-pane-send.py --list | head -2",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "codex",
+  "options": [
+    "Yes, proceed (y)",
+    "Yes, and don't ask again for commands that start with `tool-pane-send.py --list` (p)",
+    "No, and tell Codex what to do differently (esc)"
+  ],
+  "source": "fixture screens/codex/captured-2026-11-13/run-command.txt",
+  "multi": false
+}

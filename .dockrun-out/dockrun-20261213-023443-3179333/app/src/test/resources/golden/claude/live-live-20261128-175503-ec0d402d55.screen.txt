@@ -1,0 +1,47 @@
+  ⎿  $ O=~/Documents/workspace/outputs/hd2212-review; head -1 $O/l2c-grok.md; grep -E '^(HIGH|MEDIUM|LOW|NIT)' $O/l2c-grok.md | cut
+     -c1-150; ls $O/l2c-agy.md 2>&1 | tail -1; user-kanban.py --as claude note hd2212-all-questions-render "Lane 2 3309ef8: grok SHIP.
+     agy full-range l2c pending." >/dev/null
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command · from the general-purpose agent
+ Rework forced in-flight gap scenario
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ cd ~/Documents/workspace/agent-wt/feat-2212-telegram-tools/tools/hermes-telegram-live && python3 - <<'EOF'
+ │ p='live_check.py'; s=open(p).read()
+ │ def rep(a,b):
+ │     global s
+ │     assert a in s, a[:80]
+ │     s=s.replace(a,b,1)
+ │ rep(''', chunk_chars=20, delay_per_chunk=0.04))''',''', chunk_chars=20))
+ │         director.script("gap2", Text("[A-gap2] " + "more " * 600 + "[/A-gap2]", chunk_chars=20))''')
+ │ rep('''                if gaps["n"] == 1:
+ │                     # Hold the reader: the refresh's session.resume reply is now in flight while
+ │                     # Hermes keeps streaming into the new subscription, which overflows again.
+ │                     time.sleep(3)''','''                if gaps["n"] == 1:
+ │                     # Hold the reader: the refresh's session.resume reply is now in flight. A second
+ │                     # long reply streams meanwhile into the new subscription, which overflows again.
+ │                     drv.dm("another long one [in:gap2]")
+ │                     time.sleep(6)''')
+ │ rep('''        wait(lambda: has_text(drv, "A-gap"), 60)
+ │         os.unlink(GAP_FLAG)''','''        wait(lambda: has_text(drv, "A-gap"), 60)
+ │         stall.set()
+ │         wait(lambda: has_text(drv, "A-gap2"), 60)
+ │         os.unlink(GAP_FLAG)''')
+ │ open(p,'w').write(s)
+ │ EOF
+ │ python3 -c "import ast;ast.parse(open('live_check.py').read())" && cp live_check.py
+ │ /home/user/Documents/workspace/agent-wt/hd2212-live7/work/ && cp
+ │ ~/Documents/workspace/agent-wt/feat-2212-telegram-tools/herdr-plugin/hermes-telegram/hermes_telegram.py
+ │ /home/user/Documents/workspace/agent-wt/hd2212-live7/work/pane/ && rsync -a
+ │ /home/user/Documents/workspace/agent-wt/hd2212-live7/work/ user@host1:scratch/hd2212-live7/work/ && echo restaged
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ Hook PreToolUse:Bash requires confirmation for this command:
+ │ gh policy: core list 2: a script deletes files (rmtree, unlink, remove) [settings]
+ settings.json to update hooks
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── DevBox2 ─

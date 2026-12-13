@@ -1,0 +1,22 @@
+[0m[1mlder. Read the file first, then pass its h[0m
+[0m[1meader, question, label and description str[0m
+[0m[1mings EXACTLY unchanged as the tool argumen[0m
+[0m[1mts (no extra prefixes or words). Do not an[0m
+[0m[1mswer it yourself and do nothing else until[0m
+[0m[1m I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-09-write-in-open.json
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m▸ Which pet should the mascot be?   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Cat (Recommended)            [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Dog                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Fish                         [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    4. Other (type your answer)     [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next q[0m
+[0m[38;5;102m── ⠸ ❓ Which pet should the mascot be?...[0m
+[0m[3m[38;5;136m? [0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 2m · …uments/workspace[0m

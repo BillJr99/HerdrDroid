@@ -1,0 +1,28 @@
+
+                                                   ████████████
+                                                      ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                                      ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                                      ▒▒  ██                  █
+                                                          ██       v19.1.1
+
+                              Tip: omp can reconfigure and extend itself — ask any questions you have!
+
+
+ LABCASE omp-ask-2q: call the tool exactly as scripted.
+
+╭─ Ask · 0 of 2 answered ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Which color should the lab use?                                                                                                   │
+│ ❯ ○ Red Description of Red for the lab.                                                                                           │
+│   ○ Blue Description of Blue for the lab.                                                                                         │
+│   ○ Other: type your own                                                                                                          │
+│                                                                                                                                   │
+│ ○ Which size first?                                                                                                               │
+│    Wide Description of…   Narrow Description…                                                                                     │
+│                                                                                                                                   │
+│   Submit                                                                                                                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+  ⎋ pick two                                                                                                                       ok
+ ❓ 3s > ⬢ Lab Model > 📁 /home/lab/labwork/omp-ask-2q-134x47-2-2 ▶─0.0%────────────────────────────────────────╎──────┃────────128K─
+╰─

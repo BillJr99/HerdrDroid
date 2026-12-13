@@ -1,0 +1,8 @@
+{
+  "flow": "TOKEN_EXPIRED",
+  "url": null,
+  "deviceCode": null,
+  "loginCommand": "codex login --device-auth",
+  "cancelKey": null,
+  "source": "synthetic: the same message with Codex quit and a shell prompt after it"
+}

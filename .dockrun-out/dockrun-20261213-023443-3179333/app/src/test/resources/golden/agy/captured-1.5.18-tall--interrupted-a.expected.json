@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "",
+  "review": false,
+  "kind": "NO_CARD",
+  "harness": "agy",
+  "options": [],
+  "source": "fixture screens/agy/captured-1.5.18-tall/interrupted-a.txt",
+  "multi": false
+}

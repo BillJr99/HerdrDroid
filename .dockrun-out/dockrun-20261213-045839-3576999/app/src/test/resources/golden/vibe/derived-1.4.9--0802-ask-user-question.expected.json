@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Which database should demo-box use?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "vibe",
+  "options": [
+    "SQLite",
+    "Postgres",
+    "Other"
+  ],
+  "source": "fixture screens/vibe/derived-1.4.9/0802-ask-user-question.txt",
+  "multi": false
+}

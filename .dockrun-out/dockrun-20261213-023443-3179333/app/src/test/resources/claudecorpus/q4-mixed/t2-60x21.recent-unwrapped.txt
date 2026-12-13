@@ -1,0 +1,19 @@
+❯ Read q1-preview-short.json in this folder, then call t…
+←  ☐ Theme  ☐ Font  ☐ Pins  ☐ Haptics  ✔ Submit  →
+
+Pick a font size.
+
+❯ 1. Small
+     12 sp
+  2. Medium
+     14 sp
+  3. Large
+     16 sp
+  4. Huge
+     20 sp
+  5. Type something.
+──────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to
+cancel     Waiting for your answer (ctrl+End) ↓

@@ -1,0 +1,46 @@
+[0m[1m[38;5;2muser@hostnm2[0m:[0m[1m[38;5;4m~/Projects/sample/probe-dirs0[0m
+[0m[1m[38;5;4m/probe-question-corpus0/_work/herme[0m[1m[38;5;2muser@ho[0m
+
+
+[0m[38;5;214m────────────────────────────────────────[0m
+[0m[1m[38;5;214m❯[0m [0m[1mCall the clarify tool (the built-in mult[0m
+[0m[1miple-choice question tool of this harness,[0m
+[0m[1m not an MCP or connector tool) to ask the [0m
+[0m[1muser the question(s) given as JSON in the [0m
+[0m[1mfile case-01-long-question-2opt.json in th[0m
+[0m[1mis folder. Read the file first, then pass [0m
+[0m[1mits header, question, label and descriptio[0m
+[0m[1mn strings EXACTLY unchanged as the tool ar[0m
+[0m[1mguments (no extra prefixes or words). Do n[0m
+[0m[1mot answer it yourself and do nothing else [0m
+[0m[1muntil I answer.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+📖 [0m[1mRead[0m case-01-long-question-2opt.json  [0m[2m0[0m
+[0m[2m.1s[0m
+
+[0m[2m────────────────────────────────────────[0m
+[0m[2m**Checking valid fields**[0m
+[0m[2m[3m∴ Thought for 0s[0m
+[0m[2m────────────────────────────────────────[0m
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m1 question                          [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  31 of those are spent downloading [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  the same packages again. A named  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  volume is fast but can grow past  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  12 GB on the build host, a clean  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  rebuild is slow but always        [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  reproducible, and the weekly full [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  rebuild on Sundays stays exactly  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  as it is whichever way you decide.[0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  Which caching strategy should the [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  nightly job use from now on?      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Named volume (Recommended)   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Rebuild nightly              [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Other (type your answer)     [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next q[0m
+[0m[38;5;102m── ⠧ ❓ Before I touch the release pipe...[0m
+[0m[3m[38;5;136m? [0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 34s · …ments/workspace[0m

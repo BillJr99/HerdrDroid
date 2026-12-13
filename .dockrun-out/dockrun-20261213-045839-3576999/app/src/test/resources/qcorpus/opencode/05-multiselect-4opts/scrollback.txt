@@ -1,0 +1,27 @@
+     I'll read the file first.
+
+     + 1 read
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Checks  Submit
+  ┃
+  ┃  Which checks should run on every pull
+  ┃  request? You may pick several.
+  ┃
+  ┃  1. [ ] Unit tests
+  ┃         Fast tests for each module.
+  ┃  2. [ ] Lint
+  ┃         Style and static checks.
+  ┃  3. [ ] Leak scan
+  ┃         Scans for secrets and host names.
+  ┃  4. [ ] Release build
+  ┃         Builds the signed package, slow.
+  ┃  5. [ ] Type your own answer
+  ┃
+  ┃  ⇆ tab  ↑↓        enter toggle  esc
+  ┃         select                  dismiss
+  ┃

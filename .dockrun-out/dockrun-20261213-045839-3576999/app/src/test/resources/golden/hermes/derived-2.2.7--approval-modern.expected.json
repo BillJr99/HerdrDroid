@@ -1,0 +1,15 @@
+{
+  "blocked": false,
+  "question": "⚠️ Dangerous Command python3 -B /home/user/demo/check.py --live",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": [
+    "Allow once",
+    "Allow for this session",
+    "Add to permanent allowlist",
+    "Deny"
+  ],
+  "source": "fixture screens/hermes/derived-2.2.7/approval-modern.txt",
+  "multi": false
+}

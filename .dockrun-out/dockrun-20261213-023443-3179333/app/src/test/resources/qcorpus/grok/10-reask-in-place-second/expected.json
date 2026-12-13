@@ -1,0 +1,46 @@
+{
+ "harness": "grok",
+ "kind": "question",
+ "question_text": "Second question: which cache backend should it use, a local disk volume or a remote server, given the answer above?",
+ "options": [
+  "Local disk",
+  "Remote server",
+  "Both"
+ ],
+ "option_descriptions": [
+  "Simple.",
+  "Shared by all runners.",
+  "Local first, then remote."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type your answer here"
+ ],
+ "all_questions": [
+  {
+   "question": "First question: should the build use caching?",
+   "options": [
+    "Yes",
+    "No"
+   ]
+  }
+ ],
+ "note": "second ask replaced the first dialog in place",
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": false,
+  "question_in_scrollback": false,
+  "options_in_viewport": [
+   true,
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true,
+   true
+  ]
+ }
+}

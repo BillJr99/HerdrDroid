@@ -1,0 +1,5 @@
+  Mistral Vibe v3.1.5
+  Type /help for more information
+> /login
+Unknown command: /login
+/tmp    usage 99%

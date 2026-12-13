@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Only trust this workspace when you trust its contents.",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "muse",
+  "options": [
+    "Trust and continue",
+    "Quit"
+  ],
+  "source": "live probe capture (muse/trust-134.visible.txt)",
+  "multi": false
+}

@@ -1,0 +1,47 @@
+
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which log line format should we use? (Compact / Verbose / JSON)
+
+❯ Read q1-preview-multiline.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input
+  (verbatim, every field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which retry helper should I add? (Loop (Recommended) / Flow / Library)
+
+❯ Read q2-mixed.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Which branch should the fix land on? (release/2.2.12 (Recommended) / main)
+     · Which platforms should the smoke test cover? (Android 14 / Android 15 / Android 16)
+
+❯ Read q3-longdesc.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Layout  ☐ Notify  ☐ Details  ✔ Submit  →
+
+How should cards show long questions?
+
+❯ 1. Scroll inside the card
+     Scroll. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the
+     parser has to join the wrapped pieces back into one description without losing words.
+  2. Expand on tap
+     Expand. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and the
+     parser has to join the wrapped pieces back into one description without losing words.
+  3. Open the terminal
+     Terminal. This option is described at length on purpose, so that the description wraps across several rows at narrow widths and
+     the parser has to join the wrapped pieces back into one description without losing words.
+  4. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

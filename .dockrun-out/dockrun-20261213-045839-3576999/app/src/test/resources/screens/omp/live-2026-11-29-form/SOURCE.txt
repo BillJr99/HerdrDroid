@@ -1,0 +1,4 @@
+2.2.12 (card hd2212-omp-ask-fix): Oh My Pi 19.1.1's html-form Ask with one text field, captured live before
+any key (visible viewport, styled viewport, and the recent read): a title row, the focused field "❯ message"
+with its value on the row under it, Submit; above it the empty box of an earlier failed ask call ("╭─── ? Ask").
+The status row's task title is replaced with a neutral one.

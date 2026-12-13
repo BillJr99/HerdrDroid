@@ -1,0 +1,15 @@
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ WebMobile [0m
+
+[0m[2m│ [0m[1mFor the fictional WebMobile demo, should we keep the existing layout (the one labelled "Compact") or switch to the extended layout?[0m
+[0m[2m│ [0m[1mThe sample supports both views: one favors quick scanning, and the other keeps every field visible on a small screen.[0m
+
+  [0m[38;2;153;153;153m1. [0mKeep compact layout
+     [0m[38;2;153;153;153mReuse the current sample layout.[0m
+  [0m[38;2;153;153;153m2. [0mUse extended layout
+     [0m[38;2;153;153;153mShow all sample fields.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m3. [0mKeep both layouts available                                                                                 
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · ctrl+g to edit in Vim · Esc to cancel[0m

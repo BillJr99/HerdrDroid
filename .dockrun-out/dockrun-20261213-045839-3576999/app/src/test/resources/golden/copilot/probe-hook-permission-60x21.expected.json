@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Hook permission request user policy: core list 2: rm or sudo Do you want to allow this tool call?",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "copilot",
+  "options": [
+    "Yes",
+    "No (Esc to stop)"
+  ],
+  "source": "live probe capture (copilot/hook-permission-60x21.visible.txt)",
+  "multi": false
+}

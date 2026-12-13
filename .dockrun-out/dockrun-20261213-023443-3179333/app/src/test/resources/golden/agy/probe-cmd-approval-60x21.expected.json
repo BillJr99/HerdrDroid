@@ -1,0 +1,15 @@
+{
+  "blocked": true,
+  "question": "Reason: user policy: core list 2: rm or sudo Requesting permission for: rm probe-marker.txt Run this command?",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "agy",
+  "options": [
+    "Yes, run command",
+    "Yes, and always allow in this conversation for commands that start with 'rm probe-marker.txt'",
+    "Yes, and always allow for commands that start with",
+    "No, cancel"
+  ],
+  "source": "live probe capture (agy/cmd-approval-60x21.visible.txt)",
+  "multi": false
+}

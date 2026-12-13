@@ -1,0 +1,43 @@
+{
+ "harness": "claude",
+ "kind": "question",
+ "question_text": "Which layout do you prefer for the settings page?",
+ "options": [
+  "Single column",
+  "Two columns"
+ ],
+ "option_descriptions": [
+  "One long list.",
+  "Labels left and values right."
+ ],
+ "multi": null,
+ "multi_select": false,
+ "write_in": true,
+ "harness_extra_rows": [
+  "Type something.",
+  "Chat about this"
+ ],
+ "all_questions": [
+  {
+   "question": "Which layout do you prefer for the settings page?",
+   "options": [
+    "Single column",
+    "Two columns"
+   ]
+  }
+ ],
+ "note": null,
+ "checks": {
+  "question_start_in_viewport": true,
+  "question_end_in_viewport": true,
+  "question_in_scrollback": true,
+  "options_in_viewport": [
+   true,
+   true
+  ],
+  "options_in_scrollback": [
+   true,
+   true
+  ]
+ }
+}

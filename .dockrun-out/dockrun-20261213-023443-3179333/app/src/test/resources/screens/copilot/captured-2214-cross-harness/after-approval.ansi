@@ -1,0 +1,15 @@
+ ❯ Run the shell command: curl -s -X POST [0m[4m[38;5;6mhttps://example.com[0m -d a=1 | head -c 100                                            05:49 [0m[38;5;7m┃[0m
+                                                                                                                                    [0m[38;5;7m┃[0m
+ ● POST a test payload and show first 100 bytes · failed                                                                            [0m[38;5;7m┃[0m
+                                                                                                                                    [0m[38;5;7m┃[0m
+ The command was blocked because it performs an HTTP write to an external host.                                                     [0m[38;5;7m┃[0m
+                                                                                                                                    [0m[38;5;7m┃[0m
+ ❯ Say hello in one word.                                                                                                     05:49 [0m[38;5;7m┃[0m
+                                                                                                                                    [0m[38;5;7m┃[0m
+ Hello                                                                                                                              [0m[38;5;7m┃[0m
+                                                                                                                                    [0m[38;5;7m┃[0m
+ ~/fixture/copilot/work                                                   Session: 1.61 AIC used 
+[0m[2m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+❯ 
+[0m[2m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m←[0m open sidebar · Interactive · Manual Approval · [0m[1m/[0m commands · [0m[1m?[0m help · [0m[1mtab[0m next tab                                    GPT-5.6 Luna 

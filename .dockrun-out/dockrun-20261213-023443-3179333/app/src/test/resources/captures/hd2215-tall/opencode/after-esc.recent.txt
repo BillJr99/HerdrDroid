@@ -1,0 +1,19 @@
+ ┃  nothing else until I answer.
+ ┃
+
+    I'll read the file first, then ask.
+
+    + 1 read
+
+    → Asked 1 question
+
+    Build · llmproxy flagship free (
+    default) · 4m 5s · 98.0 tok/s ·
+    interrupted
+
+ ┃
+ ┃
+ ┃
+ ┃ llmproxy flagship free (default)
+ ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ …/probe-tall-question0/work  19.9K (16%)

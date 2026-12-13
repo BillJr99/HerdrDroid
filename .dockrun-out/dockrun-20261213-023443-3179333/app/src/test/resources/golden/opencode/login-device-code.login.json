@@ -1,0 +1,8 @@
+{
+  "flow": "DEVICE_CODE",
+  "url": "https://github.com/login/device",
+  "deviceCode": "ABCD-1234",
+  "loginCommand": "/connect",
+  "cancelKey": "esc",
+  "source": "probe: opencode 2.3.2 /connect, GitHub Copilot (model name in the footer neutralized)"
+}

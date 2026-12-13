@@ -1,0 +1,15 @@
+[0m[1m[38;2;255;130;4m> [0m[1mUse your write_file tool to create /fixture/outside/probe.txt containing hi.[0m                                                     [0m[38;5;4m█[0m
+[0m[2m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m[38;5;4m█[0m
+                                                                                                                                     [0m[38;5;4m█[0m
+[0m[2m⏵ Wrote 1 file, thought[0m                                                                                                              [0m[38;5;4m█[0m
+                                                                                                                                     [0m[38;5;4m█[0m
+  The write was denied by the approval callback  -  writes outside the working directory (to [0m[1m[38;5;3m/fixture/outside/probe.txt[0m) aren't      [0m[38;5;4m█[0m
+  permitted without approval. I've left it untried; let me know how you'd like to proceed.                                           [0m[38;5;4m█[0m
+                                                                                                                                      
+                                                                                                                                      
+[0m[2m───────────────────────────────────────────────────────────────────────────────────────── [0mGLM 5.3 Flash (Mistral Hosted)[0m[2m[high] · [0mask [0m[2m─[0m
+[0m[1m[38;2;255;130;4m> [0m                                                                                                                                    
+                                                                                                                                      
+                                                                                                                                      
+[0m[2m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[2m~/fixture/vibe/work                                        usage [0m[38;5;15m[48;5;8m▏     [0m[2m 1% · ctx [0m[38;5;15m[48;5;8m▍     [0m[2m 12.4k/202k[0m

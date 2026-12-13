@@ -1,0 +1,11 @@
+ ⢰ Running command… (3s Esc/Ctrl+C to interrupt)                                                                                      
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool (subagent run)                                                                            │
+│ ls -la /fixture/work/src                                                                                                           │
+│                                                                                                                                    │
+│   1. Allow once                                                                                                                    │
+│   2. Deny                                                                                                                          │
+│                                                                                                                                    │
+│ ↑↓/jk navigate  Enter select  Esc reject                                                                                           │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+~/fixture/vibe/work                                        usage ▏      1% · ctx ▍      12.3k/202k

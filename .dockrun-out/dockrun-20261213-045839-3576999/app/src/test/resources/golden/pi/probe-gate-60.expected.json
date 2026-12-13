@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Run this shell command? (needs User: core list 2: rm or sudo) sudo -n true",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "pi",
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "source": "live probe capture (pi/gate-60.visible.txt)",
+  "multi": false
+}

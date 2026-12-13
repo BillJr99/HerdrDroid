@@ -1,0 +1,12 @@
+
+                 Login with GitHub Copilot                          esc
+                 https://github.com/login/device
+                 Enter code: ABCD-1234
+                 Waiting for authorization…
+       ┃
+       ┃  Ask    open o  copy c
+       ┃
+       ┃  Build · Coding Model
+       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+       /tmp                                      shift+tab agents  ctrl+p commands
+  ⊙ 1 MCP /mcps                                                                  2.3.2

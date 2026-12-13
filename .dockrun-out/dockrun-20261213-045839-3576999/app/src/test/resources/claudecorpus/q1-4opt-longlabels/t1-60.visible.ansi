@@ -1,0 +1,45 @@
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m  ⎿  [0m[38;2;255;107;128mInvalid tool parameters[0m
+
+[0m[38;2;255;255;255m● [0mThe AskUserQuestion call failed validation, so no
+  question was shown to you. The JSON in
+  [0m[38;2;177;185;249mq1-nodesc-2opt.json [0mleaves out [0m[38;2;177;185;249mdescription [0mon both
+  options ([0m[38;2;177;185;249mYes [0mand [0m[38;2;177;185;249mNo[0m), and the tool requires it. I sent
+  the file's contents exactly as written, as you asked, so
+  I didn't add descriptions.
+
+  Should I add a short description to each option and send
+  it again, or would you rather fix the file yourself?
+
+[0m[38;2;153;153;153m✻ Worked for 3s · done 5:37 PM[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-4opt-longlabels.json in this folder, then call [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthe AskUserQuestion tool once with exactly that JSON as[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mits input (verbatim, every field including preview). [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mNo other text or tools.[0m[48;2;55;55;55m                                 [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Migration [0m
+
+[0m[1m[38;2;255;255;255mWhich migration path should we take for the settings [0m
+[0m[1m[38;2;255;255;255mstore?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mMigrate every stored profile to the new schema in one[0m
+     [0m[38;2;177;185;249mpass at startup[0m
+     [0m[38;2;153;153;153mOne pass.[0m
+  [0m[38;2;153;153;153m2. [0mMigrate lazily, one profile at a time, when each
+     profile is first opened
+     [0m[38;2;153;153;153mLazy.[0m
+  [0m[38;2;153;153;153m3. [0mKeep the old schema and add a compatibility shim
+     around every read
+     [0m[38;2;153;153;153mShim.[0m
+  [0m[38;2;153;153;153m4. [0mExport everything to JSON, wipe the store and
+     re-import it (Recommended)
+     [0m[38;2;153;153;153mClean slate.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

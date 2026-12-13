@@ -1,0 +1,55 @@
+[0m[1myour next backlog card into doing. If a card waits on another card or a running job (X pull, CI, tests, build), set it waiting (wait ID <ids>, or wait ID --job "<the job>"); only a real outside condition, with Bill's OK, is blocked or waiting-on-user. Either stops these nudges. No reply needed.[0m
+[0m[38;5;214m────────────────────────────────────────[0m
+
+[0m[2m────────────────────────────────────────[0m
+[0m[2m**Checking pause gate**[0m
+[0m[2m[3m∴ Thought for 0s[0m
+[0m[2m────────────────────────────────────────[0m
+
+💻 [0m[1m$[0m task-board.py --as hermes list --mine + 1 command  [0m[2m5.4s[0m
+
+[0m[2m[3m? Clarify: Subscription reset package: the approved quiet reload leaves the old gateway able to read files during the eight-file u… → Approve the controlled stop/install/start (Recommended)[0m
+
+[0m[2m[3m? Clarify: Push-CI ownership: the rule is published, no checker cron exists, and Claude and Hermes have verified exact-SHA example… → Close the coverage gaps with evidence and complete the work[0m
+
+[0m[2m[3m? Clarify: KI-24 approval previews: installed tests and the live CLI passed. We still need a naturally occurring gateway preview. … → 2. Keep Docker parity in scope. Verify it on a throwaway Docker instance on server (docker-batch or docker-exec docker …[0m
+[0m[38;5;173m╭─ [0m[1m[38;5;220mHermes Agent needs your input[0m[38;5;173m ──────────────────────────────────╮[0m
+[0m[38;5;173m│ [0m[1m[38;5;230m4 questions                                                     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m✓ Subscription reset package: the approved quiet reload leaves  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  the old gateway able to read files during the eight-file      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  update. May an independent maintenance owner use a controlled [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  stop, verify the gateway is down and other readers are        [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  excluded, install the exact approved package, then start it   [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  and verify it without redeeming a credit? If any prerequisite [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  fails, nothing changes.                                       [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    Approve the controlled stop/install/start (Recommended)     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m✓ Push-CI ownership: the rule is published, no checker cron     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  exists, and Claude and Hermes have verified exact-SHA         [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  examples. Some panes have no observed example. What should    [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  count as closure?                                             [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    Close the coverage gaps with evidence and complete the work [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m✓ KI-24 approval previews: installed tests and the live CLI     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  passed. We still need a naturally occurring gateway preview.  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  Should the card also require verification on a deployed Docker[0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m  instance?                                                     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    2. Keep Docker parity in scope. Verify it on a throwaway    [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    Docker instance on server (docker-batch or docker-exec      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    docker run --rm with an exact name), never on server2, and  [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    remove that container and any image you built by exact name [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;120m    afterwards.                                                 [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m▸ Critical scratch proposals: the existing executor cannot      [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  guarantee that approved paths stay unchanged through cleanup. [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  May I stage a deployment plan for observation-only reporting, [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  with no approval buttons, deletions, or release of either     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  worktree hold?                                                [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m  ❯ 1. Stage an observation-only plan; no rollout yet           [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[1m[38;5;220m      (Recommended)                                             [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    2. Keep the critical tier off and defer                     [0m[38;5;173m │[0m
+[0m[38;5;173m│ [0m[38;5;136m    3. Other (type your answer)                                 [0m[38;5;173m │[0m
+[0m[38;5;173m╰──────────────────────────────────────────────────────────────────╯[0m
+ 
+[0m[3m[38;5;136m  ↑/↓ to select, Enter to lock, Tab next question[0m[38;5;173m  (86069s)[0m
+[0m[38;5;102m── ⠼ ❓ Subscription reset package: the approved quiet reload leaves the old gateway able to read files during the eight-file upda...[0m
+[0m[3m[38;5;136m? ❯ [0m
+[0m[38;5;102m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;250m ☤ [0m[1m[38;5;220mgpt-6.2-sol[0m[38;5;101m · 182K/500K · [0m[1m[38;5;108m[████░░░░░░][0m[38;5;101m [0m[1m[38;5;108m36%[0m[38;5;101m · [0m[1m[38;5;108m◎ 95.4%[0m[38;5;101m · [0m[1m[38;5;108m● live 24m[0m[38;5;101m · ◷ 5.0s · ↑ 25 t/s · 18h 26m · ⏱ 5m 56s · …cuments/workspace[0m

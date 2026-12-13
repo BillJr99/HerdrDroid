@@ -1,0 +1,25 @@
+─────────────────────────────────────────────────────────────────
+←  ☒ Setup [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Details [0m ☒ Preview  ☒ Notes  ✔ Submit  →
+
+[0m[2m│ [0m[1mWhich level of detail should each fictional widget report [0m
+[0m[2m│[0m [0m[1minclude in the fixture: totals only, or per-batch figures? (An [0m
+[0m[2m│ [0m[1mexample line such as "Batch 7: 120 units, 3 defects" is [0m
+[0m[2m│[0m [0m[1millustrative.) Pick the depth that matches what this fixture [0m
+[0m[2m│ [0m[1mneeds to exercise.[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1. [0m[38;2;78;186;101mTotals only[0m [0m[38;2;78;186;101m✔[0m
+     [0m[38;2;153;153;153mShow only the overall unit counts and defect totals for each[0m
+     [0m[38;2;153;153;153mwidget line, with no batch or lot breakdown at all.[0m
+  [0m[38;2;153;153;153m2. [0mPer-batch (Recommended)
+     [0m[38;2;153;153;153mBreak each widget report into batch rows with unit counts [0m
+     [0m[38;2;153;153;153mand defect counts, so the table has enough rows to test [0m
+     [0m[38;2;153;153;153mlayout.[0m
+  [0m[38;2;153;153;153m3.[0m Per-batch with notes
+     [0m[38;2;153;153;153mAdd a batch breakdown plus a status column that flags items [0m
+     [0m[38;2;153;153;153mas "OK", "Review", or "Failed" for richer formatting [0m
+     [0m[38;2;153;153;153mcoverage.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

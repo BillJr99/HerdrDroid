@@ -1,0 +1,19 @@
+│ on the right shows each layout roughly
+│ as it would look. Pick the one you want
+│ me to build first; the others stay on
+│ the list for later.
+
+    Scroll inside       ┌──────┐
+ 1.card                 │ +--- │
+❯ 2. Full screen        ├─── ✂ ─── 37
+    sheet               lines hidden ┤
+  3. Collapsed text     └──────┘
+
+                        Notes: press n to
+                               add notes
+
+──────────────────────────────────────────
+  Chat about this
+ ↑ 7 more lines
+Enter to select · ↑/↓ to navigate · n to
+add notes · Esc to cancel

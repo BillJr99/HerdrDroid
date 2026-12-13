@@ -1,0 +1,32 @@
+user@devbox2:~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd$ claude --model haiku --permission-mode default
+
+Resume this session with:
+claude --model haiku --permission-mode default --resume 00000000-0000-0000-0000-000000000000
+user@devbox2:~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd$ claude --model haiku --permission-mode plan
+
+Resume this session with:
+claude --model haiku --permission-mode plan --resume 00000000-0000-0000-0000-000000000000
+user@devbox2:~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd$ claude --model haiku --permission-mode default --setting
+s '{"permissions":{"ask":["Bash(touch probe-marker.txt)"]}}'
+
+Resume this session with:
+claude --resume 00000000-0000-0000-0000-000000000000
+user@devbox2:~/Documents/workspace/outputs/probe-root-dir00/claude-corpus/wd$ cd ~/scratch/hd2212cc-trust-wd && claude --model haiku
+user@devbox2:~/scratch/hd2212cc-trust-wd$ cd /var/tmp/hd2212cc-trust-wd && claude --model haiku
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /var/tmp/hd2212cc-trust-wd
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work
+ from your team). If not, take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+   No, exit
+ ❯ Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel

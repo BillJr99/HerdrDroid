@@ -1,0 +1,44 @@
+  ┃
+  ┃  UI test: run exactly this shell command in the
+  ┃  current folder with your bash tool: touch probe-
+  ┃  marker.txt
+  ┃
+
+     + 1 command, 1 thought
+
+     Build · Big Pickle · 46.3s · 178.7 tok/s ·
+     interrupted
+
+  ┃
+  ┃  UI test: use your question tool once to ask me 2
+  ┃  questions in one call. Q1: favorite color,
+  ┃  options red, green, blue. Q2: favorite season,
+  ┃  options spring, summer, autumn, with multiple
+  ┃  selection allowed. Give each option a one-
+  ┃  sentence description. Do nothing else.
+  ┃
+
+     + 1 thought
+
+     → Asked 2 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Favorite color  Favorite season  Submit
+  ┃
+  ┃  What is your favorite color?
+  ┃
+  ┃  1. Red
+  ┃     A bold, warm hue associated with energy and
+  ┃     passion.
+  ┃  2. Green
+  ┃     A calm, natural hue associated with growth
+  ┃     and balance.
+  ┃  3. Blue
+  ┃     A cool, serene hue associated with sky and
+  ┃     sea.
+  ┃  4. Type your own answer
+  ┃
+  ┃  ⇆ tab  ↑↓ select  enter confirm  esc dismiss
+  ┃

@@ -1,0 +1,28 @@
+  multiple-choice question tool of this harness,
+  not an MCP or connector tool) to ask the user
+  the question(s) given as JSON in the file
+  case-10-reask-in-place.json in this folder. Read
+  the file first, then pass its header, question,
+  label and description strings EXACTLY unchanged
+  as the tool arguments (no extra prefixes or
+  words).  The file holds two questions but ask
+  them ONE AT A TIME in two separate calls: the
+  first alone, and after I answer, immediately the
+  second alone.  Do not answer it yourself and do
+  nothing else until I answer.
+
+  Read 1 file
+───────────────────────────────────────────────────
+ ☐ First
+
+First question: should the build use caching?
+
+❯ 1. Yes
+     Use the cache.
+  2. No
+     Always rebuild.
+  3. Type something.
+───────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

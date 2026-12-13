@@ -1,0 +1,21 @@
+
+
+ $ for f in build/out/*.log; do grep -c ERROR "$f" >> /tmp/
+
+
+────────────────────────────────────────────────────────────
+
+ Run this shell command?
+ for f in build/out/*.log; do grep -c ERROR "$f" >>
+ /tmp/demo-errors.txt; done && sort -n /tmp/demo-errors.txt
+  | tail -5 && curl -s -X POST https://example.invalid/hook
+  -d @/tmp/demo-errors.txt
+
+   Yes
+ → No
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────
+~/work/demo-root/probe-wd/pi-approve-long-folder-na...
+↑15k ↓301 R43 CH0.0% 4.3%/128k (auto)  sample/model-fr

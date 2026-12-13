@@ -1,0 +1,27 @@
+{
+ "questions": [
+  {
+   "header": "Cache",
+   "question": "Which cache layout should the nightly job use?",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Named volume",
+     "description": "Detailed note 1: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick."
+    },
+    {
+     "label": "Rebuild nightly",
+     "description": "Detailed note 2: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick."
+    },
+    {
+     "label": "Remote cache",
+     "description": "Detailed note 3: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick. It needs a small server kept running."
+    },
+    {
+     "label": "Volume wiped Sundays",
+     "description": "Detailed note 4: this choice affects the nightly job, the weekly rebuild and the disk budget on the build host, so please read the whole description before you pick."
+    }
+   ]
+  }
+ ]
+}

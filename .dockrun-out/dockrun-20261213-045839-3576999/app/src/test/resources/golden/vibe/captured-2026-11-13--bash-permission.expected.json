@@ -1,0 +1,15 @@
+{
+  "blocked": false,
+  "question": "Permission for the file_system.bash tool (shell syntax requiring approval: redirection) mkdir -p sub && date > sub/now.txt",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "vibe",
+  "options": [
+    "Allow once",
+    "Allow for remainder of this session",
+    "Always allow",
+    "Deny"
+  ],
+  "source": "fixture screens/vibe/captured-2026-11-13/bash-permission.txt",
+  "multi": false
+}

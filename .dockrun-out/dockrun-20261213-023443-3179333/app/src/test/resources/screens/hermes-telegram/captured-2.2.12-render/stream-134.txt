@@ -1,0 +1,53 @@
+Hermes Telegram. /help for commands.
+connected
+ 1. [telegram] 11-14 22:15  Lab phone chat about deploys  - pushing now
+ 2. [telegram] 11-14 22:13  Second lab chat  - ok
+> /open 1
+--- attached: [telegram] Lab phone chat about deploys ---
+user> deploy it
+hermes> The deployment finished. This answer is long on purpose so that the pane has to wrap it at its width more than once, includin
+g in the middle of averyveryverylongwordthatkeepsgoing, and it carries **markdown** and a [link](https://example.com/x).
+
+A second paragraph after a blank line.
+user> a multi-line
+message from the phone
+with three lines
+hermes> pushing now
+(a turn is running)
+== approval #1 ==
+command (redacted by Hermes, shown in full):
+  | git push origin main --token=***
+  | echo second line
+reason: pushes to a remote
+choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)
+== question #2 ==
+Which branch?
+  #1 main
+  #2 dev
+(/answer @2 TEXT or #K, /skip @2)
+Lab phone chat about> /pending
+== approval #1 ==
+command (redacted by Hermes, shown in full):
+  | git push origin main --token=***
+  | echo second line
+reason: pushes to a remote
+choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)
+== question #2 ==
+Which branch?
+  #1 main
+  #2 dev
+(/answer @2 TEXT or #K, /skip @2)
+Lab phone chat about> a reply typed in the pane
+Sent (started)
+Lab phone chat about> /stream
+Lab phone chat about> hermes> Streaming a reply in three chunks.
+  [tool] terminal
+== approval #3 ==
+command (redacted by Hermes, shown in full):
+  | rm -rf build/ && make
+reason: pushes to a remote
+choices: once, session, always, deny   (/approve 3 CHOICE, /deny 3)
+hermes> Done after the tool.
+/back
+--- detached ---
+>

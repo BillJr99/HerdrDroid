@@ -1,0 +1,8 @@
+{
+  "flow": "PASTE_BACK",
+  "url": "https://accounts.google.com/o/oauth2/v2/auth?q=PLACEHOLDER",
+  "deviceCode": null,
+  "loginCommand": null,
+  "cancelKey": null,
+  "source": "synthetic: no capture or docs found for the agy sign-in screen; modelled on Google's installed-app flow"
+}

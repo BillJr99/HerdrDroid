@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Message for claude pane",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": [
+    "message",
+    "│ REVIEW READY omp corpus-final2 SHIP|BLOCK"
+  ],
+  "source": "live probe capture (omp-live/omp-prompt-0129.visible.txt)",
+  "multi": false
+}

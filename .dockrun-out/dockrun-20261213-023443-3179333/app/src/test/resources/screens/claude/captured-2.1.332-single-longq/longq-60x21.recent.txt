@@ -1,0 +1,21 @@
+     layers, reclaiming about 139 GB while preserving
+     active worktrees.
+  2. Approve both + cache copy
+     Archive the expired scratch folders, prune stale
+     cache layers, and retain one compressed local copy of
+     the Gradle dependency store for offline container
+     builds.
+  3. Scratch only
+     Move only the 94 GB of expired scratch directories to
+     archive storage now and leave every build cache
+     layer untouched for manual inspection later.
+  4. Keep everything
+     Cancel automated cleanup for now, keep all scratch
+     directories and build caches in place, and inspect
+     disk headroom again after the next scheduled nightly
+     job.
+  5. Type something.
+──────────────────────────────────────────────────────────
+  6. Chat about this
+ ↑ 17 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

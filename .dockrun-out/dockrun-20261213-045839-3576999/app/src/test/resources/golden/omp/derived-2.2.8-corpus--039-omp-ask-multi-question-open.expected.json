@@ -1,0 +1,16 @@
+{
+  "blocked": true,
+  "question": "3. project-x builds (2.1 GiB): 7 local commits are on no remote",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": [
+    "Leave as CHECK-FIRST",
+    "List the 7 commits and check whether the work landed on a pushed branch under other hashes (read-only)",
+    "The commits are throwaway, so treat them as SAFE-TO-MOVE",
+    "Other: type your own",
+    "Cancel the questions (Esc)"
+  ],
+  "source": "fixture screens/omp/derived-2.2.8-corpus/039-omp-ask-multi-question-open.txt",
+  "multi": false
+}

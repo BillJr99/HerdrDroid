@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "Permission required",
+  "review": false,
+  "kind": "TERMINAL:preview-incomplete",
+  "harness": "opencode",
+  "options": [],
+  "source": "fixture screens/opencode/derived-1.4.9/0702-always-allow-confirmation-page.txt",
+  "multi": false
+}

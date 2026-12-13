@@ -1,0 +1,124 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/…/_work/claude
+
+
+❯ First write a plain-text numbered list
+  of 25 software engineering practices,
+  one sentence each, as your normal reply
+  text. Then, in the same turn, call the
+  AskUserQuestion tool (the built-in
+  multiple-choice question tool of this
+  harness, not an MCP or connector tool)
+  to ask the user the question(s) given as
+  JSON in the file case-11-after-long-ass
+  istant-message.json in this folder. Read
+  the file first, then pass its header,
+  question, label and description strings
+  EXACTLY unchanged as the tool arguments
+  (no extra prefixes or words). Do not
+  answer it yourself and do nothing else
+  until I answer.
+
+● 1. Write tests before or alongside code
+     so behavior is pinned down and
+     regressions surface quickly.
+  2. Keep commits small and focused so each
+     change is easy to review, revert, and
+     bisect.
+  3. Review every change through a code
+     review, looking for correctness,
+     clarity, and edge cases before
+     merging.
+  4. Name variables, functions, and modules
+     for what they do so the code explains
+     itself.
+  5. Prefer simple designs over clever
+     ones, and add complexity only when a
+     real requirement demands it.
+  6. Follow the DRY principle, but avoid
+     premature abstraction that couples
+     unrelated code.
+  7. Validate all external input at system
+     boundaries and never trust data from
+     users or other services.
+  8. Handle errors explicitly, with
+     messages that help the person who will
+     debug the failure.
+  9. Automate builds, tests, and
+     deployments so that releases are
+     repeatable and not dependent on one
+     person's machine.
+  10. Use version control for everything
+      that defines the system, including
+      configuration and infrastructure.
+  11. Write documentation for the reasons
+      behind decisions, since the code
+      already shows what it does.
+  12. Track technical debt deliberately and
+      schedule time to pay it down rather
+      than letting it accumulate silently.
+  13. Measure performance before
+      optimizing, so effort goes to the
+      bottlenecks that actually matter.
+  14. Keep secrets out of source code and
+      load them from a secure store or
+      environment at runtime.
+  15. Apply least privilege to accounts,
+      services, and processes so that a
+      compromise has limited reach.
+  16. Log meaningful events and metrics so
+      that production behavior can be
+      observed and diagnosed.
+  17. Design for failure by assuming
+      networks, disks, and dependencies
+      will sometimes fail, and plan
+      timeouts and retries accordingly.
+  18. Practice continuous integration so
+      that every change is built and tested
+      against the shared codebase often.
+  19. Use feature flags or incremental
+      rollouts to release risky changes to
+      a small audience first.
+  20. Pair or mob program on hard problems
+      to spread knowledge and catch
+      mistakes early.
+  21. Gather requirements from the people
+      who will use the software and confirm
+      them before building.
+  22. Refactor continuously in small steps,
+      keeping the test suite green
+      throughout.
+  23. Respect the boundaries of modules by
+      depending on interfaces rather than
+      on the internals of other components.
+  24. Conduct blameless postmortems after
+      incidents to find systemic causes and
+      improve processes.
+  25. Keep dependencies current and
+      audited, since outdated or unvetted
+      libraries are a common source of
+      vulnerabilities.
+
+  Now I'll read the question file.
+
+  Read 1 file
+───────────────────────────────────────────
+ ☐ Next
+
+Which of the practices above should we
+adopt first?
+
+❯ 1. Small commits
+     Easier review.
+  2. Fast CI
+     Short feedback loops.
+  3. Feature flags
+     Ship dark.
+  4. Type something.
+───────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to
+cancel

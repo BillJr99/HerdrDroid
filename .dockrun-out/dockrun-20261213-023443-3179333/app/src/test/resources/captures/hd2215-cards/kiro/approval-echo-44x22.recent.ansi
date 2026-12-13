@@ -1,0 +1,35 @@
+      [0m[1mWelcome to [0m[1m[38;5;13mKiro CLI V3[0m
+      Learn more:
+      [0m[38;5;13mhttps://kiro.dev/docs/cli/v3/[0m
+       
+[0m[38;5;13mKIRO[0m  [0m[38;5;13mkiro-cli --v2[0m   Launch the
+                      previous
+                      experience
+                      instead
+
+
+[0m[38;5;13m▸[0m [0m[1mWhat's new[0m
+  Approve for me, cloud sessions, memory
+  updates, local sandbox and specs.
+─────────────────────────────────────────
+  › Run exactly this shell command in the
+    current folder with your shell tool,
+    nothing else: echo probe
+ 
+↓ Shell[0m[38;5;12m echo probe[0m
+    ╰ cwd=/tmp/probe-cards-kiro,
+      run_in_background=false
+
+─────────────────────────────────────────
+ Run Command requires approval
+ shell → echo probe
+ 
+ [0m[1m[38;5;5m❯[0m [0m[1m[38;5;5mAllow once                       [0m
+   Deny once                        
+   Create allow rule to approve
+   future similar actions
+   Create deny rule to block future
+   similar actions
+─────────────────────────────────────────
+ esc close · ↑↓ navigate · ↵ select
+ Tab edit

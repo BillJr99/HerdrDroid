@@ -1,0 +1,10 @@
+{
+  "blocked": false,
+  "question": "",
+  "review": false,
+  "kind": "NO_CARD",
+  "harness": "claude",
+  "options": [],
+  "source": "fixture screens/claude/captured-2.1.329-auto-approval/after.txt",
+  "multi": false
+}

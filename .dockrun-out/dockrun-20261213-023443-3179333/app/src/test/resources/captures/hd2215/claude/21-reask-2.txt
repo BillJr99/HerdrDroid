@@ -1,0 +1,47 @@
+
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/work/sample/captures-for-the-tests-herework/claude/work
+
+
+❯ Use AskUserQuestion to ask which color: red, green, blue. After I answer, IMMEDIATELY call AskUserQuestion again with a different
+  question (which animal: cat, dog) and after that answer in one line what I chose.
+
+● Answered Claude's questions:
+  ⎿  · Which color do you choose: red, green, or blue? → Red
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Animal
+
+Which animal do you choose: cat or dog?
+
+❯ 1. Cat
+     Choose cat
+  2. Dog
+     Choose dog
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

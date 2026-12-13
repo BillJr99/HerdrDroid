@@ -1,0 +1,16 @@
+╭─ Login to Anthropic (Claude Pro/Max) ─────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                     │
+│ https://claude.ai/oauth/authorize?q=PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACE │
+│ HOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDE │
+│ R_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_PLACEHOLDER_QUERY_                                  │
+│ Ctrl+click to open                                                                                                                  │
+│ Local shortcut (this machine only): http://localhost:54545/launch                                                                   │
+│                                                                                                                                     │
+│ Complete login in your browser. If the browser cannot reach this machine, paste the final redirect URL or authorization code when   │
+│ prompted.                                                                                                                           │
+│ Waiting for browser authentication...                                                                                               │
+│                                                                                                                                     │
+│ Paste the authorization code (or full redirect URL), then press ⏎:                                                                  │
+│ >                                                                                                                                   │
+│ (⎋ to cancel)                                                                                                                       │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

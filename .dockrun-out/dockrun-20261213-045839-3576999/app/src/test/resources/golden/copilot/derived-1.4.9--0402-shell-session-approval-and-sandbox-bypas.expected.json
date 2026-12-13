@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Do you want to run this command outside the sandbox?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "copilot",
+  "options": [
+    "Run this command outside of the sandbox",
+    "Run this command outside of the sandbox, and disable the sandbox for the rest of this session",
+    "No, and tell Copilot what to do differently (Esc to stop)"
+  ],
+  "source": "fixture screens/copilot/derived-1.4.9/0402-shell-session-approval-and-sandbox-bypas.txt",
+  "multi": false
+}

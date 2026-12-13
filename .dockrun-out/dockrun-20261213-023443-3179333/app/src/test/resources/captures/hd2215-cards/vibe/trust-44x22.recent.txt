@@ -1,0 +1,20 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+┌────────────────────────────────────────┐
+│                                        │
+│     Malicious configs can modify █     │
+│     AI behavior, exfiltrate data,█     │
+│     run destructive commands, or █     │
+│       silently alter your code.  █     │
+│                                  █     │
+│      Detected in current folder: █     │
+│               • .vibe/           ▔     │
+│     ──────────────────────────────     │
+│           Trust this folder?           │
+│     ──────────────────────────────     │
+│                                        │
+│         /tmp/probe-cards-vibe          │
+│                                        │
+│      1. Trust folder    2. Don't trust │
+│                                        │
+└────────────────────────────────────────┘
+▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁

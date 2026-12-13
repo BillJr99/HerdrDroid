@@ -1,0 +1,28 @@
+
+                                                   ████████████
+                                                      ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                                      ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                                      ▒▒  ██                  █
+                                                          ██       v19.1.1
+
+                              Tip: Press Ctrl+R to search your prompt history and reuse a past message
+
+
+ LABCASE omp-probe-other-typed: call the tool exactly as scripted.
+
+╭─ Ask ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ There is a file named 'sample' in /home/user/project/tools/ that conflicts with the required directory. To proceed with creating  │
+│ the directory, we need to remove this file. Please confirm that you want to delete this file.                                     │
+│ ❯ ◉ Yes, delete the file                                                                                                          │
+│   ○ No, keep the file                                                                                                             │
+│   ○ Other: type your own                                                                                                          │
+│                                                                                                                                   │
+│ Reason: This file blocks the creation of the required directory.                                                                  │
+│                                                                                                                                   │
+│   Submit                                                                                                                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+  ⎋ confirm delete                                                                                                                 ok
+ ❓ 2s > ⬢ Lab Model > 📁 /home/lab/labwork/probe-other-typed ▶─0.0%───────────────────────────────────────────╎──────┃─────────128K─
+╰─

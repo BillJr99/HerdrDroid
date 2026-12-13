@@ -1,0 +1,45 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthe AskUserQuestion tool once with exactly that JSON as[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mits input (verbatim, every field including preview). [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mNo other text or tools.[0m[48;2;55;55;55m                                 [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which log line format should we use? (Compact / [0m
+     [0m[38;2;153;153;153mVerbose / JSON)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-preview-multiline.json in this folder, then [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcall the AskUserQuestion tool once with exactly that [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mJSON as its input (verbatim, every field including [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mpreview). No other text or tools.[0m[48;2;55;55;55m                       [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which retry helper should I add? (Loop [0m
+     [0m[38;2;153;153;153m(Recommended) / Flow / Library)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q2-mixed.json in this folder, then call the [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mAskUserQuestion tool once with exactly that JSON as its[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55minput (verbatim, every field including preview). No [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother text or tools.[0m[48;2;55;55;55m                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+←  ☐ Branch [0m[38;2;0;0;0m[48;2;177;185;249m ☒ Platforms  [0m✔ Submit  →
+
+[0m[1m[38;2;255;255;255mWhich platforms should the smoke test cover?[0m
+
+  [0m[38;2;153;153;153m1. [0m[38;2;78;186;101m[✔] [0mAndroid 14
+         [0m[38;2;153;153;153mPixel image.[0m
+  [0m[38;2;153;153;153m2. [0m[ ] Android 15
+         [0m[38;2;153;153;153mPixel image.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Android 16
+         [0m[38;2;153;153;153mPreview image.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m4. [0m[ ] [0m[2mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · ctrl+g to [0m
+[0m[38;2;153;153;153medit in Vim · Esc to cancel[0m

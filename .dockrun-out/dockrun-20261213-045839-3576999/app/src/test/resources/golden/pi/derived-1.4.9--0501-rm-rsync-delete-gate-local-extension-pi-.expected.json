@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Owner's rule: rm needs your OK Run this? rm -r /home/user/work/demo/build",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "pi",
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "source": "fixture screens/pi/derived-1.4.9/0501-rm-rsync-delete-gate-local-extension-pi-.txt",
+  "multi": false
+}

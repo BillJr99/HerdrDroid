@@ -1,0 +1,15 @@
+user@devbox2:~/Documents/workspace/outputs/hd2212-questio
+ns/probe-wd/muse-approve$ MUSE_NO_AUTO_UPDATE=1 muse --di
+
+  Muse Code 1.4.24
+
+  Skills: 43 loaded · 1 warning · 3 details hidden
+  (ctrl+o to expand)
+
+⚠ Usage exhausted (last reported) · 5h: 0% left · resets
+12:59 PM · as of 12:16 PM · /usage
+This task may stop before it finishes.
+─────────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────────
+  muse-wonder-1.0 · high · muse-appro… · Launch overrides

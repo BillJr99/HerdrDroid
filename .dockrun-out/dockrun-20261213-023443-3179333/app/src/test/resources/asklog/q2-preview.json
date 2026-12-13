@@ -1,0 +1,36 @@
+{
+ "questions": [
+  {
+   "question": "Which header layout?",
+   "header": "Header",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Title only",
+     "description": "Just the title.",
+     "preview": "# HerdrDroid"
+    },
+    {
+     "label": "Title and badge",
+     "description": "Adds the status badge.",
+     "preview": "# HerdrDroid  [3 need you]\n  claude \u00b7 codex \u00b7 agy"
+    }
+   ]
+  },
+  {
+   "question": "Show timestamps?",
+   "header": "Times",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Yes",
+     "description": "Relative times."
+    },
+    {
+     "label": "No",
+     "description": "Hide them."
+    }
+   ]
+  }
+ ]
+}

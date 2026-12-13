@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "question": "Hermes v0.23.6 cutover is stopped before any live change (Hermes still on caafe538, services untouched). Two findings: (1) Hermes's live install has 60 local changes, but the sealed v0.23.6 overlay carries only 20 (18 plus the config diagnostics port, which I added). The other 47 local files would be dropped by the update, 30 of them code. They include the Telegram cron approval menu, the subscription-reset approval plugin, the API 429 policy and Codex retry, cron claim/retirement/delivery, bot chat reconcile, evening kanban receipts, gateway silence handling and MCP process ownership. The update's health checks would not notice them missing. (2) Separately, the backup must be one command you run yourself (! bash .../user-capture-backup.sh), because safety rules block agents from copying Hermes's protected files, even into a backup. How should the cutover go?",
+   "header": "Hermes 47",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Port the 47 first (Recommended)",
+     "description": "Hold the cutover briefly. Port the 47 local changes onto v0.23.6 (codex and native helpers, tested offline like the first 20, then sealed into one overlay), then you run the backup command and I cut over the same hour. Nothing you use today is lost."
+    },
+    {
+     "label": "Cut over now, lose 47",
+     "description": "You run the backup command now; I immediately update with the 20-change overlay. Those 47 features stop working until each is ported (one follow-up card each). Rollback restores them only if we notice."
+    },
+    {
+     "label": "Hold everything",
+     "description": "Leave Hermes on the current version; no porting work now."
+    }
+   ]
+  }
+ ]
+}

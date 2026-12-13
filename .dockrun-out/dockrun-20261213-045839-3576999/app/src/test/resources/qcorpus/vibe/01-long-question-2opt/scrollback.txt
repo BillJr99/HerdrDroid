@@ -1,0 +1,22 @@
+         you decide. Which caching
+         strategy should the nightly job
+         use from now on?                 █
+
+⣠  User input required…
+(3s Esc/Ctrl+C to interrupt)
+┌─────────────────────────────────────────┐
+│ minutes and 31 of those are spent       │
+│ downloading the same packages again. A  │
+│ named volume is fast but can grow past ▆│
+│ 12 GB on the build host, a clean       █│
+│ rebuild is slow but always             █│
+│ reproducible, and the weekly full      █│
+│ rebuild on Sundays stays exactly as it █│
+│ is whichever way you decide. Which     █│
+│ caching strategy should the nightly job█│
+│ use from now on?                       ▀│
+│                                         │
+│   1. Named volume - Fast, but the       │
+│ volume can grow past 12 GB.             │
+└─────────────────────────────────────────┘
+…corpus/_work/vibe ⧉  usage ▁ 1% · ctx ▁ 6%

@@ -1,0 +1,19 @@
+store?
+
+❯ 1. Migrate every stored profile to the new schema in one
+     pass at startup
+     One pass.
+  2. Migrate lazily, one profile at a time, when each
+     profile is first opened
+     Lazy.
+  3. Keep the old schema and add a compatibility shim
+     around every read
+     Shim.
+  4. Export everything to JSON, wipe the store and
+     re-import it (Recommended)
+     Clean slate.
+  5. Type something.
+──────────────────────────────────────────────────────────
+  6. Chat about this
+ ↑ 3 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "question": "Before I change the release pipeline, I need one decision from you: which build cache strategy should the nightly job use (it currently takes about 47 minutes, and 31 of those are spent re-downloading dependencies)? Option A keeps the Gradle cache in a named volume called hd_cache_v2, which is fast but can grow past 12 GB. Option B rebuilds from scratch every night, which is slow but always clean. Option C uses a remote cache keyed by the lockfile hash (see build.gradle.kts, line 118: `buildCache { remote<HttpBuildCache>() }`), which needs a small server. Note: whatever you pick, the weekly full rebuild (Sundays at 03:00) stays as it is. Which one?",
+   "header": "Cache",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Named volume (Recommended)",
+     "description": "Fast; watch the 12 GB size."
+    },
+    {
+     "label": "Rebuild nightly",
+     "description": "Slow but always clean."
+    },
+    {
+     "label": "Remote cache",
+     "description": "Needs a small cache server."
+    }
+   ]
+  }
+ ]
+}

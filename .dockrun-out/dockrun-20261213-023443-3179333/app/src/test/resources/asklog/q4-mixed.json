@@ -1,0 +1,80 @@
+{
+ "questions": [
+  {
+   "question": "Pick a theme.",
+   "header": "Theme",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Light",
+     "description": ""
+    },
+    {
+     "label": "Dark",
+     "description": ""
+    },
+    {
+     "label": "System (Recommended)",
+     "description": ""
+    }
+   ]
+  },
+  {
+   "question": "Pick a font size.",
+   "header": "Font",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Small",
+     "description": "12 sp"
+    },
+    {
+     "label": "Medium",
+     "description": "14 sp"
+    },
+    {
+     "label": "Large",
+     "description": "16 sp"
+    },
+    {
+     "label": "Huge",
+     "description": "20 sp"
+    }
+   ]
+  },
+  {
+   "question": "Which panes should be pinned?",
+   "header": "Pins",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "claude",
+     "description": ""
+    },
+    {
+     "label": "codex",
+     "description": ""
+    },
+    {
+     "label": "hermes",
+     "description": ""
+    }
+   ]
+  },
+  {
+   "question": "Enable haptics?",
+   "header": "Haptics",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Yes",
+     "description": "Short buzz on answer."
+    },
+    {
+     "label": "No",
+     "description": "No vibration."
+    }
+   ]
+  }
+ ]
+}

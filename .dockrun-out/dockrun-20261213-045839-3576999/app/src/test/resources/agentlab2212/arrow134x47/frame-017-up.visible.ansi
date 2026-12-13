@@ -1,0 +1,47 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█[0m   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.332[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mOpus 5.5 · API Usage Billing[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m/home/lab/labwork/arrowscan-134x47[0m
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mLABCASE arrowscan-tall-ask: call the tool exactly as scripted.[0m[48;2;55;55;55m                                                                      [0m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Layout [0m
+
+[0m[2m│ [0m[1m[38;2;255;255;255mWhich layout should the lab use? Sentence 1 adds one more detail about wrapping on a narrow screen. Sentence 2 adds one more detail [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mabout wrapping on a narrow screen. Sentence 3 adds one more detail about wrapping on a narrow screen. Sentence 4 adds one more [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mdetail about wrapping on a narrow screen. Sentence 5 adds one more detail about wrapping on a narrow screen.[0m
+
+  [0m[38;2;153;153;153m1. [0mAlpha layout
+     [0m[38;2;153;153;153mA long description of Alpha layout that keeps going so the option row wraps over several lines at sixty columns and pushes the [0m
+     [0m[38;2;153;153;153mmenu past the bottom of a short screen.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m2. [0m[38;2;177;185;249mBeta layout[0m
+     [0m[38;2;153;153;153mA long description of Beta layout that keeps going so the option row wraps over several lines at sixty columns and pushes the [0m
+     [0m[38;2;153;153;153mmenu past the bottom of a short screen.[0m
+  [0m[38;2;153;153;153m3. [0mGamma layout
+     [0m[38;2;153;153;153mA long description of Gamma layout that keeps going so the option row wraps over several lines at sixty columns and pushes the [0m
+     [0m[38;2;153;153;153mmenu past the bottom of a short screen.[0m
+  [0m[38;2;153;153;153m4. [0mDelta layout
+     [0m[38;2;153;153;153mA long description of Delta layout that keeps going so the option row wraps over several lines at sixty columns and pushes the [0m
+     [0m[38;2;153;153;153mmenu past the bottom of a short screen.[0m
+  [0m[38;2;153;153;153m5. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

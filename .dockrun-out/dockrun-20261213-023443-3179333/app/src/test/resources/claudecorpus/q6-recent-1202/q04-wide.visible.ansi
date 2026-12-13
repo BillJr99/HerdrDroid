@@ -1,0 +1,47 @@
+     [0m[38;2;153;153;153mproviders hit a snag: compat-llmproxy isn't a standalone entry, it comes from the pi-openai-compat plugin in omp's plugin folder[0m
+     [0m[38;2;153;153;153m(whose config I must not read). The only way to remove it is to uninstall that plugin from omp, which also drops every other [0m
+     [0m[38;2;153;153;153mcompat-* provider in omp. pi keeps its own copy, so pi is not affected. What should happen? (Uninstall it from omp (Recommended)[0m
+     [0m[38;2;153;153;153m/ Keep it, just unused)[0m
+     [0m[38;2;153;153;153m· omp's 'llama.cpp' provider is built into omp itself and is added automatically, so it can't be removed by config (only [0m
+     [0m[38;2;153;153;153mshadowed by defining a provider with the same name). Nothing points at it any more. What do you want? (Leave it, unused [0m
+     [0m[38;2;153;153;153m(Recommended) / Shadow it with a dead entry)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q03.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+  
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m●[0m Declined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Sensor1 backup copy (Hermes card ha-sensor1-notification-mirror). Confirm: copy [0m
+     [0m[38;2;153;153;153m/srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx261201.tar (77,107,200 bytes, sha256 9db4415d... verified locally, never opened) to [0m
+     [0m[38;2;153;153;153mX:\Archives\System\SingleBoard\sbc-backup\homeautomate1\261201.tar. If 261201.tar already exists there I stop and report (no [0m
+     [0m[38;2;153;153;153mreplace, no next letter without asking). Original stays in place until the X checksum matches. OK? (Yes, copy it (Recommended) /[0m
+     [0m[38;2;153;153;153mDifferent name/place / Not now)[0m
+     [0m[38;2;153;153;153m· Sensor1 guide: copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnotifications.txt (8,265 bytes, sha256 7006f347... [0m
+     [0m[38;2;153;153;153mverified, secret-free) to X:\Archives\System\Home Assistant\notifications.txt, replacing the existing notifications.txt there [0m
+     [0m[38;2;153;153;153m(you authorized overwriting this one text). OK? (Yes, replace it (Recommended) / Keep the old one too / Not now)[0m
+     [0m[38;2;153;153;153m· HerdrDroid 2.2.13: the public branch origin/feat/2213-question-render still holds a real Claude terminal capture with your [0m
+     [0m[38;2;153;153;153minstitution, a program, a building, a course code and a /srv/xxxxx path (the release branch has a sanitized version). Agents are[0m
+     [0m[38;2;153;153;153mnot allowed to delete branches. Will you delete it? (I'll delete it (Recommended) / Agent pushes a clean commit)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q04.json in this folder and call the AskUserQuestion tool exactly once with that JSON object as its input, unchanged (every [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, header, option label and description byte for byte). Do nothing else.[0m[48;2;55;55;55m                                                    [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Leak copy [0m
+     
+[0m[2m│[0m [0m[1m[38;2;255;255;255mLeak Flo guide (Hermes card ha-leak-flo-alerts): copy /srv/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxleak-flo.txt to [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mX:\Archives\System\Home Assistant\leak-flo.txt, replacing the existing leak-flo.txt there (you authorized overwriting only this [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mnamed text). Expected new SHA-256 abedf32f... I'd verify it locally first, then copy and read the checksum back on X. No other [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mfiles or TARs. OK?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mYes, replace it (Recommended)[0m
+     [0m[38;2;153;153;153mVerify the local checksum, overwrite leak-flo.txt on X, read back the checksum and post it on ha-leak-flo-alerts.[0m
+  [0m[38;2;153;153;153m2.[0m Not now
+     [0m[38;2;153;153;153mLeave X as is.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

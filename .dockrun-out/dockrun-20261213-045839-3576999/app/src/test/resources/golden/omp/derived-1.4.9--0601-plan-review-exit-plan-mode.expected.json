@@ -1,0 +1,16 @@
+{
+  "blocked": true,
+  "question": "Review plan: Add greeting endpoint",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": [
+    "Approve and execute",
+    "Approve and compact context",
+    "Approve and keep context",
+    "Refine plan",
+    "Save plan"
+  ],
+  "source": "fixture screens/omp/derived-1.4.9/0601-plan-review-exit-plan-mode.txt",
+  "multi": false
+}

@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "with creating the directory, we need to remove this file. Please confirm that you want to delete this file.",
+  "review": true,
+  "kind": "OPTIONS",
+  "harness": "omp",
+  "options": [
+    "Yes, delete the file",
+    "No, keep the file",
+    "Other: type your own"
+  ],
+  "source": "live probe capture (omp-live/omp-stuck-ask.visible.txt)",
+  "multi": false
+}

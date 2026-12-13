@@ -1,0 +1,16 @@
+{
+  "blocked": true,
+  "question": "Do you want to approve network access to \"registry.example.org\"? Reason: The install step downloads packages.",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "codex",
+  "options": [
+    "Yes, just this once (y)",
+    "Yes, and allow this host for this conversation (a)",
+    "Yes, and allow this host in the future (p)",
+    "No, and block this host in the future (b)",
+    "No, and tell Codex what to do differently (esc)"
+  ],
+  "source": "fixture screens/codex/derived-1.4.9/0202-network-access-real-wording.txt",
+  "multi": false
+}

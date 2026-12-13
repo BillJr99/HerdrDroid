@@ -1,0 +1,5 @@
+Oh My Pi v19.3.0 Ask, real captures (herdr pane read), 2026-12-04, first session.
+07-q2: question as drawn. 08-space-on-other: after Down x3 and Space (field open, "Other:").
+09-typed: after typing "tiger". 10-after-enter: Enter submitted "Other: tiger".
+A later session (captures/hd2215/omp) shows Space is not needed: text goes straight onto the Other row.
+Em dashes and paths replaced for the repository checks.

@@ -1,0 +1,47 @@
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mHaiku 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m/tmp/probe-ask-long[0m
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mCall the Agent tool 5 times in one message, each with subagent_type general-purpose, run_in_background true, model haiku, and the [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mprompt: Run this exact Bash command in the foreground with a 600000 ms timeout and nothing else: python3 -c 'import time; [0m[48;2;55;55;55m         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m[time.sleep(1) for _ in range(580)]' then reply done. After launching them, do not wait; reply ok.[0m[48;2;55;55;55m                                 [0m
+
+[0m[38;2;78;186;101m●[0m [0m[1m5[0m background agents launched [0m[38;2;153;153;153m(↓ to manage)[0m
+   [0m[38;2;153;153;153m├ [0m[1mRun long sleep probe[0m
+   [0m[38;2;153;153;153m├[0m [0m[1mRun long sleep probe[0m
+   [0m[38;2;153;153;153m├ [0m[1mRun long sleep probe[0m
+   [0m[38;2;153;153;153m├ [0m[1mRun long sleep probe[0m
+   [0m[38;2;153;153;153m└ [0m[1mRun long sleep probe[0m
+
+[0m[38;2;255;255;255m● [0mok
+
+[0m[38;2;153;153;153m✻ Waiting for [0m[1m[38;2;153;153;153m5[0m[38;2;153;153;153m background agents to finish[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q.json in this folder and call your AskUserQuestion tool once with exactly that JSON as its input, every string word for [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mword. Do nothing else until I answer.[0m[48;2;55;55;55m                                                                                              [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Hermes 47 [0m
+
+[0m[2m│ [0m[1mHermes v0.23.6 cutover is stopped before any live change (Hermes still on caafe538, services untouched). Two findings: (1) Hermes's[0m
+[0m[2m│ [0m[1mlive install has 60 local changes, but the sealed v0.23.6 overlay carries only 20 (18 plus the config diagnostics port, which I [0m
+[0m[2m│ [0m[1madded). The other 47 local files would be dropped by the update, 30 of them code. They include the Telegram cron approval menu, the[0m
+[0m[2m│ [0m[1msubscription-reset approval plugin, the API 429 policy and Codex retry, cron claim/retirement/delivery, bot chat reconcile, [0m
+[0m[2m│ [0m[1mevening kanban receipts, gateway silence handling and MCP process ownership. The update's health checks would not notice them [0m
+[0m[2m│ [0m[1mmissing. (2) Separately, the backup must be one command you run yourself (! bash .../user-capture-backup.sh), because safety rules [0m
+[0m[2m│ [0m[1mblock agents from copying Hermes's protected files, even into a backup. How should the cutover go?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mPort the 47 first (Recommended)[0m
+     [0m[38;2;153;153;153mHold the cutover briefly. Port the 47 local changes onto v0.23.6 (codex and native helpers, tested offline like the first 20, [0m
+     [0m[38;2;153;153;153mthen sealed into one overlay), then you run the backup command and I cut over the same hour. Nothing you use today is lost.[0m
+  [0m[38;2;153;153;153m2. [0mCut over now, lose 47
+     [0m[38;2;153;153;153mYou run the backup command now; I immediately update with the 20-change overlay. Those 47 features stop working until each is [0m
+     [0m[38;2;153;153;153mported (one follow-up card each). Rollback restores them only if we notice.[0m
+  [0m[38;2;153;153;153m3. [0mHold everything
+     [0m[38;2;153;153;153mLeave Hermes on the current version; no porting work now.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+  
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m        

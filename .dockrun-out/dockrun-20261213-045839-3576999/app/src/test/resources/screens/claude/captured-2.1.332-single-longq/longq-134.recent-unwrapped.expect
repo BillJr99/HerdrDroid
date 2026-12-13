@@ -1,0 +1,4 @@
+card: options
+blocked: false
+options: Approve both (Recommended) | Approve both + cache copy | Scratch only | Keep everything | Type something. | Chat about this
+source: Real Claude Code 2.1.332 recent unwrapped capture at 134x47 (single long question with 4 described options).

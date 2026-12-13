@@ -1,0 +1,71 @@
+
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/…/work
+
+
+❯ Read tall-long4.json in this folder,
+  then call the AskUserQuestion tool once
+  with exactly that JSON as its input
+  (verbatim, every field). No other text
+  or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Before I change the release
+     pipeline, I need one decision from
+     you about the nightly build cache.
+     The job currently takes about 47
+     minutes, and 31 of those are spent
+     re-downloading dependencies from the
+     network. Option A keeps the Gradle
+     cache in a named volume, which is
+     fast but can grow past 12 GB over a
+     month. Option B rebuilds from scratch
+     every night, which is slow but
+     always clean. Option C uses a remote
+     cache keyed by the lockfile hash,
+     which needs a small server that
+     someone has to keep running. Option D
+     mixes A and B: a named volume that
+     is wiped every Sunday. Whatever you
+     pick, the weekly full rebuild stays
+     as it is. Which one should the
+     nightly job use? (Named volume
+     (Recommended) / Rebuild nightly /
+     Remote cache / Volume, wiped Sundays)
+
+❯ Read tall-multi3.json in this folder,
+  then call the AskUserQuestion tool once
+  with exactly that JSON as its input
+  (verbatim, every field). No other text
+  or tools.
+
+  Read 1 file
+──────────────────────────────────────────
+←  ☐ Channel  ☐ Cra…  ☐ Che…  ✔ Submit  →
+
+│ First, the release channel. The app
+│ currently ships every build to the beta
+│ channel and promotes to stable by hand
+│ after two days. Some users asked for a
+│ faster stable channel, others for fewer
+│ updates. Which channel policy should the
+│ next release use?
+
+❯ 1. Beta then stable
+     Keep the two-day beta soak before
+     every stable release.
+  2. Stable only
+     Ship straight to stable; faster, but
+     riskier for everyone.
+  3. Weekly stable
+     Batch changes into one stable release
+     a week.
+  4. Type something.
+──────────────────────────────────────────
+  5. Chat about this
+ ↑ 6 more lines
+Enter to select · Tab/Arrow keys to
+navigate · Esc to cancel

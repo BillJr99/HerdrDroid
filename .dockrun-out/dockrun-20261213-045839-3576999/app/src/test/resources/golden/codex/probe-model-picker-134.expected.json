@@ -1,0 +1,10 @@
+{
+  "blocked": true,
+  "question": "Select Model and Effort",
+  "review": true,
+  "kind": "TERMINAL:preview-incomplete",
+  "harness": "codex",
+  "options": [],
+  "source": "live probe capture (codex/model-picker-134.visible.txt)",
+  "multi": false
+}

@@ -1,0 +1,19 @@
+│ Option B rebuilds from scratch every night, which is
+│ slow but always clean. Option C uses a remote cache
+│ keyed by the lockfile hash (see build.gradle.kts, line
+│ 118: `buildCache { remote<HttpBuildCache>() }`), which
+│ needs a small server. Note: whatever you pick, the
+│ weekly full rebuild (Sundays at 03:00) stays as it is.
+│ Which one?
+
+❯ 1. Named volume (Recommended)
+     Fast; watch the 12 GB size.
+  2. Rebuild nightly
+     Slow but always clean.
+  3. Remote cache
+     Needs a small cache server.
+  4. Type something.
+──────────────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 8 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

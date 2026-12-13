@@ -1,0 +1,47 @@
+ [0m[1m[38;5;15m[48;5;4m[Current][0m  Sessions  [0m[2m Issues [0m [0m[2m Pull requests [0m  Gists
+
+[0m[38;5;8m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+
+   Get 30% off Copilot Fusion usage through December 31, 2026.
+
+   Copilot Fusion chooses models and workflows based on your task. [0m[4m[38;5;6mLearn more[0m
+
+   Optimize for
+     [0m[1mStandard[0m - Prioritizes versatile models for efficient everyday coding.
+     [0m[1mHigh[0m - Prioritizes capable models for challenging tasks and deeper reasoning. Unavailable: This tier is not available for the 
+     user's Copilot plan.
+     [0m[1mMax[0m - Prioritizes the most capable models for the most demanding tasks and complex reasoning. Unavailable: This tier is not   
+     available for the user's Copilot plan.
+
+[0m[38;5;8m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ Session only. Copilot Fusion chooses a model; it does not change Autopilot or Assisted Permissions. Use `/config model` for future
+ sessions.
+
+   [0m[1m                             [0m  [0m[1mTier                                                                                             [0m[38;5;6m┃[0m
+ [0m[38;5;15m[48;5;4m❯ Copilot Fusion[0m[48;5;4m                 [0m[38;5;15m[48;5;4m← Standard →[0m[48;5;4m                                                                                    [0m [0m[38;5;6m┃[0m
+                                                                                                                                   [0m[38;5;6m┃[0m
+   [0m[1m                             [0m  [0m[1mContext  [0m  [0m[1mReasoning                                                                             [0m[38;5;6m┃[0m
+   [0m[1mRecent models                                                                                                                   [0m[38;5;6m┃[0m
+   MAI Code 2 Flash[0m[38;5;4m *        [0m     922K       Medium                                                                                [0m[38;5;6m┃[0m
+                                                                                                                                   [0m[38;5;6m┃[0m
+   [0m[1mRecommended models                                                                                                              [0m[38;5;6m┃[0m
+   MAI Code 2[0m[38;5;4m *              [0m     922K       Medium                                                                                [0m[38;5;6m┃[0m
+   [0m[38;5;2mGPT-5.6 Luna[0m (default)[0m[38;5;2m ✓[0m       200K       Medium                                                                                [0m[38;5;6m┃[0m
+   GPT-6.1 Terra                  272K       Medium                                                                                [0m[38;5;8m┃[0m
+   GPT-6 Luna                     272K       Medium                                                                                [0m[38;5;8m┃[0m
+   Claude Sonnet 5.5              200K       Medium                                                                                [0m[38;5;8m┃[0m
+                                                                                                                                   [0m[38;5;8m┃[0m
+   [0m[1mNew models                                                                                                                      [0m[38;5;8m┃[0m
+   Gemini 4 Hydrogen              983K       Medium                                                                                [0m[38;5;8m┃[0m
+                                                                                                                                   [0m[38;5;8m┃[0m
+   [0m[1mOther models                                                                                                                    [0m[38;5;8m┃[0m
+   GPT-5.3-Codex                  272K       Medium                                                                                [0m[38;5;8m┃[0m
+   Claude Sonnet 5                200K       Medium                                                                                [0m[38;5;8m┃[0m
+   Claude Haiku 5.5               936K       Medium                                                                                [0m[38;5;8m┃[0m
+   Claude Haiku 4.5               128K       -                                                                                     [0m[38;5;8m┃[0m
+
+ [0m[2m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ ❯ [0m[7m [0mSearch models…
+ [0m[2m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m↑/↓[0m to navigate · [0m[1m←/→[0m routing profile · [0m[1mtab[0m context window · [0m[1mshift+tab[0m group: recommended · [0m[1mctrl+r[0m rescan providers · [0m[1mctrl+x → a[0m    
+ add · [0m[1mctrl+x → m[0m manage · [0m[1menter[0m to select · [0m[1mesc[0m to cancel

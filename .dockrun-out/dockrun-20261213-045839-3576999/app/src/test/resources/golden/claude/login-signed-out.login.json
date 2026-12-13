@@ -1,0 +1,8 @@
+{
+  "flow": "SIGNED_OUT",
+  "url": null,
+  "deviceCode": null,
+  "loginCommand": "/login",
+  "cancelKey": null,
+  "source": "capture of the message (claude-live/live-20261130-065252); the composer rows are synthetic"
+}

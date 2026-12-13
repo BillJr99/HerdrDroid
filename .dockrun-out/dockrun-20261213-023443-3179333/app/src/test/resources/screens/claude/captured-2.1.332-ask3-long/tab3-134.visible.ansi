@@ -1,0 +1,44 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;153;153;153mv2.1.332[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;153;153;153mHaiku 5.5 · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;153;153;153m~/Documents/workspace/outputs/sample-outputs/sample-wd/claude-ask[0m
+
+[0m[38;2;255;193;7m⚠ Your login expires in 2 days[0m[38;2;153;153;153m · run /login to renew[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mThis is a UI test. Do not use any tool except AskUserQuestion. Call AskUserQuestion exactly once with 3 questions (headers: [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mStorage, Testing, Deploy). Each question text must be two full sentences. Each question gets 3 options, and every option [0m[48;2;55;55;55m          [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdescription must be about 45 words long, explaining tradeoffs in detail. Do nothing else.[0m[48;2;55;55;55m                                          [0m
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+←  ☐ Storage  ☐ Testing [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Deploy  [0m✔ Submit  →
+
+[0m[2m│[0m [0m[1m[38;2;255;255;255mWhere should the application run once it is ready for users? This decision determines hosting cost, operational work, and how [0m
+[0m[2m│ [0m[1m[38;2;255;255;255mquickly changes reach people.[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSingle cloud VM[0m
+     [0m[38;2;153;153;153mRents one server you configure yourself, with full control over the operating system, runtime, and network settings. It is [0m
+     [0m[38;2;153;153;153minexpensive and flexible, but you are responsible for security patches, backups, restarts after crashes, and scaling, which can [0m
+     [0m[38;2;153;153;153mconsume time long after the first deployment is finished.[0m
+  [0m[38;2;153;153;153m2. [0mManaged platform
+     [0m[38;2;153;153;153mUploads code to a managed platform that builds, runs, and restarts the application for you, with automatic deploys from version [0m
+     [0m[38;2;153;153;153mcontrol. Setup is quick and operations work is minimal, but you accept less control over the environment, possible vendor [0m
+     [0m[38;2;153;153;153mlock-in, and usage-based pricing that can rise as traffic grows.[0m
+  [0m[38;2;153;153;153m3. [0mServerless functions
+     [0m[38;2;153;153;153mServes the front end from a content delivery network and runs backend logic as on-demand functions, so you pay only for what is [0m
+     [0m[38;2;153;153;153mused. It scales automatically, but cold starts add latency, long-running jobs fit poorly, and the design must be split into [0m
+     [0m[38;2;153;153;153mstateless pieces, which takes planning.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

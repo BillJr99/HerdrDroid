@@ -1,0 +1,28 @@
+[0m[38;2;238;238;238m[48;2;68;68;68m                                                   [0m
+ 
+[0m[2m• [0mI’ll read the file and pass its text through
+  unchanged.
+ 
+[0m[2m    ▸ Read case-04-markdown-code-emoji-cjk.json    [0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mWhich output style do you want for the report?[0m
+  [0m[38;2;99;168;248mNote `inline code` and **bold** here.[0m
+ 
+  [0m[1m[7m› 1. `--json` flag       [0m[7mPrints **machine**[0m[1m[7m    [0m
+  [0m[1m[7m                         [0m[7moutput: `{"ok": true,[0m[1m[7m [0m
+  [0m[1m[7m                         [0m[7m"count": 3}` on one[0m[1m[7m   [0m
+  [0m[1m[7m                         [0m[7mline.[0m[1m[7m                 [0m
+    2. Emoji summary 🚀✅  [0m[2mShort lines such as 🚀[0m
+                           [0m[2mdeploy ✅ tests ❌[0m
+                           [0m[2mlint.[0m
+    3. 日本語レポート      [0m[2mテストは全て成功しまし[0m
+                           [0m[2mた。中文说明：构建成[0m
+                           [0m[2m功。[0m
+    4. None of the above   [0m[2mOptionally, add[0m
+                           [0m[2mdetails in notes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer
+  [0m[1mesc[0m to interrupt
+ 

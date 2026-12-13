@@ -1,0 +1,188 @@
+package com.billmongan.herdrdroid
+
+import android.os.Looper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.UpdatePhase
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.2.15 (Bill, 2026-12-04: "handles all agent updates robustly by asking the user and executing the update and
+ * restarting when approved"): from Codex's own update card, Update now goes as the card's guarded keys, the app
+ * follows the update, restarts Codex on its own session once the update said it worked and the pane is at its shell
+ * prompt, and confirms Codex is back. A failure shows its lines and Retry, and nothing more is typed until Retry.
+ */
+@RunWith(AndroidJUnit4::class)
+class AgentUpdateVm2215Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private fun res(p: String) = checkNotNull(javaClass.getResource(p)) { p }.readText().replace("\r", "").trimEnd()
+    private val offer = stripAnsi(res("/screens/update-2.2.13/codex-0.172-update.ansi"))
+    private fun codex(name: String) = res("/screens/update-2.2.15/codex/$name.txt")
+    private val sessionId = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+
+    private fun approve(f: SuccessiveCardAnswerTest.Fixture, after: String) = with(f) {
+        vm.updatePollMs = 10
+        status(Status.NEEDS_YOU)
+        repeat(3) { readSelectedPane() }
+        // The chat's own card lookup, as AgentScreen makes it (no bypass).
+        val card = chatCard(f, "Codex")
+        assertTrue(card.question, card.updateAvailable)
+        val target = checkNotNull(vm.paneTextTarget)
+        afterKeys = { keys ->
+            assertEquals("Update now is the highlighted row: Enter only", "enter", keys)
+            status(Status.DONE)
+            after
+        }
+        vm.answerChoice("p1", card, card.choices.first { it.label.startsWith("Update now") }, target = target)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals("sent: $sent; screen now: ${vm.paneText.lines().takeLast(3)}", listOf("enter"), sent)
+        card
+    }
+
+    /** The card the chat shows: [AppViewModel.questionCardFor] over [AppViewModel.cardParse] of the live read. */
+    private fun chatCard(f: SuccessiveCardAnswerTest.Fixture, agentName: String) =
+        checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), agentName)) { "no chat card for: ${f.vm.paneText.lines().takeLast(6)}" }
+
+    private fun withFixture(agent: String, frame: String, status: Status, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
+        try {
+            f.status(status)
+            repeat(3) { f.readSelectedPane() }
+            f.body()
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    // ---- every offer and notice through the chat's real lookup ----
+
+    @Test fun codexOfferIsAChatUpdateCard() = withFixture("codex", offer, Status.NEEDS_YOU) {
+        val card = chatCard(this, "Codex")
+        assertTrue("root cause: the reads never confirmed Codex's update prompt", card.updateAvailable)
+        assertFalse(card.readingQuestion)
+        assertEquals(listOf("Update now", "Skip", "Skip until next version"), card.choices.map { it.label.substringBefore(" (runs") })
+        assertNotNull(com.billmongan.herdrdroid.herdr.AgentUpdates.offer("codex", card))
+    }
+
+    @Test fun vibeReleaseIsAChatUpdateCard() = withFixture("vibe", res("/screens/vibe/derived-2.2.11/release.ansi"), Status.NEEDS_YOU) {
+        val card = chatCard(this, "Vibe")
+        assertTrue(card.updateAvailable)
+        assertEquals(listOf("Update now", "Continue with current version"), card.choices.map { it.label })
+        assertNotNull(com.billmongan.herdrdroid.herdr.AgentUpdates.offer("vibe", card))
+    }
+
+    private fun idleWith(footer: String) = (1..12).joinToString("\n") { "earlier output $it" } + "\n\n" + footer
+
+    private fun noticeShows(agent: String, footer: String, restartToApply: Boolean) =
+        withFixture(agent, idleWith(footer), Status.IDLE) {
+            val n = checkNotNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE)) { "no notice for $agent: ${vm.paneText.lines().takeLast(3)}" }
+            assertEquals(agent, n.harness)
+            assertEquals(restartToApply, n.restartToApply)
+            // Not now sets this notice aside; working hides it too.
+            assertNull(vm.updateNoticeFor("p1", vm.paneText, Status.WORKING))
+            vm.dismissUpdateNotice("p1", n)
+            assertNull(vm.updateNoticeFor("p1", vm.paneText, Status.IDLE))
+        }
+
+    @Test fun claudeNoticeIsAChatCard() = noticeShows("claude", "  ? for shortcuts                    Update installed · restart to apply", true)
+    @Test fun grokNoticeIsAChatCard() = noticeShows("grok", "Update available: v1.0.101. Restart to apply.", true)
+    @Test fun ompNoticeIsAChatCard() = noticeShows("omp", "New version 19.4.0 is available. Run: omp update", false)
+    @Test fun piNoticeIsAChatCard() = noticeShows("pi", "New version 1.8.0 is available. Run `pi update`", false)
+    @Test fun hermesNoticeIsAChatCard() = noticeShows("hermes", "⚠ update available", false)
+
+    @Test fun approvalUpdatesFollowsToCompletionAndRestartsOnItsOwnSession() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", offer)
+        try {
+            with(f) {
+                val card = approve(f, codex("updating"))
+                drainWithTime { vm.updateRunFor("p1") != null }
+                assertEquals(UpdatePhase.UPDATING, vm.updateRunFor("p1")?.phase)
+                assertEquals("0.173.0", vm.updateRunFor("p1")?.to)
+
+                // Nothing is typed while the update runs.
+                repeat(5) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+                assertEquals(listOf("enter"), sent)
+
+                afterAgentStart = {
+                    frame = codex("back")
+                    status(Status.IDLE)
+                }
+                frame = codex("success")
+                drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.BACK }
+                assertEquals("one resume launch, of this pane's own session",
+                    listOf("enter", "agent-start:codex --kind codex --pane p1 --timeout 90000 -- resume $sessionId"), sent)
+
+                // The old card is spent: a second tap sends nothing and starts no second update.
+                vm.answerChoice("p1", card, card.choices.first(), target = vm.cardTarget("p1"))
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals(2, sent.size)
+                vm.dismissUpdate("p1")
+                assertNull(vm.updateRunFor("p1"))
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun failureShowsTheErrorLinesAndRetryRestartsOnlyWhenTapped() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", offer)
+        try {
+            with(f) {
+                approve(f, codex("updating"))
+                drainWithTime { vm.updateRunFor("p1") != null }
+                frame = codex("failed-77")
+                drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.FAILED }
+                val failed = checkNotNull(vm.updateRunFor("p1"))
+                assertTrue(failed.needsYou)
+                assertTrue(failed.lines.last(), failed.lines.last().endsWith("failed with status exit status: 77"))
+                assertEquals("The update failed.", failed.note)
+
+                // No restart by itself after a failure.
+                repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+                assertEquals(listOf("enter"), sent)
+
+                afterAgentStart = { frame = offer; status(Status.NEEDS_YOU) }
+                assertTrue(vm.retryUpdate("p1"))
+                drainWithTime { vm.updateRunFor("p1")?.phase == UpdatePhase.BACK }
+                assertEquals(listOf("enter", "agent-start:codex --kind codex --pane p1 --timeout 90000 -- resume $sessionId"), sent)
+                assertEquals(2, vm.updateRunFor("p1")?.attempt)
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun skipStartsNoFollow() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", offer)
+        try {
+            with(f) {
+                vm.updatePollMs = 10
+                status(Status.NEEDS_YOU)
+                repeat(3) { readSelectedPane() }
+                val card = chatCard(f, "Codex")
+                afterKeys = { codex("back") }
+                vm.answerChoice("p1", card, card.choices.single { it.label == "Skip" }, target = checkNotNull(vm.paneTextTarget))
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals(1, sent.size)
+                assertFalse(sent.single().contains("agent-start"))
+                assertNull(vm.updateRunFor("p1"))
+            }
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+}

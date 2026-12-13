@@ -1,0 +1,37 @@
+
+  ~/D/w/o/h/_work/grok          34k / 256k │ [Dashboard]
+
+
+     ❯ Call the ask-user (ask user a           3:21 PM
+       question) tool (the built-in
+       multiple-choice question tool of …
+
+
+     ◈ Explored case-03-four-opts-long-desc.json
+
+     The file has one single-select question   3:22 PM
+     with four options. I'll ask it with
+     those strings unchanged.
+
+     ◆ Ask Which cache layout should the nightly job …
+
+
+   ◆ Waiting for answers: Which cac…   15s ⇣34.6k [stop]
+
+  ┃
+  ┃  Which cache layout should the nightly job use?
+  ┃
+  ┃
+  ┃  1 (○) Named volume          Detailed note 1: this
+  ┃                              choice affects the
+  ┃                              nightly job, the
+  ┃                              weekly rebuild and
+  ┃                              the disk budget on
+  ┃                              the build host, so
+  ┃                              please read the whole
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  ↑/↓ navigate · y copy              Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss

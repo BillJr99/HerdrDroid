@@ -1,0 +1,27 @@
+  ┃  answer.
+  ┃
+
+     + 1 read
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which output style do you want for the
+  ┃  report? Note `inline code` and **bold**
+  ┃  here.
+  ┃
+  ┃  1. `--json` flag
+  ┃     Prints **machine** output: `{"ok":
+  ┃     true, "count": 3}` on one line.
+  ┃  2. Emoji summary 🚀✅
+  ┃     Short lines such as 🚀 deploy ✅ tests
+  ┃     ❌ lint.
+  ┃  3. 日本語レポート
+  ┃     テストは全て成功しました。中文说明：构
+  ┃     建成功。
+  ┃  4. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃

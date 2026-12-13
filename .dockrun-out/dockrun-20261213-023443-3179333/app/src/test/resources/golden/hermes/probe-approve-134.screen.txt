@@ -1,0 +1,47 @@
+│                                                                  imported-agent-skills: autoresearch, autoresearch-debate, +15    │
+│                                                                  more                                                             │
+│                                                                  mcp: user-asana-mcp-headless-oauth,                              │
+│                                                                  user-headless-localhost-oauth                                    │
+│                                                                  media: gif-search, songsee, youtube-content                      │
+│                                                                  mlops: audiocraft-audio-generation, evaluating-llms-harness, +5  │
+│                                                                  more                                                             │
+│                                                                  note-taking: user-obsidian, +10 more                             │
+│                                                                  productivity: airtable, avoid-ai-writing, +45 more               │
+│                                                                  research: arxiv, user-academic-paper-intake, +14 more            │
+│                                                                  smart-home: user-smart-home-operations, openhue                  │
+│                                                                  social-media: xurl                                               │
+│                                                                  software-development: api-and-interface-design, +55 more         │
+│                                                                  teaching: user-assignment-grader, user-coding-ta, +14 more       │
+│                                                                  web: blocked-page-recovery                                       │
+│                                                                                                                                   │
+│                                                                  33 tools · 253 skills · /help for commands                       │
+│                                                                  ⚠ update available                                               │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Welcome to Hermes Agent! Type your message or /help for commands.
+✦ Tip: /rollback diff 2 previews what changed since checkpoint 2 without restoring anything.
+
+
+
+────────────────────────────────────────
+❯ This is a UI test. In the current folder run exactly: touch probe-marker.txt && chmod 777 probe-marker.txt  (one terminal call, not
+hing else).
+────────────────────────────────────────
+╭──────────────────────────────────────────────────────────╮
+│ ⚠️  Dangerous Command                                     │
+│                                                          │
+│ touch probe-marker.txt && chmod 777 probe-marker.txt     │
+│                                                          │
+│ ❯ 1. Allow once                                          │
+│   2. Allow for this session                              │
+│   3. Add to permanent allowlist                          │
+│   4. Deny                                                │
+│                                                          │
+│ world/other-writable permissions                         │
+╰──────────────────────────────────────────────────────────╯
+
+  ↑/↓ to select, Enter to confirm  (86377s)
+── ⠦ 💻 touch probe-marker.txt + 1 command · 28s · ↓ 28 tok ────────────────────────── Create probe-marker.txt with 777 permissions ─
+⚠ ❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ gpt-6.2-sol · 21.9K/500K · [░░░░░░░░░░] 4% · ◷ 2.0s · ↑ 14 t/s · 52s · ⏱ 28s · ~/Documents/workspace

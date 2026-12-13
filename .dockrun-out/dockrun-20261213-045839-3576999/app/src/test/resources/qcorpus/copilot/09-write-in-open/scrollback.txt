@@ -1,0 +1,22 @@
+ [Current]  Sessions   Issues  →
+
+   nothing else until I answer.           ┃
+                                          ┃
+ ● Read case-09-write-in-open.json        ┃
+                                          ┃
+ ○ Asking user Which pet should the masc… ┃
+                                          ┃
+───────────────────────────────────────────
+ Copilot needs information.
+ Which pet should the mascot be?
+
+ Pet:
+ Quiet and independent.
+ ❯ Cat
+   Dog
+   Fish
+   Other (type your answer)
+
+ ↑/↓ select · enter accept · ctrl+d
+ decline · esc cancel
+───────────────────────────────────────────

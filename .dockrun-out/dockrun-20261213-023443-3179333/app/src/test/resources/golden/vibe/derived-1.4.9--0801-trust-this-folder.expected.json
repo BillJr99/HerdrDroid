@@ -1,0 +1,13 @@
+{
+  "blocked": true,
+  "question": "Trust this folder?",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "vibe",
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "source": "fixture screens/vibe/derived-1.4.9/0801-trust-this-folder.txt",
+  "multi": false
+}

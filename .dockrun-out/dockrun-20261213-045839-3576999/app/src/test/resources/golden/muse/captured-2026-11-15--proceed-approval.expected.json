@@ -1,0 +1,13 @@
+{
+  "blocked": false,
+  "question": "Would you like to run the following command? $ B=/home/user/work/demo-repo-terminal-mode grep -rn \"prefers-reduced-motion\\|autoplay\" \"$B/course/viz/viewer/\" || echo \"no reduced-motion handling in viewer\" echo ---unit-tests.log--- cat /home/user/work/outputs/terminal-mode/unit-tests.log echo ---brows",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "muse",
+  "options": [
+    "Yes, proceed (y)",
+    "No, and tell Muse Code what to do differently (esc)"
+  ],
+  "source": "fixture screens/muse/captured-2026-11-15/proceed-approval.txt",
+  "multi": false
+}

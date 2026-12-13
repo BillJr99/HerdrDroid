@@ -1,0 +1,16 @@
+{
+  "blocked": true,
+  "question": "demo-notes: search_notes: {\"query\":\"release checklist\"}",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "grok",
+  "options": [
+    "Yes, and don't ask again for anything (always-approve mode)",
+    "Yes, proceed",
+    "Always allow: demo-notes/search_notes",
+    "No, reject (type to add feedback)",
+    "Never allow: demo-notes/search_notes"
+  ],
+  "source": "fixture screens/grok/derived-1.4.9/0303-mcp-tool-approval-with-scope.txt",
+  "multi": false
+}

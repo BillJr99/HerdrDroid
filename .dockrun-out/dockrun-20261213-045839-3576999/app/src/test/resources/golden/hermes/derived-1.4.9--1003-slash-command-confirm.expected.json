@@ -1,0 +1,14 @@
+{
+  "blocked": true,
+  "question": "Confirm action Reloading MCP servers rebuilds the tool set for this session.",
+  "review": false,
+  "kind": "OPTIONS",
+  "harness": "hermes",
+  "options": [
+    "Approve Once - reload now",
+    "Always Approve - reload now and silence this prompt",
+    "Cancel - leave MCP tools unchanged"
+  ],
+  "source": "fixture screens/hermes/derived-1.4.9/1003-slash-command-confirm.txt",
+  "multi": false
+}

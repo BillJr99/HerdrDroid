@@ -1,0 +1,28 @@
+ 
+[0m[2m    ▸ Read case-12-resize-while-open.json          [0m
+ 
+ 
+  [0m[2mQuestion 1/1 (1 unanswered)[0m
+  [0m[38;2;99;168;248mBefore I touch the release pipeline I need one[0m
+  [0m[38;2;99;168;248mdecision about how the nightly build should[0m
+  [0m[38;2;99;168;248mhandle its dependency cache. Today the job[0m
+  [0m[38;2;99;168;248mtakes about 47 minutes and 31 of those are[0m
+  [0m[38;2;99;168;248mspent downloading the same packages again.[0m
+  [0m[38;2;99;168;248mA named volume is fast but can grow past[0m
+  [0m[38;2;99;168;248m12 GB on the build host, a clean rebuild is[0m
+  [0m[38;2;99;168;248mslow but always reproducible, and the weekly[0m
+  [0m[38;2;99;168;248mfull rebuild on Sundays stays exactly as it[0m
+  [0m[38;2;99;168;248mis whichever way you decide. Which caching[0m
+  [0m[38;2;99;168;248mstrategy should the nightly job use from now[0m
+  [0m[38;2;99;168;248mon?[0m
+ 
+  [0m[1m[7m› 1. Named volume       [0m[7mFast, but the volume[0m[1m[7m   [0m
+  [0m[1m[7m                        [0m[7mcan grow past 12 GB.[0m[1m[7m   [0m
+    2. Rebuild nightly    [0m[2mSlow but always clean.[0m
+    3. Remote cache       [0m[2mNeeds a small server.[0m
+    4. None of the above  [0m[2mOptionally, add details[0m
+                          [0m[2min notes (tab)[0m
+ 
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer
+  [0m[1mesc[0m to interrupt
+ 

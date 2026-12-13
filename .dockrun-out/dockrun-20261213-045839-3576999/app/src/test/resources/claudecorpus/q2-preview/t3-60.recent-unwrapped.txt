@@ -1,0 +1,38 @@
+  ⎿  · How should cards show long questions? (Scroll
+     inside the card / Expand on tap / Open the terminal)
+     · Which notification style do you prefer? (Heads-up /
+     Silent)
+     · Which extra details should a card carry? (Agent
+     name / Elapsed time / Working folder)
+
+❯ Read q4-mixed.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Pick a theme. (Light / Dark / System (Recommended))
+     · Pick a font size. (Small / Medium / Large / Huge)
+     · Which panes should be pinned? (claude / codex /
+     hermes)
+     · Enable haptics? (Yes / No)
+
+❯ Read q2-preview.json in this folder, then call the
+  AskUserQuestion tool once with exactly that JSON as its
+  input (verbatim, every field including preview). No
+  other text or tools.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────
+←  ☐ Header  ☐ Times  ✔ Submit  →
+
+Review your answers
+
+⚠ Some questions are unanswered
+
+❯ 1. Submit answers
+  2. Cancel
+

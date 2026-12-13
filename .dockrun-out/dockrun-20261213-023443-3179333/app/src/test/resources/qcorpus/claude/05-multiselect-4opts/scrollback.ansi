@@ -1,0 +1,28 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestion, label and description strings EXACTLY [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55munchanged as the tool arguments (no extra [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mprefixes or words). Make the question a [0m[48;2;55;55;55m         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mmulti-select question so several options can be [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mchosen. Do not answer it yourself and do nothing[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55melse until I answer.[0m[48;2;55;55;55m                             [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+───────────────────────────────────────────────────
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Checks [0m ✔ Submit  →
+
+[0m[1mWhich checks should run on every pull request? You [0m
+[0m[1mmay pick several.[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [ ] [0m[38;2;177;185;249mUnit tests[0m
+         [0m[38;2;153;153;153mFast tests for each module.[0m
+  [0m[38;2;153;153;153m2.[0m [ ] Lint
+         [0m[38;2;153;153;153mStyle and static checks.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Leak scan
+         [0m[38;2;153;153;153mScans for secrets and host names.[0m
+  [0m[38;2;153;153;153m4.[0m [ ] Release build
+         [0m[38;2;153;153;153mBuilds the signed package, slow.[0m
+  [0m[38;2;153;153;153m5. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mSubmit[0m
+[0m[38;2;153;153;153m───────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

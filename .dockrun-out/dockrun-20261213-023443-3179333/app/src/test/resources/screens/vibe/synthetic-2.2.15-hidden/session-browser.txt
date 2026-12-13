@@ -1,0 +1,46 @@
+Sessions                                                                                                                              
+
+  ● vibe main · ~/agents/vibe · running
+  ◓ subagent explore · ~/agents/vibe · running
+
+  ◎ waiting for you   ◓ working   ● idle
+
+↑↓/jk navigate  →/Enter open  ← folders  Esc close
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

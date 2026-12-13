@@ -1,0 +1,45 @@
+     [0m[38;2;153;153;153mthese should also apply (pick any)? (Also prune cache[0m
+     [0m[38;2;153;153;153mentries older than thirty days on every Sunday run /[0m
+     [0m[38;2;153;153;153mAlso upload the build scan to the internal dashboard[0m
+     [0m[38;2;153;153;153mafter each run / Also mail a short summary to the [0m
+     [0m[38;2;153;153;153mrelease channel when the job fails)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-preview-short.json in this folder, then call [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthe AskUserQuestion tool once with exactly that JSON as[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mits input (verbatim, every field including preview). [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mNo other text or tools.[0m[48;2;55;55;55m                                 [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which log line format should we use? (Compact / [0m
+     [0m[38;2;153;153;153mVerbose / JSON)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mRead q1-preview-multiline.json in this folder, then [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcall the AskUserQuestion tool once with exactly that [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mJSON as its input (verbatim, every field including [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mpreview). No other text or tools.[0m[48;2;55;55;55m                       [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;0;0;0m[48;2;177;185;249m ☐ Retry [0m
+
+[0m[1m[38;2;255;255;255mWhich retry helper should I add?[0m
+
+ [0m[38;2;153;153;153m 1. [0mLoop (Recommended)         [0m[38;2;153;153;153m┌──────────────────────┐[0m
+ [0m[38;2;153;153;153m 2. [0mFlow                       [0m[38;2;153;153;153m│ [0mval r = [0m[38;2;153;153;153m             │[0m
+[0m[38;2;177;185;249m❯[0m[38;2;153;153;153m 3.[0m[1m[38;2;177;185;249m Library                    [0m[38;2;153;153;153m│ [0mRetry.of("net", cfg)[0m[38;2;153;153;153m │[0m
+                                [0m[38;2;153;153;153m│ [0mval g = Retry.decora[0m[38;2;153;153;153m │[0m
+                                [0m[38;2;153;153;153m│ [0mteSupplier(r, f)[0m[38;2;153;153;153m     │[0m
+                                [0m[38;2;153;153;153m│ [0mg.get()[0m[38;2;153;153;153m              │[0m
+                                [0m[38;2;153;153;153m└──────────────────────┘[0m
+
+                                [0m[38;2;177;185;249mNotes: [0m[3m[38;2;153;153;153mpress n to add [0m
+                                       [0m[3m[38;2;153;153;153mnotes[0m
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  Chat about this
+
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · n to add notes · Esc [0m
+[0m[38;2;153;153;153mto cancel[0m

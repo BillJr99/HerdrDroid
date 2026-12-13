@@ -1,0 +1,23 @@
+ ○ Shell Stage source on build host
+   cd /home/user/work/app && git archive HEAD --exclude=release --exclude=keystore 2>/dev/null…
+   Approval check
+     └ ! Confirmation required for hook (bash)
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Hook permission request                                                                                                            │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ policy: core list 2: rm or sudo                                                                                                    │
+│ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
+│ │ Tool: bash                                                                                                                     │ │
+│ │ Args: {                                                                                                                        │ │
+│ │   "command": "cd /home/user/work/app && git archive HEAD | ssh build-host 'rm -rf ~/scratch/src; mkdir -p ~/scratch/src'",     │ │
+│ │   "description": "Stage source on build host"                                                                                  │ │
+│ │ }                                                                                                                              │ │
+│ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│ Do you want to allow this tool call?                                                                                               │
+│                                                                                                                                    │
+│ ❯ 1. Yes                                                                                                                           │
+│   2. No (Esc)                                                                                                                      │
+│                                                                                                                                    │
+│ ↑/↓ navigate · ctrl+e explain · enter select · esc cancel                                                                          │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

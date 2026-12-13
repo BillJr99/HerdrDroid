@@ -1,0 +1,45 @@
+
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mUI test again. Only use AskUserQuestion, once, with 2 [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestions. Question 1 (header Checks) must be [0m[48;2;55;55;55m          [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mmultiSelect true with 4 options, each with a 30 word [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdescription. Question 2 (header Owner) is single-select[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwith 3 short options. Do nothing else.[0m[48;2;55;55;55m                  [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Checks  [0m☐ Owner  ✔ Submit  →
+
+[0m[1m[38;2;255;255;255mWhich checks should run before code is merged into the [0m
+[0m[1m[38;2;255;255;255mmain branch?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[ ] [0m[38;2;177;185;249mLinting[0m
+         [0m[38;2;153;153;153mRuns a static analyzer to flag style problems, [0m
+         [0m[38;2;153;153;153munused variables, and risky patterns before [0m
+         [0m[38;2;153;153;153mreview. It is quick to set up and keeps [0m
+         [0m[38;2;153;153;153mformatting consistent, though it cannot judge [0m
+         [0m[38;2;153;153;153mdesign choices.[0m
+  [0m[38;2;153;153;153m2. [0m[ ] Unit tests
+         [0m[38;2;153;153;153mRuns automated tests for individual functions and[0m
+         [0m[38;2;153;153;153mmodules on every commit. Failures point to a [0m
+         [0m[38;2;153;153;153mspecific location quickly, but writing good tests[0m
+         [0m[38;2;153;153;153mtakes effort, and coverage numbers can give [0m
+         [0m[38;2;153;153;153mfalse confidence.[0m
+  [0m[38;2;153;153;153m3. [0m[ ] Security scan
+         [0m[38;2;153;153;153mScans dependencies and source code for known [0m
+         [0m[38;2;153;153;153mvulnerabilities and leaked secrets. It catches [0m
+         [0m[38;2;153;153;153mproblems that would otherwise reach production, [0m
+         [0m[38;2;153;153;153mbut findings often need triage, and false [0m
+         [0m[38;2;153;153;153mpositives waste time unless severity thresholds [0m
+         [0m[38;2;153;153;153mare agreed.[0m
+  [0m[38;2;153;153;153m4. [0m[ ] Manual review only
+         [0m[38;2;153;153;153mRelies on teammates reading each change before it[0m
+         [0m[38;2;153;153;153mmerges. It costs nothing to set up and spreads [0m
+         [0m[38;2;153;153;153mknowledge across the team, but attention fades, [0m
+         [0m[38;2;153;153;153mroutine errors slip through, and progress depends[0m
+         [0m[38;2;153;153;153mon availability.[0m
+  [0m[38;2;153;153;153m5. [0m[ ] [0m[38;2;153;153;153mType something[0m
+     [0m[1mNext[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────[0m
+  6. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to [0m
+[0m[38;2;153;153;153mcancel[0m

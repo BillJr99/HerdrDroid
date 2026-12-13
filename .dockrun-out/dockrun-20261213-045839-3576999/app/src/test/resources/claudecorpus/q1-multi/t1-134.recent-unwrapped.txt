@@ -1,0 +1,47 @@
+     startup / Migrate lazily, one profile at a time, when each profile is first opened / Keep the old schema and add a compatibility
+     shim around every read / Export everything to JSON, wipe the store and re-import it (Recommended))
+
+❯ Read q1-longq.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Before I change the release pipeline, I need one decision from you: which build cache strategy should the nightly job use (it
+     currently takes about 47 minutes, and 31 of those are spent re-downloading dependencies)? Option A keeps the Gradle cache in a
+     named volume called hd_cache_v2, which is fast but can grow past 12 GB. Option B rebuilds from scratch every night, which is slow
+     but always clean. Option C uses a remote cache keyed by the lockfile hash (see build.gradle.kts, line 118: `buildCache {
+     remote<HttpBuildCache>() }`), which needs a small server. Note: whatever you pick, the weekly full rebuild (Sundays at 03:00)
+     stays as it is. Which one? (Named volume (Recommended) / Rebuild nightly / Remote cache)
+
+❯ Read q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim,
+  every field including preview). No other text or tools.
+
+  Read 1 file
+
+● Declined to answer Claude's questions:
+  ⎿  · Proceed with the dry run? (Yes / No)
+
+❯ Read q1-multi.json in this folder, then call the AskUserQuestion tool once with exactly that JSON as its input (verbatim, every
+  field including preview). No other text or tools.
+
+  Read 1 file
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Checks  ✔ Submit  →
+
+Which checks should run before every push?
+
+❯ 1. [ ] Unit tests
+         About 4 minutes.
+  2. [ ] Lint
+         About 40 seconds.
+  3. [ ] Link check
+         Needs the network.
+  4. [ ] Screenshot diff
+         Needs an emulator.
+  5. [ ] Type something
+     Submit
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -1,0 +1,18 @@
+  
+  [0m[1m[1]:[0m What language should the script be written in? a. [0m[1mPython[0m - [0m[38;5;12mhello.py[0m, runs with [0m[38;5;12mpython3[0m b. [0m[1mBash[0m - [0m[38;5;12mhello.sh[0m, runs with [0m[38;5;12mbash[0m or
+  directly if made executable c. [0m[1mNode.js[0m - [0m[38;5;12mhello.js[0m, runs with [0m[38;5;12mnode[0m
+  
+  [0m[1m[2]:[0m What should the script print? a. [0m[1m"Hello, World!"[0m - the classic default b. [0m[1m"Hello, <name>!"[0m - accepts a name as a command-line
+  argument c. [0m[1mOther[0m - describe what you'd like it to say
+  
+  [0m[1m[3]:[0m Where should the file be created? a. [0m[1mWorkspace root[0m - [0m[38;5;12m/fixture/kiro/work/[0m b. [0m[1mA[0m
+  [0m[1msubdirectory[0m - e.g. [0m[38;5;12mscripts/[0m inside the workspace c. [0m[1mOther[0m - provide a path
+  
+  (Answer any or all, e.g. "1=a, 2=b, 3=a")
+ 
+▸ Credits: turn 0.06 • session 0.17 | Time: 3s
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;95;215;215mPlan[0m · auto · [0m[38;5;2m◔[0m [0m[38;5;2m1%[0m                                                            [0m[38;5;13m~/fixture/kiro/work[0m
+
+› [0m[7m [0mask a question or describe a task ↵  ·  exit plan mode: shift+tab
