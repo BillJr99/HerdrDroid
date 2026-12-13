@@ -61,6 +61,24 @@ class ChatSend2217Test {
         assertTrue("sent or held with a reason (sent=$sent pending=${vm.pendingSends})", wentOut || heldVisibly)
     }
 
+    @Test fun sendToEachKindGoesOutAfterItsQuestionIsGone() {
+        for (agent in listOf("claude", "codex", "grok", "junie", "opencode", "pi")) {
+            fixture(agent, afterCancel) {
+                readSelectedPane()
+                val pane = checkNotNull(vm.pane("p1"))
+                vm.sendMessage(pane, "for $agent")
+                drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
+                assertTrue("$agent: sent or held visibly (sent=$sent pending=${vm.pendingSends.map { it.held }})",
+                    sent == listOf("text:for $agent", "enter") || vm.pendingSends.any { it.waiting && it.held != null })
+                if (sent.isEmpty()) {
+                    frame = afterCancel
+                    drainWithTime { sent.isNotEmpty() }
+                    assertTrue("$agent: delivered after retry (sent=$sent)", sent == listOf("text:for $agent", "enter"))
+                }
+            }
+        }
+    }
+
     @Test fun sendToEachAgentKindAfterItsQuestionGoesOut() {
         val kinds = listOf(
             Triple("claude", liveAsk, afterCancel),
