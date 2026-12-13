@@ -660,7 +660,7 @@ Edit the server, choose **SSH over WebSocket**, and fill in the address (it star
 
 Usage limits have no Settings section because there are no settings to configure: readings always show on each agent's card and the **Usage** screen, with no model call. The app reads limits automatically where it can do so without typing into a pane: CLI reports (Oh My Pi and Muse Code) and a visible footer (Mistral Vibe). Readings are shared across panes of the same agent on a server. Agents that require typing a command into a pane do not get automatic checks (the app never submits a command or starts a session to check usage); for those agents, a reading comes from their own usage command when you run it.
 
-**Held badge.** A pane at or over its hold (95% used by default; per-pane holds live on the server) shows a **Held until <reset time>** badge in the session drawer and beside its agent in the servers list. When the reading carries no reset time, the badge says only **Held**. This is the same rule the coordinator marks `(held)` with, so a held pane is badged here too.
+**Held badge.** A pane at or over its hold (95% used by default; per-pane holds live on the server) shows a **Held until <reset time>** badge in the session drawer, beside its agent in the servers list, and in the per-agent Usage list. When the reading carries no reset time, the badge says only **Held**. This is the same rule the coordinator marks `(held)` with, so a held pane is badged here too.
 
 **Usage alerts.** Settings › **Usage alerts** › **Tell me when a limit passes 80% or 95%, or resets** (on by default) raises an alert when a reading crosses one of those marks or a limit resets. It is checked each time the app reads an agent's usage, on this server and the others it watches.
 

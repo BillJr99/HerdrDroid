@@ -63,7 +63,7 @@ class CiHygiene2212Test {
         private const val ALLOWED_FIXTURE_PREFIX = "app/src/test/"
         private const val TMP_LAUNCHER_PATH = "app/src/main/assets/tmp_pane.py"
         private const val RESERVED_LAUNCHER_DECLARATION =
-            "NEVER_OPEN = {\"copilot\", \"opencode-private\", \"hermes\", \"mini" + "pc\"}"
+            "NEVER_OPEN = {\"copilot\", \"opencode-private\", \"hermes\"}"
 
         private val SCAN_TARGETS = listOf("app", "README.md", "docs", "herdr-plugin")
 
@@ -332,7 +332,7 @@ class CiHygiene2212Test {
     @Test fun reservedAgentExceptionRequiresExactLauncherDeclarationAndPath() {
         val tempRoot = Files.createTempDirectory("ci-hygiene-launcher").toFile()
         try {
-            val declaration = "NEVER_OPEN = {\"copilot\", \"opencode-private\", \"hermes\", \"mini" + "pc\"}"
+            val declaration = "NEVER_OPEN = {\"copilot\", \"opencode-private\", \"hermes\"}"
             val launcher = File(tempRoot, "app/src/main/assets/tmp_pane.py").apply { parentFile.mkdirs() }
             launcher.writeText("$declaration\n")
             File(tempRoot, "README.md").writeText("clean readme\n")

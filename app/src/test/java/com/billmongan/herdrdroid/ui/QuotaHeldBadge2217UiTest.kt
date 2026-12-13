@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
 import java.time.Instant
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +32,10 @@ import org.junit.runner.RunWith
 class QuotaHeldBadge2217UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
+
+    @After fun tearDown() {
+        vm.clearForTest()
+    }
 
     private val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
     private val server = Server(id = "hd2217-held", name = "Usage", host = "127.0.0.1", port = 1, user = "fix", herdrPath = "/fixture/herdr")
