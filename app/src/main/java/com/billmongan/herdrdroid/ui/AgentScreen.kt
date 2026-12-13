@@ -584,6 +584,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
+                agentId = pane?.agent,
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 carried = vm.carriedAnswerFor(paneId, p),
@@ -1985,6 +1986,8 @@ private fun QuestionBacktrackRow(
 internal fun PromptCard(
     p: Prompt,
     agent: String,
+    /** The pane's stable agent id, for the typed-fallback check; [agent] is its display name. */
+    agentId: String? = null,
     onChoice: (Choice) -> Unit,
     onKey: (String) -> Unit,
     onTypeAnswer: () -> Unit,
@@ -2303,10 +2306,12 @@ internal fun PromptCard(
                     Text("Type a different answer") 
                 }
             } else {
-                // 2.2.17: fallback for harnesses with no proven typed row (Hermes excluded, others get fallback)
-                val agentLower = agent.lowercase()
+                // 2.2.17: fallback for harnesses with no proven typed row (Hermes excluded, others get fallback).
+                // The check keys on the pane's stable agent id: a display name ("Antigravity", "Oh My Pi")
+                // would miss agy and omp and hide the button.
+                val agentKey = agentId ?: agent
                 val hasTypedRow = p.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
-                if (!hasTypedRow && TypedFallback.freeTextPlan(agentLower, p, "test") != null) {
+                if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
                     TextButton(
                         onClick = onTypeAnswer, 
                         enabled = !sending, 
