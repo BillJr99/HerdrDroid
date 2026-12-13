@@ -7,7 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.idleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class ChatComposerSend2217UiTest {
-    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = idleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     private fun composer(canSend: Boolean, onSend: () -> Unit) {
