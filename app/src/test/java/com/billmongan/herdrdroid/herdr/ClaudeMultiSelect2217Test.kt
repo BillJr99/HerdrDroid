@@ -57,7 +57,30 @@ class ClaudeMultiSelect2217Test {
     }
 
     @Test fun clippedQ2TabKeepsVisibleCheckboxesAndSubmit() {
-        assertQ2Card(card("q2-clipped"), selected = "2", titleOnScreen = false)
+        val clipped = card("q2-clipped")
+        assertQ2Card(clipped, selected = "2", titleOnScreen = false)
+        assertFalse(
+            "clipped multi-select must not be terminalReview so PromptCard draws toggles and Submit",
+            clipped.terminalReview,
+        )
+    }
+
+    @Test fun clippedCheckboxWithTypedOptionStaysTerminalReview() {
+        val frame = listOf(
+            "│ wrapped heading fragment",
+            "❯ 1. [ ] Option 4.1",
+            "  2. [ ] Option 4.2",
+            "  3. [ ] Type something",
+            "     Submit",
+            "────────────────────────────────────────────────────",
+            "  4. Chat about this",
+            "",
+            "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+        )
+        assertNull(
+            "clipped checkbox dialog with a checkbox Type something row stays a terminal review",
+            claudeClippedCheckboxCard(frame),
+        )
     }
 
     @Test fun focusedSubmitClippedMultiSelectIsNotAReview() {
