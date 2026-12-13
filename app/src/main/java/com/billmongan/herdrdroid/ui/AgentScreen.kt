@@ -463,6 +463,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // for a dialog really on screen.
             // 2.2.15: the opening preview no longer holds it (up to 15 s): a card read from the preview is not
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
+            if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
+                val snapshot = normalMessage
+                com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
+                    if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                }
+                return
+            }
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
                 preview = openingPreview != null)
@@ -1260,6 +1267,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 commands = SlashCommands.forAgent(pane?.agent),
                 // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
                 compact = true,
+                sendLabel = if (!fullTerminal && !typingAnswer && questionCard == null &&
+                    com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane?.agent, normalMessage)) "Run as command" else null,
                 menuItems = buildList {
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })

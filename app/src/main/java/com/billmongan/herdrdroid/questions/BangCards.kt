@@ -182,3 +182,30 @@ internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.L
         r == Herdr.BangSend.SENT
     }
 }
+
+/** 2.2.17: route a manually typed "! <cmd>" draft in Chat through [Herdr.submitBangCommand]. */
+internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
+    val target = vm.cardTarget(pane.id)
+    if (target == null) {
+        vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")
+        return
+    }
+    var why: Herdr.BangSend? = null
+    vm.runGuardedPaneWrite(target, { result ->
+        when (result) {
+            AppViewModel.LoginResult.SENT -> {
+                onSent()
+                vm.flashNote("Sent to ${pane.agentName}: ${text.take(60)}")
+            }
+            AppViewModel.LoginResult.MAYBE_SENT -> {
+                onSent()
+                vm.flashNote("The command may have gone to ${pane.agentName}. Check the chat before running it again.")
+            }
+            else -> vm.flashNote(bangRefusal(result, why, pane.agentName))
+        }
+    }) { t, allowed ->
+        val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
+        why = r
+        r == Herdr.BangSend.SENT
+    }
+}

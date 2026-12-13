@@ -100,3 +100,10 @@ internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
     if (line.removePrefix("!").trim().isEmpty()) return null
     return ComposerDraft(line, bounded = true, menu = false)
 }
+
+/** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
+internal fun isTypedBangCommand(agent: String?, text: String): Boolean {
+    if (!BangCommands.runsInComposer(agent)) return false
+    val trimmed = text.trim()
+    return trimmed.startsWith("! ") && trimmed.length > 2 && '\n' !in trimmed && trimmed.length <= BangCommands.MAX_SEND_CHARS
+}
