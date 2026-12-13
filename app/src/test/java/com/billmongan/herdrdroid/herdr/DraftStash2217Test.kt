@@ -151,7 +151,8 @@ class DraftStash2217Test {
         assertTrue("$outcome", outcome is DraftStash.Outcome.Sent)
         val sent = outcome as DraftStash.Outcome.Sent
         assertFalse("restore reported as failed", sent.restored)
-        assertEquals("saved copy kept", "alpha beta gamma", sent.saved)
+        assertEquals("saved copy kept", "alpha beta gamma", port.saved)
+        assertEquals("saved key returned", "stash-key", sent.saved)
         assertEquals("the box holds what the computer shows", "alpha beta", port.text)
     }
 
@@ -161,7 +162,7 @@ class DraftStash2217Test {
         val outcome = DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port) {}
         assertTrue("$outcome", outcome is DraftStash.Outcome.Sent)
         assertFalse((outcome as DraftStash.Outcome.Sent).restored)
-        assertEquals("alpha beta gamma", outcome.saved)
+        assertEquals("alpha beta gamma", port.saved)
     }
 
     @Test fun ghostTextAndAnEmptyBoxAreNotStashed() = runBlocking {
@@ -189,7 +190,7 @@ class DraftStash2217Test {
         var sent = 0
         val outcome = DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, changing) { sent++ }
         assertTrue("$outcome", outcome is DraftStash.Outcome.Failed)
-        assertEquals("saved copy kept", "alpha beta gamma", (outcome as DraftStash.Outcome.Failed).saved)
+        assertEquals("saved copy kept", "alpha beta gamma", port.saved)
         assertEquals("nothing sent", 0, sent)
     }
 

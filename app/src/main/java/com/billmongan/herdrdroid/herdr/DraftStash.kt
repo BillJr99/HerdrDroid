@@ -7,7 +7,7 @@ import kotlinx.coroutines.delay
  * 2.2.17 (Bill, 2026-12-10: "never type over a draft"). A message the send guard held because a
  * draft sits in the pane's input box is not typed over it. When the held send times out and the
  * draft has been unchanged long enough ([STABLE_MS], never while someone is typing), the draft is
- * stashed around the send, the way desktop bill-pane-send.py does it: the text is saved to app
+ * stashed around the send, the way the desktop pane-send helper does it: the text is saved to app
  * storage first, the box is cleared with the agent's own clear keys, the message is sent, and the
  * draft is typed back and read back. A draft over [MAX_CHARS], a multi-line draft in an agent with
  * no safe paste, or a box that reads as someone else's text is never stashed: the send keeps
