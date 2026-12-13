@@ -65,6 +65,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
     var filter by remember { mutableStateOf("") }
     var onlyServer by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    // The server captured at tap time, not a Boolean over the live current server: the sheet's target
+    // must not silently retarget if the current server changes while it is open.
+    var creatingTmp by remember { mutableStateOf<Server?>(null) }
+    // S3: the temporary-pane entry shows only on a server whose pinned probe says it is supported.
+    LaunchedEffect(opening, vm.current?.id) {
+        if (opening) vm.current?.id?.let { vm.refreshTmpProbe(it) }
+    }
     var closing by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var renaming by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var relaying by remember { mutableStateOf<AppViewModel.Session?>(null) }
@@ -86,6 +93,16 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
             colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
+        val currentId = vm.current?.id
+        val tmpSupported = currentId != null && (vm.tmpProbeFor(currentId) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.launcher == true
+        if (tmpSupported) {
+            Button(
+                onClick = { creatingTmp = vm.current },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) { Text("＋ New temporary pane", fontWeight = FontWeight.SemiBold) }
+        }
         OutlinedTextField(
             filter, { filter = it }, singleLine = true,
             placeholder = { Text("Search sessions") },
@@ -220,6 +237,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true) {
         )
     }
     if (creating) NewSessionDialog(vm) { creating = false }
+    creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
     renaming?.let { s -> RenameDialog(s, onDismiss = { renaming = null }) { name -> renaming = null; vm.renameSession(s.server.id, s.pane, name) } }
 }
