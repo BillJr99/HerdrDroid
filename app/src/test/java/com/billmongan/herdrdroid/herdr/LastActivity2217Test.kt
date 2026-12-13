@@ -164,4 +164,20 @@ class LastActivity2217Test {
         tracker.observeAll("s1", listOf(pane("p1", Status.WORKING)), emptyMap(), complete = true)
         assertEquals(120_000L, tracker.at("s1", "p1"))
     }
+
+    @Test fun firstScreenHashAfterStatusOnlyBaselineDoesNotStampUntilHashChanges() {
+        var now = 10_000L
+        val tracker = LastActivityTracker { now }
+        // Status-only baseline (watched server poll with no screen read).
+        assertNull(tracker.lastActivity("s1", pane("p1", Status.IDLE), null))
+        // First screen hash with unchanged status records the hash baseline without stamping.
+        now = 40_000L
+        assertNull(tracker.lastActivity("s1", pane("p1", Status.IDLE), "h1"))
+        // Repeating that same hash stays unknown.
+        now = 70_000L
+        assertNull(tracker.lastActivity("s1", pane("p1", Status.IDLE), "h1"))
+        // A later hash change stamps the real change time.
+        now = 100_000L
+        assertEquals(100_000L, tracker.lastActivity("s1", pane("p1", Status.IDLE), "h2"))
+    }
 }
