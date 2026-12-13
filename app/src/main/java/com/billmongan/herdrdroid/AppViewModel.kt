@@ -8427,6 +8427,9 @@ class AppViewModel internal constructor(
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
+    /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
+    internal fun visibleInboxQuestions() = com.billmongan.herdrdroid.questions.inboxOrdered(visibleQuestions())
+
     /**
      * "Take all recommended": answers each entry's recommended choice through the same per-entry path
      * [onChoice] uses. One at a time; a card that changed since the sheet opened is skipped.

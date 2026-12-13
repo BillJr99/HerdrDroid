@@ -150,7 +150,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         }
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
-            entries = vm.visibleQuestions(), now = now,
+            entries = vm.visibleInboxQuestions(), now = now,
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -163,6 +163,7 @@ fun QuestionsScreen(vm: AppViewModel) {
                 vm.answerChoice(e.source.pane.id, p, c, target = t, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
                 feed.poke()
             },
+            onSwipeRejected = { e, note -> feed.note(e.key, note) },
             onKey = { e, p, k ->
                 val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                 val t = e.target as? AppViewModel.CardTarget
@@ -306,6 +307,7 @@ internal fun QuestionsList(
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
     onStep: ((QuestionEntry, Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: ((QuestionEntry) -> Unit)? = null,
+    onSwipeRejected: (QuestionEntry, String) -> Unit = { _, _ -> },
     /**
      * 2.2.12 (Bill: every agent's questions here too): the prompts Hermes's messaging conversations wait
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
@@ -370,19 +372,23 @@ internal fun QuestionsList(
             }
             items(bang, key = { "bang:" + it.key }) { bangCard(it) }
         }
-        val groups = entries.groupBy { it.source.serverId }
-        for ((serverId, rows) in groups) {
-            item(key = "h:$serverId") {
-                Text(rows.first().source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        var lastServerId: String? = null
+        entries.forEachIndexed { index, e ->
+            if (e.source.serverId != lastServerId) {
+                lastServerId = e.source.serverId
+                item(key = "h:${e.source.serverId}:$index") {
+                    Text(e.source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                }
             }
-            items(rows, key = { it.key }) { e ->
+            item(key = e.key) {
                 QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
+                    onSwipeRejected = { note -> onSwipeRejected(e, note) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } })
             }
@@ -400,6 +406,37 @@ internal fun swipeAnswer(value: SwipeToDismissBoxValue, prompt: Prompt): Choice?
     }
 }
 
+/** Row note shown when a swipe direction has no matching choice on this card. */
+internal fun swipeRejectedNote(value: SwipeToDismissBoxValue): String = when (value) {
+    SwipeToDismissBoxValue.StartToEnd -> "Nothing sent: this card has no allow choice for swipe right."
+    SwipeToDismissBoxValue.EndToStart -> "Nothing sent: this card has no deny choice for swipe left."
+    else -> ""
+}
+
+/**
+ * Handles a [SwipeToDismissBox] value change on a question card. Always returns `false` so the card
+ * snaps back and the feed controls removal (keeping refused cards visible with their note).
+ */
+internal fun confirmSwipeChange(
+    value: SwipeToDismissBoxValue,
+    entry: QuestionEntry,
+    prompt: Prompt,
+    sending: Boolean,
+    onChoice: (Prompt, Choice) -> Unit,
+    onRejected: (String) -> Unit,
+): Boolean {
+    if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled) {
+        val answer = swipeAnswer(value, prompt)
+        if (answer != null) {
+            onChoice(prompt, answer)
+        } else {
+            val note = swipeRejectedNote(value)
+            if (note.isNotEmpty()) onRejected(note)
+        }
+    }
+    return false
+}
+
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
@@ -409,6 +446,7 @@ private fun QuestionEntryCard(
     onReconnect: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
+    onSwipeRejected: (String) -> Unit = {},
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
@@ -416,17 +454,17 @@ private fun QuestionEntryCard(
     val choices = prompt?.let { approvalChoices(it) }
     val allow = choices?.allow
     val deny = choices?.deny
-    // The box exists when at least one swipe direction has a choice; a missing one makes
-    // only that swipe do nothing.
+    // The box exists when at least one swipe direction has a choice; a missing direction shows a
+    // row note explaining why nothing was sent.
     if (prompt != null && (allow != null || deny != null)) {
-        val p = prompt
+        val latestEntry by androidx.compose.runtime.rememberUpdatedState(e)
+        val latestPrompt by androidx.compose.runtime.rememberUpdatedState(prompt)
+        val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
+        val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
+        val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
         val state = rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
-                // Only a ready, not-in-flight card's swipe sends; a refusal snaps back and keeps the card.
-                if (!sending && e.state == EntryState.READY) {
-                    val answer = swipeAnswer(value, p)
-                    if (answer != null) { onChoice(p, answer); true } else false
-                } else false
+                confirmSwipeChange(value, latestEntry, latestPrompt, latestSending, latestOnChoice, latestOnSwipeRejected)
             },
         )
         SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
