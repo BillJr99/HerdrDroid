@@ -424,8 +424,11 @@ internal fun confirmSwipeChange(
     sending: Boolean,
     onChoice: (Prompt, Choice) -> Unit,
     onRejected: (String) -> Unit,
+    expectedPrompt: Prompt = prompt,
+    expectedTarget: Any? = entry.target,
 ): Boolean {
-    if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled) {
+    if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled &&
+        entry.prompt == expectedPrompt && entry.target === expectedTarget) {
         val answer = swipeAnswer(value, prompt)
         if (answer != null) {
             onChoice(prompt, answer)
@@ -455,20 +458,28 @@ private fun QuestionEntryCard(
     val allow = choices?.allow
     val deny = choices?.deny
     // The box exists when at least one swipe direction has a choice; a missing direction shows a
-    // row note explaining why nothing was sent.
+    // row note explaining why nothing was sent. Keying on (e.key, prompt, e.target) resets the
+    // swipe state if the prompt or target changes mid-gesture, and pinnedPrompt/pinnedTarget guard
+    // confirmSwipeChange against a same-frame replacement between pointer-up and settlement.
     if (prompt != null && (allow != null || deny != null)) {
         val latestEntry by androidx.compose.runtime.rememberUpdatedState(e)
-        val latestPrompt by androidx.compose.runtime.rememberUpdatedState(prompt)
         val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
         val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
         val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
-        val state = rememberSwipeToDismissBoxState(
-            confirmValueChange = { value ->
-                confirmSwipeChange(value, latestEntry, latestPrompt, latestSending, latestOnChoice, latestOnSwipeRejected)
-            },
-        )
-        SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-            QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+        androidx.compose.runtime.key(e.key, prompt, e.target) {
+            val pinnedPrompt = prompt
+            val pinnedTarget = e.target
+            val state = rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    confirmSwipeChange(
+                        value, latestEntry, pinnedPrompt, latestSending, latestOnChoice, latestOnSwipeRejected,
+                        expectedPrompt = pinnedPrompt, expectedTarget = pinnedTarget,
+                    )
+                },
+            )
+            SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
+                QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+            }
         }
     } else {
         QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
