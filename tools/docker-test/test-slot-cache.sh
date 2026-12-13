@@ -212,7 +212,7 @@ if [ "$(find "$CACHE/gradle-9" -maxdepth 1 -mindepth 1 | wc -l)" != "$(find "$CA
 fi
 
 # Round 3 M1: the no-flock fallback also moves an empty/partial slot home aside without nesting.
-NOFLOCK="$TMP/noflock"
+NOFLOCK="$ROOT/noflock"
 mkdir -p "$NOFLOCK/bin" "$CACHE/gradle-10"
 for tool in bash sh env git tar mkdir mv rm cp ls ln cat grep sed awk head tail cut tr wc find dirname basename mktemp readlink chmod date id stat touch uname; do
   p=$(command -v "$tool" 2>/dev/null || true)
