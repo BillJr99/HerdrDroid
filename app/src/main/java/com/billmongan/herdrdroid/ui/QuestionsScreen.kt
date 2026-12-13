@@ -428,7 +428,7 @@ internal fun confirmSwipeChange(
     expectedTarget: Any? = entry.target,
 ): Boolean {
     if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled &&
-        entry.prompt == expectedPrompt && entry.target === expectedTarget) {
+        entry.prompt == expectedPrompt && entry.target == expectedTarget) {
         val answer = swipeAnswer(value, prompt)
         if (answer != null) {
             onChoice(prompt, answer)

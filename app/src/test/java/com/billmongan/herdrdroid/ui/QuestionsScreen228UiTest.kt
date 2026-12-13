@@ -120,7 +120,7 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Open pane").assertDoesNotExist()
     }
 
-    @Test fun entriesAreGroupedByServer() {
+    @Test fun entriesShowServerBadgeLabels() {
         rule.setContent { list(listOf(entry("laptop", "a", true), entry("desk", "b", false, target = null))) }
         rule.onNodeWithText("LAPTOP").assertIsDisplayed()
         rule.onNodeWithText("DESK").assertExists()

@@ -8431,6 +8431,7 @@ class AppViewModel internal constructor(
     internal fun visibleInboxQuestions() = com.billmongan.herdrdroid.questions.inboxOrdered(visibleQuestions())
 
     private var takeAllJob: Job? = null
+    private var takeAllGen = 0L
 
     /**
      * "Take all recommended": answers each entry's recommended choice through the same per-entry path
@@ -8439,10 +8440,14 @@ class AppViewModel internal constructor(
      */
     internal fun takeAllRecommended(entries: List<QuestionEntry>) {
         if (entries.isEmpty()) return
-        takeAllJob?.cancel()
+        val gen = ++takeAllGen
+        val prev = takeAllJob
+        prev?.cancel()
         takeAllJob = viewModelScope.launch {
             try {
+                prev?.join()
                 for (e in entries) {
+                    if (gen != takeAllGen) return@launch
                     val prompt = e.prompt ?: continue
                     val choice = recommendedChoice(prompt) ?: continue
                     val target = e.target as? CardTarget ?: continue
@@ -8450,7 +8455,7 @@ class AppViewModel internal constructor(
                     if (current.prompt != prompt || current.state != e.state) continue
                     answerChoice(e.source.pane.id, prompt, choice, target = target,
                         feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
-                    while (approveAllPending != null || answerInFlight(e.source.serverId, e.source.pane.id)) delay(20)
+                    while (gen == takeAllGen && (approveAllPending != null || answerInFlight(e.source.serverId, e.source.pane.id))) delay(20)
                 }
             } finally {
                 questionsFeed.poke()
@@ -8470,7 +8475,7 @@ class AppViewModel internal constructor(
     }
 
     internal fun questionsHidden() {
-        takeAllJob?.cancel(); takeAllJob = null
+        takeAllGen++; takeAllJob?.cancel(); takeAllJob = null
         if (approveAllPending?.target?.questionsVisit?.let { it >= 0 } == true) cancelApproveAll()
         questionsVisit++
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
