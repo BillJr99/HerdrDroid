@@ -51,7 +51,7 @@ class CodexUpdate2217Test {
     @Test fun theUpdateOutputCarriesNoAnsiAndUsesTheThemeCodeColors() {
         val o = AgentUpdates.outcome(checkNotNull(AgentUpdates.spec("codex")), installer)
         assertTrue(o is AgentUpdates.Outcome.Succeeded)
-        assertFalse((o as AgentUpdates.Outcome.Succeeded).lines.any { it.contains("") })
+        assertFalse((o as AgentUpdates.Outcome.Succeeded).lines.any { it.contains("\u001B") })
         // The update box reads Palette.Code with Palette.Ink: light text on dark in the dark theme,
         // dark text on light in the light theme, never a hard-coded black block.
         val wasDark = Palette.dark
