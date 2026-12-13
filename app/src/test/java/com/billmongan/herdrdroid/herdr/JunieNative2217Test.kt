@@ -180,6 +180,15 @@ class JunieNative2217Test {
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
     }
 
+    @Test fun dialogBetweenSpinnerFreeReadsResetsTheMissCount() {
+        // Round 2 M1: a dialog observed between two spinner-free WORKING reads
+        // must clear the count, or the second read falsely shows Idle.
+        val pane = pane("working")
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf(pane.id to permission)).single().status)
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+    }
+
     @Test fun footerModelReadsTheChipFromTheTailItIsGiven() {
         // The drawer reads a 12-line tail, not the whole screen: the chip is there when the footer is.
         val toolTail = tool.lines().takeLast(12).joinToString("\n")
