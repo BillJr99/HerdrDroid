@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
  * Grok (the app already clears Grok's box this way before /privacy). Other agents show the draft
  * and Send draft, but no Clear draft, until their box is checked the same way.
  */
-internal val DRAFT_CLEARABLE = setOf("claude", "codex", "hermes", "grok", "agy", "kiro", "vibe", "muse", "pi", "opencode")
+internal val DRAFT_CLEARABLE = setOf("claude", "codex", "hermes", "grok", "agy", "kiro", "vibe", "muse", "pi", "opencode", "freehand", "junie")
 
 internal fun canClearDraft(agent: String?): Boolean = draftClearKey(agent) != null
 

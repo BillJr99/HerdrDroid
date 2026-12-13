@@ -6201,25 +6201,8 @@ class AppViewModel internal constructor(
                 }
             },
             send = {
-                if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
-                val h = herdr ?: throw IllegalStateException("not connected")
-                val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
-                val checked = openCodeRead
-                // 2.2.8: checked by the retry's own check; this is the write's last look, with nothing in between.
-                if (p.bound != null && (
-                        (p.bound.connection != null && h.connectionIdentity !== p.bound.connection) ||
-                        !p.bound.occupant.sameCardOccupant(pn) ||
-                        checked?.pane?.let { p.bound.occupant.sameCardOccupant(it) } == false
-                    ))
-                    throw BoundOccupantChanged()
-                // 2.2.8 (Codex's re-review 2): read on the pinned connection and checked on the computer too.
-                val writeConnection = p.bound?.connection ?: checked?.connection
-                if (p.bound != null && h.backend == Backend.TUI) {
-                    if (!sendBound(h, p.bound, checked?.pane ?: pn, p.text, writeConnection)) throw BoundOccupantChanged()
-                } else if (p.bound != null && !p.bound.restoreDraft) {
-                    throw BoundOccupantChanged()
-                } else h.sendMessage(checked?.pane ?: pn, p.text, expectedConnection = writeConnection)
-                log("delivered to herdr (${h.lastSendRoute})")
+                deliverHeld(p)
+                log("delivered to herdr (${herdr?.lastSendRoute})")
             },
             log = log,
             acquire = { paneDispatch.acquire(server to p.paneId) },
@@ -6229,24 +6212,20 @@ class AppViewModel internal constructor(
             noteRecovery(server, p.paneId, null)
         }
         when (outcome) {
-            is com.billmongan.herdrdroid.herdr.HeldOutcome.Delivered -> {
-                val t = System.currentTimeMillis()
-                // Cancel tapped while it was being typed (from Grok's review): it went, so say so.
-                if (pendingSends.none { it.id == p.id }) {
-                    log("cancel came while it was being typed: it was sent")
-                    flash("Sent to $agentName before Cancel took effect")
-                    readPane(p.paneId)
-                    return
-                }
-                pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, held = null, at = t) else it }
-                markSent(server, p.paneId, p.text)
-                lastSentAt = t
-                heldThen.remove(p.id)?.invoke()
-                watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
-                readPane(p.paneId)
-            }
+            is com.billmongan.herdrdroid.herdr.HeldOutcome.Delivered -> markHeldDelivered(p, server, log)
             is com.billmongan.herdrdroid.herdr.HeldOutcome.TimedOut -> {
                 if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
+                // 2.2.17: a draft that has held the send for a whole window and been unchanged is stashed.
+                val stash = paneDispatch.run(server to p.paneId) { stashHeldDraft(p, server, outcome.why) }
+                if (stash is com.billmongan.herdrdroid.herdr.DraftStash.Outcome.Sent && stash.sent) {
+                    heldRounds.remove(p.id)
+                    if (stash.restored) noteRecovery(server, p.paneId, null)
+                    else noteSendProblem(server, p.paneId,
+                        "Sent to $agentName around its draft, but the draft could not be typed back exactly. " +
+                            "A copy is saved (${stash.saved}); restore it in Terminal.")
+                    markHeldDelivered(p, server, log)
+                    return
+                }
                 // 2.2.15: nothing was typed while it was held, so it keeps waiting (the pane's retry loop takes it
                 // up again at once) and goes as soon as the blocker clears; reported only after every window.
                 if (com.billmongan.herdrdroid.herdr.HeldRearm.again(round)) {
@@ -6311,6 +6290,68 @@ class AppViewModel internal constructor(
                     if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke(null)
                 }
             }
+        }
+    }
+
+    private suspend fun deliverHeld(p: PendingSend) {
+        if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
+        val h = herdr ?: throw IllegalStateException("not connected")
+        val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
+        val verify = h.backend == Backend.TUI && (isOpenCode(pn.agent) || pn.agent == "hermes")
+        val checked = if (verify) try { readOpenCodeForSend(h, pn) } catch (_: HerdrError) { null } else null
+        val target = checked?.pane ?: pn
+        if (p.bound != null && (
+                (p.bound.connection != null && h.connectionIdentity !== p.bound.connection) ||
+                !p.bound.occupant.sameCardOccupant(target) ||
+                checked?.pane?.let { p.bound.occupant.sameCardOccupant(it) } == false
+            ))
+            throw BoundOccupantChanged()
+        val writeConnection = p.bound?.connection ?: checked?.connection
+        if (p.bound != null && h.backend == Backend.TUI) {
+            if (!sendBound(h, p.bound, target, p.text, writeConnection)) throw BoundOccupantChanged()
+        } else if (p.bound != null && !p.bound.restoreDraft) {
+            throw BoundOccupantChanged()
+        } else h.sendMessage(target, p.text, expectedConnection = writeConnection)
+    }
+
+    private fun markHeldDelivered(p: PendingSend, server: String, log: (String) -> Unit) {
+        val agentName = pane(p.paneId)?.agentName ?: "the agent"
+        val t = System.currentTimeMillis()
+        // Cancel tapped while it was being typed (from Grok's review): it went, so say so.
+        if (pendingSends.none { it.id == p.id }) {
+            log("cancel came while it was being typed: it was sent")
+            flash("Sent to $agentName before Cancel took effect")
+            readPane(p.paneId)
+            return
+        }
+        pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, held = null, at = t) else it }
+        markSent(server, p.paneId, p.text)
+        lastSentAt = t
+        heldThen.remove(p.id)?.invoke()
+        watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
+        readPane(p.paneId)
+    }
+
+    /** 2.2.17 (Bill: "never type over a draft"): a draft held long enough is sent around. */
+    private suspend fun stashHeldDraft(p: PendingSend, server: String, why: String): com.billmongan.herdrdroid.herdr.DraftStash.Outcome? {
+        if (!isPaneDraftHold(why)) return null
+        val h = herdr ?: return null
+        val pn = pane(p.paneId) ?: return null
+        val agent = pn.agent ?: return null
+        val connection = h.connectionIdentity ?: return null
+        val screen = quietly { it.readStyledViewport(p.paneId, connection) }
+        val draft = screen?.let { com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
+        val stableMs = System.currentTimeMillis() - (typedAt[ck(p.paneId)] ?: 0L)
+        val port = com.billmongan.herdrdroid.herdr.HerdrDraftStashPort(h, p.paneId, agent, connection) { text ->
+            try {
+                val key = "stash|" + draftKey(server, p.paneId)
+                if (draftStore.edit().putString(key, text).commit()) key else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return com.billmongan.herdrdroid.herdr.DraftStash.stashAround(agent, draft, stableMs, port) {
+            deliverHeld(p)
         }
     }
 
