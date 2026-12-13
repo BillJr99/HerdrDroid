@@ -11020,9 +11020,13 @@ class AppViewModel internal constructor(
             sequence < appliedPaneInventorySequence) return@withLock
         appliedPaneInventorySequence = sequence
         val fresh = snap.panes
+        val previous = rawWorkPanes.associateBy { it.id }
+        val unchanged = fresh.filter { p -> previous[p.id]?.sameWorkIdentity(p) == true }.map { it.id }.toSet()
+        busyCounts = busyCounts.filterKeys { it in unchanged }
+        workCounts = workCounts.filterKeys { it in unchanged }
         panesComplete = snap.complete
-        panes = fresh
-        invalidateUnboundCarry()
+        rawWorkPanes = fresh
+        applyWorkStatus()
         val now = System.currentTimeMillis()
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
