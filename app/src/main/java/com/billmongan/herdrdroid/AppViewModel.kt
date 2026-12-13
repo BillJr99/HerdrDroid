@@ -102,6 +102,8 @@ import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.HermesPromptOpenTokens
 import com.billmongan.herdrdroid.questions.HermesQuestionWatch
 import com.billmongan.herdrdroid.questions.hermesPromptAlerts
+import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.questions.mergeHermesPromptCards
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.Notify
@@ -6570,6 +6572,42 @@ class AppViewModel internal constructor(
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
+    /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
+    internal fun visibleInboxQuestions() = com.billmongan.herdrdroid.questions.inboxOrdered(visibleQuestions())
+
+    private var takeAllJob: Job? = null
+    private var takeAllGen = 0L
+
+    /**
+     * "Take all recommended": answers each entry's recommended choice through the same per-entry path
+     * [onChoice] uses, one at a time. Waits for each in-flight answer and any pending approve-all
+     * confirmation before advancing; a card that changed since the sheet opened is skipped.
+     */
+    internal fun takeAllRecommended(entries: List<QuestionEntry>) {
+        if (entries.isEmpty()) return
+        val gen = ++takeAllGen
+        val prev = takeAllJob
+        prev?.cancel()
+        takeAllJob = viewModelScope.launch {
+            try {
+                prev?.join()
+                for (e in entries) {
+                    if (gen != takeAllGen) return@launch
+                    val prompt = e.prompt ?: continue
+                    val choice = recommendedChoice(prompt) ?: continue
+                    val target = e.target as? CardTarget ?: continue
+                    val current = questionsFeed.aggregator.entry(e.key) ?: continue
+                    if (current.prompt != prompt || current.state != e.state) continue
+                    answerChoice(e.source.pane.id, prompt, choice, target = target,
+                        feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
+                    while (gen == takeAllGen && (approveAllPending != null || answerInFlight(e.source.serverId, e.source.pane.id))) delay(20)
+                }
+            } finally {
+                questionsFeed.poke()
+            }
+        }
+    }
+
     internal fun probePane(serverId: String, paneId: String): Boolean =
         (if (serverId == current?.id) pane(paneId) else fleetStates[serverId]?.panes?.singleOrNull { it.id == paneId })
             ?.isProbe == true
@@ -6582,6 +6620,7 @@ class AppViewModel internal constructor(
     }
 
     internal fun questionsHidden() {
+        takeAllGen++; takeAllJob?.cancel(); takeAllJob = null
         if (approveAllPending?.target?.questionsVisit?.let { it >= 0 } == true) cancelApproveAll()
         questionsVisit++
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
