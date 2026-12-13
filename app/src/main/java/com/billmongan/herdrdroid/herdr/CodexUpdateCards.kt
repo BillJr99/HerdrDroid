@@ -88,4 +88,3 @@ internal fun codexResumePickerPrompt(text: String): Prompt? {
             options.map { it.at - head })
     }
 }
-
