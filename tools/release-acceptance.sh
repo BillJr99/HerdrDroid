@@ -26,7 +26,7 @@ assert_exact_install() {
 assert_exact_install
 adb shell am instrument -w -r -e releaseAcceptance true -e class "$suite" "$runner" | tee "$receipt/instrumentation.log"
 assert_exact_install
-grep -Eq '^OK \(4 tests\)[[:space:]]*$' "$receipt/instrumentation.log"
+grep -Eq '^OK \(6 tests\)[[:space:]]*$' "$receipt/instrumentation.log"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=' "$receipt/instrumentation.log"; then
     exit 1
 fi

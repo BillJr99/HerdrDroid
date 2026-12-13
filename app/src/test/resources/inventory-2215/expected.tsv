@@ -444,3 +444,6 @@ captures/hd2217-release-acceptance/claude-submit-shape	CARD	Which shape should t
 captures/hd2217-release-acceptance/claude-submit-multi	CARD	Which trim should the paper kite use?	Ribbon | Tassel | Type something else | Next
 captures/hd2217-release-acceptance/claude-lantern-parent	NONE
 captures/hd2217-release-acceptance/claude-lantern-expanded	NONE
+captures/hd2217-release-acceptance/claude-multiselect-full	CARD	From the Hiram firmware site (same radio, built on Ferrite	[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this
+captures/hd2217-release-acceptance/claude-multiselect-clipped	REVIEW		[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this	top clipped, visible rows and Submit kept answerable
+captures/hd2217-release-acceptance/codex-resume-directory	CARD	Working directory · resume	Use session directory (saved workspace) | Use current directory (current workspace) | Always use session directory | Always use current directory
