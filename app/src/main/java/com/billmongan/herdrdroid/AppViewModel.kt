@@ -13157,13 +13157,14 @@ class AppViewModel internal constructor(
             agentExitNotes[key] = "${exit.agentName} can't be restarted automatically yet. Open Terminal to start it."
             return
         }
+        val dispatchKey = target.server to paneId
         viewModelScope.launch {
-            val release = paneDispatch.tryAcquire(key) ?: run {
+            val release = paneDispatch.tryAcquire(dispatchKey) ?: run {
                 agentExitNotes[key] = "Another change is still being checked in this pane. Try again."
                 return@launch
             }
             fun allowed() = foreground && herdr === target.client && target.client.connectionIdentity === target.connection &&
-                !writeGate.isClosing(key) && agentExitFor(paneId) != null
+                !writeGate.isClosing(dispatchKey) && agentExitFor(paneId) != null
             try {
                 controlling(paneId, "Restarting ${exit.agentName}…") {
                     agentExitNotes[key] = "Restarting ${exit.agentName}…"
