@@ -69,7 +69,7 @@ class ChatSend2217Test {
                 vm.sendMessage(pane, "for $agent")
                 drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
                 assertTrue("$agent: sent or held visibly (sent=$sent pending=${vm.pendingSends.map { it.held }})",
-                    sent == listOf("text:for $agent", "enter") || vm.pendingSends.any { it.waiting && it.held != null })
+                    delivered("for $agent") || vm.pendingSends.any { it.waiting && it.held != null })
                 if (sent.isEmpty()) {
                     frame = afterCancel
                     drainWithTime { sent.isNotEmpty() }
