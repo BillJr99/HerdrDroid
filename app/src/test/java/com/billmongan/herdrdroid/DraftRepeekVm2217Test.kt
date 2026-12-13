@@ -108,7 +108,7 @@ class DraftRepeekVm2217Test {
         vm.serverPaneDrafts = mapOf(peerServer.id to setOf("p1"))
 
         val job = vm.viewModelScope.launch { vm.checkServers() }
-        shadowOf(Looper.getMainLooper()).idle()
+        drainUntil { peerFake.previewStarted!!.isCompleted || job.isCompleted }
 
         assertTrue("first preview must be in flight", peerFake.previewStarted!!.isCompleted)
         assertFalse("checkServers must stay suspended on preview", job.isCompleted)
@@ -119,7 +119,7 @@ class DraftRepeekVm2217Test {
         )
 
         peerFake.previewGate!!.complete(Unit)
-        shadowOf(Looper.getMainLooper()).idle()
+        drainUntil { job.isCompleted }
 
         assertTrue("checkServers must finish after preview resumes", job.isCompleted)
         assertEquals(1, peerFake.previewCalls)
@@ -128,6 +128,15 @@ class DraftRepeekVm2217Test {
             emptySet<String>(),
             vm.serverPaneDrafts[peerServer.id],
         )
+    }
+
+    private fun drainUntil(done: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (!done() && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (!done()) Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
