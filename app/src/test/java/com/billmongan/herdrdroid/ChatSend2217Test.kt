@@ -35,7 +35,7 @@ class ChatSend2217Test {
         assertTrue("held behind the live question, text kept", sent.isEmpty())
         frame = afterCancel
         drainWithTime { sent.isNotEmpty() }
-        assertEquals(listOf("text:after the question", "enter"), sent)
+        assertTrue("delivered (prompt or typed): $sent", delivered("after the question"))
     }
 
     @Test fun sendAfterDenyingAnApprovalGoesOut() = fixture("claude", approval) {
@@ -47,7 +47,7 @@ class ChatSend2217Test {
         assertTrue(sent.isEmpty())
         frame = afterCancel
         drainWithTime { sent.isNotEmpty() }
-        assertEquals(listOf("text:after the approval", "enter"), sent)
+        assertTrue("delivered (prompt or typed): $sent", delivered("after the approval"))
     }
 
     @Test fun sendWhileWorkingSteersOrHoldsVisibly() = fixture("claude", afterCancel) {
@@ -56,7 +56,7 @@ class ChatSend2217Test {
         val pane = checkNotNull(vm.pane("p1"))
         vm.sendMessage(pane, "while you work")
         drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
-        val wentOut = sent == listOf("text:while you work", "enter")
+        val wentOut = delivered("while you work")
         val heldVisibly = vm.pendingSends.any { it.waiting && it.held != null }
         assertTrue("sent or held with a reason (sent=$sent pending=${vm.pendingSends})", wentOut || heldVisibly)
     }
@@ -73,7 +73,7 @@ class ChatSend2217Test {
                 if (sent.isEmpty()) {
                     frame = afterCancel
                     drainWithTime { sent.isNotEmpty() }
-                    assertTrue("$agent: delivered after retry (sent=$sent)", sent == listOf("text:for $agent", "enter"))
+                    assertTrue("$agent: delivered after retry (sent=$sent)", delivered("for $agent"))
                 }
             }
         }
@@ -99,13 +99,17 @@ class ChatSend2217Test {
                     frame = gone
                     drainWithTime { sent.isNotEmpty() }
                 }
-                assertTrue("$agent: delivered after the question (sent=$sent)", sent == listOf("text:for $agent", "enter"))
+                assertTrue("$agent: delivered after the question (sent=$sent)", delivered("for $agent"))
             }
         }
     }
 
+    private fun SuccessiveCardAnswerTest.Fixture.delivered(text: String) =
+        sent == listOf("prompt:$text") || sent == listOf("text:$text", "enter")
+
     private fun fixture(agent: String, frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
+        f.recordPrompts = true
         try {
             f.test()
         } finally {
