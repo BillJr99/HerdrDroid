@@ -680,6 +680,7 @@ HerdrDroid never presses Esc over a question, an approval, a draft, a typed answ
 - **Reading moves nothing.** Every screen and every bit of scrollback is read with `herdr pane read`, so no scroll or copy-mode key is ever sent just to read. Screen reads run on their own SSH channel, so a long command never holds them up.
 - **A pane's size is never changed.** The app runs `herdr` commands over plain SSH command channels, never as a client attached to the session and never with a terminal of its own, so herdr never reflows a pane to the phone's width.
 - **Fewer polls when you are not looking.** While the app is behind, the agent screen stops reading; the watcher waits on herdr for any agent to change state instead of asking every few seconds, and everything slows down further with the screen off.
+- **Temporary panes.** A server may keep an agent that the new temporary pane sheet never offers by listing it in the pane setup file's optional `never_open` list. No `never_open` key means the server declares no private agents, so only the built-in exclusions apply (the sheet says so in one line); a malformed list refuses every temporary pane.
 - **Agent versions.** On connecting, the app runs each agent program's own `--version` once (nothing is typed into any pane), so a question card that changes shape in a new version can get its own rule.
 
 ## How each action maps to herdr

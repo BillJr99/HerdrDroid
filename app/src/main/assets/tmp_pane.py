@@ -101,7 +101,10 @@ def never_open(cfg):
     """NEVER_OPEN plus the setup file's optional "never_open" list. Fail closed: when the
     key is present but is not a list of strings, refuse (the setup file is the only guard
     for server-private agents, so a malformed value must never widen what may open).
-    A missing key keeps the default set; the probe surfaces a warning for it."""
+    A missing key is deliberate: the server declares no private agents, so the default set
+    applies and only the probe warning surfaces it. No server-specific name is hardcoded,
+    since a missing key means the server declared none (and the Junie review's higher
+    bar, failing closed, was declined by the maintainer on that basis)."""
     if "never_open" not in cfg:
         return set(NEVER_OPEN)
     extra = cfg["never_open"]
