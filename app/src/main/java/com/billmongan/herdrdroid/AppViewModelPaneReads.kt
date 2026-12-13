@@ -700,6 +700,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         }
         autoShowFullCommand(serverId.orEmpty(), paneId, p, cardOwner)
         autoRevealVibe(serverId.orEmpty(), paneId, p, cardOwner, text)
+        if (p != null) autoOpenCodexQueued(cardOwner, p, text)
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
         if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
