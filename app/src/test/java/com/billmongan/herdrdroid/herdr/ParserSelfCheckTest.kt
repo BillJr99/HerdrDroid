@@ -53,6 +53,13 @@ class ParserSelfCheckTest {
         assertEquals(2, draft.line)
     }
 
+    @Test fun aDuplicateDraftWordPrefersTheComposerOverALaterFooterRow() {
+        val report = runDetectors("codex", "❯ yes\n  esc to interrupt · yes\n")
+        val draft = report.draft.first { it.detector == "paneDraftOf" }
+        assertEquals("yes", draft.value)
+        assertEquals(1, draft.line)
+    }
+
     @Test fun aHermesFooterReportsTheModelChip() {
         val report = runDetectors("hermes", screen("/captures/hd2215-submit/hermes/tree-typed.ansi"))
         assertEquals("gpt-6.2-sol", report.model.first { it.detector == "footerModel" }.value)
