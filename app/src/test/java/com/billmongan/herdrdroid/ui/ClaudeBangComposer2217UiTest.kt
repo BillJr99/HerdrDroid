@@ -203,4 +203,25 @@ class ClaudeBangComposer2217UiTest {
         assertTrue("expected backspace clear before prompt: $write", write!!.contains("'pane' 'send-keys' 'p1' 'backspace' && "))
         assertTrue("backspace must precede prompt: $write", write.indexOf("backspace") < write.indexOf("'agent' 'prompt' 'p1' 'hello'"))
     }
+
+    @Test fun forcedSendOverTypedBashDraftDoesNotWriteBackspace() {
+        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
+        val typedBashScreen = mainScreen.replace("❯ ", "! ls")
+        val seam = Seam(typedBashScreen)
+        val v = openAgent(seam)
+        rule.runOnUiThread {
+            state(v, "link", Link.CONNECTED)
+            v.sendMessage(checkNotNull(v.pane("p1")), "hello", force = true)
+        }
+
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline && seam.writes.none { it.contains("'agent' 'prompt' 'p1' 'hello'") }) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.waitForIdle()
+            Thread.sleep(20)
+        }
+        val write = seam.writes.firstOrNull { it.contains("'agent' 'prompt' 'p1' 'hello'") }
+        assertNotNull("expected forced prompt write, got ${seam.writes} notice=${v.notice}", write)
+        assertTrue("forced send over typed bash draft must not send backspace: $write", !write!!.contains("backspace"))
+    }
 }
