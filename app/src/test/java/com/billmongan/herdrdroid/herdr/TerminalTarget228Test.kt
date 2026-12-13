@@ -187,4 +187,45 @@ class TerminalTarget228Test {
         assertEquals("Current question", remote.client.read(live.id, expectedConnection = remote.connection))
         assertEquals(2, remote.reads)
     }
+
+    @Test fun stepPermitPreservesAdmissionPinAndAllowsSingleRebind() = runBlocking {
+        val r1 = Remote()
+        var validations = 0
+        val step1 = StepPermit()
+        val f1 = runCatching {
+            r1.client.sendTerminalInput(selected, r1.connection, { ++validations < 3 }, listOf("down"), step = step1)
+        }.exceptionOrNull()
+        assertTrue(f1 is WriteRevoked)
+        assertTrue(r1.sends.isEmpty())
+        assertFalse(step1.admitted)
+
+        val r2 = Remote()
+        val step2 = StepPermit()
+        r2.beforeWrite = { id ->
+            if (id == selected.id) {
+                r2.panes = listOf(replacement, moved)
+                missing(id).let { result -> result.copy(out = "$OCCUPANT_PASSED_MARK${'\n'}${result.err}", err = "fixture warning") }
+            } else ExecResult(0, OCCUPANT_PASSED_MARK, "")
+        }
+        r2.client.sendTerminalInput(selected, r2.connection, { true }, listOf("down"), step = step2)
+        assertEquals(listOf(selected.id, moved.id), r2.sends)
+        assertEquals(1, r2.lists)
+        assertTrue(step2.admitted)
+        assertFalse(step2.revoked)
+
+        val r3 = Remote()
+        val step3 = StepPermit()
+        r3.beforeWrite = { id ->
+            r3.panes = listOf(replacement, moved)
+            step3.revoke()
+            missing(id).let { result -> result.copy(out = "$OCCUPANT_PASSED_MARK${'\n'}${result.err}", err = "fixture warning") }
+        }
+        val f3 = runCatching {
+            r3.client.sendTerminalInput(selected, r3.connection, { true }, listOf("down"), step = step3)
+        }.exceptionOrNull()
+        assertTrue(f3 is WriteRevoked)
+        assertTrue(step3.admitted)
+        assertTrue(step3.revoked)
+        assertEquals(listOf(selected.id), r3.sends)
+    }
 }

@@ -100,16 +100,6 @@ class SecretDrop227Test {
         assertEquals("nothing over the limit is sent", 1, pc.writes.size)
     }
 
-    @Test fun thePathGoesInAtTheCaret() {
-        assertEquals("read /p/s.txt " to 14, SecretDrop.insertAt("read ", 5, "/p/s.txt"))
-        assertEquals("use /p/s now" to 9, SecretDrop.insertAt("use now", 4, "/p/s"))
-        assertEquals("/p/s " to 5, SecretDrop.insertAt("", 0, "/p/s"))
-        assertEquals("ab /p/s cd" to 7, SecretDrop.insertAt("ab cd", 2, "/p/s"))
-        assertEquals("caret past the end is clamped", "x /p " to 5, SecretDrop.insertAt("x", 99, "/p"))
-        assertEquals("draft /p ", SecretDrop.appendTo("draft  ", "/p"))
-        assertEquals("/p ", SecretDrop.appendTo("", "/p"))
-    }
-
     // ---- The target choice -------------------------------------------------------------------
 
     private val here = SecretTarget("s1", "p1", "Mini", "Claude")
@@ -117,8 +107,11 @@ class SecretDrop227Test {
     private val away = SecretTarget("s2", "p9", "Lab", "Hermes")
 
     private class Port(val open: SecretTarget?, val listed: MutableSet<SecretTarget>, val runners: Map<String, SecretDrop.Run>) : SecretSender.Port {
-        val live = mutableListOf<Pair<SecretTarget, String>>()
-        val drafts = mutableListOf<Pair<SecretTarget, String>>()
+        /** 2.2.17: each path handed to the pane's send; [sendResult] is what the app's send would return. */
+        val sent = mutableListOf<Pair<SecretTarget, String>>()
+        var sendResult: (SecretTarget) -> SecretPathResult = {
+            if (it.serverId == open?.serverId) SecretPathResult.Sent else SecretPathResult.Refused()
+        }
         /** What a fresh read of a pane returns; by default the pane as listed (or a plain pane with its id). */
         var fresh: (String) -> Pane? = { id -> listed.firstOrNull { it.paneId == id }?.let { it.pane ?: plain(id) } }
         val reads = mutableListOf<String>()
@@ -133,42 +126,76 @@ class SecretDrop227Test {
                 { id -> reads += id; fresh(id) }, { inFlight++ }, { inFlight-- }, connection,
             )
         }
-        override fun isOpen(t: SecretTarget) = t == open
-        override fun insertLive(t: SecretTarget, path: String) { live += t to path }
-        override fun appendDraft(t: SecretTarget, path: String) { drafts += t to path }
+        override suspend fun sendPath(t: SecretTarget, path: String): SecretPathResult = sendResult(t).also {
+            if (it is SecretPathResult.Sent || it is SecretPathResult.Held) sent += t to path
+        }
     }
 
-    @Test fun theOpenPaneGetsThePathAtTheCaret() = runBlocking {
+    @Test fun theOpenPaneIsSentThePathOnceAsOneMessage() = runBlocking {
         val pc = Computer()
         val port = Port(here, mutableSetOf(here, sibling), mapOf("s1" to pc))
         val bytes = secretText.toByteArray()
         val o = SecretSender(port).send(here, null, true, bytes) as SecretOutcome.Saved
-        assertTrue(o.live)
-        assertEquals(listOf(here to o.path), port.live)
-        assertTrue(port.drafts.isEmpty())
+        assertTrue(o.sent)
+        assertEquals("exactly one message, holding only the path", listOf(here to o.path), port.sent)
         assertTrue("zeroed after", bytes.all { it == 0.toByte() })
-        assertEquals("Saved on Mini as ${o.path}; only the path goes in the chat.", secretNotice(o))
+        assertEquals("Saved on Mini as ${o.path} and sent to Claude. Only the path went in the message.", secretNotice(o))
     }
 
-    @Test fun anotherPaneOnThisServerGetsItInItsDraft() = runBlocking {
+    @Test fun heldOrRefusedSendPathDoesNotClaimSent() = runBlocking {
+        val pc = Computer()
+        val heldPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply { sendResult = { SecretPathResult.Held } }
+        val held = SecretSender(heldPort).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Saved
+        assertFalse(held.sent)
+        assertTrue(held.held)
+        assertTrue(secretNotice(held).contains("Waiting to send"))
+        assertFalse(secretNotice(held).contains("and sent to"))
+
+        val refusedPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply {
+            sendResult = { SecretPathResult.Refused("the send was refused") }
+        }
+        val refused = SecretSender(refusedPort).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Saved
+        assertFalse(refused.sent)
+        assertFalse(refused.held)
+        assertEquals("the send was refused", refused.detail)
+        assertFalse(refused.uncertain)
+        assertTrue(secretNotice(refused).contains("was not sent"))
+        assertTrue(secretNotice(refused).contains("the send was refused"))
+
+        val uncertainPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply {
+            sendResult = { SecretPathResult.Uncertain }
+        }
+        val uncertain = SecretSender(uncertainPort).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Saved
+        assertFalse(uncertain.sent)
+        assertFalse(uncertain.held)
+        assertTrue(uncertain.uncertain)
+        val uncertainNotice = secretNotice(uncertain)
+        assertTrue(uncertainNotice, uncertainNotice.contains("may have reached"))
+        assertTrue(uncertainNotice, uncertainNotice.contains("could not be confirmed"))
+        assertFalse(uncertainNotice, uncertainNotice.contains("was not sent"))
+        assertFalse(uncertainNotice, uncertainNotice.contains("Nothing went into any message"))
+    }
+
+    @Test fun anotherPaneOnThisServerIsSentItToo() = runBlocking {
         val pc = Computer()
         val port = Port(here, mutableSetOf(here, sibling), mapOf("s1" to pc))
         val o = SecretSender(port).send(sibling, "k", true, secretText.toByteArray()) as SecretOutcome.Saved
-        assertTrue(o.draft && !o.live)
-        assertEquals(listOf(sibling to o.path), port.drafts)
-        assertTrue(port.live.isEmpty())
-        assertTrue(secretNotice(o).contains("in Codex's message box, not sent"))
+        assertTrue(o.sent)
+        assertEquals(listOf(sibling to o.path), port.sent)
+        assertTrue(secretNotice(o).contains("and sent to Codex"))
     }
 
-    @Test fun aPaneOnAnotherServerIsSavedThere() = runBlocking {
+    @Test fun aPaneOnAnotherServerIsSavedThereButNothingIsSent() = runBlocking {
         val mini = Computer()
         val lab = Computer()
         val port = Port(here, mutableSetOf(here, away), mapOf("s1" to mini, "s2" to lab))
         val o = SecretSender(port).send(away, null, true, secretText.toByteArray()) as SecretOutcome.Saved
         assertTrue(mini.writes.isEmpty())
         assertEquals(1, lab.writes.size)
-        assertEquals(listOf(away to o.path), port.drafts)
+        assertFalse(o.sent)
+        assertTrue("never put anywhere", port.sent.isEmpty())
         assertTrue(secretNotice(o).startsWith("Saved on Lab as "))
+        assertTrue(secretNotice(o).endsWith("so it went into no message."))
     }
 
     @Test fun aTargetGoneBeforeTheSaveGetsNothing() = runBlocking {
@@ -178,7 +205,7 @@ class SecretDrop227Test {
         val o = SecretSender(port).send(sibling, null, true, bytes)
         assertTrue(o is SecretOutcome.Refused)
         assertTrue(pc.writes.isEmpty())
-        assertTrue(port.live.isEmpty() && port.drafts.isEmpty())
+        assertTrue(port.sent.isEmpty())
         assertTrue("zeroed even when refused", bytes.all { it == 0.toByte() })
         // A server that isn't connected: nothing saved either.
         val port2 = Port(here, mutableSetOf(here, away), mapOf("s1" to pc))
@@ -192,7 +219,7 @@ class SecretDrop227Test {
         val o = SecretSender(port).send(here, null, true, secretText.toByteArray()) as SecretOutcome.Refused
         assertTrue(o.why.contains("Nothing went into the message"))
         assertFalse(o.why.contains(secretText))
-        assertTrue(port.live.isEmpty() && port.drafts.isEmpty())
+        assertTrue(port.sent.isEmpty())
     }
 
     // ---- 2.2.7, Codex's review: one connection, one occupant, never a partial file ------------
@@ -208,7 +235,7 @@ class SecretDrop227Test {
         val o = SecretSender(port).send(bound, null, true, bytes)
         assertTrue(o.toString(), o is SecretOutcome.Refused && o.why.contains("nothing was saved"))
         assertTrue("never uploaded", pc.writes.isEmpty())
-        assertTrue(port.live.isEmpty() && port.drafts.isEmpty())
+        assertTrue(port.sent.isEmpty())
         assertTrue(bytes.all { it == 0.toByte() })
     }
 
@@ -217,10 +244,10 @@ class SecretDrop227Test {
         val port = Port(bound, mutableSetOf(bound), mapOf("s1" to pc))
         port.fresh = { if (pc.writes.isEmpty()) claudePane else claudePane.copy(agent = "codex", sessionId = "sess-C") }
         val o = SecretSender(port).send(bound, null, true, secretText.toByteArray()) as SecretOutcome.Saved
-        assertFalse(o.live || o.draft)
-        assertTrue("no path in any message box", port.live.isEmpty() && port.drafts.isEmpty())
+        assertFalse(o.sent)
+        assertTrue("no path sent anywhere", port.sent.isEmpty())
         assertEquals("read before and after the save", listOf("p1", "p1"), port.reads)
-        assertTrue(secretNotice(o).endsWith("Claude closed or changed, so it went into no message."))
+        assertTrue(secretNotice(o).endsWith("Claude closed or changed, or is not on the open server, so it went into no message."))
     }
 
     @Test fun aPaneThatCantBeReadBackGetsNoPath() = runBlocking {
@@ -228,8 +255,8 @@ class SecretDrop227Test {
         val port = Port(bound, mutableSetOf(bound), mapOf("s1" to pc))
         port.fresh = { if (pc.writes.isEmpty()) claudePane else throw IllegalStateException("The SSH connection changed.") }
         val o = SecretSender(port).send(bound, null, true, secretText.toByteArray()) as SecretOutcome.Saved
-        assertFalse(o.live || o.draft)
-        assertTrue(port.live.isEmpty() && port.drafts.isEmpty())
+        assertFalse(o.sent)
+        assertTrue(port.sent.isEmpty())
     }
 
     @Test fun aReplacedConnectionRefusesTheSave() = runBlocking {
@@ -237,7 +264,7 @@ class SecretDrop227Test {
         val port = Port(bound, mutableSetOf(bound), mapOf("s1" to changed))
         val o = SecretSender(port).send(bound, null, true, secretText.toByteArray())
         assertTrue(o.toString(), o is SecretOutcome.Refused && o.why.contains("connection to Mini changed, so nothing was saved"))
-        assertTrue(port.live.isEmpty() && port.drafts.isEmpty())
+        assertTrue(port.sent.isEmpty())
         assertEquals(0, port.inFlight)
     }
 
@@ -245,7 +272,7 @@ class SecretDrop227Test {
         val pc = Computer()
         val port = Port(bound, mutableSetOf(bound), mapOf("s1" to pc))
         val o = SecretSender(port).send(bound, null, true, secretText.toByteArray())
-        assertTrue(o is SecretOutcome.Saved && o.live)
+        assertTrue(o is SecretOutcome.Saved && o.sent)
         assertEquals("the upload ran while counted", listOf(1), port.inFlightAtWrite)
         assertEquals("released after", 0, port.inFlight)
     }
@@ -288,7 +315,7 @@ class SecretDrop227Test {
         val o = SecretSender(port).send(target, null, true, bytes)
         assertTrue(o.toString(), o is SecretOutcome.Refused && o.why.contains("reconnected after you chose Claude, so nothing was saved"))
         assertTrue("never uploaded", pc.writes.isEmpty())
-        assertTrue(port.live.isEmpty() && port.drafts.isEmpty())
+        assertTrue(port.sent.isEmpty())
         assertTrue(bytes.all { it == 0.toByte() })
         port.connection = chosenOn
         assertTrue("the same connection saves", SecretSender(port).send(target, null, true, secretText.toByteArray()) is SecretOutcome.Saved)

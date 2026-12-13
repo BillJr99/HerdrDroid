@@ -243,4 +243,113 @@ class AgentUpdates2215Test {
         assertEquals(UpdatePhase.NEEDS_RESTART, run.phase)
         assertEquals("vibe --continue", run.restartCommand)
     }
+
+    // ---- 12-harness AgentVersions policy matrix (captured offers vs synthetic notices) ----
+
+    private val syntheticNoticeRows = mapOf(
+        "claude" to "  ? for shortcuts                         Update installed · restart to apply",
+        "grok" to "Update available: v1.0.101. Restart to apply.",
+        "omp" to "New version 19.4.0 is available. Run: omp update",
+        "pi" to "New version 1.8.0 is available. Run `pi update`",
+        "hermes" to "⚠ update available",
+    )
+
+    @Test fun allTwelveAgentVersionsHarnessesMatchExplicitUpdatePolicyMatrix() {
+        val approval = setOf("codex", "vibe")
+        val restart = setOf("claude", "grok")
+        val terminalOnly = setOf("omp", "pi", "hermes")
+        val unsupported = setOf("agy", "copilot", "kiro", "muse", "opencode")
+
+        val allBuckets = listOf(approval, restart, terminalOnly, unsupported)
+        assertEquals(12, AgentVersions.programs.size)
+        assertEquals(AgentVersions.programs.keys, allBuckets.flatten().toSet())
+        assertEquals(12, allBuckets.sumOf { it.size })
+        assertEquals(approval + restart, AgentUpdates.followed)
+
+        // Captured approval dialogs: codex and vibe only.
+        val codexCard = checkNotNull(detectPrompt(stripAnsi(codexOffer), blocked = true, agent = "codex"))
+        val vibeCard = checkNotNull(detectPrompt(vibeOffer, blocked = true, agent = "vibe"))
+        assertNotNull(AgentUpdates.offer("codex", codexCard))
+        assertNotNull(AgentUpdates.offer("vibe", vibeCard))
+        assertEquals("codex", AgentUpdates.spec("codex")?.herdrKind)
+        assertNull(AgentUpdates.spec("vibe")?.herdrKind)
+        assertNull(AgentUpdates.spec("codex")?.quitCommand)
+        assertNull(AgentUpdates.spec("vibe")?.quitCommand)
+
+        // Synthetic restart-to-apply notices: claude and grok.
+        for (h in restart) {
+            val spec = checkNotNull(AgentUpdates.spec(h)) { h }
+            assertNotNull("$h must define a quitCommand", spec.quitCommand)
+            val n = checkNotNull(AgentUpdates.notice(h, screenWith(syntheticNoticeRows.getValue(h)))) { h }
+            assertTrue(h, n.restartToApply)
+            assertNull("$h does not accept captured Codex offer", AgentUpdates.offer(h, codexCard))
+            assertNull("$h does not accept captured Vibe offer", AgentUpdates.offer(h, vibeCard))
+        }
+
+        // Synthetic terminal-only notices: omp, pi, hermes (no spec, no automated restart).
+        for (h in terminalOnly) {
+            assertNull("$h must not have an automated spec", AgentUpdates.spec(h))
+            val n = checkNotNull(AgentUpdates.notice(h, screenWith(syntheticNoticeRows.getValue(h)))) { h }
+            assertFalse(h, n.restartToApply)
+            assertEquals("$h update", n.shellCommand)
+            assertNull(AgentUpdates.offer(h, codexCard))
+            assertNull(AgentUpdates.offer(h, vibeCard))
+        }
+        val hermesBehind = checkNotNull(AgentUpdates.notice("hermes", screenWith("⚠ 3 commits behind")))
+        assertFalse(hermesBehind.restartToApply)
+        assertEquals("hermes update", hermesBehind.shellCommand)
+
+        // Explicitly unsupported harnesses: safe non-action across offers and synthetic notices.
+        for (h in unsupported) {
+            assertNull("$h must have no update spec", AgentUpdates.spec(h))
+            assertFalse("$h must not be followed", h in AgentUpdates.followed)
+            assertNull("$h must ignore captured Codex offer", AgentUpdates.offer(h, codexCard))
+            assertNull("$h must ignore captured Vibe offer", AgentUpdates.offer(h, vibeCard))
+            assertFalse("$h must not approve captured Codex choice", AgentUpdates.isApproval(h, codexCard, codexCard.choices[0]))
+            assertFalse("$h must not approve captured Vibe choice", AgentUpdates.isApproval(h, vibeCard, vibeCard.choices[0]))
+            for ((owner, row) in syntheticNoticeRows) {
+                assertNull("$h must ignore synthetic $owner notice", AgentUpdates.notice(h, screenWith(row)))
+            }
+            assertNull("$h must ignore generic update text", AgentUpdates.notice(h, screenWith("Update available: v9.9.9")))
+        }
+    }
+
+    @Test fun crossHarnessSpoofedNoticesAreRejectedAcrossAllTwelveHarnesses() {
+        for (harness in AgentVersions.programs.keys) {
+            for ((owner, row) in syntheticNoticeRows) {
+                val parsed = AgentUpdates.notice(harness, screenWith(row))
+                if (harness == owner) {
+                    assertNotNull("expected synthetic notice match for $harness", parsed)
+                    assertEquals(owner, parsed?.harness)
+                } else {
+                    assertNull("spoofed $owner notice must be rejected for $harness", parsed)
+                }
+            }
+        }
+    }
+
+    @Test fun oldNoticesScrolledAboveStatusAreaAreIgnoredForEveryNoticeHarness() {
+        val laterRows = (1..10).joinToString("\n") { "later transcript row $it" }
+        for ((harness, row) in syntheticNoticeRows) {
+            val stale = "$row\n$laterRows\n"
+            assertNull("old scrolled notice must be ignored for $harness", AgentUpdates.notice(harness, stale))
+        }
+    }
+
+    @Test fun claudeAndGrokSessionResumeAndTerminalGuardMatrix() {
+        val claudeSpec = checkNotNull(AgentUpdates.spec("claude"))
+        val grokSpec = checkNotNull(AgentUpdates.spec("grok"))
+        val validId = "5f0c2d8e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
+        assertEquals(listOf("--resume", validId), claudeSpec.resumeArgs(validId))
+        assertEquals(listOf("--continue"), claudeSpec.resumeArgs("--bad-flag"))
+        assertEquals(listOf("--continue"), claudeSpec.resumeArgs("id; rm -rf /"))
+        assertEquals(listOf("--continue"), grokSpec.resumeArgs(validId))
+
+        val grokPane = Pane("p3", "t", "w", "grok", Status.IDLE, "", "/w", terminalId = "term-g1")
+        val grokNotice = checkNotNull(AgentUpdates.notice("grok", screenWith(syntheticNoticeRows.getValue("grok"))))
+        val replaced = UpdateRun.startRestart("s", grokPane, grokNotice, 0)
+            .step("user@example:~/work$", null, Status.UNKNOWN, "term-g2", 1_000)
+        assertEquals(UpdatePhase.FAILED, replaced.phase)
+        assertTrue(replaced.note.orEmpty().contains("another terminal"))
+    }
 }
