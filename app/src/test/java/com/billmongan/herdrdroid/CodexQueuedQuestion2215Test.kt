@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import kotlinx.coroutines.runBlocking
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
@@ -326,6 +327,21 @@ class CodexQueuedQuestion2215Test {
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(CodexQueuedQuestion.USAGE, said)
         assertTrue("Esc on collapsed queued card must send nothing: $sent", sent.isEmpty())
+    }
+
+    @Test fun refreshingThePickerAfterTerminalReplacementReportsTheOldTerminalUnavailable() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", res("picker.txt"))
+        try {
+            f.terminal = "replacement"
+            runBlocking { f.vm.readTerminalPane("p1") }
+
+            assertNull(f.vm.terminalFrame("p1"))
+            assertEquals(com.billmongan.herdrdroid.herdr.terminalUnavailable().message, f.vm.terminalReadProblem)
+            assertTrue(f.sent.isEmpty())
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test fun escOnOpenPickerSendsNothingWhenModalReplacedOrOccupantChanged() {
