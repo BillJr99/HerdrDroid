@@ -16,6 +16,13 @@ class ClaudeBashMode2217Test {
         assertTrue(claudeBashModeComposer(box("!")))
         assertTrue(claudeBashModeComposer("────────────────────────\n! ls\n────────────────────────"))
         assertTrue(claudeBashModeComposer("────────────────────────\n!\n────────────────────────"))
+        val titled = "──────────────────────────── Sample Title ─\n! ls\n──────────────────────────────────────────"
+        assertTrue("titled top rule bash mode must be detected", claudeBashModeComposer(titled))
+        assertEquals("! ls", composerDraftOf(titled, "claude")?.text)
+        val subagent = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
+        assertTrue("titled subagent-view bash mode must be detected", claudeBashModeComposer(subagent))
+        assertEquals("bash-mode placeholder is not a typed draft", null, composerDraftOf(subagent, "claude"))
+        assertEquals("plain-box bash placeholder is not a typed draft", null, composerDraftOf(box("! Message @helper…"), "claude"))
         assertFalse(claudeBashModeComposer(box("❯ ")))
         assertFalse(claudeBashModeComposer(box("❯ hello")))
     }

@@ -40,6 +40,16 @@ class ClaudeSubagentView2217Test {
         assertNull(claudeSubagentView("$rule\n❯ \n$rule"))
     }
 
+    @Test fun anOldPlaceholderInScrollbackAboveMainComposerIsIgnored() {
+        val screen = listOf(
+            "❯ Message @old-helper…",
+            "────────────────────────",
+            "❯ ",
+            "────────────────────────",
+        ).joinToString("\n")
+        assertNull("scrollback placeholder above main composer must not trigger helper view", claudeSubagentView(screen))
+    }
+
     @Test fun aStyledMainSessionReadIsNotNull() {
         val styled = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.329/composer-titled-list-empty.ansi")) {
             "composer-titled-list-empty.ansi"
