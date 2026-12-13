@@ -37,12 +37,11 @@ interface PolicyExec {
 
 /**
  * Proposes via the `herdrdroid.policy` plugin action `propose` over the
- * Herdr server API the app already uses (endpoint contract:
- * outputs/hd2217/extras/always-allow-endpoint.md). No URL or token
- * settings: the plugin runs bill-policy-propose on the server, which
- * queues the proposal for Bill's Telegram approval. The action stays
- * hidden while the plugin is not installed, so it never appears before
- * Bill links the plugin. Only the contract fields leave the phone.
+ * Herdr server API the app already uses. No URL or token settings: the
+ * plugin runs the server's policy-proposal helper, which queues the
+ * proposal for out-of-band approval. The action stays hidden until the
+ * plugin is installed and enabled on the server. Only the contract
+ * fields leave the phone.
  */
 class PluginPolicyProposer(private val exec: PolicyExec) : PolicyProposer {
     @Volatile private var installedCached: Boolean? = null
