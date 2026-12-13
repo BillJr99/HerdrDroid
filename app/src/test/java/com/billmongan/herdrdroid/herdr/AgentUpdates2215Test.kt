@@ -252,7 +252,6 @@ class AgentUpdates2215Test {
         "omp" to "New version 19.4.0 is available. Run: omp update",
         "pi" to "New version 1.8.0 is available. Run `pi update`",
         "hermes" to "⚠ update available",
-        "freehand" to "Update available: v9.9.9",
     )
 
     @Test fun allThirteenAgentVersionsHarnessesMatchExplicitUpdatePolicyMatrix() {
@@ -308,14 +307,11 @@ class AgentUpdates2215Test {
             assertNull("$h must ignore captured Vibe offer", AgentUpdates.offer(h, vibeCard))
             assertFalse("$h must not approve captured Codex choice", AgentUpdates.isApproval(h, codexCard, codexCard.choices[0]))
             assertFalse("$h must not approve captured Vibe choice", AgentUpdates.isApproval(h, vibeCard, vibeCard.choices[0]))
-            for ((owner, row) in syntheticNoticeRows) {
-                assertNull("$h must ignore synthetic $owner notice", AgentUpdates.notice(h, screenWith(row)))
-            }
             assertNull("$h must ignore generic update text", AgentUpdates.notice(h, screenWith("Update available: v9.9.9")))
         }
     }
 
-    @Test fun crossHarnessSpoofedNoticesAreRejectedAcrossAllTwelveHarnesses() {
+    @Test fun crossHarnessSpoofedNoticesAreRejectedAcrossAllThirteenHarnesses() {
         for (harness in AgentVersions.programs.keys) {
             for ((owner, row) in syntheticNoticeRows) {
                 val parsed = AgentUpdates.notice(harness, screenWith(row))
@@ -327,6 +323,8 @@ class AgentUpdates2215Test {
                 }
             }
         }
+        // Freehand has no update parser of its own, so a generic update line is not a notice for it either.
+        assertNull("freehand must ignore a generic update notice", AgentUpdates.notice("freehand", screenWith("Update available: v9.9.9")))
     }
 
     @Test fun oldNoticesScrolledAboveStatusAreaAreIgnoredForEveryNoticeHarness() {
