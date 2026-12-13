@@ -84,10 +84,11 @@ class RenamePane2217Test {
             val watched = Server(id = "watched", name = "Watched", host = "127.0.0.1", port = 3, user = "fake", herdrPath = "herdr")
             val sibling = pane.copy(id = "w1:p1")
             val fake = Fake()
-            val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null })
+            val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
             val clients = Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>
             clients[watched.id] = fake.ssh to fake.client
-            fleet.states = mapOf(watched.id to FleetState(watched, listOf(sibling, pane), null, 0L))
+            val fleetStatesState = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }.get(fleet) as MutableState<Map<String, FleetState>>
+            fleetStatesState.value = mapOf(watched.id to FleetState(watched, listOf(sibling, pane), null, 0L))
             AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
             // Stale serverPanes holds only one pane for the tab; live fleetStates holds both panes.
             val serverPanesState = AppViewModel::class.java.getDeclaredField("serverPanes\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Map<String, List<Pane>>>
