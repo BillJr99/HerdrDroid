@@ -239,4 +239,34 @@ if env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_
   exit 1
 fi
 
+# Round 4 L1: out-of-range integer slot numbers are rejected cleanly without bash arithmetic overflow.
+if env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" DOCKRUN_SLOT=99999999999999999999 \
+  bash "$HERE/docker-test.sh" compile >"$ROOT/slot-overflow.log" 2>&1; then
+  echo "FAIL [overflow-slot]: expected huge DOCKRUN_SLOT to fail" >&2
+  exit 1
+fi
+if grep -q "integer expression expected" "$ROOT/slot-overflow.log"; then
+  echo "FAIL [overflow-slot]: bash arithmetic error on huge DOCKRUN_SLOT" >&2
+  cat "$ROOT/slot-overflow.log" >&2
+  exit 1
+fi
+
+# Round 4 M1: incomplete slot homes (wrapper/ without marker, or marker without wrapper/) are both reseeded.
+mkdir -p "$CACHE/gradle-11/wrapper"
+env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" DOCKRUN_SLOT=11 \
+  bash "$HERE/docker-test.sh" compile >/dev/null 2>&1
+if [ ! -f "$CACHE/gradle-11/.herdrdroid-seeded" ] || [ ! -d "$CACHE/gradle-11/wrapper/dists" ]; then
+  echo "FAIL [wrapper-without-marker]: gradle-11 was not reseeded" >&2
+  exit 1
+fi
+
+mkdir -p "$CACHE/gradle-12"
+: > "$CACHE/gradle-12/.herdrdroid-seeded"
+env HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$FAKE" HD_TEST_ARGS_LOG="$ARGS_LOG" DOCKRUN_SLOT=12 \
+  bash "$HERE/docker-test.sh" compile >/dev/null 2>&1
+if [ ! -f "$CACHE/gradle-12/.herdrdroid-seeded" ] || [ ! -d "$CACHE/gradle-12/wrapper/dists" ]; then
+  echo "FAIL [marker-without-wrapper]: gradle-12 was not reseeded" >&2
+  exit 1
+fi
+
 echo "ok"
