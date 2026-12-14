@@ -287,4 +287,40 @@ class QuestionsAggregatorTest {
         agg.update(emptyList())
         assertEquals(EntryState.ANSWERED, agg.entries().single().state)
     }
+
+    @Test fun rebindPreservesGenerationAndWaitForSamePromptAndResetsBothForDifferentPrompt() {
+        val conn1 = Any()
+        val conn2 = Any()
+        val conn3 = Any()
+        val s1 = src("open", "p1").copy(connection = conn1)
+        val firstPrompt = prompt("First?", "Yes", "No")
+        agg.update(listOf(s1))
+        agg.applyRead(s1, QuestionRead(firstPrompt, "t1"))
+        val initial = agg.entry(s1.key)!!
+        val initialGen = initial.generation
+        val initialSince = initial.since
+
+        // Connection change + same prompt (with highlight move): keeps generation and original wait time.
+        now += 60_000
+        val s2 = s1.copy(connection = conn2)
+        agg.update(listOf(s2))
+        assertEquals(EntryState.READING, agg.entry(s1.key)?.state)
+        agg.applyRead(s2, QuestionRead(firstPrompt.copy(selected = "2"), "t2"))
+        val afterSame = agg.entry(s1.key)!!
+        assertEquals(EntryState.READY, afterSame.state)
+        assertEquals("same prompt across rebind keeps generation", initialGen, afterSame.generation)
+        assertEquals("same prompt across rebind keeps original wait", initialSince, afterSame.since)
+
+        // Connection change + different prompt: gets a new generation and a fresh wait time.
+        now += 60_000
+        val s3 = s1.copy(connection = conn3)
+        agg.update(listOf(s3))
+        assertEquals(EntryState.READING, agg.entry(s1.key)?.state)
+        val secondPrompt = prompt("Second?", "Allow", "Deny")
+        agg.applyRead(s3, QuestionRead(secondPrompt, "t3"))
+        val afterDifferent = agg.entry(s1.key)!!
+        assertEquals(EntryState.READY, afterDifferent.state)
+        assertTrue("different prompt across rebind gets a new generation", afterDifferent.generation != initialGen)
+        assertEquals("different prompt across rebind starts a fresh wait", now, afterDifferent.since)
+    }
 }

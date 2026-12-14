@@ -319,6 +319,75 @@ class QuestionsViewVm228Test {
         assertTrue("highlight move after attempt must not fire a second time: sent=$sent", sent.isEmpty())
     }
 
+    @Test fun timedDefaultVetoAndAttemptSurviveHideShowWithTickReorderedPanesAndResetOnChangedPrompt() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        vm.vetoTimedDefault(e.key)
+        assertNull("vetoed card hides countdown", vm.timedDefaultRemainingMs(e))
+
+        // 1. Leave Questions, let a foreground 15 s tick run while hidden, then reopen with the same question.
+        vm.questionsHidden()
+        vm.checkTimedDefaults()
+        settle()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterHideWithTick = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("same unresolved question keeps its generation across hide/show + tick", e.generation, afterHideWithTick.generation)
+        assertNull("Keep waiting survives hide/show with intervening tick", vm.timedDefaultRemainingMs(afterHideWithTick))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after hide/show + tick: sent=$sent", sent.isEmpty())
+
+        // 2. Leave Questions without an intervening tick, then return with another pane listed before p1.
+        vm.questionsHidden()
+        val paneB = Pane("p2", "tab2", "w1", agent, Status.NEEDS_YOU, "", "/fixture", tabLabel = "other", scrollOffset = 0, terminalId = "t2")
+        val paneA = Pane("p1", "tab", "w1", agent, Status.NEEDS_YOU, "", "/fixture", tabLabel = agent, scrollOffset = 0, terminalId = terminal)
+        state("panes", listOf(paneB, paneA))
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterReorder = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("reordering panes across hide/show preserves p1 generation", e.generation, afterReorder.generation)
+        assertNull("Keep waiting survives hide/show when another pane is listed first", vm.timedDefaultRemainingMs(afterReorder))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after reordered return: sent=$sent", sent.isEmpty())
+
+        // 3. Leave Questions and return to a different question in the same pane: must NOT inherit the old veto.
+        vm.questionsHidden()
+        state("panes", listOf(paneA))
+        frame = longReversible().replace(
+            "Which documentation approach should the fictional project use?",
+            "Which testing approach should the fictional project use?",
+        )
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val changed = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertTrue("a different question on return gets a new generation", changed.generation != e.generation)
+        assertNotNull("a different question on return is not blocked by the old veto", vm.timedDefaultRemainingMs(changed))
+
+        // 4. An attempted card also stays suppressed across hide/show + intervening tick when still unresolved.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("changed due card answers once", sent.isEmpty())
+        vm.questionsHidden()
+        vm.checkTimedDefaults()
+        settle()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("attempted card must not fire again after hide/show + tick: sent=$sent", sent.isEmpty())
+    }
+
     @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
         val e = readEntry()
         vm.takeAllRecommended(listOf(e))
