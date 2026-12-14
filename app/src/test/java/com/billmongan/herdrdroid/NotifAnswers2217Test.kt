@@ -11,7 +11,11 @@ import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.notify.NotifyAction
+import com.billmongan.herdrdroid.notify.alertIdentity
+import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.notify.alertPlan
+import com.billmongan.herdrdroid.notify.notificationAnswerStillFits
 import com.billmongan.herdrdroid.notify.notificationOffersReply
 import com.billmongan.herdrdroid.store.Server
 import org.junit.After
@@ -77,6 +81,49 @@ class NotifAnswers2217Test {
         )
         val plan = alertPlan(p, agent = "claude")
         assertTrue(plan.buttons.any { it.title.contains("Recommended") })
+    }
+
+    @Test fun escDenyIsNotDuplicatedUnderOverflow() {
+        // Round 1 Med: Claude's esc-denied choice is both the Deny pick and the Esc
+        // choice; under overflow its button must appear once, not twice.
+        val p = Prompt(
+            question = "Allow this?",
+            choices = listOf(
+                Choice("Show diff", "1", false),
+                Choice("Show logs", "2", false),
+                Choice("Yes", "3", false),
+                Choice("No, and tell Claude what to do differently (esc)", "4", false),
+                Choice("Show stack trace", "5", false),
+            ),
+            selected = "1",
+        )
+        val plan = alertPlan(p, agent = "claude")
+        val titles = plan.buttons.map { it.title }
+        assertEquals("no duplicate buttons: $titles", titles.size, titles.toSet().size)
+        assertEquals(3, plan.buttons.size)
+        assertTrue("allow present: $titles", titles.any { it.startsWith("Yes") })
+        assertTrue("esc deny present once: $titles", titles.count { it.contains("tell Claude") } == 1)
+    }
+
+    @Test fun recommendedButtonCarriesItsOwnKeysAndChangedIdentityAnswersNothing() {
+        // Round 1 Low pins: the Recommended button answers the recommended choice
+        // (its keys), and a changed prompt identity refuses the tap.
+        val p = prompt("Which color?",
+            Choice("Red", "1", false),
+            Choice("Green", "2", false),
+            Choice("Purple", "3", false),
+            Choice("Blue (Recommended)", "4", false),
+            Choice("Yellow", "5", false),
+        )
+        val plan = alertPlan(p, agent = "claude")
+        val rec = plan.buttons.firstOrNull { it.title.contains("Recommended") }
+        assertNotNull("recommended button: ${plan.buttons.map { it.title }}", rec)
+        assertEquals("4", rec!!.choice?.keys)
+        val action = NotifyAction("s1", "w1:p1", rec.choice!!.keys, false, p.question,
+            label = rec.choice!!.label, options = alertOptionsSig(p.choices), identity = alertIdentity(p))
+        assertTrue(notificationAnswerStillFits(p, action))
+        val changed = prompt("Which colour?", *p.choices.toTypedArray())
+        assertFalse("changed identity must answer nothing", notificationAnswerStillFits(changed, action))
     }
 
     private fun state(owner: Any, name: String, value: Any?) {
