@@ -17,8 +17,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.17 (card hd2217-question-free-text): the card's "Type a different answer" fallback only
- * appears for proven harnesses and never for permission or structured-approval prompts.
+ * 2.2.17 (card hd2217-question-free-text; card hd2217-safe-answers): a choice prompt offers no
+ * unbound "Type a different answer" button on any harness: free text goes only into a prompt's
+ * own typed-answer row. Permission and structured-approval prompts never offered it either.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h1200dp")
@@ -64,12 +65,12 @@ class PromptCardTypedAnswerFallback2217Test {
         ))
     }
 
-    /** Claude has a proven raw-text-plus-Enter capture and VM test, so its fallback button appears. */
+    /** 2.2.17 safe-answers: a Claude choice prompt offers no unbound fallback button either. */
     @Test fun claudePlainQuestionOffersTheFallbackUnderItsRealLabel() {
         var typed = 0
         plain("Claude Code", agentId = "claude") { typed++ }
-        rule.onNodeWithText("Type a different answer").performClick()
-        assertEquals(1, typed)
+        rule.onAllNodesWithText("Type a different answer").assertCountEquals(0)
+        assertEquals(0, typed)
     }
 
     /** OpenCode permission prompts must never offer an unbound typed fallback that presses Enter. */

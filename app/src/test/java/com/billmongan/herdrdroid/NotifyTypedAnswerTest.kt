@@ -8,9 +8,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.17 (card hd2217-question-free-text): the notification's Reply button. A harness with no typed row
- * of its own gets one when [com.billmongan.herdrdroid.herdr.TypedFallback] has a proven path for it; Hermes
- * has none, and a harness that already shows its own typed row keeps that row and gains no second one.
+ * 2.2.17 (card hd2217-question-free-text; card hd2217-safe-answers): the notification's Reply button.
+ * A choice prompt gets no fallback Reply: free text into a dialog is refused, and its options are
+ * the buttons. A prompt with its own typed row keeps that row and gains no second one; a prompt
+ * with no options keeps its Reply button (the ordinary composer path).
  */
 class NotifyTypedAnswerTest {
 
@@ -26,9 +27,13 @@ class NotifyTypedAnswerTest {
     )
 
     @Test fun typedFallbackAgentGetsAReplyButton() {
+        // 2.2.17 safe-answers: a choice prompt gets no fallback Reply on any harness.
         val plan = alertPlan(oneChoice(), "claude")
-        val reply = plan.buttons.find { it.reply }
-        assertNotNull("claude has a proven typed fallback, so the alert offers Reply", reply)
+        assertNull("claude choice prompts get no fallback Reply button", plan.buttons.find { it.reply })
+        // A prompt with no options keeps its Reply button (the ordinary composer path).
+        val noOptions = alertPlan(Prompt(question = "Type your answer", choices = emptyList()), "claude")
+        val reply = noOptions.buttons.find { it.reply }
+        assertNotNull("a prompt with no options keeps its Reply button", reply)
         assertEquals("Reply", reply!!.title)
     }
 

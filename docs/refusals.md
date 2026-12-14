@@ -44,6 +44,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. Nothing was changed; check the current card before answering.` | B-open | Typed-answer field read mismatch after a clear; owned by hd2215-cards-all. |
 | `Not sent. Open Chat to choose an answer.` | A-guard | A-input (voice): the answer must be chosen on the card. |
 | `Not sent. Open the agent's chat and check that it is idle with no question, draft at the computer, or queued message.` | B-soft | Voice: now queued (VOICE_QUEUED) when the pane is on the open server; this text is only the fallback for another server. |
+| `Not sent. This question has options: tap one instead.` | A-guard | Guard 3: typed text would go into the agent's dialog as raw keystrokes and can pick a row the card did not name; the card's option rows are the way forward (2.2.17). |
 | `Not sent. Other already holds text: clear it in the terminal first.` | A-guard | Guard 1: Other already holds text the user typed at the computer. |
 | `Not sent. Reconnect and check the question before trying again.` | A-guard | A-gone: no connection at the tap; nothing can be checked or sent. |
 | `Not sent. Refresh the question before trying again.` | B-open | Card answer after a reconnect during the lane wait: the card target is bound to the old connection, so it needs a re-read of the card; owned by hd2215-cards-all. |

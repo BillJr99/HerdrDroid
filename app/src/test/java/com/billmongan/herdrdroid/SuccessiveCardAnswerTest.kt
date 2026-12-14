@@ -1764,18 +1764,18 @@ class SuccessiveCardAnswerTest {
     }
 
     /**
-     * 2.2.17 cheap review: where unbound text is allowed, the fallback really reaches the harness: the
-     * helper claims a plan and [AppViewModel.answerTyped] sends the typed line with its Enter.
+     * 2.2.17 safe-answers: unbound free text into a choice prompt is refused on every harness; a
+     * prompt's options are answered by their keys, never by text typed into the dialog.
      */
     @Test fun fallbackTextReachesTheHarnessWhenThePromptAllowsIt() = fixture("claude",
         "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
         readSelectedPane()
         val card = displayed()
         assertFalse(card.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) })
-        assertNotNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
+        assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "hello there") { error("Typed reply sent") }
         drainWithTime { !vm.answerInFlight("p1") }
-        assertEquals(listOf("text:hello there", "enter"), sent)
+        assertTrue(sent.toString(), sent.isEmpty())
     }
 
     /** 2.2.17 cheap review: OpenCode's permission row refuses unbound text+Enter so Enter cannot confirm Allow once. */

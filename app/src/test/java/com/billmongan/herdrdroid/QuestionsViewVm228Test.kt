@@ -519,12 +519,14 @@ class QuestionsViewVm228Test {
         settle()
         assertEquals(listOf("esc"), sent)
         assertEquals(1, cardChecks)
+        // 2.2.17 safe-answers: unbound typed text on this Codex approval is refused, never
+        // sent into the dialog; answers go as the tapped option's keys only.
         var delivered = false
         vm.answerTyped(t, e.prompt!!, null, "use the other flag", feedback = feedbackFor(e)) { delivered = true }
         settle()
-        assertTrue(delivered)
-        assertEquals(listOf("esc", "text:use the other flag", "enter"), sent)
-        assertEquals(2, cardChecks)
+        assertFalse(delivered)
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Not sent. This question has options: tap one instead.", note())
     }
 
     @Test fun aWatchedServersEntryAndTheSamePaneIdOnAnotherServerHaveNoTarget() = fixture {
