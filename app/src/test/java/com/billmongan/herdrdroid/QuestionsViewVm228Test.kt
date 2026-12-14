@@ -195,6 +195,28 @@ class QuestionsViewVm228Test {
         assertTrue(vm.questionsFeed.entries.isEmpty())
     }
 
+    /**
+     * Timed default (2.2.17, cheap review M1): the tick pass must not answer a card that changed
+     * since the snapshot was taken. Against an implementation that answers the snapshot entry
+     * directly, the changed-card send below goes through and `sent` is non-empty.
+     */
+    @Test fun timedDefaultSkipsAChangedCard() = fixture("claude", longRecommended()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        // Backdate the entry so it is due, then change the card before the tick runs.
+        vm.questionsFeed.aggregator.update(listOf(e.source.copy()))
+        sent.clear()
+        frame = longRecommended().replace("Approve both (Recommended)", "Approve both + cache copy (Recommended)")
+        vm.questionsFeed.reread(e.key)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val changed = vm.questionsFeed.entries.single()
+        assertTrue("the card changed", e.prompt != changed.prompt)
+        vm.checkTimedDefaultsForTest()
+        settle()
+        assertTrue("a changed card is not picked by the timed default", sent.isEmpty())
+    }
+
     @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
         val e = readEntry()
         vm.takeAllRecommended(listOf(e))
