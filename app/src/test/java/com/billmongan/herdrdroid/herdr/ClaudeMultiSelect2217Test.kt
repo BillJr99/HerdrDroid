@@ -94,11 +94,13 @@ class ClaudeMultiSelect2217Test {
             "",
             "Enter to select · ↑/↓ to navigate · Esc to cancel",
         )
-        val parsed = checkNotNull(detectPrompt(frame.joinToString("\n"), blocked = true, agent = "claude"))
+        val frameText = frame.joinToString("\n")
+        val parsed = checkNotNull(withLoggedAskReview(detectPrompt(frameText, blocked = true, agent = "claude"), frameText, null))
         assertFalse(
             "a clipped multi-select with focused Next must be an answerable card, not a terminal review",
             parsed.terminalReview,
         )
+        assertTrue(parsed.question.contains("Choose which deployment targets to enable now."))
         assertTrue(parsed.multi)
         assertEquals(CLAUDE_CHECKBOX_ACTION, parsed.selected)
         val action = checkNotNull(parsed.claudeCheckboxAction)
