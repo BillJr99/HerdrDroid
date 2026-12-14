@@ -213,4 +213,12 @@ class ClaudeAsk2217Test {
             }
         }
     }
+
+    @Test fun expectedInventoryRetainsClaudeAskRowsAlongsideMergedBaseRows() {
+        val tsv = checkNotNull(javaClass.getResource("/inventory-2215/expected.tsv")?.readText())
+        assertTrue("claude-ask inventory rows must remain after base merge",
+            tsv.contains("captures/hd2217/claude-ask/claude-2.1.341-bg-ask1-q1-52\tCARD\t"))
+        assertTrue("merged base inventory rows must remain after conflict resolution",
+            tsv.contains("captures/hd2217-freehand/fixture-trust\tCARD\t"))
+    }
 }
