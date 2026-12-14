@@ -15,6 +15,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -23,7 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.herdr.AgentExit
 import com.billmongan.herdrdroid.herdr.codexFooterWarningText
+import com.billmongan.herdrdroid.herdr.resumeLaunch
 
 @Composable
 internal fun PaneWarningCards(
@@ -112,6 +118,35 @@ internal fun PaneWarningSummaryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onViewWarnings) { Text("View warnings") }
                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
+            }
+        }
+    }
+}
+
+/**
+ * 2.2.17: an agent that quit and left a shell in its pane. One tap sends that agent's own resume launch at the
+ * shell prompt (never the user's words); where the app has no resume launch for the agent, it says so instead.
+ */
+@Composable
+internal fun AgentExitCard(exit: AgentExit, note: String?, paneId: String? = null, onRestart: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Palette.Card,
+        border = BorderStroke(1.dp, Palette.OrangeEdge),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("agent-not-running"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("agent not running", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.OrangeInk)
+            Text("${exit.agentName} quit to a shell.", fontSize = 14.sp, color = Palette.Ink)
+            if (note != null) Text(note, fontSize = 13.sp, color = Palette.OrangeInk)
+            if (resumeLaunch(exit.agent, exit.sessionId) != null) {
+                // Latch the tap: once tapped, stay disabled until this card leaves (the agent returns
+                // or the pane changes). Re-enabling on the note flip let a second tap send a second launch.
+                var tapped by remember(paneId, exit.agent, exit.sessionId) { mutableStateOf(false) }
+                TextButton(
+                    onClick = { tapped = true; onRestart() },
+                    enabled = !tapped && (note == null || !note.startsWith("Restarting")),
+                ) { Text("Restart") }
             }
         }
     }

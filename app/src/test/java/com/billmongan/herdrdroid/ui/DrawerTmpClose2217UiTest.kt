@@ -1,0 +1,197 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.holdReconnectForTest
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * S2 drawer slice (pane-features-PLAN 3.2): the drawer's long-press menu offers "Close temporary
+ * pane…" only after a fresh pinned status match on the exact label and tab id, and confirming it
+ * routes to `closeTmpSession` (the guarded route). The generic "Close session…" stays independent
+ * on every tab, temporary-looking ones included. Fake transport only; no real pane operations.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1400dp")
+class DrawerTmpClose2217UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var vm: AppViewModel? = null
+    private val server = Server(id = "tmpdrawer", name = "T", host = "[IP_ADDRESS]", port = 1, user = "u", herdrPath = "herdr")
+
+    @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
+
+    /** A fake wire answering the status and close scripts; anything else stays quiet. */
+    private class TmpWire(var statusOut: String, var paneJson: String = "", var tabId: String = "", var tabLabel: String = "") : Herdr.Commands {
+        override val connection: Any? = Any()
+        val commands = mutableListOf<String>()
+        /** The client this wire answers for, so the expected status command matches the runtime's own quoting. */
+        internal var client: Herdr? = null
+        /** Seen from the test thread while the status read runs on Dispatchers.IO. */
+        val statusReads = java.util.concurrent.atomic.AtomicInteger(0)
+        @Volatile var closedPm: String? = null
+
+        override suspend fun bulk(command: String): ExecResult {
+            commands += command
+            val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
+            return ExecResult(0, """{"result":{"panes":[$paneJson]}}
+                |@@herdrdroid-tabs@@ 0
+                |{"result":{"tabs":$tabs}}
+            """.trimMargin(), "")
+        }
+        var immediatePinned: MutableList<Any?> = mutableListOf()
+
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            commands += command
+            immediatePinned += expectedConnection
+            return when {
+                // The combined pane+tab reply panesOn reads through its pinned immediate lane.
+                // shq() quotes every word, so the combined command carries "'pane' 'list'" and
+                // "'tab' 'list'"; a bare 'tab' substring would also match 'tab_id' elsewhere.
+                "@@herdrdroid-tabs@@" in command && "'pane' 'list'" in command -> {
+                    val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
+                    ExecResult(0, """{"result":{"panes":[$paneJson]}}
+                    |@@herdrdroid-tabs@@ 0
+                    |{"result":{"tabs":$tabs}}
+                    """.trimMargin(), "")
+                }
+                // A bare pane list: the same panes, labels resolved through panes0Cache when present.
+                command.endsWith("'pane' 'list'") -> ExecResult(
+                    0,
+                    """{"result":{"panes":[$paneJson]}}""",
+                    "",
+                )
+                "close" in command && "tmp_pane" !in command -> ExecResult(0, "", "")
+                else -> ExecResult(0, "", "")
+            }
+        }
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            commands += command
+            return when {
+                // Exact match for tmp_pane.py status command
+                command == "HERDR_BIN_PATH=${client?.herdr} ${client?.PY} -I -B - status" -> {
+                    statusReads.incrementAndGet()
+                    ExecResult(0, statusOut, "")
+                }
+                // tmp_pane.py close command
+                " close " in command && " --tab " in command && " --label " in command -> {
+                    closedPm = command
+                    ExecResult(0, """{"ok":true,"state":"closed","label":"$tabLabel","tab":"$tabId"}""", "")
+                }
+                else -> ExecResult(0, "", "")
+            }
+        }
+    }
+
+    private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
+
+    private fun vmWith(wire: TmpWire, tabLabel: String, tabId: String): AppViewModel {
+        wire.paneJson = livePaneJson(tabId, tabLabel)
+        wire.tabId = tabId
+        wire.tabLabel = tabLabel
+        return rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                val h = Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, wire)
+                wire.client = h
+                field(v, "herdr").set(v, h)
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "panes", listOf(Pane("p1", tabId, "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = tabLabel, terminalId = "t1")))
+                v.openPane("p1")
+            }
+        }.also { vm = it }
+    }
+
+    private fun livePaneJson(tabId: String, tabLabel: String): String =
+        """{"pane_id":"p1","workspace_id":"w2","tab_id":"$tabId","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","terminal_title_stripped":"pi","scroll":{"offset_from_bottom":0}}"""
+
+    @Test fun registeredTemporaryPaneOffersGuardedCloseAndRetainsGeneric() {
+        val wire = TmpWire("""{"ok":true,"tmp":[{"label":"pi-tmp1","tab":"w2:t101","owner":"claude","card":"-","live":true}]}""")
+        val v = vmWith(wire, "pi-tmp1", "w2:t101")
+        rule.setContent { SessionDrawer(v) }
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Close temporary pane…").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+        rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Close session").assertIsDisplayed()
+        rule.onNodeWithText("This ends its agent. Its folder is not touched and its row in the temporary panes list is removed.").assertIsDisplayed()
+        // The generic confirm button closes through the existing route; the guarded route is
+        // exercised in TmpPaneStatusTest. Here we only prove the menu routes to the dialog.
+        rule.onNodeWithText("Close session").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue("the guarded close script went out", wire.closedPm != null && " - close " in wire.closedPm!!)
+            assertTrue(
+                "the pinned revalidation read stayed on the confirmed connection",
+                wire.immediatePinned.isNotEmpty() && wire.immediatePinned.all { it === wire.connection },
+            )
+        }
+    }
+
+    @Test fun unregisteredTemporaryLookingTabOffersNoGuardedItem() {
+        // Fresh pinned status has no row for this label/tab: no temporary item, generic stays.
+        val wire = TmpWire("""{"ok":true,"tmp":[]}""")
+        val v = vmWith(wire, "pi-tmp1", "w2:t101")
+        rule.setContent { SessionDrawer(v) }
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        // The item never appears here, so wait for the status read the refresh makes, then prove it
+        // stayed off the open menu.
+        rule.waitUntil(5_000) { wire.statusReads.get() > 0 }
+        rule.waitForIdle()
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+    }
+
+    @Test fun baseTabOffersNoTemporaryItem() {
+        val wire = TmpWire("""{"ok":true,"tmp":[]}""")
+        val v = vmWith(wire, "claude", "w2:t9")
+        rule.setContent { SessionDrawer(v) }
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        // The item never appears here, so wait for the status read the refresh makes, then prove it
+        // stayed off the open menu.
+        rule.waitUntil(5_000) { wire.statusReads.get() > 0 }
+        rule.waitForIdle()
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+    }
+}

@@ -1,0 +1,176 @@
+package com.billmongan.herdrdroid.diag
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import org.junit.After
+import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+/** The crash and freeze report files: one per event, sanitized, deleted after send or dismiss. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1400dp")
+class CrashReportTest {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Before fun reset() {
+        // The goroutine-like guards live for the process; each test starts from a clean slate.
+        com.billmongan.herdrdroid.diag.CrashReport.resetForTest()
+        Thread.getAllStackTraces().keys.filter { it.isAlive && it.name == "herdrdroid-watchdog" }
+            .forEach { it.interrupt() }
+        Thread.setDefaultUncaughtExceptionHandler(null)
+    }
+
+    @After fun clean() { CrashReport.dir(app).deleteRecursively() }
+
+    @Test fun theHandlerWritesOneSanitizedFilePerCrash() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.install(app) { "server: claude, pi" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(
+            Thread.currentThread(),
+            RuntimeException("boom for " + "user" + "@" + "example.com" + " token=secret-token"),
+        )
+        Thread.setDefaultUncaughtExceptionHandler(old)
+
+        val pending = CrashReport.pending(app)
+        assertEquals(1, pending.size)
+        val text = pending.single().text
+        assertTrue(text, text.contains("app version:"))
+        assertTrue(text, text.contains("server: claude, pi"))
+        assertTrue(text, text.contains("RuntimeException"))
+        assertFalse(text, text.contains("user@example.com"))
+        assertFalse(text, text.contains("secret-token"))
+    }
+
+    @Test fun aFreezeReportIsWrittenAndListed() {
+        CrashReport.writeFreeze(app, "main stack line", "agents: pi")
+        val pending = CrashReport.pending(app)
+        assertEquals(1, pending.size)
+        assertEquals("freeze", pending.single().kind)
+        assertTrue(pending.single().text.contains("main stack line"))
+    }
+
+    @Test fun discardRemovesTheFileSoTheOfferIsShownOnce() {
+        CrashReport.write(app, "crash", "stack", "agents")
+        val report = CrashReport.pending(app).single()
+        CrashReport.discard(report)
+        assertTrue(CrashReport.pending(app).isEmpty())
+    }
+
+    /** M1: a rotated or recreated activity installs again; one crash must still write one file. */
+    @Test fun aSecondInstallDoesNotWriteASecondFileForOneCrash() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.install(app) { "agents: claude" }
+        CrashReport.install(app) { "agents: claude" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), RuntimeException("boom"))
+        Thread.setDefaultUncaughtExceptionHandler(old)
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
+    /** M1: the watchdog is started once per process, however often the activity is recreated. */
+    @Test fun startingTheWatchdogTwiceRunsOneWorker() {
+        CrashReport.startWatchdog(app) { "agents: claude" }
+        CrashReport.startWatchdog(app) { "agents: claude" }
+        val workers = Thread.getAllStackTraces().keys.count { it.isAlive && it.name == "herdrdroid-watchdog" }
+        assertEquals(1, workers)
+    }
+
+    /** L1: a server label can hold an address; the report must not carry one. */
+    @Test fun aServerLabelWithAnAddressIsNotInTheReport() {
+        val home = "192.0.2.19"
+        val lab = "192.0.2.4"
+        CrashReport.write(app, "crash", "stack", "Home $home, Lab $lab")
+        val text = CrashReport.pending(app).single().text
+        assertFalse(text, text.contains(home))
+        assertFalse(text, text.contains(lab))
+    }
+
+    /** M1: an exception message can hold a path or a bare hostname; neither may reach the report. */
+    @Test fun aPathAndHostnameInAMessageIsNotInTheReport() {
+        val e = RuntimeException("open /home/user/project/screen.txt on fixture-box failed")
+        CrashReport.write(app, "crash", CrashReport.stackText(Thread.currentThread(), e), "agents: claude")
+        val text = CrashReport.pending(app).single().text
+        assertFalse(text, text.contains("/home/user"))
+        assertFalse(text, text.contains("fixture-box"))
+        assertTrue(text, text.contains("RuntimeException"))
+        assertTrue(text, text.contains("CrashReportTest"))
+    }
+
+    /** M3: after a rotation the newest activity's agent list is the one reported. */
+    @Test fun aReinstallUsesTheNewActivitysAgentList() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.resetForTest()
+        CrashReport.install(app) { "agents: first-activity" }
+        CrashReport.install(app) { "agents: second-activity" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), RuntimeException("boom"))
+        Thread.setDefaultUncaughtExceptionHandler(old)
+        val text = CrashReport.pending(app).single().text
+        assertTrue(text, text.contains("second-activity"))
+        assertFalse(text, text.contains("first-activity"))
+    }
+
+    /** L1: a reset seam, so the once-per-process guards do not leak between tests. */
+    @Test fun theGuardsCanBeResetForTests() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashReport.install(app) { "agents: one" }
+        CrashReport.resetForTest()
+        CrashReport.install(app) { "agents: two" }
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), RuntimeException("boom"))
+        Thread.setDefaultUncaughtExceptionHandler(old)
+        assertTrue(CrashReport.pending(app).single().text.contains("two"))
+    }
+
+    /** L2: a share that cannot prepare its copy keeps the report, so the next start offers it again. */
+    @Test fun aFailedCopyKeepsTheReport() {
+        CrashReport.write(app, "crash", "stack", "agents")
+        val report = CrashReport.pending(app).single()
+        val shared = java.io.File(app.cacheDir, "shared")
+        try {
+            // Block the shared directory with a regular file so copyTo fails while report.file stays intact.
+            shared.deleteRecursively()
+            shared.writeText("block")
+            val sent = com.billmongan.herdrdroid.ui.shareCrashReport(app, report)
+            assertFalse(sent)
+            assertEquals("the report stays for a retry", 1, CrashReport.pending(app).size)
+            assertTrue(report.file.exists())
+        } finally {
+            shared.deleteRecursively()
+        }
+    }
+
+    /** Round 3 M1: an unnamed server label (user@host) must be redacted from the report. */
+    @Test fun anUnnamedServerUserAtHostIsNotInTheReport() {
+        val unnamed = "alice" + "@" + "workstation-01.local"
+        CrashReport.write(app, "crash", "stack", "$unnamed: claude; $unnamed")
+        val text = CrashReport.pending(app).single().text
+        assertFalse(text, text.contains("alice"))
+        assertFalse(text, text.contains("workstation-01"))
+        assertTrue(text, text.contains("claude"))
+        assertEquals("claude,pi; 2 servers", CrashReport.formatAgents(listOf("claude", "pi", "claude", ""), 2))
+    }
+
+    /** Round 3 M2: startWatchdog sets the baseline synchronously so a startup stall before the first beat reports. */
+    @Test fun startWatchdogSetsBaselineSynchronouslySoAStartupStallIsReported() {
+        val looper = Shadows.shadowOf(android.os.Looper.getMainLooper())
+        looper.pause()
+        val wd = CrashReport.startWatchdog(app) { "claude" }
+        // Do not drain the main looper: simulate a >5s stall before the posted first beat runs.
+        val stack = wd.check(now = SystemClock.uptimeMillis() + CrashReport.FREEZE_AFTER_MS + 1)
+        assertNotNull("startup stall before first queued beat must produce a freeze stack", stack)
+    }
+}

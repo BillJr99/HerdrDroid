@@ -126,7 +126,11 @@ private val OPENCODE_CTX_USAGE = Regex("""\b\d+(?:\.\d+)?[KkMm]?\s*\((\d+(?:\.\d
  * or stale or while connecting to a server without a snapshot file.
  */
 internal fun footerContext(agent: String?, screen: String, now: Long): ContextReading? {
-    val kind = ruleAgent(agent) ?: return null
+    val kind = footerAgent(agent) ?: return null
+    if (kind == "junie") {
+        val percent = junieFooter(screen)?.groupValues?.get(3)?.toDoubleOrNull() ?: return null
+        return if (percent in 0.0..100.0) ContextReading(percent, now, null) else null
+    }
     val lines = stripAnsi(screen).lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(10)
     if (lines.isEmpty()) return null
     for (line in lines.asReversed()) {

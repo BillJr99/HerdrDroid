@@ -21,7 +21,6 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.WorkInfo
 import com.billmongan.herdrdroid.ssh.Credentials
-import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
@@ -30,6 +29,7 @@ import com.billmongan.herdrdroid.ui.ChatMenuKeys
 import com.billmongan.herdrdroid.ui.ChatMenuState
 import com.billmongan.herdrdroid.ui.ChatOverflowMenu
 import com.billmongan.herdrdroid.ui.SessionDrawer
+import com.billmongan.herdrdroid.ui.TmpCloseOffer
 import com.billmongan.herdrdroid.ui.WorkScreen
 import com.billmongan.herdrdroid.ui.chatMenuItems
 import org.junit.After
@@ -99,6 +99,35 @@ class ChatMenu2215UiTest {
             ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE), items.map { it.key })
     }
 
+    @Test fun temporaryCloseAppearsOnlyForARegisteredTemporaryPane() {
+        // S2 (PLAN 3.2): the top-right menu offers the guarded close only for a verified
+        // registered temporary pane, in group 3, and never as the generic close.
+        val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1")
+        val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
+        val items = chatMenuItems(full.copy(registeredTmp = offer))
+        assertEquals("Close temporary pane…", items.last().label)
+        assertEquals(ChatMenuKeys.TMP_CLOSE, items.last().key)
+        assertEquals(3, items.last().group)
+        assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.TMP_CLOSE })
+        assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = offer)).any { it.key == ChatMenuKeys.TMP_CLOSE })
+    }
+
+    @Test fun aStaleVerifiedOfferNeverMatchesANewSession() {
+        // The offer race: a verified offer for one server/pane/occupant must not render or be
+        // clickable for a different session, however similar its ids look.
+        val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1", sessionId = "s1")
+        val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
+        assertTrue(offer.matches("srv", pane))
+        assertFalse(offer.matches("other", pane))
+        assertFalse(offer.matches(null, pane))
+        assertFalse(offer.matches("srv", null))
+        assertFalse(offer.matches("srv", pane.copy(tabId = "w2:t999")))
+        assertFalse(offer.matches("srv", pane.copy(tabLabel = "pi-tmp2")))
+        assertFalse(offer.matches("srv", pane.copy(sessionId = "s2")))
+        assertFalse(offer.matches("srv", pane.copy(terminalId = "t2")))
+        assertFalse(offer.matches("srv", pane.copy(id = "p2")))
+    }
+
     @Test fun readOnlyModeIsShownDisabledOnlyWithoutModeMenus() {
         val withInfo = chatMenuItems(full.copy(modeMenus = emptyList(), modeInfo = "plan"))
         val info = withInfo.single { it.key == ChatMenuKeys.MODE_INFO }
@@ -119,28 +148,13 @@ class ChatMenu2215UiTest {
         rule.runOnIdle { assertEquals(listOf(ChatMenuKeys.SESSIONS), picked.map { it.key }) }
     }
 
-    /** An idle Claude pane on a connected server (no writes needed). */
-    private class Idle : Herdr.Commands {
-        override val connection: Any? = Any()
-        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
-        override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
-            |@@herdrdroid-tabs@@
-            |{"result":{"tabs":[]}}
-        """.trimMargin(), "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
-            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
-            else -> ExecResult(0, "", "")
-        }
-    }
-
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
     private fun claudeVm(connected: Boolean = true): AppViewModel = rule.runOnUiThread {
         AppViewModel(app).also { v ->
-            if (connected) field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Idle()))
+            if (connected) field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, TerminalSendUi2215Test.Idle(app)))
             state(v, "current", server)
             state(v, "link", if (connected) Link.CONNECTED else Link.OFFLINE)
             v.holdReconnectForTest()

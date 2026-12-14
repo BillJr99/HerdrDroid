@@ -1,0 +1,7 @@
+{
+  "agent": "vibe",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": ["Cat - A small, independent companion animal", "Dog - A loyal, social companion animal", "Fox - A clever, wild canine", "Type your answer..."]
+}
