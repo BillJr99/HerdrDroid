@@ -1,5 +1,22 @@
 package com.billmongan.herdrdroid.herdr
 
+// Keep other agents' existing rules for which launchers support these controls.
+internal fun footerAgent(agent: String?): String? =
+    if (agent != null && canonicalAgent(agent) == "junie") "junie" else ruleAgent(agent)
+
+private val junieFlag = Regex("""^[~/].*?\s+⚑\s+(Brave auto|Brave on|Brave off|Plan)\s+ctrl \+ b\s+⌘\s+(.+?)(?:\s+(\d+)% context used)?$""")
+private val junieGauge = Regex("""\d+% context used""")
+
+// Only the bottom footer can authorize a toggle. Junie may wrap the gauge onto the next row.
+internal fun junieFooter(screen: String): MatchResult? {
+    val rows = stripAnsi(screen).trimEnd().lines()
+    val last = rows.last().trim()
+    val footer = if (rows.size > 1 && junieGauge.matches(last)) {
+        rows[rows.lastIndex - 1].trim() + " " + last
+    } else last
+    return junieFlag.matchEntire(footer)
+}
+
 /**
  * 2.2.0 (Bill, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
  * all panes change the thinking mode (omit any menus where not supported)"): the permission mode and
@@ -37,8 +54,9 @@ object PaneControls {
         /** Presses tried before the app gives up and goes back to the starting mode. */
         val maxPresses: Int,
         /**
-         * Claude only: a press may pass over bypass on its way (its cycle puts bypass, when it is
-         * there, between plan and auto). The app's menu has always cycled Claude this way.
+         * Claude can pass over bypass. Junie can select Brave directly after confirmation.
+         * Claude's cycle puts bypass, when it is
+         * there, between plan and auto. The app's menu has always cycled Claude this way.
          */
         val crossesApproveAll: Boolean = false,
         /** 2.2.2: the menu's name ("Mode", or Copilot's "Approvals"). */
@@ -79,6 +97,7 @@ object PaneControls {
 
         /** What the dialog says about how a switch is made. */
         val how: String get() = when {
+            agent == "junie" -> "The app presses ${keyLabel(key)} once and checks the footer. If the change is unclear, check the pane."
             command != null && key.isNotEmpty() -> "The app uses the agent's own command or ${keyLabel(key)}, and reads the screen until it shows the mode you picked."
             command != null -> "The app types the agent's own command and reads the screen for the change."
             else -> "The app presses ${keyLabel(key)} until the footer shows the mode you picked, and goes back to where it started if it can't get there."
@@ -87,8 +106,10 @@ object PaneControls {
 
     fun keyLabel(key: String) = when (key) { "shift+tab" -> "Shift+Tab"; else -> key }
 
+    private fun junieMode(screen: String): String? = junieFooter(screen)?.groupValues?.get(1)
+
     /** The mode menu for [agent], or null when it has none. */
-    fun modes(agent: String?): ModeSpec? = when (ruleAgent(agent)) {
+    fun modes(agent: String?): ModeSpec? = when (footerAgent(agent)) {
         // Claude Code: Shift+Tab cycles default, accept edits, plan, and (when turned on) auto and
         // bypass; the footer says "accept edits on", "plan mode on", "auto mode on" or "bypass
         // permissions on", and nothing in the default mode. The app's menu has cycled it since 1.2,
@@ -119,6 +140,12 @@ object PaneControls {
                 ModeOption("bypass", "Auto approve (approves every tool)", approvesAll = true),
             ),
             maxPresses = 4,
+        )
+        "junie" -> ModeSpec(
+            "junie", "shift+tab", listOf("default", "plan"),
+            listOf(ModeOption("default", "Default"), ModeOption("plan", "Plan")),
+            maxPresses = 1, returnByKey = false,
+            reader = { screen -> junieMode(screen)?.let { if (it == "Plan") "plan" else "default" } },
         )
         // Kiro CLI 3.5.0: Shift+Tab toggles its Plan agent and back ("Use Shift+Tab to switch back to
         // your previous agent"); the footer starts "Plan · " or "Default · ". Trust All Tools is a
@@ -254,7 +281,13 @@ object PaneControls {
      * its footer ("Manual Approval", "Assisted Permissions", "Allow All"), set with "/permissions". Allow
      * All approves every request and is never offered.
      */
-    fun approvals(agent: String?): ModeSpec? = when (agent?.lowercase()) {
+    fun approvals(agent: String?): ModeSpec? = when (footerAgent(agent)) {
+        "junie" -> ModeSpec(
+            "junie", "ctrl+b", listOf("off", "auto"),
+            listOf(ModeOption("off", "Off"), ModeOption("auto", "Brave auto (approves every tool)", approvesAll = true)),
+            maxPresses = 1, crossesApproveAll = true, returnByKey = false, title = "Brave",
+            reader = { when (junieMode(it)) { "Brave auto", "Brave on" -> "auto"; "Brave off" -> "off"; else -> null } },
+        )
         "copilot" -> ModeSpec(
             "copilot", "", null,
             listOf(
@@ -414,6 +447,7 @@ object PaneControls {
          * that approves everything it presses again, toward [start], within [limit].
          */
         fun unchanged(read: String): Step {
+            if (spec.agent == "junie") return Step.Stop(read, "Junie did not confirm the change. Check its footer.")
             if (!unsafe(read)) return Step.Stop(read, "the mode didn't change after ${spec.key}")
             if (!returning) { why = "it stopped on ${labelOf(read)}, which approves every tool, so it went back"; returning = true }
             if (presses >= limit) return Step.Stop(read, "$why, and it didn't come back to ${labelOf(start)}; check the pane now")

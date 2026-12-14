@@ -21,6 +21,8 @@ captures/claude-2214-multi/four-narrow-q1	CARD	Which setup should the fictional 
 captures/claude-2214-multi/four-narrow-q2	CARD	Which level of detail should each fictional widget report in	Totals only ✔ | Per-batch (Recommended) | Per-batch with notes | Type something. | Chat about this	
 captures/claude-2214-multi/four-narrow-q3	CARD	Which preview mode should the widget report render in: plain	Plain text ✔ | Markdown (Recommended) | HTML | Type something. | Chat about this	
 captures/claude-2214-multi/four-narrow-q4	CARD	How much note text should accompany each fictional widget re	Short note ✔ | Full note | Skip note | Type something. | Chat about this	
+captures/claude-2217-multiselect/q2-full	CARD	From the Hiram firmware site (same radio, built on Ferrite	[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this	
+captures/claude-2217-multiselect/q2-clipped	CARD		[ ] Backup before flash | [ ] RX self-calibration | [ ] Browser flasher | [ ] RX-only tools | Chat about this	top clipped, visible rows and Submit kept answerable
 captures/claude-2214-multi/four-wide-q1	CARD	Which setup should the fictional widget report fixture use f	Minimal (Recommended) | Standard | Extended | Type something. | Chat about this	
 captures/claude-2214-multi/four-wide-q2	CARD	Which level of detail should each fictional widget report in	Totals only | Per-batch (Recommended) | Per-batch with notes | Type something. | Chat about this	
 captures/claude-2214-multi/four-wide-q3	CARD	Which preview mode should the widget report render in: plain	Plain text | Markdown (Recommended) | HTML | Type something. | Chat about this	
@@ -422,12 +424,32 @@ captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | D
 captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2216/claude/passage2-single-question-capture-1207	CARD	CIE100 handout, Passage 2: its last sentence matches the pub	Keep it, marked unverified | Cut it | Type something else	
+captures/hd2217-draft/freehand-ansi	NONE			not a live question: an empty composer with its placeholder, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/freehand-visible	NONE			not a live question: an empty composer with its placeholder, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/omp-ansi	NONE			not a live question: an empty composer with its status hint, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/omp-visible	NONE			not a live question: an empty composer with its status hint, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/pi-ansi	NONE			not a live question: an empty working composer, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/pi-visible	NONE			not a live question: an empty working composer, pinned in DraftFalseAlarm2217Test
 captures/hd2217-freehand/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-freehand/fixture-trust	CARD	Either way, commands run with your permissions: Freehand has	Yes, I trust this folder · its AGENTS.md and project skills are loaded | No · its AGENTS.md and project skills are left out	
 captures/hd2217-freehand/fixture-undo	CARD	Undo these changes?	No, keep them | Yes, restore these files	
 captures/hd2217-freehand/fixture-working	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217/agy/tasks-under-composer	NONE			an agy task list under the empty composer, not a question: the composer read is pinned in AgyTasksDraft2217Test, and this generic card path shows no question
+captures/hd2217/claude-ask/claude-2.1.337-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	
+captures/hd2217/claude-ask/claude-2.1.337-bg-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	
+captures/hd2217/claude-ask/claude-2.1.339-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
+captures/hd2217/claude-ask/claude-2.1.339-ask1-q1-52	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
+captures/hd2217/claude-ask/claude-2.1.339-ask1-q1-72	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
+captures/hd2217/claude-ask/claude-2.1.339-ask2-q1-134	CARD	Which tooling should the protect gate cover first?	Policy only (Recommended) | Policy and bin tools | Type something else	
+captures/hd2217/claude-ask/claude-2.1.339-ask2-q1-52	CARD	Which tooling should the protect gate cover first?	Policy only (Recommended) | Policy and bin tools | Type something else	
+captures/hd2217/claude-ask/claude-2.1.339-ask2-q2-134	CARD	How should edits to the shared rules files be handled?	Lead tap required (Recommended) | Free for subscription panes | Type something else	
+captures/hd2217/claude-ask/claude-2.1.339-ask2-submit-134	REVIEW	Protect:      Policy only (Recommended) Rules files:  Lead tap required (Recommended)		
+captures/hd2217/claude-ask/claude-2.1.341-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
+captures/hd2217/claude-ask/claude-2.1.341-bg-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
+captures/hd2217/claude-ask/claude-2.1.341-bg-ask1-q1-52	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
+captures/hd2217/claude-ask/claude-2.1.341-bg-ask2-q1-134	CARD	Which tooling should the protect gate cover first?	Policy only (Recommended) | Policy and bin tools | Type something else	
+captures/hd2217/claude-ask/claude-2.1.341-bg-ask2-q2-134	CARD	How should edits to the shared rules files be handled?	Lead tap required (Recommended) | Free for subscription panes | Type something else	
 captures/hd2217/claude/tabbar-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type something else	
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
@@ -437,8 +459,10 @@ captures/hd2217-agent-exited/fixture-copilot-shell	NONE			not a live question: t
 captures/hd2217-agent-exited/fixture-junie-shell	NONE			not a live question: the agent quit and left a shell prompt
 captures/hd2217/opencode/40-two-questions-answered	NONE			not a live question on this screen (answered transcript block, no live footer)
 captures/hd2217/opencode/40-two-questions-live	REVIEW	The gate is failing with `PRECHECK FAIL 0df30b7f50fe`		
+captures/hd2217-junie/fixture-brave-on	NONE			The footer shows Brave mode and context use without a question.
 captures/hd2217-junie/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-permission-session	CARD	Allow running this command?	Allow once | Allow for session | Deny | Or reject with a reason	
 captures/hd2217-junie/fixture-question-single	CARD	Which color do you prefer?	Red (recommended) | Green | Blue | Or type your own answer…	
 captures/hd2217-junie/fixture-task-result	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-junie/fixture-trust	CARD	Do you trust the contents of this project?	Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted	

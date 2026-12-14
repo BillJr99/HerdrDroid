@@ -2844,7 +2844,8 @@ private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
 
 /** True when [text] is one of [agent]'s own placeholder phrases ([COMPOSER_HINTS], [STYLED_HINTS], [MUSE_TIPS], [PLACEHOLDER_PATTERNS]). */
 internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
-    val key = agent?.lowercase() ?: return false
+    // herdr may report a program alias ("freehand-ai", "claude-code"): the hint tables are keyed by the kind.
+    val key = agent?.lowercase()?.let(::canonicalAgent) ?: return false
     val norm = text.trim().replace(Regex("""\s+"""), " ")
     if (norm.isEmpty()) return false
     if (norm in COMPOSER_HINTS[key].orEmpty() || norm in STYLED_HINTS[key].orEmpty()) return true
@@ -2858,7 +2859,7 @@ internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
  * or a pane with no known agent, is typing (from Grok's review: never type over real text).
  */
 fun isComposerHint(agent: String?, text: String): Boolean {
-    val hints = agent?.lowercase()?.let { COMPOSER_HINTS[it] } ?: return false
+    val hints = agent?.lowercase()?.let(::canonicalAgent)?.let { COMPOSER_HINTS[it] } ?: return false
     return text.trim().replace(Regex("""\s+"""), " ") in hints
 }
 
@@ -3213,6 +3214,14 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val rest = (c + 1 until end).toList()
         return build(c, rest, bounded = closed && opened && !more, menu = menuIn(under) || rest.any { draftMenuEvident(rows[it]) })
     }
+    // Junie indents its single input row above a blank line and the model footer.
+    if (agent.equals("junie", true)) {
+        val c = candidates.last()
+        val tail = rows.drop(c + 1).filter { it.isNotBlank() }
+        if (rows[c].startsWith("      >   ") && rows.getOrNull(c - 1)?.isBlank() == true &&
+            rows.getOrNull(c + 1)?.isBlank() == true && tail.singleOrNull()?.trimStart()?.startsWith("~ junie ") == true)
+            return build(c, emptyList(), bounded = true, menu = false)
+    }
     // No box: the lowest prompt row, its glyph at column 0, with only a short footer under it.
     // A "  > quoted" row of the draft is not a prompt row.
     val c = candidates.lastOrNull { DRAFT_LEAD_AT_ZERO.containsMatchIn(rows[it]) } ?: return null
@@ -3370,7 +3379,7 @@ internal fun styledChars(row: String): List<Styled> {
  * Code, Codex), Hermes's italic, Muse's exactly 103,108,116 and Kiro's exactly 158,158,158. No other grey is a
  * placeholder, because a theme may draw typed text in one (a draft in 150 or 170 grey is a draft).
  */
-internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || when (agent?.lowercase()) {
+internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || when (agent?.lowercase()?.let(::canonicalAgent)) {
     // Hermes draws its example prompts in gold (palette 136), italic in most skins.
     "hermes" -> c.italic || c.idx == 136
     "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)

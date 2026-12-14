@@ -3,11 +3,11 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
+import com.billmongan.herdrdroid.herdr.approvedAgents
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
 import androidx.compose.foundation.layout.PaddingValues
@@ -191,6 +191,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
+    var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
+    // Cold start on this server: the menu needs the pinned probe, so refresh it once for this
+    // server/pane while this screen is live (no polling; the sheet/drawer refresh paths remain).
+    LaunchedEffect(draftServer, paneId) {
+        if (draftServer != null && vm.tmpProbeFor(draftServer) !is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported) vm.refreshTmpProbe(draftServer)
+    }
     var hermesMenu by remember { mutableStateOf(false) }
     /** The agent's own model menu, read off its screen, while it is open. */
     var readingPicker by remember { mutableStateOf(false) }
@@ -1026,7 +1032,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
         sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) }
-            ?.let { ErrorBanner(it) { vm.dismissSendNotice(paneId) } }
+            ?.let { notice ->
+                ErrorBanner(notice) { vm.dismissSendNotice(paneId) }
+            }
+        val saved = remember(paneId, vm.current?.id, vm.savedDraftRevision) { vm.savedPaneDraft(paneId) }
+        if (saved != null) {
+            val clipboard = LocalClipboardManager.current
+            var copied by remember(paneId, vm.current?.id, vm.savedDraftRevision) { mutableStateOf(false) }
+            Row {
+                TextButton(onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(saved))
+                    copied = true
+                }) { Text("Copy saved draft") }
+                if (copied) TextButton(onClick = { vm.clearSavedPaneDraft(paneId, saved) }) {
+                    Text("Clear saved copy")
+                }
+            }
+        }
         // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
         if (pane?.isProbe != true) vm.recoveryNoteFor(paneId)?.let {
             Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
@@ -1380,6 +1402,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
                     add("Snippets" to { showSnippets = true })
+                    if (vm.link == Link.CONNECTED && !typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
+                        draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
+                        vm.attachedPath?.let { it.serverId == draftServer && it.paneId == paneId } != true &&
+                        (vm.tmpProbeFor(draftServer) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.let { it.launcher && it.approvedAgents().isNotEmpty() } == true &&
+                        !vm.answerInFlight(paneId)
+                    ) add("Send to new pane..." to {
+                        tmpSendOrigin = TmpSendOrigin(
+                            serverId = draftServer,
+                            serverLabel = vm.current?.label ?: "this computer",
+                            paneId = paneId,
+                            ownerLabel = pane.tabLabel.ifBlank { "bill" },
+                            text = normalMessage,
+                        )
+                    })
                     add(SEND_SECRET_ITEM to { showSecret = true })
                     // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
                     if (!typingAnswer && !pane?.agent.isNullOrBlank()) add(SEND_AS_SUBAGENT_ITEM to {
@@ -1403,6 +1439,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     AgentScreenPart {
         if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
+        tmpSendOrigin?.let { origin ->
+            AgentTmpSendHost(
+                vm = vm,
+                origin = origin,
+                onSend = { o, sel -> vm.sendToNewTmpPane(com.billmongan.herdrdroid.TmpSendRequest(
+                    serverId = o.serverId,
+                    originPaneId = o.paneId,
+                    text = o.text,
+                    agent = sel.agent,
+                    model = sel.model,
+                    owner = o.ownerLabel,
+                    card = sel.card,
+                )) },
+                onDismiss = { tmpSendOrigin = null },
+                onRefused = { vm.flashNote(it) },
+            )
+        }
 
         if (showSnippets) {
             SnippetsDialog(vm, onInsert = { t -> editMessage(if (message.isBlank()) t else message.trimEnd() + "\n" + t) }, onDismiss = { showSnippets = false })
@@ -2431,19 +2484,16 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (offersUnboundTypedAnswer(p)) {
-                // 2.2.17: only offer unbound "Type a different answer" for harnesses with a proven
-                // raw-text-plus-Enter path (keyed on the pane's stable agent id).
-                val agentKey = agentId ?: agent
-                val hasTypedRow = p.choices.any { isTypedAnswerChoice(it.label) }
-                if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
-                    TextButton(
-                        onClick = onTypeAnswer,
-                        enabled = !sending,
-                        modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
-                    ) {
-                        Text("Type a different answer")
-                    }
+            } else if (offersUnboundTypedAnswer(p) && p.choices.isEmpty()) {
+                // 2.2.17 safe-answers: the unbound "Type a different answer" field only remains
+                // on a prompt with no options (the ordinary composer path). A choice prompt is
+                // answered by its options, never by free text into the dialog.
+                TextButton(
+                    onClick = onTypeAnswer,
+                    enabled = !sending,
+                    modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                ) {
+                    Text("Type a different answer")
                 }
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
@@ -2770,12 +2820,17 @@ private fun FullMessage(text: String, size: Float, family: FontFamily, onQuote: 
 internal fun offersUnboundTypedAnswer(p: com.billmongan.herdrdroid.herdr.Prompt): Boolean =
     !p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null && p.ompAsk == null && p.ompForm == null && !p.ompApproval
 
-/** The keys a question-box choice sends, as its button says them: "sends ↓ ↓ Enter", "sends Esc". */
+/**
+ * The preview under a choice: what tapping it sends, like "Send: ↓ Enter -> Yes" (2.2.17
+ * safe-answers; it read "sends ↓ Enter" before). The arrow glyphs stay; unboundTypedPreview
+ * spells them out for the prose form.
+ */
 internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Choice): String {
     if (c.keys.startsWith("grok-privacy:")) return "types /privacy in Grok and picks it there"
-    if (nav == null) return if (c.pressEnter) "sends ${c.keys} + Enter" else "sends ${c.keys}"
+    val label = QuestionText.label(c.label, c.keys)
+    if (nav == null) return if (c.pressEnter) "Send: ${c.keys} + Enter -> $label" else "Send: ${c.keys} -> $label"
     val names = nav.map { when (it) { "up" -> "↑"; "down" -> "↓"; "left" -> "←"; "right" -> "→"; "enter" -> "Enter"; "esc" -> "Esc"; else -> it } }
-    return "sends " + names.joinToString(" ")
+    return "Send: " + names.joinToString(" ") + " -> $label"
 }
 
 /** The header pill; a tap opens what runs under the pane. */

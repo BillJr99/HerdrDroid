@@ -1,0 +1,44 @@
+⚠ Allow rule Bash(git --git-dir=* --work-tree=*
+  --no-pager stash list*) allows any option at its *
+  · use an exact value
+⚠ Allow rule Bash(git --git-dir=* --work-tree=*
+  worktree list*) allows any option at its * · use
+  an exact value
+⚠ Allow rule Bash(git --git-dir=* worktree list*)
+  allows any option at its * · use an exact value
+⚠ Allow rule Bash(git --no-pager --git-dir=*
+  --work-tree=* worktree list*) allows any option at
+  its * · use an exact value
+⚠ Allow rule Bash(git --git-dir=* --work-tree=*
+  --no-pager worktree list*) allows any option at
+  its * · use an exact value
+
+❯ Call the AskUserQuestion tool (the built-in
+  multiple-choice question tool of this harness)
+  with the questions given as JSON in
+  /home/user/Documents/workspace/active/claude-hd22
+  17-qcap/ask1.json. Read the file first, then pass
+  its strings EXACTLY unchanged. Do not answer it
+  yourself and do nothing else until I answer.
+
+  Read 1 file
+
+────────────────────────────────────────────────────
+  Ask · Tasks
+
+  │ How should Tasks task data be classed for pane
+  │ routing?
+  ❯ 1. Private: subscription only (Recommended)
+       Treat Tasks like the other account
+       connectors: subscription panes or own-API
+       models only.
+    2. Public if task is public
+       Let free panes take Tasks tasks whose
+       content is already public, such as course
+       website work.
+    3. Leave as is
+       Keep the current rules unchanged and decide
+       case by case.
+    4. Type something else
+
+  Enter to select · Esc to cancel
