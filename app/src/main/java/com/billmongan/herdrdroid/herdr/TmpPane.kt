@@ -96,6 +96,8 @@ data class TmpProbe(
     val agents: List<TmpAgent>,
     val workspace: String?,
     val tmp: List<TmpPaneEntry>,
+    /** The server's one-line caveat about its pane setup (today: no never_open list configured). */
+    val warning: String? = null,
 )
 
 /**
@@ -103,7 +105,8 @@ data class TmpProbe(
  * "default_model","unknown"}],"tmp":[{"label","tab","owner","card","live"}],"workspace"}`. A reply that is
  * not clean JSON, is not an object, or lacks `ok:true` gives null (unsupported/unknown, never empty). Agent rows
  * with a blank or missing name are dropped; a non-boolean `model_flag` or non-string `default_model` reads null; a
- * missing `workspace` reads null; the `tmp` rows use the same rules as the status parser. Nothing is invented.
+ * missing `workspace` reads null; the `tmp` rows use the same rules as the status parser; an optional
+ * `warning` string is carried through verbatim. Nothing is invented.
  */
 internal fun parseTmpProbe(text: String): TmpProbe? {
     if (text.length > TMP_STATUS_OUTPUT_LIMIT) return null
@@ -135,6 +138,7 @@ internal fun parseTmpProbe(text: String): TmpProbe? {
         agents = agents,
         workspace = (doc.opt("workspace") as? String)?.takeIf { it.isNotBlank() },
         tmp = tmp,
+        warning = (doc.opt("warning") as? String)?.takeIf { it.isNotBlank() },
     )
 }
 

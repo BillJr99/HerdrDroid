@@ -46,6 +46,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
+import com.billmongan.herdrdroid.herdr.AgentExit
+import com.billmongan.herdrdroid.herdr.AgentExitBanner
 import com.billmongan.herdrdroid.herdr.DirEntry
 import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.herdr.PaneClose
@@ -2137,6 +2139,18 @@ class AppViewModel internal constructor(
 
     /** When each pane last reported an agent, keyed "server|pane". */
     private val agentSeenAt = mutableMapOf<String, Long>()
+    /** 2.2.17: agents that quit out of a pane, their banner note and their one-tap resume. */
+    private val agentExits = AgentExitBanner(
+        scope = viewModelScope,
+        foreground = { foreground },
+        acquire = { paneDispatch.tryAcquire(it) },
+        closing = { writeGate.isClosing(it) },
+        send = { p, exit, terminal, kind, executable, args, connection, allowed ->
+            herdr?.submitResumeLaunch(p, exit.agent, terminal, kind, executable, args, connection, allowed)
+                ?: Herdr.UpdateRestart.NotSent
+        },
+        read = { readPane(it) },
+    )
 
     private var paneInventorySequence = 0L
     private var appliedPaneInventorySequence = 0L
@@ -2144,7 +2158,14 @@ class AppViewModel internal constructor(
     private fun publishForegroundInventory(seenServer: String?, fresh0: List<Pane>, complete: Boolean): List<Pane> {
         val before = panes.associateBy { it.id }
         val t = System.currentTimeMillis()
-        fresh0.forEach { p -> if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t }
+        fresh0.forEach { p ->
+            if (p.agent != null) agentSeenAt["$seenServer|${p.id}"] = t
+            agentExits.remember("$seenServer|${p.id}", p)
+        }
+        // Only a complete inventory may prune exited-pane state; a partial poll must not wipe it.
+        if (complete && seenServer != null) {
+            agentExits.prune(seenServer, fresh0.map { "$seenServer|${it.id}" }.toSet(), complete = true)
+        }
         val fresh = fresh0.map { p ->
             val was = before[p.id]?.agent
             if (p.agent == null && was != null && t - (agentSeenAt["$seenServer|${p.id}"] ?: 0L) < 60_000) {
@@ -11531,6 +11552,23 @@ class AppViewModel internal constructor(
             if (serverId == current?.id && (screen as? Screen.Agent)?.paneId == p.id && foreground) { seenInApp[k] = tNow; changed = true }
         }
         if (changed) saveSeen()
+    }
+
+    /** 2.2.17: the agent that quit out of [paneId], when the open pane's screen is at its shell prompt. */
+    internal fun agentExitFor(paneId: String): AgentExit? {
+        val p = pane(paneId) ?: return null
+        val screen = if (paneTextPane == paneId) paneText else null
+        return agentExits.exit(ck(paneId), p.status, p.terminalId, screen)
+    }
+
+    /** 2.2.17: restart feedback for the exited banner in [paneId], or null. */
+    internal fun agentExitNote(paneId: String): String? = agentExits.note(ck(paneId))
+
+    /** 2.2.17: one tap on the exited banner: the agent's own resume launch at its shell prompt. */
+    fun restartExitedAgent(paneId: String) {
+        val target = cardTarget(paneId) ?: return
+        val exit = agentExitFor(paneId) ?: return
+        agentExits.restart(ck(paneId), exit, target.pane, target.connection, target.server to paneId)
     }
 
     internal fun requiresLivePiQuestion(pane: Pane): Boolean =
