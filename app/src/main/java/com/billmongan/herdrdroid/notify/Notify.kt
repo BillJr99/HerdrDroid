@@ -219,8 +219,11 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
     val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
     // Only real choice buttons can be kept: the typed/reply row staying in its overflow place.
-    fun keptButton(c: Choice?) = answers.firstOrNull { it.choice === c && !it.reply && !it.typed }
-    val kept = listOfNotNull(keptButton(picks.allow), keptButton(picks.deny), keptButton(recommended)).distinct()
+    // Equality, not identity: a copied choices list must not lose the guaranteed slots.
+    fun keptButton(c: Choice?) = answers.firstOrNull { it.choice == c && !it.reply && !it.typed }
+    // The Esc-choice button is already the esc slot: keeping it too would post it twice.
+    val kept = listOfNotNull(keptButton(picks.allow), keptButton(picks.deny), keptButton(recommended))
+        .filter { it !== escSlot }.distinct()
     val rest = answers.filter { it !== escSlot && it !in kept }
     // All three guaranteed buttons outrank the Esc slot; otherwise Esc keeps its place.
     val escShown = if (kept.size >= MAX_ALERT_BUTTONS) null else escSlot

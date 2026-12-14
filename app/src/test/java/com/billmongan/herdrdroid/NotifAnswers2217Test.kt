@@ -1,23 +1,17 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
-import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
-import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
-import com.billmongan.herdrdroid.herdr.QBlock
-import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.QuestionParts
-import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.notify.alertPlan
 import com.billmongan.herdrdroid.notify.notificationAnswerStillFits
 import com.billmongan.herdrdroid.notify.notificationOffersReply
-import com.billmongan.herdrdroid.store.Server
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -33,8 +27,6 @@ import org.junit.runner.RunWith
 class NotifAnswers2217Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
     private val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
-    private val server = Server(id = "fixture-a", name = "FixtureA", host = "[IP_ADDRESS]", port = 1, user = "fixa", herdrPath = "/fixture/herdr")
-    private val codex = Pane("w1:p1", "w1:t1", "w1", "codex", Status.IDLE, "Codex · 1", "/fixture", scrollOffset = 0, terminalId = "t1")
 
     @Test fun replySlotStaysBesideTheChoiceButtons() {
         // RemoteInput reply slots (4,5,6) are unchanged: a free-text prompt still offers Reply,
@@ -52,7 +44,7 @@ class NotifAnswers2217Test {
         Prompt(question = question, choices = choices.toList(), parts = parts)
 
     @Test fun approvalGetsAllowDenyAndRecommendedButtons() {
-        // Five options: the first three shown are fills, so the guaranteed slots
+        // Six options: the first three shown are fills, so the guaranteed slots
         // (Allow, Deny, Recommended) must be pulled forward, not left to the card.
         val p = prompt("Run this command?",
             Choice("Show diff", "1", false),
@@ -124,11 +116,5 @@ class NotifAnswers2217Test {
         assertTrue(notificationAnswerStillFits(p, action))
         val changed = prompt("Which colour?", *p.choices.toTypedArray())
         assertFalse("changed identity must answer nothing", notificationAnswerStillFits(changed, action))
-    }
-
-    private fun state(owner: Any, name: String, value: Any?) {
-        val field = owner.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        (field.get(owner) as MutableState<Any?>).value = value
     }
 }
