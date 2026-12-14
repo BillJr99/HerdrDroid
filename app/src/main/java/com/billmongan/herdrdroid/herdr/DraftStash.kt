@@ -81,6 +81,7 @@ internal object DraftStash {
         draft: ComposerDraft?,
         stableMs: Long,
         port: Port,
+        onRestored: (String) -> Unit = {},
         send: suspend () -> Unit,
     ): Outcome {
         val text = draft?.text.orEmpty()
@@ -118,6 +119,7 @@ internal object DraftStash {
             false
         }
         // Restore first, then propagate uncertainty so the retry loop cannot submit twice.
+        if (restored) onRestored(saved)
         uncertain?.let { throw it }
         return Outcome.Sent(sent, restored, saved)
     }

@@ -5549,7 +5549,6 @@ class AppViewModel internal constructor(
                     return
                 }
                 if (stash is com.billmongan.herdrdroid.herdr.DraftStash.Outcome.Sent) {
-                    if (stash.restored) draftStore.edit().remove(stash.saved).apply()
                     if (!stash.sent) {
                         stopStashedSend(false)
                         return
@@ -5696,7 +5695,10 @@ class AppViewModel internal constructor(
         val port = com.billmongan.herdrdroid.herdr.HerdrDraftStashPort(h, p.paneId, agent, connection) { text ->
             savePaneDraft(server, p.paneId, text)
         }
-        return com.billmongan.herdrdroid.herdr.DraftStash.stashAround(agent, draft, stableMs, port) {
+        return com.billmongan.herdrdroid.herdr.DraftStash.stashAround(
+            agent, draft, stableMs, port,
+            onRestored = { key -> draftStore.edit().remove(key).apply() },
+        ) {
             deliverHeld(p)
         }
     }
