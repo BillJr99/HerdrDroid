@@ -73,7 +73,7 @@ class OpenCodeQuestion2217Test {
     }
 
     @Test fun staleOpenCodeCaptureFromReleaseBaseProducesNoQuestion() {
-        val stale = res("/captures/hd2217-stale/opencode-a.txt")
+        val stale = checkNotNull(javaClass.getResource("/captures/hd2217-stale/opencode-a.txt")).readText()
         assertNull("stale OpenCode screen must not trigger a question card", detectOpenCodeQuestion(stale, stale))
     }
 }
