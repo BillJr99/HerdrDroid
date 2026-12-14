@@ -53,7 +53,7 @@ class TerminalSendUi2215Test {
     @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
 
     /** An idle Claude pane with an empty composer; every write is recorded. */
-    private class Idle : Herdr.Commands {
+    private inner class Idle : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
@@ -79,6 +79,11 @@ class TerminalSendUi2215Test {
         // stdin command (including unrelated empty-stdin probes or __workcounts__) is recorded
         // and failed so the test catches accidental extra calls.
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            // The new-pane menu reads launcher availability with the packaged helper.
+            if (command.startsWith("HERDR_BIN_PATH=") && command.endsWith(" -I -B - probe") &&
+                input.contentEquals(app.assets.open("tmp_pane.py").use { it.readBytes() })) {
+                return ExecResult(0, """{"ok":true,"launcher":false,"agents":[],"tmp":[]}""", "")
+            }
             val isTmpStatus = (command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()
             val isTranscriptReceipt = command.contains("\"transcript.py\"") &&
                 !command.contains("__workcounts__") &&
