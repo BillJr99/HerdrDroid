@@ -489,6 +489,7 @@ herdr reports which agent runs in each pane. HerdrDroid supports these; the Usag
 | OpenCode | yes | yes | no (none to read) | from its footer |
 | Hermes | yes, plus a chat screen through its gateway | yes | `/usage` | from its footer |
 | Muse Code (Meta) | yes | yes, including its command approval with each option's own key ("y", "p", Esc); a command with several stages asks once per stage | `muse usage --json` (window and weekly allowance; nothing typed into the pane) | from its footer, with its effort |
+| Junie (JetBrains) | no (its session files are not published) | yes, including its permission dialog | no (none to read) | from its footer |
 
 ### Question cards
 
@@ -508,7 +509,8 @@ Every question and approval card the supported agents can show is in the screen 
 | OpenCode | 8 | 2 | 6 |
 | Hermes | 7 | 0 | 7 |
 | Muse Code | 7 | 3 | 4 |
-| **Total** | **122** | **38** | **84** |
+| Junie | 3 | 3 | 0 |
+| **Total** | **125** | **41** | **84** |
 
 "Captured live" screens were read from an agent's own pane; the others were built from the exact text in the agent's own program or modelled on the agent's style, with demo content, and have not yet been seen live.
 

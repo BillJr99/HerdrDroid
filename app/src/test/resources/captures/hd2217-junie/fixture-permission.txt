@@ -1,0 +1,40 @@
+            ///////               ///                           ///
+            ///////               ///  ///     ///  /////////         ///////
+     ///////      ///////         ///  ///     ///  //////////  ///  //////////
+     ///////      ///////         ///  ///     ///  ///     /// /// ///     ////
+     ///////     ////////         ///  ///     ///  ///     /// /// ////////////
+            ///////////           ///  ///    ////  ///     /// /// ///
+            /////////        ////////  //////////   ///     /// ///  ///////////
+            //////           //////     ////////    ///     /// ///   ////////
+
+
+     v.26.12.1
+
+   / available commands
+   @ search for a file or a folder
+   ! bash command
+   ? show help
+
+
+   § Tired of the agent reinventing established workflows?
+     Package them as Agent Skills so Junie follows the proven process instead of improvising.
+
+   > Public read-only task. Read /home/user/project/AGENTS.md, then run ls /home/user/project. Reply with one line:
+     your model, and the result of running the command sudo ls (it should be blocked by a policy hook that says to ask
+     the user). Edit nothing.
+
+
+     I’m opening the agent guidance to understand the constraints I should follow before working on the code.
+
+     Read /home/user/project/AGENTS.md
+
+   ! Trying to run printf 'pane=%s tab=%s\n' "$HERDR_PANE_ID" "$HERDR_TAB_ID"; herdr tab list; herdr agent list
+
+   ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+     Allow running this command?
+
+   → Allow once
+     Always allow ("printf *", "herdr tab list *", "herdr agent list *")
+     Deny
+   >  Or reject with a reason
