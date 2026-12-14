@@ -1,8 +1,11 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.claudeAskFooter
 import com.billmongan.herdrdroid.herdr.claudeAskFooterSpan
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.isCardTypedRow
+import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.herdr.shownChoices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,6 +189,28 @@ class ClaudeAsk2217Test {
             val claude = checkNotNull(detectPrompt(screen, true, "claude"))
             assertFalse("real narrow permission capture must not set claudeAsk", claude.claudeAsk)
             assertEquals(listOf("Yes", "No"), claude.choices.map { it.label })
+        }
+    }
+
+    @Test fun typeSomethingRowIsTappableAndNavigableOnAllClaudeAskCaptures() {
+        for (name in listOf(
+            "claude-2.1.337-ask1-q1-133",
+            "claude-2.1.339-ask1-q1-52",
+            "claude-2.1.339-ask2-q1-52",
+            "claude-2.1.341-ask1-q1-133",
+            "claude-2.1.341-bg-ask1-q1-52",
+            "claude-2.1.341-bg-ask2-q1-134",
+            "claude-2.1.341-bg-ask2-q2-134",
+        )) {
+            for (ext in listOf("txt", "ansi")) {
+                val file = "$name.$ext"
+                val prompt = checkNotNull(detectPrompt(raw(file), blocked = true, agent = "claude")) { "$file: null" }
+                val typed = shownChoices(prompt.choices).last()
+                assertNull("$file typed row must not be blocked", cardChoiceBlockedReason(prompt, typed))
+                assertTrue("$file typed row must open the chat answer field", isCardTypedRow(prompt, typed))
+                assertTrue("$file typed row must be reachable with arrow keys",
+                    moveKeys(prompt, typed)?.isNotEmpty() == true)
+            }
         }
     }
 }
