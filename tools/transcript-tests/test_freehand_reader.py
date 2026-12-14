@@ -66,17 +66,16 @@ def ev(ts, kind, **fields):
 
 class FreehandReader(unittest.TestCase):
     def setUp(self):
-        self.previous_home = os.environ.get("FREEHAND_HOME")
         self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        # The shared transcript loader sets HOME as well as the fixture's own override.
+        for key in ("HOME", "FREEHAND_HOME"):
+            if key in os.environ:
+                self.addCleanup(os.environ.__setitem__, key, os.environ[key])
+            else:
+                self.addCleanup(os.environ.pop, key, None)
         os.environ["FREEHAND_HOME"] = os.path.join(self.home.name, "fh")
         os.makedirs(os.environ["FREEHAND_HOME"])
-
-    def tearDown(self):
-        if self.previous_home is None:
-            os.environ.pop("FREEHAND_HOME", None)
-        else:
-            os.environ["FREEHAND_HOME"] = self.previous_home
-        self.home.cleanup()
 
     def fh(self):
         return os.environ["FREEHAND_HOME"]

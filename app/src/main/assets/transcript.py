@@ -1672,8 +1672,6 @@ def freehand_live(path):
     """True when a running Freehand turn holds this session (0.1.5): an exclusive flock on
     <sid>/.state/session.lock. Tested without keeping it (LOCK_EX|LOCK_NB, released at once)."""
     lock = os.path.join(os.path.dirname(os.path.dirname(path)), ".state", "session.lock")
-    if not os.path.exists(lock):
-        return False
     try:
         import fcntl
     except ImportError:
