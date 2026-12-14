@@ -1,0 +1,75 @@
+package com.billmongan.herdrdroid.questions
+
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 2.2.17 timed default (off by default): a reversible recommended option is picked after N minutes unless vetoed. */
+class TimedDefault2217Test {
+    private var now = 1_000_000L
+
+    private fun pane(id: String, agent: String = "claude") =
+        Pane(id, "tab-$id", "w1", agent, Status.NEEDS_YOU, "", "/work")
+
+    private fun entry(id: String, since: Long, prompt: Prompt,
+                      state: EntryState = EntryState.READY, target: Any? = Any()) =
+        QuestionEntry(
+            QuestionSource("open", "Open", true, pane(id), candidate = false, connection = Any()),
+            state, since, prompt = prompt, target = target,
+        )
+
+    private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null) =
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity)
+
+    private val reversiblePrompt = { prompt("Continue reversibly?", "Yes, proceed (Recommended)", "No") }
+
+    @Test fun offByDefaultPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt())
+        assertTrue(dueDefaults(listOf(e), now, minutes = 10, enabled = false, vetoed = emptySet()).isEmpty())
+    }
+
+    @Test fun onPlusReversibleAfterNMinutesPicksOnce() {
+        val e = entry("p1", since = now - 10 * 60_000L, prompt = reversiblePrompt())
+        assertEquals(listOf("open|p1"), dueDefaults(listOf(e), now, 10, true, emptySet()).map { it.key })
+        // Not yet due one millisecond early.
+        assertTrue(dueDefaults(listOf(e), now - 1, 10, true, emptySet()).isEmpty())
+    }
+
+    @Test fun vetoedPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt())
+        assertTrue(dueDefaults(listOf(e), now, 10, true, setOf("open|p1")).isEmpty())
+    }
+
+    @Test fun highRiskPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L,
+            prompt = prompt("Delete the tree? (reversible)", "Yes, delete (Recommended)"))
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+    }
+
+    @Test fun approvalCardPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L,
+            prompt = prompt("Proceed reversibly?", "Yes (Recommended)", approvalIdentity = "abc"))
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+    }
+
+    @Test fun noRecommendedPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L,
+            prompt = prompt("Continue reversibly?", "Yes", "No"))
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+    }
+
+    @Test fun missingReversibleWordPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L,
+            prompt = prompt("Continue?", "Yes (Recommended)", "No"))
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+    }
+
+    @Test fun nonReadyPicksNothing() {
+        val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt(), state = EntryState.READING)
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+    }
+}
