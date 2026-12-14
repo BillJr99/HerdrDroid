@@ -1210,6 +1210,9 @@ internal fun claudeClippedCheckboxCard(frame: List<String>): Prompt? {
     if (chatNum != options.size + 1) return null
     val actionFocused = actionMatch.groupValues[1].isNotEmpty()
     val chatFocused = chatMatch.groupValues[1].isNotEmpty()
+    // When a clipped question tail is still visible above option 1 and Submit/Next is focused,
+    // let the live parser build the card so it keeps that live question tail and continues-above note.
+    if (actionFocused && rows.take(options.first().rowIndex).any { it.isNotBlank() }) return null
     val focusedCount = options.count { it.focused } + (if (actionFocused) 1 else 0) + (if (chatFocused) 1 else 0)
     if (focusedCount != 1) return null
     val selectedKey = when {

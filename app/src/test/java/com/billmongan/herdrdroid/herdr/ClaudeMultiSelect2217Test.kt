@@ -115,6 +115,27 @@ class ClaudeMultiSelect2217Test {
         val rowCard = checkNotNull(claudeClippedCheckboxCard(rowFocused))
         assertFalse("row focus keeps the clipped-checkbox card answerable", rowCard.terminalReview)
         assertEquals("1", rowCard.selected)
+
+        // With the question completely scrolled off (no heading row above option 1) and Submit focused,
+        // detectPrompt must still return an answerable multi-select card, never a terminal review.
+        val headless = listOf(
+            "  1. [ ] Alpha",
+            "  2. [x] Beta",
+            "❯ Submit",
+            "────────────────────────────────────────────────────",
+            "  3. Chat about this",
+            "",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        )
+        val headlessParsed = checkNotNull(detectPrompt(headless.joinToString("\n"), blocked = true, agent = "claude"))
+        assertFalse("headless clipped multi-select with focused Submit must not fall back to terminalReview",
+            headlessParsed.terminalReview)
+        assertTrue(headlessParsed.multi)
+        assertEquals(CLAUDE_CHECKBOX_ACTION, headlessParsed.selected)
+        val submitAction = checkNotNull(headlessParsed.claudeCheckboxAction)
+        assertEquals("Submit", submitAction.label)
+        assertEquals(listOf("enter"), menuKeys(headlessParsed, submitAction))
+        assertEquals(listOf("up", "space"), menuKeys(headlessParsed, headlessParsed.choices[1]))
     }
 
     @Test fun checkboxAndActionKeysMatchTheFocus() {
