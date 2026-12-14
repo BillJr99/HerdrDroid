@@ -71,23 +71,16 @@ class TileLockscreen2217Test {
         assertFalse("public text must not name the pane", text.contains("agent"))
     }
 
-    @Test fun aLowRiskItemGetsApproveAndAHIGHOneGetsNone() {
+    @Test fun theSummaryHasZeroActionsForAnyRiskUnlockedOrLocked() {
         add("p1", "List files?", "Yes, proceed", "No")
         add("p2", "Delete the tree?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
-        val actions = n.actions
-        assertNotNull(actions)
-        // H1: only the LOW item gets a lock-screen approve; the HIGH one unlocks in the app.
-        assertEquals(1, actions!!.size)
-        assertTrue("the LOW approve requires authentication", actions.single().isAuthenticationRequired)
-    }
-
-    @Test fun theWearableExtenderHoldsTheSameActionCount() {
-        add("p1", "List files?", "Yes, proceed", "No")
-        add("p2", "Delete the tree?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
-        val wearable = NotificationCompat.WearableExtender(n).actions
-        assertEquals(n.actions.orEmpty().size, wearable.size)
+        add("p3", "List files?", "Yes, allow all edits during this session", "No")
+        val unlocked = Notify.waitingSummary(app, agg, locked = false)!!
+        assertEquals("read-only summary has no phone actions when unlocked", 0, unlocked.actions.orEmpty().size)
+        assertEquals("read-only summary has no wearable actions when unlocked", 0, NotificationCompat.WearableExtender(unlocked).actions.size)
+        val locked = Notify.waitingSummary(app, agg, locked = true)!!
+        assertEquals("read-only summary has no phone actions when locked", 0, locked.actions.orEmpty().size)
+        assertEquals("read-only summary has no wearable actions when locked", 0, NotificationCompat.WearableExtender(locked).actions.size)
     }
 
     @Test fun thePrivateTextKeepsThePaneAndCommand() {
@@ -98,28 +91,12 @@ class TileLockscreen2217Test {
         assertTrue(text.contains("List files?") || text.contains("claude"))
     }
 
-    @Test fun aHighRiskItemGetsNoApproveAction() {
-        add("p1", "Delete the tree?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
-        assertEquals("HIGH items get no lock-screen approve action", 0, n.actions.orEmpty().size)
-        assertEquals(0, NotificationCompat.WearableExtender(n).actions.size)
-    }
-
-    @Test fun anApproveAllItemGetsNoApproveAction() {
-        add("p1", "List files?", "Yes, allow all edits during this session", "No")
-        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
-        assertEquals("approve-from-now-on items open the card, never a direct approve", 0, n.actions.orEmpty().size)
-    }
-
-    @Test fun theApproveIntentCarriesItsExactVerifiedOriginAndUnboundOmitsAction() {
+    @Test fun tappingTheSummaryOpensQuestions() {
         add("p1", "List files?", "Yes, proceed", "No")
-        val unbound = Notify.waitingSummary(app, agg)!!
-        assertEquals("unbound entries must not emit an approve action", 0, unbound.actions.orEmpty().size)
-        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
-        assertEquals(1, n.actions!!.size)
-        // The intent extras ride on the action's PendingIntent; read them back via the shadow.
-        val shadow = Shadows.shadowOf(n.actions.single().actionIntent)
-        assertEquals("tok-srv|p1", shadow.savedIntent.getStringExtra("origin"))
+        val n = Notify.waitingSummary(app, agg)!!
+        assertEquals(0, n.actions.orEmpty().size)
+        val contentIntent = Shadows.shadowOf(n.contentIntent).savedIntent
+        assertTrue(contentIntent.getBooleanExtra(Notify.EXTRA_QUESTIONS, false))
     }
 
     @Test fun zeroCountCancelsThePostedSummary() {
