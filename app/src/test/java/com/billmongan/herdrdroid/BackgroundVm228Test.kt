@@ -150,6 +150,15 @@ class BackgroundVm228Test {
             |{"result":{"tabs":[]}}
         """.trimMargin())
 
+        private fun paneListText(): String {
+            val panes = if (paneGone) "" else paneOn(remoteTerminal ?: terminal)
+            val tabs = if (paneGone) "[]" else """[{"tab_id":"tab","label":"tab"}]"""
+            return """{"result":{"panes":[$panes]}}
+            |@@herdrdroid-tabs@@ 0
+            |{"result":{"tabs":$tabs}}
+            """.trimMargin()
+        }
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             check(expectedConnection == null || expectedConnection === connection) { "write or read used a replaced connection" }
             fun exactViewportMatches(): Boolean {
@@ -195,6 +204,7 @@ class BackgroundVm228Test {
             }
             return when {
                 command.endsWith("'pane' 'get' 'p1'") && paneGone -> ExecResult(1, "", "pane not found")
+                "@@herdrdroid-tabs@@" in command -> ok(paneListText())
                 command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[${if (paneGone) "" else paneOn(remoteTerminal ?: terminal)}]}}""")
                 command.endsWith("'pane' 'get' 'p1'") && failedGets > 0 -> { failedGets--; ExecResult(1, "", "timed out") }
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":${paneOn(remoteTerminal ?: terminal)}}}""").also { afterFirstGet?.also { afterFirstGet = null }?.invoke() }

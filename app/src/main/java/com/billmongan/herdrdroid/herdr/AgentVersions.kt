@@ -15,6 +15,7 @@ object AgentVersions {
         "claude" to "claude", "codex" to "codex", "grok" to "grok", "copilot" to "copilot", "agy" to "agy",
         "kiro" to "kiro-cli", "vibe" to "vibe", "opencode" to "opencode", "pi" to "pi", "omp" to "omp", "hermes" to "hermes",
         "muse" to "muse",
+        "freehand" to "freehand",
         "junie" to "junie",
     )
 

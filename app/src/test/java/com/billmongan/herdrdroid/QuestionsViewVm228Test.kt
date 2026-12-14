@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -195,12 +196,366 @@ class QuestionsViewVm228Test {
         assertTrue(vm.questionsFeed.entries.isEmpty())
     }
 
+    /**
+     * Timed default (2.2.17, cheap review M1): the tick pass must not answer a card that changed
+     * since the snapshot was taken. Against an implementation that answers the snapshot entry
+     * directly, the changed-card send below goes through and `sent` is non-empty.
+     */
+    @Test fun timedDefaultAnswersADueRecommendedCard() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        // Backdate so the entry is due, then publish the list the tick reads.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("a due recommended card is answered", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultSkipsAChangedCard() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        // Backdate and publish, so the list the tick reads holds a due card.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        // Change the live card without publishing: the snapshot still shows the old prompt.
+        val prompt = checkNotNull(e.prompt)
+        val changed = prompt.copy(question = prompt.question + " (changed)")
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(changed, e.target))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("a changed card is not picked by the timed default", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultFiresAtMostOncePerPromptAcrossTicks() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("first tick answers the due card", sent.isEmpty())
+        // Prompt is still READY on the next 15 s tick (e.g. refusal or slow clear): must not fire again.
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("second tick must not re-fire the same prompt: sent=$sent", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultVetoIsObservableAndScopedToCurrentPrompt() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        val reads = mutableListOf<Any>()
+        val snap = androidx.compose.runtime.snapshots.Snapshot.takeSnapshot(readObserver = { reads += it })
+        val before = try { snap.enter { vm.timedDefaultRemainingMs(e) } } finally { snap.dispose() }
+        assertNotNull("eligible card has a countdown", before)
+
+        val changed = mutableSetOf<Any>()
+        val reg = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { set, _ -> changed.addAll(set) }
+        try {
+            vm.vetoTimedDefault(e.key)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        } finally {
+            reg.dispose()
+        }
+        assertTrue("Keep waiting must notify a Compose state read by timedDefaultRemainingMs",
+            reads.any { it in changed })
+        assertNull("vetoed prompt hides its countdown", vm.timedDefaultRemainingMs(e))
+
+        // A new reversible question in the same pane is not permanently vetoed.
+        val nextPrompt = checkNotNull(e.prompt).copy(question = "Next reversible question?")
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(nextPrompt, e.target))
+        val nextEntry = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertNotNull("a new prompt on the same pane is eligible again", vm.timedDefaultRemainingMs(nextEntry))
+    }
+
+    @Test fun timedDefaultVetoAndAttemptSurviveHighlightMoveAndResetWhenIdenticalQuestionReturns() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        val prompt = checkNotNull(e.prompt)
+        val movedPrompt = prompt.copy(selected = if (prompt.selected == "1") "2" else "1")
+
+        // 1. Highlight-only refresh after veto must keep the veto active and suppress the tick.
+        vm.vetoTimedDefault(e.key)
+        assertNull("vetoed card hides countdown", vm.timedDefaultRemainingMs(e))
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(movedPrompt, e.target))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterMove = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertNull("highlight move must not clear Keep waiting", vm.timedDefaultRemainingMs(afterMove))
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after highlight move: sent=$sent", sent.isEmpty())
+
+        // 2. Remove and recreate the exact same question in the same pane: must get a fresh countdown.
+        vm.questionsFeed.aggregator.update(emptyList())
+        vm.questionsFeed.aggregator.prune(System.currentTimeMillis() + 60_000)
+        vm.questionsFeed.aggregator.update(listOf(e.source))
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(prompt, e.target))
+        val recreated = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertNotNull("recreated identical question must start a fresh countdown", vm.timedDefaultRemainingMs(recreated))
+
+        // 3. Fire once on the recreated instance, then move highlight: must not fire a second time.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("recreated due card answers once", sent.isEmpty())
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(movedPrompt, e.target))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("highlight move after attempt must not fire a second time: sent=$sent", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultVetoAndAttemptSurviveHideShowWithTickReorderedPanesAndResetOnChangedPrompt() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        vm.vetoTimedDefault(e.key)
+        assertNull("vetoed card hides countdown", vm.timedDefaultRemainingMs(e))
+
+        // 1. Leave Questions, let a foreground 15 s tick run while hidden, then reopen with the same question.
+        vm.questionsHidden()
+        vm.checkTimedDefaults()
+        settle()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterHideWithTick = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("same unresolved question keeps its generation across hide/show + tick", e.generation, afterHideWithTick.generation)
+        assertNull("Keep waiting survives hide/show with intervening tick", vm.timedDefaultRemainingMs(afterHideWithTick))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after hide/show + tick: sent=$sent", sent.isEmpty())
+
+        // 2. Leave Questions without an intervening tick, then return with another pane listed before p1.
+        vm.questionsHidden()
+        val paneB = Pane("p2", "tab2", "w1", agent, Status.NEEDS_YOU, "", "/fixture", tabLabel = "other", scrollOffset = 0, terminalId = "t2")
+        val paneA = Pane("p1", "tab", "w1", agent, Status.NEEDS_YOU, "", "/fixture", tabLabel = agent, scrollOffset = 0, terminalId = terminal)
+        state("panes", listOf(paneB, paneA))
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterReorder = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("reordering panes across hide/show preserves p1 generation", e.generation, afterReorder.generation)
+        assertNull("Keep waiting survives hide/show when another pane is listed first", vm.timedDefaultRemainingMs(afterReorder))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after reordered return: sent=$sent", sent.isEmpty())
+
+        // 3. Leave Questions and return to a different question in the same pane: must NOT inherit the old veto.
+        vm.questionsHidden()
+        state("panes", listOf(paneA))
+        frame = longReversible().replace(
+            "Which documentation approach should the fictional project use?",
+            "Which testing approach should the fictional project use?",
+        )
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val changed = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertTrue("a different question on return gets a new generation", changed.generation != e.generation)
+        assertNotNull("a different question on return is not blocked by the old veto", vm.timedDefaultRemainingMs(changed))
+
+        // 4. An attempted card also stays suppressed across hide/show + intervening tick when still unresolved.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("changed due card answers once", sent.isEmpty())
+        vm.questionsHidden()
+        vm.checkTimedDefaults()
+        settle()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("attempted card must not fire again after hide/show + tick: sent=$sent", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultVetoAndAttemptSurviveInconclusiveReadBetweenHideShowCycles() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        vm.vetoTimedDefault(e.key)
+        assertNull("vetoed card hides countdown", vm.timedDefaultRemainingMs(e))
+
+        // 1. Veto -> hide -> reopen with unreadable (scrolled-back) pane -> UNREAD -> hide -> reopen readable.
+        vm.questionsHidden()
+        scrolled = 5
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals(EntryState.UNREAD, vm.questionsFeed.aggregator.entry(e.key)?.state)
+        vm.questionsHidden()
+        scrolled = 0
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterUnreadable = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("vetoed question keeps generation across unreadable hide/show", e.generation, afterUnreadable.generation)
+        assertNull("Keep waiting survives unreadable read between hide/show cycles", vm.timedDefaultRemainingMs(afterUnreadable))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after unreadable hide/show: sent=$sent", sent.isEmpty())
+
+        // 2. New question fires once -> hide -> reopen with failed read (null) -> UNREAD -> hide -> reopen readable.
+        frame = longReversible().replace(
+            "Which documentation approach should the fictional project use?",
+            "Which release approach should the fictional project use?",
+        )
+        vm.questionsFeed.reread(e.key)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val fresh = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertTrue("changed question gets fresh generation", fresh.generation != e.generation)
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("fresh due card answers once", sent.isEmpty())
+
+        vm.questionsHidden()
+        vm.questionsFeed.aggregator.update(listOf(fresh.source))
+        vm.questionsFeed.aggregator.applyRead(fresh.source, null)
+        assertEquals(EntryState.UNREAD, vm.questionsFeed.aggregator.entry(e.key)?.state)
+        vm.questionsHidden()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterFailed = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("attempted question keeps generation across failed-read hide/show", fresh.generation, afterFailed.generation)
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("attempted card must not fire again after failed-read hide/show: sent=$sent", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultCoexistsWithMergedPolicyProposer() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        assertNotNull("policy proposer is wired for the connected server", vm.policyProposerFor(e.source.serverId))
+        assertNotNull("timed default countdown stays active alongside policy proposer wiring", vm.timedDefaultRemainingMs(e))
+    }
+
+    @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
+        val e = readEntry()
+        vm.takeAllRecommended(listOf(e))
+        settle()
+        assertFalse("the recommended choice was sent", sent.isEmpty())
+        // Change the card after the entry was read: the stale entry is skipped.
+        sent.clear()
+        frame = longRecommended().replace("Approve both (Recommended)", "Approve both + cache copy (Recommended)")
+        vm.questionsFeed.reread(e.key)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val changed = vm.questionsFeed.entries.single()
+        assertTrue("the card changed", e.prompt != changed.prompt)
+        vm.takeAllRecommended(listOf(e))
+        settle()
+        assertTrue("a changed card is skipped", sent.isEmpty())
+    }
+
+    /**
+     * Cheap review M1: takeAllRecommended must run entries strictly one at a time and pause while
+     * an approve-all confirmation dialog is pending, so a later entry neither runs concurrently nor
+     * overwrites approveAllPending before the user responds. Against the pre-fix synchronous loop
+     * (315e992f2ed5), calling takeAllRecommended(listOf(first, second)) dispatches `second` in the
+     * same turn while `first`'s approveAllPending is open, failing the `sent.isEmpty()` check below.
+     */
+    @Test fun takeAllRecommendedPausesForApproveAllConfirmationBeforeAdvancingToNextEntry() = fixture("claude", longRecommended()) {
+        val normal = readEntry()
+        val approveAllChoice = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
+        val approveAllPrompt = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(approveAllChoice, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(approveAllPrompt, approveAllChoice))
+        val approveAllSource = normal.source.copy(pane = normal.source.pane.copy(id = "p0", tabId = "t0", tabLabel = "p0"))
+        val approveAllTarget = (normal.target as AppViewModel.CardTarget).copy(pane = approveAllSource.pane)
+        vm.questionsFeed.aggregator.update(listOf(approveAllSource, normal.source))
+        vm.questionsFeed.aggregator.applyRead(approveAllSource, com.billmongan.herdrdroid.questions.QuestionRead(approveAllPrompt, approveAllTarget))
+        val first = checkNotNull(vm.questionsFeed.aggregator.entry(approveAllSource.key))
+        assertEquals(EntryState.READY, first.state)
+        val second = checkNotNull(vm.questionsFeed.aggregator.entry(normal.source.key))
+
+        sent.clear()
+        vm.takeAllRecommended(listOf(first, second))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull("first entry must open approveAllPending", vm.approveAllPending)
+        assertEquals(approveAllChoice.label, vm.approveAllPending?.choice?.label)
+        assertTrue("second entry must wait until approveAllPending is resolved: sent=$sent", sent.isEmpty())
+
+        vm.cancelApproveAll()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && sent.isEmpty()) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(25))
+            Thread.sleep(5)
+        }
+        assertFalse("second entry runs once approveAllPending clears", sent.isEmpty())
+    }
+
+    /**
+     * Two sequential approve-all entries must each present their own confirmation in order without
+     * the second overwriting the first's [AppViewModel.approveAllPending].
+     */
+    @Test fun takeAllRecommendedPreservesTwoSequentialApproveAllConfirmations() = fixture("claude", longRecommended()) {
+        val normal = readEntry()
+        val c1 = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
+        val c2 = com.billmongan.herdrdroid.herdr.Choice("Yes, always allow this command (Recommended)", "1", false)
+        val p1 = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(c1, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        val p2 = com.billmongan.herdrdroid.herdr.Prompt("Allow command?", listOf(c2, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(p1, c1))
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(p2, c2))
+        val s1 = normal.source.copy(pane = normal.source.pane.copy(id = "p0a", tabId = "t0a", tabLabel = "p0a"))
+        val s2 = normal.source.copy(pane = normal.source.pane.copy(id = "p0b", tabId = "t0b", tabLabel = "p0b"))
+        val t1 = (normal.target as AppViewModel.CardTarget).copy(pane = s1.pane)
+        val t2 = (normal.target as AppViewModel.CardTarget).copy(pane = s2.pane)
+        vm.questionsFeed.aggregator.update(listOf(s1, s2, normal.source))
+        vm.questionsFeed.aggregator.applyRead(s1, com.billmongan.herdrdroid.questions.QuestionRead(p1, t1))
+        vm.questionsFeed.aggregator.applyRead(s2, com.billmongan.herdrdroid.questions.QuestionRead(p2, t2))
+        val e1 = checkNotNull(vm.questionsFeed.aggregator.entry(s1.key))
+        val e2 = checkNotNull(vm.questionsFeed.aggregator.entry(s2.key))
+
+        vm.takeAllRecommended(listOf(e1, e2))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("first confirmation must not be overwritten by second", c1.label, vm.approveAllPending?.choice?.label)
+
+        vm.cancelApproveAll()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && vm.approveAllPending?.choice?.label != c2.label) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(25))
+            Thread.sleep(5)
+        }
+        assertEquals("second confirmation must open after first is resolved", c2.label, vm.approveAllPending?.choice?.label)
+        vm.cancelApproveAll()
+    }
+
     private fun claudeExit(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-exit-dialog/screen.txt"
     )).readText()
 
     private fun claudePicker(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
+    )).readText()
+
+    private fun longRecommended(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt"
+    )).readText()
+
+    private fun longReversible(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-2.1.332-single-long-question/screen.txt"
     )).readText()
 
     private fun grokCapture(name: String): String = checkNotNull(javaClass.getResource("/captures/grok-4.7-2213/$name")).readText()
@@ -426,12 +781,14 @@ class QuestionsViewVm228Test {
         settle()
         assertEquals(listOf("esc"), sent)
         assertEquals(1, cardChecks)
+        // 2.2.17 safe-answers: unbound typed text on this Codex approval is refused, never
+        // sent into the dialog; answers go as the tapped option's keys only.
         var delivered = false
         vm.answerTyped(t, e.prompt!!, null, "use the other flag", feedback = feedbackFor(e)) { delivered = true }
         settle()
-        assertTrue(delivered)
-        assertEquals(listOf("esc", "text:use the other flag", "enter"), sent)
-        assertEquals(2, cardChecks)
+        assertFalse(delivered)
+        assertEquals(listOf("esc"), sent)
+        assertEquals("Not sent. This question has options: tap one instead.", note())
     }
 
     @Test fun aWatchedServersEntryAndTheSamePaneIdOnAnotherServerHaveNoTarget() = fixture {

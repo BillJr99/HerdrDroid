@@ -566,7 +566,7 @@ fun footerModel(agent: String?, screen: String): String? {
     // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
     val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
-    val found = when (ruleAgent(agent)) {
+    val found = when (footerAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.
         "claude" -> lastMatch(Regex("""^\s*(?:(?:⏵{1,2}|⏸)[^·]*·\s*)?Model:\s*((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)\s*(?:·.*)?$""", RegexOption.IGNORE_CASE))
             ?: lastMatch(Regex("""^\s*⎿[\s\p{Zs}]+Set model to\s+((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)(?:\s+for this session only)?(?:\s+with (?:low|medium|high|xhigh|max) effort)?\s*[.!]?\s*$""", RegexOption.IGNORE_CASE))
@@ -609,6 +609,8 @@ fun footerModel(agent: String?, screen: String): String? {
         // Muse Code 1.4.20: "  muse-wonder-1.0 · high · ~/agents/muse · Launch overrides" (1.4.5).
         "muse" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|minimal|low|medium|high|xhigh|max|ultra))\s+·\s+[~/]"""))
             ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·"""))
+        // Freehand 0.1.5: "  llmproxy/flagship__free · high   ? for shortcuts".
+        "freehand" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|low|medium|high|xhigh|max))\s+\?\s+for shortcuts"""))
         // Junie 26.12.1: "~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used".
         // The chip is the text after the ⌘ glyph, without the context gauge.
         "junie" -> lastMatch(Regex("""⌘\s+(.+?)(?:\s+\d+% context used)?\s*$"""))
@@ -719,6 +721,19 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
         return out(at)
     }
     return raw
+}
+
+/**
+ * A pane at or over its usage hold shows this badge: "Held until <short reset>" when its tightest
+ * limit carries a readable reset time, "Held" when it does not, and null when there is no reading or
+ * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
+ * the coordinator's pane list shows the badge here.
+ */
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
+    val tightest = reading?.tightest ?: return null
+    if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
+    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
+    return reset?.let { "Held until $it" } ?: "Held"
 }
 
 /** What changed between two readings of one limit, for alerts: a line it crossed, a reset, or nothing. */

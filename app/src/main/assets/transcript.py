@@ -1952,6 +1952,179 @@ def junie(cwd, cur):
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
 
 
+# ---- Freehand (freehand-ai) ------------------------------------------------------------------------
+# 2.2.17 (card hd2217-freehand-chat): Freehand 0.1.5 keeps a session under $FREEHAND_HOME/sessions/<sid>/
+# (default ~/.freehand): session.json says its folder and optional title, log/journal.jsonl holds one
+# event per line (kind, ts in seconds), and log/outputs/ holds a tool's full output. A running turn
+# holds an exclusive flock on <sid>/.state/session.lock.
+
+def freehand_home():
+    """$FREEHAND_HOME, else ~/.freehand (0.1.5, auth.home())."""
+    return os.environ.get("FREEHAND_HOME") or os.path.join(HOME, ".freehand")
+
+
+def freehand_sessions(cwd):
+    """Freehand's sessions for this folder, newest first, as (journal path, updated, title, sid)."""
+    root = os.path.join(freehand_home(), "sessions")
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    out = []
+    for sid in names:
+        d = os.path.join(root, sid)
+        meta = os.path.join(d, "session.json")
+        if not os.path.isfile(meta):
+            continue
+        try:
+            with open(meta) as fh:
+                m = json.load(fh)
+        except Exception:
+            continue
+        if not isinstance(m, dict) or m.get("cwd") != cwd:
+            continue
+        log = os.path.join(d, "log", "journal.jsonl")
+        if os.path.isfile(log):
+            out.append((log, mtime(log), m.get("title") or None, sid))
+    out.sort(key=lambda s: s[1], reverse=True)
+    return out
+
+
+def freehand_live(path):
+    """True when a running Freehand turn holds this session (0.1.5): an exclusive flock on
+    <sid>/.state/session.lock. Tested without keeping it (LOCK_EX|LOCK_NB, released at once)."""
+    lock = os.path.join(os.path.dirname(os.path.dirname(path)), ".state", "session.lock")
+    try:
+        import fcntl
+    except ImportError:
+        return False
+    try:
+        with open(lock, "r") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(fh, fcntl.LOCK_UN)
+    except OSError:
+        return False
+    return False
+
+
+def freehand_user_text(text):
+    """A prompt as written: without the project context Freehand put before the first one (0.1.5)."""
+    if text.startswith("<context>"):
+        text = text.split("</context>", 1)[1] if "</context>" in text else ""
+    return text.strip()
+
+
+def freehand_title(path):
+    """The first thing you said in a Freehand journal, for the history list."""
+    try:
+        with open(path, "rb") as fh:
+            for n, line in enumerate(fh):
+                if n > 400:
+                    break
+                try:
+                    r = json.loads(line)
+                except Exception:
+                    continue
+                if r.get("kind") == "user" and not r.get("context_only"):
+                    t = freehand_user_text(str(r.get("text") or "")).strip()
+                    if t:
+                        return first_line(t, 120)
+    except Exception:
+        pass
+    return None
+
+
+def freehand_output(journal, r):
+    """Read one regular Freehand output file without following links or loading the whole file."""
+    out = str(r.get("output") or "")
+    session = os.path.dirname(os.path.dirname(journal))
+    leaf = os.path.basename(out)
+    relative = os.path.join("log", "outputs", leaf)
+    if not leaf or leaf in (".", "..") or out not in (relative, os.path.join(session, relative)):
+        return ""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = None
+    try:
+        parent = os.open(session, flags)
+        for part in ("log", "outputs"):
+            child = os.open(part, flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return ""
+            with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
+                text = fh.read(OUT_CHARS + 512)
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return ""
+    finally:
+        if parent is not None:
+            os.close(parent)
+    lines = text.split("\n", 1)
+    return lines[1] if len(lines) == 2 and lines[0].startswith("$ ") else text
+
+
+def freehand(cwd, cur):
+    """Freehand 0.1.5: one event per journal line, kind user/assistant/reasoning/tool_call/
+    tool_result/finish/interrupt/compaction/rewind/transcript_edit. The session open in the pane is
+    the one whose .state/session.lock is held; otherwise the newest for the folder."""
+    found = freehand_sessions(cwd)
+    live = [f for f in found if freehand_live(f[0])]
+    pick = (live or found or [None])[0]
+    path = pinned(pick[0] if pick else None)
+    if not path:
+        return None
+    title = next((f[2] for f in found if f[0] == path), None) or freehand_title(path)
+    recs, ncur, reset, more = read_jsonl(path, cur)
+    items = []
+    pending = cur.get("ftool") if not reset and isinstance(cur.get("ftool"), str) else None
+    for off, r in stamped(recs, items):
+        k = "f%d" % off
+        kind = r.get("kind")
+        if kind == "user":
+            if not r.get("context_only"):
+                user_items(k, freehand_user_text(str(r.get("text") or "")), items)
+        elif kind == "assistant":
+            if str(r.get("text") or "").strip():
+                items.append({"k": k, "t": "text", "text": str(r["text"])})
+        elif kind == "reasoning":
+            if str(r.get("text") or "").strip():
+                items.append({"k": k, "t": "think", "text": str(r["text"])})
+        elif kind == "tool_call":
+            name = str(r.get("tool") or "")
+            args = as_args(r.get("args"))
+            if name == "finish":
+                items.append({"k": k, "t": "note", "text": str(args.get("summary") or "")})
+            else:
+                items.append(tool_item(k, k, name, args))
+                pending = k
+        elif kind == "tool_result":
+            err = (r.get("exit_code") or 0) != 0 or bool(r.get("killed"))
+            items.append(result_item(k, pending, freehand_output(path, r), err))
+            pending = None
+        elif kind == "finish":
+            items.append({"k": k, "t": "note", "text": str(r.get("summary") or "")})
+        elif kind == "interrupt":
+            items.append({"k": k, "t": "note", "text": "Interrupted"})
+        elif kind in ("compaction", "compaction_failed"):
+            items.append({"k": k, "t": "note", "text": "Context compacted"})
+        elif kind == "rewind":
+            items.append({"k": k, "t": "note", "text": "Rewound %s" % first_line(str(r.get("users") or ""), 60)})
+        elif kind == "transcript_edit":
+            items.append({"k": k, "t": "note", "text": "Transcript edited"})
+        elif kind == "refusal":
+            items.append({"k": k, "t": "note", "text": "Refused"})
+    if pending:
+        ncur["ftool"] = pending
+    return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
+
+
 SAFE_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 
 
@@ -2029,6 +2202,12 @@ def live_session(agent, cwd, pane, hsid):
             if sess:
                 path, _upd, _title = sess[0]
                 own = {"ref": path, "sid": os.path.basename(os.path.dirname(path)), "how": "junie-newest"}
+        elif agent == "freehand":
+            # 2.2.17: the session a running turn holds the lock on, whatever herdr last heard.
+            for log, upd, title, sid in freehand_sessions(cwd):
+                if freehand_live(log):
+                    own = {"ref": log, "sid": sid, "how": "freehand-lock"}
+                    break
         elif agent == "codex":
             root = os.path.realpath(os.path.join(HOME, ".codex", "sessions")) + os.sep
             logs = [f for f in open_files_of(pids) if f.startswith(root) and os.path.basename(f).startswith("rollout-") and f.endswith(".jsonl")]
@@ -2113,7 +2292,7 @@ def reader_kind(agent):
 
 READERS = {"claude": claude, "codex": codex, "pi": pi, "omp": omp, "grok": grok, "copilot": copilot,
            "opencode": opencode, "hermes": hermes, "vibe": vibe, "kiro": kiro, "muse": muse, "agy": agy,
-           "junie": junie}
+           "freehand": freehand, "junie": junie}
 
 
 def fetch_image(path, off, idx):
@@ -2274,6 +2453,13 @@ def list_sessions(agent, cwd):
             except OSError:
                 kb = 0
             out.append({"ref": path, "when": int(upd), "kb": kb, "title": title})
+    elif agent == "freehand":
+        for log, upd, title, sid in freehand_sessions(cwd)[:60]:
+            try:
+                kb = os.path.getsize(log) // 1024
+            except OSError:
+                kb = 0
+            out.append({"ref": log, "when": int(upd), "kb": kb, "title": title or freehand_title(log)})
     out.sort(key=lambda s: s["when"], reverse=True)
     out = out[:60]
     for s in out:

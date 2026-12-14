@@ -1764,18 +1764,18 @@ class SuccessiveCardAnswerTest {
     }
 
     /**
-     * 2.2.17 cheap review: where unbound text is allowed, the fallback really reaches the harness: the
-     * helper claims a plan and [AppViewModel.answerTyped] sends the typed line with its Enter.
+     * 2.2.17 safe-answers: unbound free text into a choice prompt is refused on every harness; a
+     * prompt's options are answered by their keys, never by text typed into the dialog.
      */
     @Test fun fallbackTextReachesTheHarnessWhenThePromptAllowsIt() = fixture("claude",
         "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
         readSelectedPane()
         val card = displayed()
         assertFalse(card.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) })
-        assertNotNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
+        assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
         vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "hello there") { error("Typed reply sent") }
         drainWithTime { !vm.answerInFlight("p1") }
-        assertEquals(listOf("text:hello there", "enter"), sent)
+        assertTrue(sent.toString(), sent.isEmpty())
     }
 
     /** 2.2.17 cheap review: OpenCode's permission row refuses unbound text+Enter so Enter cannot confirm Allow once. */
@@ -4147,6 +4147,8 @@ class SuccessiveCardAnswerTest {
             return when {
                 // Terminal revalidation lists the live panes when a public ID now has a different occupant.
                 command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
+                command.contains("'pane' 'list'") && command.contains("@@herdrdroid-tabs@@") ->
+                    ok("""{"result":{"panes":[$pane]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[]}}""")
                 command.endsWith("'pane' 'get' 'p1'") -> {
                     if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
                         slowSendGets--; kotlinx.coroutines.delay(delayGetMs)
@@ -4242,6 +4244,10 @@ class SuccessiveCardAnswerTest {
                 // other command is recorded, so a test sees every key or text the app tried to send there.
                 onCore && (command.contains("'read' 'p1'") || command.contains("'ls' '--json'")) -> ExecResult(1, "", "fixture: no core pane")
                 onCore -> { sent += "core:$command"; ok("") }
+                // A poll left running by an earlier test lists panes after that test ended. It must fail quietly:
+                // a throw there reaches whichever test runs next in the same JVM as UncaughtExceptionsBeforeTest,
+                // so the shard split decided which test failed.
+                command.contains("'pane' 'list'") -> ExecResult(1, "", "fixture: no pane list")
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
         }

@@ -43,6 +43,9 @@ internal object AgentComposers {
 
     private val PLAIN_RULE = Regex("""^[─━]{20,}$""")
 
+    /** pi's top rule while a turn runs: the plain rule is replaced by "── ⠴ Working ───…" (2.2.17 hd2217-draft-false-alarm). */
+    private val PI_WORKING_RULE = Regex("""^[─━]{2,}.*\bWorking\b.*[─━]{2,}$""")
+
     /** A row whose first cell is drawn in reverse video (SGR 7) after any resets: pi's cursor at column 0. */
     private val CURSOR_AT_START = Regex("""^(?:\u001B\[0?m)*\u001B\[7m """)
 
@@ -60,7 +63,7 @@ internal object AgentComposers {
         val under = r.drop(bottom + 1)
         if (under.count { it.isNotBlank() } !in 1..4 ||
             under.any { PLAIN_RULE.matches(it.trim()) || completionRow(it) }) return null
-        val top = (bottom - 1 downTo maxOf(0, bottom - 31)).firstOrNull { PLAIN_RULE.matches(r[it]) } ?: return null
+        val top = (bottom - 1 downTo maxOf(0, bottom - 31)).firstOrNull { PLAIN_RULE.matches(r[it]) || PI_WORKING_RULE.matches(r[it]) } ?: return null
         if (kotlin.math.abs(r[top].length - r[bottom].length) > 2 || bottom - top < 2) return null
         val text = r.subList(top + 1, bottom).joinToString("\n") { it.trim() }.trim()
         if (text.isNotEmpty()) return text
@@ -110,6 +113,9 @@ internal object AgentComposers {
 
     private val OMP_HINT = Regex("""^\s{2,}(?:\S+ to change thinking effort|\S+ to see \d+ running agents?)$""")
 
+    /** Oh My Pi's empty-box status hint (2.2.17): the shake gesture and the context meter, "🫨 Shake ❄ <64k". */
+    private val OMP_SHAKE_HINT = Regex("""^\s*🫨 Shake\b.*$""")
+
     /**
      * Oh My Pi 19.0.1's "band" composer: its status row (" π > ⬢ model > 📁 dir ▶───…") right above a
      * prompt row that starts "╰─ ", the text after the gutter, more rows indented under it, and nothing
@@ -131,13 +137,17 @@ internal object AgentComposers {
         // ownership of those rows leaves the composer unavailable to Send and Clear.
         if (more.any(::completionRow)) return null
         val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
-        val text = if (more.all { it.isBlank() } && (OMP_HINT.matches(first) && !raw[prompt].contains('\u001B') || styledHint)) ""
+        val shakeHint = OMP_SHAKE_HINT.matches(first.trimEnd())
+        val text = if (more.all { it.isBlank() } && ((OMP_HINT.matches(first) || shakeHint) && !raw[prompt].contains('\u001B') || styledHint)) ""
             else draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
         return text
     }
 
     /** Oh My Pi's suggestion colour, 38;2;141;148;163 (typed text there is 229,229,231), as seen on its real panes. */
     private const val OMP_SUGGESTION_RGB = (141 shl 16) or (148 shl 8) or 163
+
+    /** Oh My Pi's accent colour, 38;2;0;180;255, which its empty-box status hint is drawn in. */
+    private const val OMP_ACCENT_RGB = (0 shl 16) or (180 shl 8) or 255
 
     /**
      * 2.2.13 (Bill, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
@@ -180,6 +190,11 @@ internal object AgentComposers {
         val chars = styledChars(row)
         val plain = chars.joinToString("") { it.ch.toString() }
         val hint = plain.removePrefix("╰─")
+        if (OMP_SHAKE_HINT.matches(hint.trimEnd())) {
+            // The shake/context hint is drawn in omp's accent colour, not faint or italic like its other hints.
+            val label = chars.drop(2).filterNot { it.ch.isWhitespace() }
+            return label.isNotEmpty() && label.all { it.rgb == OMP_ACCENT_RGB }
+        }
         if (!OMP_HINT.matches(hint.trimEnd())) return false
         val labelStart = plain.indexOf(" to ") + 1
         val label = chars.drop(labelStart).filterNot { it.ch.isWhitespace() }

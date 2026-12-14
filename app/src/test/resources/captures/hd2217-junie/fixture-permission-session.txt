@@ -1,0 +1,6 @@
+   Allow running this command?
+
+   → Allow once
+     Allow for session ("/home/user/wt/*")
+     Deny
+   >  Or reject with a reason

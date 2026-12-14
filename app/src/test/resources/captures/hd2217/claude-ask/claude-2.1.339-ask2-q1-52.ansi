@@ -1,0 +1,45 @@
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* [0m
+  [0m[38;2;255;193;7m--work-tree=* worktree list*) allows any option at[0m
+  [0m[38;2;255;193;7mits * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* [0m
+  [0m[38;2;255;193;7m--no-pager worktree list*) allows any option at [0m
+  [0m[38;2;255;193;7mits * · use an exact value[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mCall the AskUserQuestion tool (the built-in [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mmultiple-choice question tool of this harness) [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwith the questions given as JSON in [0m[48;2;55;55;55m              [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m/home/user/Documents/workspace/active/claude-hd22[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m17-qcap/ask1.json. Read the file first, then pass[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mits strings EXACTLY unchanged. Do not answer it [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55myourself and do nothing else until I answer.[0m[48;2;55;55;55m      [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+     
+[0m[38;2;153;153;153m● [0mDeclined to answer Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · How should Tasks task data be classed for [0m
+     [0m[38;2;153;153;153mpane routing? (Private: subscription only [0m
+     [0m[38;2;153;153;153m(Recommended) / Public if task is public / [0m
+     [0m[38;2;153;153;153mLeave as is)[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55mNow call AskUserQuestion once with BOTH questions[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfrom /home/user/Documents/workspace/active/claud[0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55me-hd2217-qcap/ask2.json (one call, two entries in[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mthe questions list). Strings EXACTLY unchanged. [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mDo not answer it yourself.[0m[48;2;55;55;55m                        [0m
+
+  [0m[38;2;153;153;153mRead [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m file [0m
+
+────────────────────────────────────────────────────
+  [0m[1mAsk[0m [0m[1m[7m Protect [0m  Rules files   Submit
+  
+  [0m[2m│[0m Which tooling should the protect gate cover
+  [0m[2m│[0m first?
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mPolicy only (Recommended)[0m
+       [0m[38;2;153;153;153mGate changes to the shared policy module [0m
+       [0m[38;2;153;153;153mfirst.[0m
+    [0m[38;2;153;153;153m2.[0m Policy and bin tools
+       [0m[38;2;153;153;153mGate the policy module and every shared [0m
+       [0m[38;2;153;153;153mtool in the bin folder.[0m
+    [0m[38;2;153;153;153m3. Type something else[0m
+
+  [0m[38;2;153;153;153m←/→ to switch · Enter to select · Esc to cancel[0m

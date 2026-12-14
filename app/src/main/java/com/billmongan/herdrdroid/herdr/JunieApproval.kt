@@ -12,11 +12,19 @@ package com.billmongan.herdrdroid.herdr
 
 private val JUNIE_PERMISSION_QUESTION = Regex("""^\s*(Allow (?:running this command|viewing files)\?)\s*$""")
 private val JUNIE_PERMISSION_ROW = Regex("""^\s*(→|>)\s+(.+?)\s*$""")
-private val JUNIE_PERMISSION_LABELS = listOf("Allow once", "Always allow", "Deny")
+private val JUNIE_PERMISSION_LABELS = listOf("Allow once", "Allow for session", "Always allow", "Deny")
 private const val JUNIE_REJECT_LABEL = "Or reject with a reason"
 
 private val JUNIE_TRUST_QUESTION = Regex("""^\s*(Do you trust the contents of this project\?)\s*$""")
 private val JUNIE_TRUST_ROW = Regex("""^\s*(→)?\s*(Trust this project|Trust all projects in \S.*|Keep untrusted)\s*$""")
+
+/**
+ * 2.2.17 review M2: the dialog must be live at the bottom. Rows under the options (a receipt, an
+ * idle prompt, newer output) mean the answer has been given and the old dialog scrolled up; a
+ * trailing blank row is still the screen's edge.
+ */
+private fun liveAtBottom(rows: List<String>, lastRow: Int): Boolean =
+    rows.drop(lastRow + 1).all { it.isBlank() }
 
 private val JUNIE_QUESTION_FOOTER = Regex("""^\s*enter / space to select\s*$""")
 private val JUNIE_QUESTION_ESC = Regex("""^\s*esc to cancel\s*$""")
@@ -28,15 +36,20 @@ internal fun detectJuniePermission(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
     val question = rows.indexOfLast { JUNIE_PERMISSION_QUESTION.containsMatchIn(it) }
     if (question < 0) return null
-    data class Row(val marker: String, val text: String)
+    data class Row(val at: Int, val marker: String, val text: String)
     val found = mutableListOf<Row>()
     for (i in question + 1 until rows.size) {
         if (found.size >= 4) break
         if (rows[i].isBlank()) continue
         val m = JUNIE_PERMISSION_ROW.matchEntire(rows[i])
-        found.add(Row(m?.groupValues?.get(1).orEmpty(), (m?.groupValues?.get(2) ?: rows[i].trim()).trim()))
+        val rowText = (m?.groupValues?.get(2) ?: rows[i].trim()).trim()
+        // Only consume a fourth row when it is the recognized rejection input; an unrelated
+        // trailing row (receipt, idle prompt) stays outside `found` so liveAtBottom rejects it.
+        if (found.size == 3 && !rowText.startsWith(JUNIE_REJECT_LABEL)) break
+        found.add(Row(i, m?.groupValues?.get(1).orEmpty(), rowText))
     }
     if (found.size < 3) return null
+    if (!liveAtBottom(rows, found.last().at)) return null
     val choices = mutableListOf<Choice>()
     var selected: String? = null
     for ((n, r) in found.take(3).withIndex()) {
@@ -61,15 +74,31 @@ internal fun detectJunieTrust(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
     val question = rows.indexOfLast { JUNIE_TRUST_QUESTION.containsMatchIn(it) }
     if (question < 0) return null
-    data class Row(val marker: Boolean, val text: String)
+    data class Row(val at: Int, val marker: Boolean, val text: String)
     val found = mutableListOf<Row>()
+    var skippedPath = false
     for (i in question + 1 until rows.size) {
         if (found.size >= 3) break
-        if (rows[i].isBlank()) continue
-        val m = JUNIE_TRUST_ROW.matchEntire(rows[i]) ?: continue
-        found.add(Row(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim()))
+        val trimmed = rows[i].trim()
+        if (trimmed.isEmpty()) continue
+        val m = JUNIE_TRUST_ROW.matchEntire(rows[i])
+        if (m == null) {
+            if (found.isEmpty() && !skippedPath && (trimmed.startsWith("/") || trimmed.startsWith("~"))) {
+                skippedPath = true
+                continue
+            }
+            return null
+        }
+        found.add(Row(i, m.groupValues[1].isNotEmpty(), m.groupValues[2].trim()))
     }
     if (found.size < 3) return null
+    val trailing = rows.drop(found.last().at + 1).map { it.trim() }.filter { it.isNotEmpty() }
+    val onlyTrustNote = trailing.isEmpty() || (
+        trailing.size <= 2 &&
+            trailing.first().startsWith("! Trusting a project ") &&
+            (trailing.size == 1 || trailing[1].startsWith("If it is not trusted,"))
+        )
+    if (!onlyTrustNote) return null
     val choices = mutableListOf<Choice>()
     var selected: String? = null
     for ((n, r) in found.withIndex()) {
@@ -122,18 +151,24 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
 /**
  * Junie's herdr status can stick at working after a cancelled or chat-type turn. Two consecutive
  * reads with no "esc to stop" row show it idle; a working row or a permission dialog resets the
- * count. Keyed by pane id, so a pane that changes occupant starts clean.
+ * count. Keyed by pane id and occupant, so a pane that changes occupant starts clean.
  */
-private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, Int>()
+private val junieNoStopReads = java.util.concurrent.ConcurrentHashMap<String, Pair<Occupant, Int>>()
 
-internal fun junieStuckWorking(paneId: String, screen: String): Boolean {
+internal fun junieNoteDialog(paneId: String) {
+    junieNoStopReads.remove(paneId)
+}
+
+internal fun junieStuckWorking(pane: Pane, screen: String): Boolean {
     if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null ||
         detectJunieTrust(stripAnsi(screen)) != null || detectJunieQuestion(stripAnsi(screen)) != null
     ) {
-        junieNoStopReads.remove(paneId)
+        junieNoStopReads.remove(pane.id)
         return false
     }
-    val n = (junieNoStopReads[paneId] ?: 0) + 1
-    junieNoStopReads[paneId] = n
+    val occupant = Occupant.of(pane)
+    val prev = junieNoStopReads[pane.id]
+    val n = (if (prev?.first == occupant) prev.second else 0) + 1
+    junieNoStopReads[pane.id] = occupant to n
     return n >= 2
 }

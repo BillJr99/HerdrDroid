@@ -43,6 +43,7 @@ class JunieNative2217Test {
     private val tool = res("fixture-working-tool.txt")
     private val result = res("fixture-task-result.txt")
     private val permission = res("fixture-permission.txt")
+    private val sessionPermission = res("fixture-permission-session.txt")
 
     private fun statusOf(status: String) = when (status) {
         "blocked" -> Status.NEEDS_YOU
@@ -70,8 +71,12 @@ class JunieNative2217Test {
         assertEquals("junie", canonicalAgent("junie-cli"))
         assertEquals("junie", canonicalAgent("jetbrains-junie"))
         assertEquals("Junie", Pane("p", "t", "w", "junie", Status.IDLE, "junie", "/").agentName)
-        assertTrue("junie" in HERDR_KINDS)
+        assertFalse("herdr 0.9.5 rejects --kind junie; launch via pane run", "junie" in HERDR_KINDS)
+        assertNull("Junie restart must use pane run, not --kind junie", AgentUpdates.spec("junie")?.herdrKind)
         assertTrue("junie" in INSTALLED_AGENT_NAMES)
+        val junieCaps = QuestionCaptures.all().filter { it.id.startsWith("captures/hd2217-junie/") }
+        assertTrue("expected junie captures in inventory", junieCaps.isNotEmpty())
+        assertTrue("junie captures must resolve to agent=junie: ${junieCaps.map { it.agent }}", junieCaps.all { it.agent == "junie" })
     }
 
     @Test fun tabLabelFallback() {
@@ -161,6 +166,17 @@ class JunieNative2217Test {
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(idlePane), mapOf(idlePane.id to permission)).single().status)
     }
 
+    @Test fun allowForSessionPermissionBecomesQuestionCard() {
+        val prompt = detectPrompt(sessionPermission, blocked = true, agent = "junie")
+        assertNotNull(prompt)
+        assertEquals("Allow running this command?", prompt!!.question)
+        assertEquals(listOf("Allow once", "Allow for session", "Deny", "Or reject with a reason"), prompt.choices.map { it.label })
+        assertEquals(listOf("1", "2", "3", "4"), prompt.choices.map { it.keys })
+        assertEquals("1", prompt.selected)
+        val working = pane("working")
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to sessionPermission)).single().status)
+    }
+
     @Test fun keysAndCommands() {
         assertEquals(listOf("esc"), stopKeys("junie"))
         assertNotNull(SessionControls.forAgent("junie"))
@@ -170,7 +186,7 @@ class JunieNative2217Test {
 
     @Test fun workingThatLeavesNoEscRowShowsIdleAfterTwoReads() {
         // A cancelled or chat-type turn can leave herdr at working with no Junie working row.
-        val pane = pane("working")
+        val pane = pane("working").copy(id = "w2:pNativeStuck")
         val first = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
         assertEquals(Status.WORKING, first.status)
         val second = markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single()
@@ -178,6 +194,24 @@ class JunieNative2217Test {
         // A working row resets the count.
         markScreenNeedsYou(listOf(pane), mapOf(pane.id to thinking)).single()
         assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+    }
+
+    @Test fun dialogBetweenSpinnerFreeReadsResetsTheMissCount() {
+        // Round 2 M1: a dialog observed between two spinner-free WORKING reads
+        // must clear the count, or the second read falsely shows Idle.
+        val pane = pane("working").copy(id = "w2:pNativeDialog")
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf(pane.id to permission)).single().status)
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(pane), mapOf(pane.id to result)).single().status)
+    }
+
+    @Test fun occupantChangeOnReusedPaneIdResetsTheMissCount() {
+        // Round 4 L1: a reused pane id under a new occupant must start its miss count clean.
+        val oldOccupant = pane("working").copy(id = "w2:pNativeReuse", terminalId = "term-1", sessionId = "sess-1")
+        val newOccupant = oldOccupant.copy(terminalId = "term-2", sessionId = "sess-2")
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(oldOccupant), mapOf(oldOccupant.id to result)).single().status)
+        assertEquals(Status.WORKING, markScreenNeedsYou(listOf(newOccupant), mapOf(newOccupant.id to result)).single().status)
+        assertEquals(Status.IDLE, markScreenNeedsYou(listOf(newOccupant), mapOf(newOccupant.id to result)).single().status)
     }
 
     @Test fun footerModelReadsTheChipFromTheTailItIsGiven() {

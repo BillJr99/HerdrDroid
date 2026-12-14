@@ -120,6 +120,7 @@ internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
         "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain)
         "agy" -> agySubagentApproval(plain) != null || agySubagentQuestion(plain) != null
         "muse" -> tail.any { MUSE_STUCK_FOOTER.matches(it) }
+        "freehand" -> detectFreehandPicker(plain) != null
         "junie" -> detectJuniePermission(plain) != null || detectJunieTrust(plain) != null ||
             detectJunieQuestion(plain) != null
         "hermes" -> hermesLiveApprovalBox(plain) != null || hermesClassicClarify(plain) != null || hermesClarifyFrame(plain) != null ||

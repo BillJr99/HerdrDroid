@@ -6,7 +6,7 @@ model calls or require a network service of its own.
 
 ## Installation
 
-Link the plugin directory with `herdr plugin link --enabled ./herdr-plugin/board`
+Link the plugin directory with `herdr plugin link ./herdr-plugin/board`
 and check for the enabled `herdrdroid.board` entry in `herdr plugin list --json`.
 For a running Herdr server, invoke the initialization action once to make the
 store available immediately.
