@@ -25,7 +25,7 @@ class TimedDefault2217Test {
     private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null) =
         Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity)
 
-    private val reversiblePrompt = { prompt("Continue reversibly?", "Yes, proceed (Recommended)", "No") }
+    private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No") }
 
     @Test fun offByDefaultPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt())
@@ -52,13 +52,13 @@ class TimedDefault2217Test {
 
     @Test fun approvalCardPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L,
-            prompt = prompt("Proceed reversibly?", "Yes (Recommended)", approvalIdentity = "abc"))
+            prompt = prompt("Proceed (reversible)?", "Yes (Recommended)", approvalIdentity = "abc"))
         assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
     }
 
     @Test fun noRecommendedPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L,
-            prompt = prompt("Continue reversibly?", "Yes", "No"))
+            prompt = prompt("Continue (reversible)?", "Yes", "No"))
         assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
     }
 
