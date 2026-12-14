@@ -72,14 +72,19 @@ class TerminalSendUi2215Test {
         val unexpectedInputs = java.util.Collections.synchronizedList(mutableListOf<String>())
         // The chat menu's temporary-close probe sends tmp_pane.py status on stdin when the menu
         // opens; this pane is not a registered temporary one, so the registry reads as unknown
-        // and no close item is offered. The pending send's log-read also arrives here; its
-        // empty reply is what the send expects. Any other stdin command (e.g. a tmp close) is
-        // recorded and failed like Herdr.Commands.input's default, so the test catches it.
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
-            if (command.endsWith("- status") || command.contains("- status --label") ||
-                command.contains("transcript.py", true) || input.isEmpty())
-                ExecResult(0, "", "")
+        // and no close item is offered. The pending send's transcript receipt read (never
+        // __workcounts__) also arrives here; its empty reply is what the send expects. Any other
+        // stdin command (including unrelated empty-stdin probes or __workcounts__) is recorded
+        // and failed so the test catches accidental extra calls.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            val isTmpStatus = (command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()
+            val isTranscriptReceipt = command.contains("\"transcript.py\"") &&
+                !command.contains("__workcounts__") &&
+                command.contains(" 'claude' '/fixture'") &&
+                input.isNotEmpty()
+            return if (isTmpStatus || isTranscriptReceipt) ExecResult(0, "", "")
             else { unexpectedInputs += command; error("Unexpected command with stdin") }
+        }
     }
 
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
@@ -120,5 +125,15 @@ class TerminalSendUi2215Test {
         rule.runOnIdle { assertEquals("the Chat view's draft is untouched", "", v.composerDraft("p1")) }
         // The message box is empty again (the pending send's own row still names it).
         rule.onNode(hasSetTextAction() and hasText("hello")).assertDoesNotExist()
+    }
+
+    @Test fun idleFakeRejectsUnrelatedEmptyInputAndWorkcountsCommands() {
+        val idle = Idle()
+        val conn = checkNotNull(idle.connection)
+        val boardProbe = "HERDR_BIN_PATH=herdr python3 -I -B -c 'pass' probe"
+        val workcounts = "python3 -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))' __workcounts__ '[]'"
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(boardProbe, ByteArray(0), conn) } }.isFailure)
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(workcounts, byteArrayOf(1), conn) } }.isFailure)
+        assertEquals(listOf(boardProbe, workcounts), idle.unexpectedInputs)
     }
 }
