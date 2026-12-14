@@ -314,7 +314,7 @@ class ClaudeTallAskScanVm2212Test {
             if (notesOpen) {
                 return codexScreen
                     .replace("› 1.", "  1.")
-                    .replace("  3. None of the above  Optionally, add details in notes", "› 3. None of the above  (typing notes)")
+                    .replace("tab to add notes | enter to submit answer", "› Add notes\n\ntab or esc to clear notes | enter to submit answer")
             }
             return codexScreen
                 .replace("› 1.", if (currentFocus == 1) "› 1." else "  1.")

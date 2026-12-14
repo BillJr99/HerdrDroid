@@ -82,13 +82,18 @@ class PlaceholderCaptureTest {
         assertNotEquals(null, composerDraftOf(typedIn("kiro", "ask a question or describe a task ↵", "Find and fix a failing test", "$e[38;5;136m"), "kiro"))
     }
 
-    @Test fun `plain reads know the hints that are not requests`() {
+    @Test fun `plain reads know all of hermes's hints`() {
         val rule = "─".repeat(60)
         fun hermesPlain(text: String) = "☤ Hermes\n$rule\n❯ $text\n$rule\n ☤ gpt-6.2-sol · 163K/500K"
         assertEquals("", inputLineOf(hermesPlain("Ask anything, or type / for commands…"), "hermes"))
         assertNull(composerDraftOf(hermesPlain("Type / to browse commands, or Ctrl+P for the palette"), "hermes"))
-        // Its example prompts read like requests: on a plain read they stay typing.
-        assertEquals("Find and fix a failing test", inputLineOf(hermesPlain("Find and fix a failing test"), "hermes"))
+        // Plain reads only happen against herdr-core (hc read has no --format ansi): there the
+        // example prompts must count as hints too, or 9 of hermes's 11 launch slots hold every
+        // send as a draft. The words typed in default colour on a STYLED read stay typing
+        // (`a known hint in the default colour is typing`).
+        assertEquals("", inputLineOf(hermesPlain("Find and fix a failing test"), "hermes"))
+        assertNull(composerDraftOf(hermesPlain("Summarize what's in this folder"), "hermes"))
+        assertNull(composerDraftOf(hermesPlain("type to redirect this turn · Tab queues it for after"), "hermes"))
         val codex = "• Ran the tests.\n\n› Ask a follow-up question\n\n  GPT-6.2-Sol default · ~/agents/codex\n  ← for agents · ? for shortcuts"
         assertNull(composerDraftOf(codex, "codex"))
         assertNull(composerDraftOf(screen("claude/captured-2.1.329/background-awaiting-input.txt"), "claude"))

@@ -155,7 +155,7 @@ internal object CogloadPrefs {
     private const val SERVER_PREFIX = "coordinator_server_"
     private const val MIGRATED = "coordinator_migrated_v1"
 
-    fun valid(name: String) = PANE_NAME.matches(name) && !name.equals("copilot", ignoreCase = true)
+    fun valid(name: String) = (PANE_NAME.matches(name) || name.startsWith("#") && name.length > 1) && !name.equals("copilot", ignoreCase = true)
 
     fun coordinator(context: Context): String {
         val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(NAME, COORDINATOR_DEFAULT)
@@ -232,13 +232,18 @@ internal fun coordinatorChoiceValue(pane: Pane, candidates: List<Pane>): String 
     val agent = pane.agent.orEmpty()
     val tab = pane.tabLabel
     val sameAgent = candidates.count { it.agent.equals(agent, ignoreCase = true) } > 1
-    if (sameAgent && tab.isNotBlank() && CogloadPrefs.valid(tab)) return tab
+    // Issue 44 round 2: with several panes of one agent, save the pane id, not its
+    // label: a rename changes the label, and a sibling may keep the old one.
+    if (sameAgent && pane.id.isNotBlank()) return "#" + pane.id
     if (CogloadPrefs.valid(agent)) return agent
     if (tab.isNotBlank() && CogloadPrefs.valid(tab)) return tab
     return agent
 }
 
 internal fun coordinatorTarget(panes: List<Pane>, name: String): Pane? {
+    // A "#paneId" choice (issue 44 round 2) resolves by id first; it may contain
+    // ':' which the legacy name pattern rejects, so it is checked before valid().
+    if (name.startsWith("#")) return coordinatorCandidates(panes).firstOrNull { it.id == name.substring(1) }
     if (!CogloadPrefs.valid(name)) return null
     val agents = coordinatorCandidates(panes)
     val byAgent = agents.filter { it.agent.equals(name, ignoreCase = true) }

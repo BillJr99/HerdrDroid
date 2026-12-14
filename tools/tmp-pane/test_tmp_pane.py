@@ -171,24 +171,41 @@ class Numbering(unittest.TestCase):
         (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
         self.assertEqual(self.open(e, "opencode")[1]["label"], "opencode-tmp1")
 
-    def test_never_open_comes_from_setup_file(self):
+    def test_never_open_missing_key_keeps_default_and_warns(self):
         e = Env()
         cfg = json.loads((e.home / ".config/herdr/agent-startup.json").read_text())
         del cfg["never_open"]
         (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
-        self.assertEqual(self.open(e, "opencode-private")[1]["label"], "opencode-private-tmp1")
-        for agent in ["copilot", "hermes"]:
-            rc, d = e.run("open", "--agent", agent)
-            self.assertEqual((rc, d["ok"]), (2, False), agent)
-
-    def test_never_open_ignores_a_malformed_list(self):
-        e = Env()
-        cfg = json.loads((e.home / ".config/herdr/agent-startup.json").read_text())
-        cfg["never_open"] = "opencode-private"
-        (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
+        rc, d = e.run("probe")
+        self.assertEqual((rc, d["ok"]), (0, True))
+        self.assertIn("warning", d)
+        self.assertIn("never_open", d["warning"])
+        names = [a["name"] for a in d["agents"]]
+        self.assertIn("opencode-private", names)  # no server-specific name is hardcoded
+        self.assertNotIn("copilot", names)
+        self.assertNotIn("hermes", names)
         rc, d = e.run("open", "--agent", "copilot")
         self.assertEqual((rc, d["ok"]), (2, False))
-        self.assertEqual(self.open(e, "opencode-private")[1]["label"], "opencode-private-tmp1")
+
+    def test_never_open_malformed_key_refuses_every_open(self):
+        for bad in ["opencode-private", 42, {"a": 1}]:
+            e = Env()
+            cfg = json.loads((e.home / ".config/herdr/agent-startup.json").read_text())
+            cfg["never_open"] = bad
+            (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
+            rc, d = e.run("open", "--agent", "pi")
+            self.assertEqual((rc, d["ok"]), (2, False), repr(bad))
+            rc2, d2 = e.run("open", "--agent", "opencode-private")
+            self.assertEqual((rc2, d2["ok"]), (2, False), repr(bad))
+
+    def test_never_open_wrong_typed_entries_refuse_every_open(self):
+        e = Env()
+        cfg = json.loads((e.home / ".config/herdr/agent-startup.json").read_text())
+        cfg["never_open"] = ["fine-name", 7, None]
+        (e.home / ".config/herdr/agent-startup.json").write_text(json.dumps(cfg))
+        rc, d = e.run("open", "--agent", "pi")
+        self.assertEqual((rc, d["ok"]), (2, False))
+        self.assertIn("never_open", d["why"])
 
     def test_two_processes_at_once(self):
         e = Env()

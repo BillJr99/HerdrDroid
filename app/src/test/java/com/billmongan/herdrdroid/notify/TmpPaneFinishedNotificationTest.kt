@@ -6,11 +6,13 @@ import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -24,6 +26,7 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1000dp")
 class TmpPaneFinishedNotificationTest {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     @Test fun lockedTextNamesNothing() {
         assertEquals("A temporary pane finished", Notify.tmpFinishedTitle("Fixture Server", "pi-tmp1", locked = true))
