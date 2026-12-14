@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
@@ -63,6 +64,7 @@ class ClaudeViewSwitch2217UiTest {
             state("link", Link.CONNECTED)
             state("foreground", true)
             state("locked", false)
+            vm.screen = Screen.Agent("p1")
             state("panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = terminalId)))
         }
 
