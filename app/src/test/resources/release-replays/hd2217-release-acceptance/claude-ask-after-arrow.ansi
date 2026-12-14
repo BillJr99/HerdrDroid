@@ -1,0 +1,11 @@
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Template   [0mTrim   Submit
+
+  Which template should the paper lantern use?
+    [0m[38;2;153;153;153m1.[0m Circle
+       [0m[38;2;153;153;153mA round lantern template.[0m
+  [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m2. [0m[38;2;177;185;249mSquare[0m
+       [0m[38;2;153;153;153mA square lantern template.[0m
+    [0m[38;2;153;153;153m3. Type something else[0m
+
+  [0m[38;2;153;153;153m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

@@ -3,8 +3,10 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
@@ -463,6 +465,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // for a dialog really on screen.
             // 2.2.15: the opening preview no longer holds it (up to 15 s): a card read from the preview is not
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
+            if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
+                val snapshot = normalMessage
+                com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
+                    if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                }
+                return
+            }
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
                 preview = openingPreview != null)
@@ -582,6 +591,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
+                agentId = pane?.agent,
                 optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 carried = vm.carriedAnswerFor(paneId, p),
@@ -754,6 +764,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             pane?.let { vm.warningFor(it) }?.let {
                 PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
             }
+            if ("${vm.current?.id}|$paneId" in vm.stalePanes) StaleBadge(Modifier.padding(start = 6.dp).testTag("pane-title-stale"))
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
@@ -1016,6 +1027,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
+                    heldNote = vm.heldNoteFor(paneId),
                     onOpen = { t -> opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
@@ -1260,6 +1272,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 commands = SlashCommands.forAgent(pane?.agent),
                 // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
                 compact = true,
+                sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
@@ -1978,11 +1991,24 @@ private fun QuestionBacktrackRow(
     }
 }
 
+/** 2.2.17: composer send button label when a typed "! command" routes through [runTypedBangCommand]. */
+internal fun composerBangSendLabel(
+    fullTerminal: Boolean,
+    typingAnswer: Boolean,
+    questionCard: Prompt?,
+    agent: String?,
+    message: String,
+): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
+    com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
+) "Run as command" else null
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PromptCard(
     p: Prompt,
     agent: String,
+    /** The pane's stable agent id, for the typed-fallback check; [agent] is its display name. */
+    agentId: String? = null,
     onChoice: (Choice) -> Unit,
     onKey: (String) -> Unit,
     onTypeAnswer: () -> Unit,
@@ -2292,7 +2318,21 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (offersUnboundTypedAnswer(p)) TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type a different answer") }
+            } else if (offersUnboundTypedAnswer(p)) {
+                // 2.2.17: only offer unbound "Type a different answer" for harnesses with a proven
+                // raw-text-plus-Enter path (keyed on the pane's stable agent id).
+                val agentKey = agentId ?: agent
+                val hasTypedRow = p.choices.any { isTypedAnswerChoice(it.label) }
+                if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
+                    TextButton(
+                        onClick = onTypeAnswer,
+                        enabled = !sending,
+                        modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                    ) {
+                        Text("Type a different answer")
+                    }
+                }
+            }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
                 "Each button types its key into the tab, exactly as if you typed it there. For any other " +

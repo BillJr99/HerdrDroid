@@ -46,7 +46,7 @@
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
       "kb": 520,
-      "reason": "the app's core herdr client (about 503 KB); this ceiling stops it growing unnoticed while it is split up"
+      "reason": "the app's core herdr client (about 502 KB); 2.2.17 added the Grok ghost detector and OpenCode sidebar stripping, and this ceiling stops it growing unnoticed while it is split up"
     }
   ],
   "allowlist": [
