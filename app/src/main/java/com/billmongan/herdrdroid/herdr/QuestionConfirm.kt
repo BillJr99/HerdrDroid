@@ -64,7 +64,8 @@ internal fun selfFramed(p: Prompt): Boolean =
     // heading, the "enter continue · esc skip" footer as the screen's last row and a single highlight; Vibe's: its
     // exact box). Its heading is no top edge [dialogRead] knows, so before this the chat card never left "reading".
     // 2.2.15: a queued Codex question is proven by its parser (the queue title, count row and hint row, exactly).
-    p.updateAvailable || p.codexQueued || p.limitNotice ||
+    // 2.2.17: Codex's resume-directory picker after an update is proven by its own heading, four options and footer.
+    p.updateAvailable || p.codexQueued || p.codexResumePicker || p.limitNotice ||
     p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p == GROK_PRIVACY_PROMPT
 
 /**

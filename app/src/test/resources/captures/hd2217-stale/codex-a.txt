@@ -1,0 +1,20 @@
+• I’ll ask for the size, then run six foreground sleep 20 commands in sequence.
+
+? Pick a size?
+
+  • Small (Recommended)
+  • Large
+  ▸ 2 tool calls · Running sleep 20
+
+• Working (28s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close
+
+• Queued follow-up inputs
+
+
+  Pick a size?
+
+  › 1. Small (Recommended)
+    2. Large
+    3. Other
+
+  enter submit   ^] skip   shift+→ main prompt

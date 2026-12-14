@@ -60,8 +60,20 @@ class Cogload2216Test {
         assertEquals("Claude · claude", coordinatorOptionLabel(claude))
         assertEquals("Codex · codex-2", coordinatorOptionLabel(codex2))
         assertEquals("claude", coordinatorChoiceValue(claude, candidates))
-        assertEquals("codex-2", coordinatorChoiceValue(codex2, candidates))
+        assertEquals("#p3", coordinatorChoiceValue(codex2, candidates))
         assertNull(coordinatorTarget(listOf(claude, copilotUpper), "review"))
+    }
+
+    @Test fun coordinatorChoiceSurvivesARenameAndNeverMatchesASibling() {
+        val first = pane("p-a", "codex", "shared")
+        val second = pane("p-b", "codex", "shared")
+        val candidates = listOf(first, second)
+        val saved = coordinatorChoiceValue(first, candidates)
+        // The pane is renamed (its own label changes); the sibling keeps the old label.
+        val renamed = listOf(first.copy(tabLabel = "renamed"), second)
+        assertEquals(first.id, coordinatorTarget(renamed, saved)?.id)
+        // A legacy label-saved choice still resolves by label while it is unique.
+        assertEquals(second.id, coordinatorTarget(renamed, "shared")?.id)
     }
 
     @Test fun perServerPrefsIsolateServersAndMigrateLegacyOnce() {

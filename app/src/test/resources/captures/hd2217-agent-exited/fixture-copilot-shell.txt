@@ -1,0 +1,2 @@
+Copilot exited.
+user@devbox:~/agents/copilot$

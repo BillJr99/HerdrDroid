@@ -16,9 +16,29 @@ import androidx.compose.ui.platform.testTag
  *  3. the rest: export as Markdown, warning details, usage history.
  * Moved out: the debug bundle (copy and share), Export pane screen and Pane reads are in Settings, Diagnostics;
  * Background and Ctrl+Enter are in the running pill's view (sh / sub); Close session is on the session's
- * long-press menu in the left drawer.
+ * long-press menu in the left drawer. The temporary-pane close (S2, PLAN 3.2) is here in group 3 as well
+ * as in the drawer, offered only for a verified registered temporary pane and never as a generic close.
  */
 internal data class ChatMenuItem(val key: String, val label: String, val group: Int, val enabled: Boolean = true)
+
+/**
+ * A verified temporary-close offer: the exact session a fresh pinned status read matched.
+ * Rendered and clickable only while it still equals the session on screen, so a stale offer
+ * from a previous server or pane can never be shown or tapped for the new one.
+ */
+internal data class TmpCloseOffer(
+    val serverId: String,
+    val paneId: String,
+    val tabId: String,
+    val tabLabel: String,
+    val occupant: com.billmongan.herdrdroid.herdr.Occupant,
+) {
+    /** True only when [serverId] and [pane] are still the session this offer was verified for. */
+    fun matches(serverId: String?, pane: com.billmongan.herdrdroid.herdr.Pane?): Boolean =
+        serverId == this.serverId && pane != null &&
+            pane.id == paneId && pane.tabId == tabId && pane.tabLabel == tabLabel &&
+            com.billmongan.herdrdroid.herdr.Occupant.of(pane) == occupant
+}
 
 internal object ChatMenuKeys {
     const val VIEW = "view"
@@ -33,6 +53,7 @@ internal object ChatMenuKeys {
     const val EXPORT_MARKDOWN = "export-markdown"
     const val WARNINGS = "warnings"
     const val USAGE = "usage"
+    const val TMP_CLOSE = "tmp-close"
 }
 
 /** What the menu needs to know about the open pane; [modeMenus] is each mode menu's title and its shown label. */
@@ -49,6 +70,8 @@ internal data class ChatMenuState(
     val modeInfo: String?,
     val modeMenus: List<Pair<String, String>>,
     val warningDetails: Boolean,
+    /** The verified temporary offer for the open pane, or null (not offered). */
+    val registeredTmp: TmpCloseOffer? = null,
     /** The agent's name when it has no model change in [com.billmongan.herdrdroid.herdr.ModelSwitch]; null when it has one. */
     val noModelChange: String? = null,
 )
@@ -73,6 +96,10 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.canFind) add(ChatMenuItem(ChatMenuKeys.EXPORT_MARKDOWN, "Export as Markdown", 3))
     if (s.warningDetails) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Warning details", 3))
     add(ChatMenuItem(ChatMenuKeys.USAGE, "Usage history, all agents", 3))
+    // S2 (PLAN 3.2): the guarded temporary close, only for a verified registered temporary pane.
+    // The guarded route re-checks the registry before any write; this item is only an offer.
+    // A Hermes live session has no tab to close, so it stays out of the live menu's short list.
+    if (!s.live && s.registeredTmp != null) add(ChatMenuItem(ChatMenuKeys.TMP_CLOSE, "Close temporary pane…", 3))
 }
 
 /** The read-only mode line (agents with no mode menu) as the menu shows it, or null. */

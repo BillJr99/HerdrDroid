@@ -195,12 +195,105 @@ class QuestionsViewVm228Test {
         assertTrue(vm.questionsFeed.entries.isEmpty())
     }
 
+    @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
+        val e = readEntry()
+        vm.takeAllRecommended(listOf(e))
+        settle()
+        assertFalse("the recommended choice was sent", sent.isEmpty())
+        // Change the card after the entry was read: the stale entry is skipped.
+        sent.clear()
+        frame = longRecommended().replace("Approve both (Recommended)", "Approve both + cache copy (Recommended)")
+        vm.questionsFeed.reread(e.key)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val changed = vm.questionsFeed.entries.single()
+        assertTrue("the card changed", e.prompt != changed.prompt)
+        vm.takeAllRecommended(listOf(e))
+        settle()
+        assertTrue("a changed card is skipped", sent.isEmpty())
+    }
+
+    /**
+     * Cheap review M1: takeAllRecommended must run entries strictly one at a time and pause while
+     * an approve-all confirmation dialog is pending, so a later entry neither runs concurrently nor
+     * overwrites approveAllPending before the user responds. Against the pre-fix synchronous loop
+     * (315e992f2ed5), calling takeAllRecommended(listOf(first, second)) dispatches `second` in the
+     * same turn while `first`'s approveAllPending is open, failing the `sent.isEmpty()` check below.
+     */
+    @Test fun takeAllRecommendedPausesForApproveAllConfirmationBeforeAdvancingToNextEntry() = fixture("claude", longRecommended()) {
+        val normal = readEntry()
+        val approveAllChoice = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
+        val approveAllPrompt = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(approveAllChoice, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(approveAllPrompt, approveAllChoice))
+        val approveAllSource = normal.source.copy(pane = normal.source.pane.copy(id = "p0", tabId = "t0", tabLabel = "p0"))
+        val approveAllTarget = (normal.target as AppViewModel.CardTarget).copy(pane = approveAllSource.pane)
+        vm.questionsFeed.aggregator.update(listOf(approveAllSource, normal.source))
+        vm.questionsFeed.aggregator.applyRead(approveAllSource, com.billmongan.herdrdroid.questions.QuestionRead(approveAllPrompt, approveAllTarget))
+        val first = checkNotNull(vm.questionsFeed.aggregator.entry(approveAllSource.key))
+        assertEquals(EntryState.READY, first.state)
+        val second = checkNotNull(vm.questionsFeed.aggregator.entry(normal.source.key))
+
+        sent.clear()
+        vm.takeAllRecommended(listOf(first, second))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull("first entry must open approveAllPending", vm.approveAllPending)
+        assertEquals(approveAllChoice.label, vm.approveAllPending?.choice?.label)
+        assertTrue("second entry must wait until approveAllPending is resolved: sent=$sent", sent.isEmpty())
+
+        vm.cancelApproveAll()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && sent.isEmpty()) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(25))
+            Thread.sleep(5)
+        }
+        assertFalse("second entry runs once approveAllPending clears", sent.isEmpty())
+    }
+
+    /**
+     * Two sequential approve-all entries must each present their own confirmation in order without
+     * the second overwriting the first's [AppViewModel.approveAllPending].
+     */
+    @Test fun takeAllRecommendedPreservesTwoSequentialApproveAllConfirmations() = fixture("claude", longRecommended()) {
+        val normal = readEntry()
+        val c1 = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
+        val c2 = com.billmongan.herdrdroid.herdr.Choice("Yes, always allow this command (Recommended)", "1", false)
+        val p1 = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(c1, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        val p2 = com.billmongan.herdrdroid.herdr.Prompt("Allow command?", listOf(c2, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(p1, c1))
+        assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(p2, c2))
+        val s1 = normal.source.copy(pane = normal.source.pane.copy(id = "p0a", tabId = "t0a", tabLabel = "p0a"))
+        val s2 = normal.source.copy(pane = normal.source.pane.copy(id = "p0b", tabId = "t0b", tabLabel = "p0b"))
+        val t1 = (normal.target as AppViewModel.CardTarget).copy(pane = s1.pane)
+        val t2 = (normal.target as AppViewModel.CardTarget).copy(pane = s2.pane)
+        vm.questionsFeed.aggregator.update(listOf(s1, s2, normal.source))
+        vm.questionsFeed.aggregator.applyRead(s1, com.billmongan.herdrdroid.questions.QuestionRead(p1, t1))
+        vm.questionsFeed.aggregator.applyRead(s2, com.billmongan.herdrdroid.questions.QuestionRead(p2, t2))
+        val e1 = checkNotNull(vm.questionsFeed.aggregator.entry(s1.key))
+        val e2 = checkNotNull(vm.questionsFeed.aggregator.entry(s2.key))
+
+        vm.takeAllRecommended(listOf(e1, e2))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("first confirmation must not be overwritten by second", c1.label, vm.approveAllPending?.choice?.label)
+
+        vm.cancelApproveAll()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && vm.approveAllPending?.choice?.label != c2.label) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(25))
+            Thread.sleep(5)
+        }
+        assertEquals("second confirmation must open after first is resolved", c2.label, vm.approveAllPending?.choice?.label)
+        vm.cancelApproveAll()
+    }
+
     private fun claudeExit(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-exit-dialog/screen.txt"
     )).readText()
 
     private fun claudePicker(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
+    )).readText()
+
+    private fun longRecommended(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt"
     )).readText()
 
     private fun grokCapture(name: String): String = checkNotNull(javaClass.getResource("/captures/grok-4.7-2213/$name")).readText()
