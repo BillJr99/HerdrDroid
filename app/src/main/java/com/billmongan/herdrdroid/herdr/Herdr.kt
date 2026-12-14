@@ -81,6 +81,7 @@ data class Pane(
             "kiro" -> "Kiro"
             "vibe" -> "Vibe"
             "muse" -> "Muse"
+            "freehand" -> "Freehand"
             "junie" -> "Junie"
             else -> agent.replaceFirstChar { it.uppercase() }
         }
@@ -169,7 +170,7 @@ private const val TABS_MARK = "@@herdrdroid-tabs@@"
 data class Detected(val tuiInstalled: Boolean, val tuiRunning: Boolean, val coreInstalled: Boolean, val coreRunning: Boolean, val hcPath: String?)
 
 class Herdr internal constructor(
-    private val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
+    internal val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
     internal val commands: Commands?,
 ) {
     constructor(ssh: HerdrSsh, herdrPath: String, backend: Backend = Backend.TUI, hcPath: String? = null) :
@@ -1192,7 +1193,7 @@ class Herdr internal constructor(
         if (ruleAgent(agent) != shown.harness || after.status !in setOf(Status.IDLE, Status.DONE)) return false
         val now = AgentUpdates.notice(agent, viewport) ?: return false
         if (now != shown || inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null ||
-            composerFooterSaysWorking(viewport) || detectPrompt(viewport, blocked = false, agent = agent) != null) return false
+            composerFooterSaysWorking(viewport, agent) || detectPrompt(viewport, blocked = false, agent = agent) != null) return false
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
         if (result.exit == 0) return true
@@ -1219,7 +1220,7 @@ class Herdr internal constructor(
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport) ||
+        if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport, agent) ||
             detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
         val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
@@ -2944,11 +2945,16 @@ private val INTERRUPT_CHIP = Regex("""\besc\b.{0,12}\binterrupt""", RegexOption.
  * Background work chips ("3 shells", "1 subagent", "2 background tasks", "↓ to manage") are not
  * a running turn.
  */
-internal fun composerFooterSaysWorking(screen: String): Boolean {
+internal fun composerFooterSaysWorking(screen: String, agent: String? = null): Boolean {
     if (composerFooterChips(screen).any { INTERRUPT_CHIP.containsMatchIn(it) }) return true
+    // Freehand 0.1.5 draws its working row above the input box, not in the footer under it.
+    val plain = stripAnsi(screen)
+    if (screenAgent(plain) == "freehand" || agent.equals("freehand", true)) {
+        return plain.lines().takeLast(14).any { INTERRUPT_CHIP.containsMatchIn(it) }
+    }
     // Junie 26.12.1 draws its working row above the input box: "⠴ Thinking... esc to stop" or
     // "⠴ Sending 1 prompt esc to stop" (fixture-working-*). "Type your prompt..." alone is not working.
-    if (screenAgent(screen) == "junie") return junieWorking(screen)
+    if (screenAgent(screen) == "junie" || agent.equals("junie", true)) return junieWorking(screen)
     return false
 }
 
@@ -3364,6 +3370,8 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
     "hermes" -> c.italic || c.idx == 136
     "muse" -> c.rgb == (103 shl 16 or (108 shl 8) or 116)
     "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
+    // Freehand 0.1.5 draws its placeholder in xterm-256 grey 247 (not faint).
+    "freehand" -> c.idx == 247
     "grok" -> c.rgb == (128 shl 16 or (128 shl 8) or 128)
     else -> false
 }
@@ -3890,6 +3898,8 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
         (!it.isProbe && !it.agent.isNullOrBlank() && !isOpenCode(it.agent) && (it.scrollOffset ?: 0) == 0 &&
             it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
+        // Freehand 0.1.5: herdr reports unknown, so its screen decides working, idle or a picker.
+        (it.agent.equals("freehand", true) && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // Junie 26.12.1: herdr reports working/idle, but its approval dialog is invisible to the
         // hooks, so the screen is read for a dialog and for a pane herdr calls unknown.
         (it.agent.equals("junie", true) && !it.isProbe && it.status != Status.NEEDS_YOU) ||
@@ -3924,6 +3934,15 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             return@map if (update) p.copy(updatePrompt = true) else p
         }
         val tail = tails[p.id]?.takeIf { p.id in askable }
+        if (p.agent.equals("freehand", true)) {
+            val t = tail ?: return@map p
+            val picker = detectFreehandPicker(stripAnsi(t))
+            return@map when {
+                picker != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+                composerFooterSaysWorking(t, p.agent) -> p.copy(status = Status.WORKING)
+                else -> p.copy(status = Status.IDLE)
+            }
+        }
         if (p.agent.equals("junie", true)) {
             val t = tail ?: return@map p
             val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
@@ -5887,10 +5906,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
-    // 2.2.17 (hd2217): Freehand's and Junie's own pickers, which no herdr hook reports.
     if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -7112,6 +7128,7 @@ private fun canonicalKind(n: String): String = when (n) {
     "kiro-cli", "kiro-cli-chat" -> "kiro"
     "vibe-rs", "mistral-vibe", "vibe-acp" -> "vibe"
     "muse-code", "meta-muse", "muse-cli" -> "muse"
+    "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
     "junie-cli", "jetbrains-junie", "junie_cli" -> "junie"
     "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
     else -> n
@@ -7127,6 +7144,7 @@ private fun canonicalKind(n: String): String = when (n) {
  */
 object Backgrounding {
     // Muse Code 1.4.20's /help: "ctrl + b to send to background" (1.4.5).
+    // Freehand 0.1.5 has no background key (no Ctrl+B), so it is not offered here.
     private val agents = setOf("claude", "opencode", "grok", "agy", "muse")
     const val KEY = "ctrl+b"
     fun supported(agent: String?): Boolean = ruleAgent(agent) in agents
@@ -7158,6 +7176,26 @@ val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "g
  */
 fun titleAgent(title: String): String? =
     if (Regex("""^vibe(\b|$)""", RegexOption.IGNORE_CASE).containsMatchIn(title.trim())) "vibe" else null
+
+/** The agent a tab label names when herdr reports none: Vibe's, Freehand's and Junie's own label rules. */
+internal fun agentFromTabLabel(tabLabel: String): String? {
+    val label = tabLabel.trim()
+    if (Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "vibe"
+    if (Regex("""^freehand(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "freehand"
+    if (Regex("""^junie(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "junie"
+    return null
+}
+
+/** Freehand's or Junie's own banner or footer, used only when herdr reports no agent and the tab label and title give nothing. */
+internal fun screenAgent(screen: String): String? {
+    val plain = stripAnsi(screen)
+    if (Regex("""^\s*Freehand\s+v\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "freehand"
+    if (Regex("""^\s*Junie\s+v\.\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "junie"
+    val lines = plain.lines().map { it.trim() }
+    if (lines.any { it.endsWith("? for shortcuts") } && lines.any { it.contains("Ask anything · / commands · @ files") }) return "freehand"
+    if (lines.any { it.startsWith("~ junie") } && lines.any { it.contains("Junie") }) return "junie"
+    return null
+}
 
 private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
 
@@ -7196,34 +7234,14 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     }
     if (rows.size !in 2..20) return null
     val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
-    // The arrow marks the row the phone should report as selected, which is not always the first.
-    // A marker left over from a redraw that no longer matches any row keeps the first row rather
-    // than reporting a key the picker does not have.
-    val markedIndex = rows.indexOfFirst { it.first == marked }
-    val selected = if (markedIndex >= 0) markedIndex + 1 else 1
     // The question is the nearest line above the options that ends in a question mark, so a long
     // warning line between the question and the list ("Either way, commands run with your
     // permissions...") does not replace it. Without a question mark the nearest plain line is used.
     val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
         .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
     val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    return Prompt(question, choices, selected = selected.toString())
-}
-
-/** The agent a pane's tab label names, when herdr reports none (Vibe, Junie). */
-internal fun agentFromTabLabel(tabLabel: String): String? = when {
-    Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) -> "vibe"
-    Regex("""^junie(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(tabLabel) -> "junie"
-    else -> null
-}
-
-/** Junie's own banner or footer, used only when herdr reports no agent and the tab label and title give nothing. */
-internal fun screenAgent(screen: String): String? {
-    val plain = stripAnsi(screen)
-    if (Regex("""^\s*Junie\s+v\.\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "junie"
-    val lines = plain.lines().map { it.trim() }
-    if (lines.any { it.startsWith("~ junie") } && lines.any { it.contains("Junie") }) return "junie"
-    return null
+    val markedIndex = rows.indexOfFirst { it.first == marked }
+    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
 }
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */

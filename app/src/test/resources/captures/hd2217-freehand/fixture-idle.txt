@@ -1,0 +1,43 @@
+  Freehand  v0.1.5
+
+   ⡴⢋⡇        llmproxy/flagship__free · high · API key in the environment
+   ⢧⡼         ~/work/freehand
+
+ › Read the README.md of the public repo https://github.com/example/llmproxy (use gh api repos/example/llmproxy/readme -H
+   "Accept: application/vnd.github.raw"). Write a 5-bullet plain-English summary of what llmproxy does and how it routes free
+   models to /home/user/Documents/workspace/outputs/freehand-test-1210/summary.md.
+ │
+ ├─ I'll read the README.md from the llmproxy repo and create a 5-bullet summary about what it does and how it routes free
+ │  models.
+ │
+ ├─ Ran 1 shell command
+ │
+ ├─ Now I'll create a 5-bullet summary of what llmproxy does and how it routes free models:
+ │
+ ├─ Ran 2 shell commands
+ │
+ ├─ I've created a 5-bullet summary of what llmproxy does and how it routes free models at
+ │  /home/user/Documents/workspace/outputs/freehand-test-1210/summary.md. The summary covers:
+ │
+ │  What llmproxy does:
+ │
+ │  - Aggregates multiple LLM providers behind a single OpenAI-compatible proxy
+ │  - Provides virtual model routing through synthetic model names
+ │  - Implements intelligent failover across candidate pools
+ │  - Offers comprehensive model classification with OpenRouter-style fields
+ │  - Maintains state persistence while supporting various deployment modes
+ │
+ │  How it routes free models:
+ │
+ │  - Uses capacity-aware weighted sampling based on remaining quota
+ │  - Prioritizes models with requested capabilities while treating untagged models as capable
+ │  - Filters models by context-window size to avoid overflow
+ │  - Promotes favorite models for conversation consistency
+ │  - Uses fallback tails to exhaust all free options before escalating to paid tiers
+ │
+ ╰─ ✓ Worked for 45s
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask anything · / commands · @ files
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  llmproxy/flagship__free · high   ? for shortcuts
