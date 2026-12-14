@@ -1732,10 +1732,13 @@ def freehand_output(journal, r):
             os.close(parent)
             parent = child
         fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-        with os.fdopen(fd, encoding="utf-8", errors="replace") as fh:
+        try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return ""
-            text = fh.read(OUT_CHARS + 512)
+            with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
+                text = fh.read(OUT_CHARS + 512)
+        finally:
+            os.close(fd)
     except (OSError, ValueError):
         return ""
     finally:
