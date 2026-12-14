@@ -101,6 +101,8 @@ class QuestionsAggregator internal constructor(
     private val lastPrompt = HashMap<String, Prompt>()
     /** Pending identities carried across a feed hide/show until the pane is re-read or confirmed gone. */
     private val restored = HashMap<String, SavedQuestion>(restored)
+    /** Keys whose confirmed question vanished on an empty read while the pane stayed listed (next question gets a fresh wait). */
+    private val retiredAfterEmpty = HashSet<String>()
     private var updated = false
 
     /** A token for a read of [key] about to start; reads are applied only newest-first ([applyRead]). */
@@ -144,7 +146,7 @@ class QuestionsAggregator internal constructor(
             when {
                 e.state == EntryState.READY && e.prompt != null ->
                     out[e.key] = SavedQuestion(e.source.pane, e.prompt, e.generation, e.since)
-                e.state == EntryState.READING -> {
+                e.state == EntryState.READING || e.state == EntryState.UNREAD -> {
                     val pending = lastPrompt[e.key]?.let { SavedQuestion(e.source.pane, it, e.generation, e.since) }
                         ?: restored[e.key]
                     if (pending != null) out[e.key] = pending
@@ -190,6 +192,7 @@ class QuestionsAggregator internal constructor(
                 old == null -> QuestionEntry(src, EntryState.READING, since = now, generation = nextGen())
                 !sameOccupant(old.source.pane, src.pane) -> {
                     lastPrompt.remove(key)
+                    retiredAfterEmpty.remove(key)
                     QuestionEntry(src, EntryState.READING, since = now, note = OCCUPANT_NOTE, generation = nextGen())
                 }
                 // Its dialog closed while herdr still says it needs you: "Answered" shows its full
@@ -238,13 +241,21 @@ class QuestionsAggregator internal constructor(
                 else old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
             read.prompt == null -> {
                 restored.remove(key)
-                lastPrompt.remove(key)
-                if (old.state == EntryState.READY) old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
-                else old.copy(state = EntryState.UNREAD, readAt = now, target = null)
+                val hadConfirmed = lastPrompt.remove(key) != null
+                if (old.state == EntryState.READY) {
+                    retiredAfterEmpty.remove(key)
+                    old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                } else if (hadConfirmed) {
+                    retiredAfterEmpty += key
+                    old.copy(state = EntryState.UNREAD, since = now, readAt = now, target = null, generation = nextGen())
+                } else {
+                    old.copy(state = EntryState.UNREAD, readAt = now, target = null)
+                }
             }
             else -> {
                 val saved = restored.remove(key)
-                if (saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, read.prompt)) {
+                val wasRetired = retiredAfterEmpty.remove(key)
+                if (!wasRetired && saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, read.prompt)) {
                     lastPrompt[key] = read.prompt
                     old.copy(
                         state = EntryState.READY, since = saved.since, prompt = read.prompt, target = read.target,
@@ -254,7 +265,7 @@ class QuestionsAggregator internal constructor(
                 } else {
                     val previousPrompt = if (old.state == EntryState.READY) old.prompt else lastPrompt[key]
                     lastPrompt[key] = read.prompt
-                    if (previousPrompt != null && !sameQuestion(previousPrompt, read.prompt)) {
+                    if (wasRetired || (previousPrompt != null && !sameQuestion(previousPrompt, read.prompt))) {
                         QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now, generation = nextGen())
                     } else {
                         old.copy(
@@ -277,13 +288,14 @@ class QuestionsAggregator internal constructor(
     /** Removes "Answered" entries shown long enough; true when any went. */
     fun prune(now: Long = clock()): Boolean {
         val old = byKey.values.filter { it.state == EntryState.ANSWERED && it.key !in held && now - it.answeredAt >= ANSWERED_SHOW_MS }
-        old.forEach { byKey.remove(it.key); lastPrompt.remove(it.key); restored.remove(it.key) }
+        old.forEach { byKey.remove(it.key); lastPrompt.remove(it.key); restored.remove(it.key); retiredAfterEmpty.remove(it.key) }
         return old.isNotEmpty()
     }
 
     private fun settle(key: String, now: Long) {
         restored.remove(key)
         lastPrompt.remove(key)
+        retiredAfterEmpty.remove(key)
         val old = byKey[key] ?: return
         if (old.state == EntryState.ANSWERED) return
         // Never read as a question (still reading, or unreadable): nothing to show as answered.
