@@ -1674,12 +1674,16 @@ def junie_title(sid, row):
     return junie_first_user(os.path.join(d, "transcript.md"))
 
 
+def _is_junie_argv(argv):
+    if not argv:
+        return False
+    head = [os.path.basename(a).lower() for a in argv[:2] if isinstance(a, str)]
+    return any(h == "junie" or h.startswith("junie-") for h in head)
+
+
 def junie_project_from_argv(argv, cwd):
     """Extract Junie's --project folder from a process argv, resolved against [cwd]."""
-    if not argv:
-        return None
-    head = [os.path.basename(a).lower() for a in argv[:2] if isinstance(a, str)]
-    if not any(h == "junie" or h.startswith("junie-") for h in head):
+    if not _is_junie_argv(argv):
         return None
     val = None
     for i in range(1, len(argv)):
@@ -1695,6 +1699,51 @@ def junie_project_from_argv(argv, cwd):
     raw = os.path.expanduser(val.strip())
     resolved = raw if os.path.isabs(raw) else os.path.join(cwd or "/", raw)
     return os.path.normpath(resolved).rstrip("/") or "/"
+
+
+def _junie_project_cache_path():
+    return os.path.join(HOME, ".cache", "herdrdroid", "junie-projects.json")
+
+
+def _junie_project_cache_load():
+    try:
+        with open(_junie_project_cache_path(), encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in raw.items():
+        if isinstance(k, str) and isinstance(v, list):
+            dirs = [d.rstrip("/") or "/" for d in v if isinstance(d, str) and d.strip()]
+            if dirs:
+                out[k] = dirs
+    return out
+
+
+def _junie_project_cache_save(norm, dirs):
+    data = _junie_project_cache_load()
+    if dirs:
+        if data.get(norm) == dirs:
+            return
+        data[norm] = dirs
+    else:
+        if norm not in data:
+            return
+        data.pop(norm, None)
+    path = _junie_project_cache_path()
+    tmp = "%s.tmp.%d" % (path, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def _junie_proc_entries(cwd, pids=None):
@@ -1724,17 +1773,27 @@ def _junie_proc_entries(cwd, pids=None):
 
 
 def junie_project_dirs(cwd, pids=None):
-    """Prefer explicit Junie projects. Use the launcher folder only without a project flag."""
+    """Prefer explicit Junie projects; remember the last one for idle launcher panes."""
     norm = (cwd or "/").rstrip("/") or "/"
     targets = set()
+    saw_live = False
     for pcwd, argv in _junie_proc_entries(norm, pids=pids):
         pnorm = (pcwd or "/").rstrip("/") or "/"
         if pids is None and pnorm != norm:
             continue
+        if _is_junie_argv(argv):
+            saw_live = True
         proj = junie_project_from_argv(argv, pnorm)
         if proj:
             targets.add(proj)
-    return targets or {norm}
+    if targets:
+        _junie_project_cache_save(norm, sorted(targets))
+        return targets
+    if saw_live:
+        _junie_project_cache_save(norm, None)
+        return {norm}
+    cached = _junie_project_cache_load().get(norm)
+    return set(cached) if cached else {norm}
 
 
 def junie_sessions(cwd, pids=None):
