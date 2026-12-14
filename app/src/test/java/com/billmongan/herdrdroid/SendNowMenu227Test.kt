@@ -54,6 +54,9 @@ class SendNowMenu227Test {
             return ExecResult(0, "", "")
         }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (command.endsWith(" - probe")) {
+                return ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
+            }
             writes += "$command ${input.decodeToString()}"
             return ExecResult(0, "", "")
         }
