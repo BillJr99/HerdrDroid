@@ -969,7 +969,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         ServerBanners(vm)
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
         vm.agentExitFor(paneId)?.let { exit ->
-            AgentExitCard(exit, note = vm.agentExitNote(paneId), onRestart = { vm.restartExitedAgent(paneId) })
+            AgentExitCard(exit, note = vm.agentExitNote(paneId), paneId = paneId, onRestart = { vm.restartExitedAgent(paneId) })
         }
         val warningReview = vm.paneWarningReview?.takeIf { it.paneId == paneId }
         val warningCount = pane?.takeIf { it.agent == "codex" && warningReview == null }?.let { vm.warningFor(it) }

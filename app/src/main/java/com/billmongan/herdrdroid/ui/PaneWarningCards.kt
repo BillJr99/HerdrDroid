@@ -128,7 +128,7 @@ internal fun PaneWarningSummaryCard(
  * shell prompt (never the user's words); where the app has no resume launch for the agent, it says so instead.
  */
 @Composable
-internal fun AgentExitCard(exit: AgentExit, note: String?, onRestart: () -> Unit) {
+internal fun AgentExitCard(exit: AgentExit, note: String?, paneId: String? = null, onRestart: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Palette.Card,
@@ -142,7 +142,7 @@ internal fun AgentExitCard(exit: AgentExit, note: String?, onRestart: () -> Unit
             if (resumeLaunch(exit.agent, exit.sessionId) != null) {
                 // Latch the tap: once tapped, stay disabled until this card leaves (the agent returns
                 // or the pane changes). Re-enabling on the note flip let a second tap send a second launch.
-                var tapped by remember(exit.agent, exit.sessionId) { mutableStateOf(false) }
+                var tapped by remember(paneId, exit.agent, exit.sessionId) { mutableStateOf(false) }
                 TextButton(
                     onClick = { tapped = true; onRestart() },
                     enabled = !tapped && (note == null || !note.startsWith("Restarting")),
