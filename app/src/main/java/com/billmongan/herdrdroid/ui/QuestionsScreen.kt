@@ -560,11 +560,11 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
     }
 }
 
@@ -572,6 +572,8 @@ private fun QuestionEntryCard(
 private fun QuestionEntryCardContent(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
+    policyProposer: (String) -> PolicyProposer? = { null },
+    policyCard: (String, String) -> String = { _, _ -> "" },
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
