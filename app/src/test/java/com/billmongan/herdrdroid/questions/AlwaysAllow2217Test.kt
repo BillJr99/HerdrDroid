@@ -1,5 +1,6 @@
-package com.billmongan.herdrdroid
+package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -9,11 +10,6 @@ import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.parsePolicyPluginInstalled
 import com.billmongan.herdrdroid.herdr.parsePolicyProposeOutput
-import com.billmongan.herdrdroid.questions.PluginPolicyProposer
-import com.billmongan.herdrdroid.questions.PolicyExec
-import com.billmongan.herdrdroid.questions.PolicyProposer
-import com.billmongan.herdrdroid.questions.policyPaneLabel
-import com.billmongan.herdrdroid.questions.proposalFor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
