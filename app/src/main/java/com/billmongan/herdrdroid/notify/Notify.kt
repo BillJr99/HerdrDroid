@@ -20,8 +20,11 @@ import androidx.core.content.ContextCompat
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
-import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL
+import com.billmongan.herdrdroid.herdr.TypedFallback
+import com.billmongan.herdrdroid.questions.QuestionsAggregator
+import com.billmongan.herdrdroid.questions.approvalChoices
+import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -304,7 +307,10 @@ object Notify {
     const val EXTRA_PANE = "herdrdroid.pane"
     /** 2.2.12: a Hermes messaging prompt's conversation and its source (telegram, ...), to open its prompt in the app. */
     const val EXTRA_HERMES_QUESTION = "herdrdroid.hermes.question"
+    /** 2.2.17: open the Questions screen (the tile and the summary notification). */
+    const val EXTRA_QUESTIONS = "herdrdroid.questions"
     const val KEY_REPLY = "herdrdroid.reply"
+    internal const val WAITING_NOTIFICATION_ID = 91
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -662,6 +668,69 @@ object Notify {
 
     fun clearHermesPrompt(ctx: Context, openKey: String) {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
+    }
+
+    /** 2.2.17: the single read-only summary notification for the Questions inbox (lock-screen Approve deferred to 2.2.18). */
+    internal fun waitingSummary(
+        ctx: Context,
+        agg: QuestionsAggregator,
+        locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+    ): android.app.Notification? {
+        if (!allowed(ctx)) return null
+        val count = agg.openCount()
+        WaitingTileState.aggregator = agg
+        WaitingTileState.count = count
+        if (count == 0) {
+            clearWaiting(ctx)
+            return null
+        }
+        val entries = agg.inboxEntries()
+        val publicText = WaitingTile.tileLabel(count)
+        val open = PendingIntent.getActivity(
+            ctx, 0,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
+            val pane = e.source.pane
+            val cmd = e.prompt?.parts?.command?.trim()?.take(80) ?: e.prompt?.question ?: ""
+            "${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
+        }
+        val publicVersion = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("HerdrDroid")
+            .setContentText(publicText)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        return NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("$count waiting")
+            .setContentText(publicText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(privateText))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    /** 2.2.17: drop the summary notification. */
+    internal fun clearWaiting(ctx: Context) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(WAITING_NOTIFICATION_ID) }
+    }
+
+    /** 2.2.17: post the read-only summary notification (false when notifications are off). */
+    internal fun postWaiting(
+        ctx: Context,
+        agg: QuestionsAggregator,
+        locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+    ): Boolean {
+        val n = waitingSummary(ctx, agg, locked = locked) ?: return false
+        return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
     }
 
     /**

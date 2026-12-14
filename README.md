@@ -231,6 +231,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 - **Watching.** With **Tell me when an agent needs me** on, the app keeps watching your agents in the background (a quiet "Watching" notification shows) and alerts you when one starts waiting on a question. It can watch your other saved servers too.
 - **Answering from the alert.** The alert comes at once and first says only that the agent is asking a question; once the app has read the same complete dialog twice it updates the same alert, silently, to the question and its options, unless you already opened or dismissed it. A question's alert has its first two options and Esc, and a **Reply** button when the question takes typed text (**Type answer** for OpenCode's own-answer row). A tapped button turns the alert into "Sending your answer", then "Answered". A button answers only if the same question, with the same option, is still on screen; otherwise the alert says to open the app.
 - **Error alerts.** An agent that stops on an error sends one "stopped on an error" alert, with no answer buttons, once per change of state.
+- **Quick Settings tile and lock-screen summary (2.2.17).** A **Waiting** Quick Settings tile shows how many questions are open ("N waiting") and opens the Questions screen. The lock-screen summary notification is read-only: its public version shows only the count (no pane or command text), locking the vault redacts the private body, and tapping it opens Questions. Approving from the lock screen comes in 2.2.18.
 
 ### Usage, files and work
 

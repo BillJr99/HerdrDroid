@@ -1760,14 +1760,15 @@ class AppViewModel internal constructor(
         if (foreground) refreshAppLock()
     }
 
-    private fun refreshAppLock() {
-        if (!locked && vaultNeedsUnlock()) {
+    internal fun refreshAppLock(needsUnlock: Boolean = vaultNeedsUnlock()) {
+        if (!locked && needsUnlock) {
             writeGate.revokeAll()
             locked = true
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
+            refreshWaitingSummaryAndTile()
         }
     }
 
@@ -2392,12 +2393,32 @@ class AppViewModel internal constructor(
         val needs = agents.count { it.status == Status.NEEDS_YOU }
         val working = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.WORKING }
         val waiting = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.PENDING }
-        val sig = "${s.id}|$needs|$waiting|$working|$lines"
+        val openQuestions = questionsFeed.aggregator.openCount()
+        val sig = "${s.id}|$needs|$waiting|$working|$openQuestions|$locked|$lines"
         if (sig == widgetSig) return
         widgetSig = sig
         prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
             .put("pending", waiting).put("lines", lines).put("at", System.currentTimeMillis()).toString()
         runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
+        refreshWaitingSummaryAndTile()
+    }
+
+    /** 2.2.17: keep the quick-settings tile and the read-only waiting summary notification current across feed and lock transitions. */
+    internal fun refreshWaitingSummaryAndTile() {
+        val app = getApplication<Application>()
+        val agg = questionsFeed.aggregator
+        com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = agg
+        com.billmongan.herdrdroid.notify.WaitingTileState.count = agg.openCount()
+        runCatching {
+            android.service.quicksettings.TileService.requestListeningState(
+                app,
+                android.content.ComponentName(app, com.billmongan.herdrdroid.notify.WaitingTile::class.java),
+            )
+        }
+        com.billmongan.herdrdroid.notify.Notify.postWaiting(
+            app, agg,
+            locked = locked || com.billmongan.herdrdroid.store.Vaults.locked(),
+        )
     }
 
     internal var modelReadSequence = 0L
@@ -6859,7 +6880,10 @@ class AppViewModel internal constructor(
         sources = ::questionSources,
         read = ::readQuestionSource,
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
-        onPublished = ::invalidateQuestionsCarry,
+        onPublished = { previous, next ->
+            invalidateQuestionsCarry(previous, next)
+            refreshWaitingSummaryAndTile()
+        },
     ) }
 
     /**
@@ -6937,6 +6961,7 @@ class AppViewModel internal constructor(
         questionsVisit++
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
         questionsFeed.hide()
+        refreshWaitingSummaryAndTile()
         tuneFleet()
     }
 
@@ -10079,6 +10104,9 @@ class AppViewModel internal constructor(
         return origin.token
     }
 
+    /** Every notification action (including waiting-summary approvals) must carry the exact registered origin token. */
+    private fun originAccepted(a: NotifyAction, current: AlertOrigin): Boolean = current.token == a.origin
+
     private fun AlertOrigin.currentFor(a: NotifyAction): Boolean =
         alertOrigins[a.serverId to a.paneId] === this && alertSourceCurrent(client, a.serverId, connection)
 
@@ -10180,7 +10208,7 @@ class AppViewModel internal constructor(
             return
         }
         val currentOrigin = alertOrigins[a.serverId to a.paneId]?.takeIf { it.currentFor(a) }
-        if (currentOrigin != null && currentOrigin.token != a.origin) return
+        if (currentOrigin != null && !originAccepted(a, currentOrigin)) return
         val origin = currentOrigin
         if (origin == null) {
             if (Notify.isShowing(app, a.serverId, a.paneId))
