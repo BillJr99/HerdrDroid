@@ -196,7 +196,12 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
         if (c == merged && reply) return@map AlertButton(TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
         val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
-        val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
+        // First review Med (hd2217-notif-answers): the recommended button reads "Recommended: <label>".
+        // The marker comes off the display before the 24-char slice, so a long recommended label
+        // keeps its start and the marker never survives into the title as a sliced fragment.
+        val recommendedTitle = if (c == com.billmongan.herdrdroid.questions.recommendedChoice(prompt))
+            "Recommended: " + display.replace(Regex("""\s*\(Recommended\)\s*""", RegexOption.IGNORE_CASE), " ").trim().take(24 - "Recommended: ".length).trimEnd() else null
+        val title = recommendedTitle ?: if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
             display.take(24).trimEnd()
         AlertButton(title, choice = c)
     } + listOfNotNull(
