@@ -2,6 +2,7 @@
 Freehand 0.1.5 writes it: $FREEHAND_HOME/sessions/<sid>/session.json and log/journal.jsonl, with a
 running turn holding an exclusive flock on <sid>/.state/session.lock. Records are synthetic, in the
 shape of a live session (field names checked 2026-12-10). Run: python3 -I tools/transcript-tests/test_freehand_reader.py"""
+import errno
 import fcntl
 import json
 import os
@@ -115,6 +116,19 @@ class FreehandReader(unittest.TestCase):
         for name in (outside, "log/outputs/../../other.txt", inside + ".link"):
             with self.subTest(name=name):
                 self.assertEqual(t.freehand_output(journal, {"output": name}), "")
+
+    def test_output_closes_descriptor_when_fdopen_fails(self):
+        d = session(self.fh(), "example", CWD, [])
+        journal = os.path.join(d, "log", "journal.jsonl")
+        inside = os.path.join(d, "log", "outputs", "one.txt")
+        write_text(inside, "result")
+        t = load(self.home.name)
+        with mock.patch.object(os, "fdopen", side_effect=OSError("cannot wrap descriptor")) as fdopen:
+            self.assertEqual(t.freehand_output(journal, {"output": inside}), "")
+        fdopen.assert_called_once()
+        with self.assertRaises(OSError) as error:
+            os.fstat(fdopen.call_args.args[0])
+        self.assertEqual(error.exception.errno, errno.EBADF)
 
     def test_output_read_is_bounded(self):
         d = session(self.fh(), "example", CWD, [])
