@@ -32,6 +32,9 @@ internal object AlertGrouping {
         var shownIdentity: String? = null
         var brokeThrough = false
         val waiting = LinkedHashSet<String>()
+
+        /** Identities answered or dismissed here, so a quiet repeat cannot resurrect them. */
+        val answered = LinkedHashSet<String>()
     }
 
     private val panes = HashMap<String, Pane>()
@@ -66,6 +69,9 @@ internal object AlertGrouping {
     @Synchronized
     fun quietUpdate(key: String, identity: String) {
         val p = panes.getOrPut(key) { Pane() }
+        // Answered or dismissed prompts stay gone: a quiet repeat must not spend the burst's one
+        // break-through or re-add a card that is no longer actionable.
+        if (identity in p.answered) return
         val old = p.shownIdentity
         if (old != null && old != identity) {
             p.waiting.remove(old)
@@ -84,6 +90,7 @@ internal object AlertGrouping {
     @Synchronized
     fun answered(key: String, identity: String) {
         val p = panes[key] ?: return
+        p.answered.add(identity)
         p.waiting.remove(identity)
         // The card is gone, so a prompt with this identity returning is a new decision, not a
         // repeat of what is still showing (review M).
