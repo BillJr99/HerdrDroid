@@ -56,7 +56,8 @@ class ClaudeViewSwitch2217UiTest {
         val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
         override var connection: Any? = Any()
         var terminalId = "term-1"
-        val sentKeyCommands = mutableListOf<String>()
+        val sentKeyCommands: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+        val observedCommands: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 
         init {
             field("herdr").set(vm, client)
@@ -81,6 +82,15 @@ class ClaudeViewSwitch2217UiTest {
             Thread.sleep(2)
         }
 
+        fun drainUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!predicate() && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+                Thread.sleep(5)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
         fun close() {
             vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
@@ -97,15 +107,18 @@ class ClaudeViewSwitch2217UiTest {
             "",
         )
 
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
-            command.endsWith("'pane' 'list'") -> ExecResult(0, """{"result":{"panes":[${paneJson()}]}}""", "")
-            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":${paneJson()}}}""", "")
-            command.contains("'pane' 'read' 'p1'") -> ExecResult(0, frame, "")
-            command.contains("'pane' 'send-keys' 'p1' ") -> {
-                sentKeyCommands += command.substringAfter("'send-keys' 'p1' ").replace("'", "").trim()
-                ExecResult(0, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            observedCommands += command.take(120)
+            return when {
+                command.endsWith("'pane' 'list'") -> ExecResult(0, """{"result":{"panes":[${paneJson()}]}}""", "")
+                command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":${paneJson()}}}""", "")
+                command.contains("'pane' 'read' 'p1'") -> ExecResult(0, frame, "")
+                command.contains("'pane' 'send-keys' 'p1' ") -> {
+                    sentKeyCommands += command.substringAfter("'send-keys' 'p1' ").replace("'", "").trim()
+                    ExecResult(0, "", "")
+                }
+                else -> ExecResult(0, "", "")
             }
-            else -> ExecResult(0, "", "")
         }
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
@@ -128,8 +141,13 @@ class ClaudeViewSwitch2217UiTest {
             }
             rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
             rule.onNodeWithText("main").assertIsDisplayed().performClick()
-            h.drain()
-            assertEquals(listOf("up", "up", "enter"), h.sentKeyCommands.flatMap { it.split(" ") }.filter { it.isNotEmpty() })
+            rule.waitForIdle()
+            h.drainUntil { h.sentKeyCommands.isNotEmpty() || h.vm.error != null }
+            assertEquals(
+                "error=${h.vm.error} cmds=${h.observedCommands}",
+                listOf("up", "up", "enter"),
+                h.sentKeyCommands.flatMap { it.split(" ") }.filter { it.isNotEmpty() },
+            )
         } finally {
             rule.runOnUiThread { h.close() }
         }

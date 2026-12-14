@@ -6692,11 +6692,20 @@ class AppViewModel internal constructor(
      * ([reverifiedTerminalFrame] with a non-null frame), and the keys are recomputed on that
      * read by target label with an empty composer required. Any drift refuses with no write.
      */
-    internal fun sendClaudeViewSwitch(paneId: String, shown: TerminalFrame?, targetLabel: String) {
-        if (shown == null || refuseUnconfirmedSend(paneId, pureKey = true)) return
+    internal fun sendClaudeViewSwitch(
+        paneId: String,
+        shown: TerminalFrame?,
+        targetLabel: String,
+        occupant: Pane? = shown?.live ?: pane(paneId),
+    ) {
+        if (occupant == null || refuseUnconfirmedSend(paneId, pureKey = true)) return
         val refusal = "Couldn't switch view: the screen changed; try again."
         viewModelScope.launch {
             val fresh = reverifiedTerminalFrame(paneId, shown, typing = false) ?: run { error = refusal; return@launch }
+            if (!com.billmongan.herdrdroid.herdr.sameOccupant(occupant, fresh.live)) {
+                error = refusal
+                return@launch
+            }
             if (detectPrompt(fresh.text, blocked = false, fresh.live.agent, versionOf(paneId))?.forCard() != null) {
                 error = refusal
                 return@launch
