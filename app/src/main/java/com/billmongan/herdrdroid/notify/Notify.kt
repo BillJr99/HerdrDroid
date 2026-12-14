@@ -652,12 +652,11 @@ object Notify {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
     }
 
-    /** 2.2.17: the single summary notification for the Questions inbox. */
+    /** 2.2.17: the single read-only summary notification for the Questions inbox (lock-screen Approve deferred to 2.2.18). */
     internal fun waitingSummary(
         ctx: Context,
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
-        originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
     ): android.app.Notification? {
         if (!allowed(ctx)) return null
         val count = agg.openCount()
@@ -675,33 +674,6 @@ object Notify {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // H1: an approve action only for LOW-risk, non-approve-from-now-on items with a verified origin token;
-        // unbound entries and HIGH items open the card in the app instead.
-        val actions = if (locked) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapNotNull { e ->
-            val prompt = e.prompt ?: return@mapNotNull null
-            val allow = approvalChoices(prompt).allow ?: return@mapNotNull null
-            if (riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return@mapNotNull null
-            if (com.billmongan.herdrdroid.herdr.approvesFromNowOn(allow)) return@mapNotNull null
-            val origin = originFor(e)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val pane = e.source.pane
-            val agent = pane.agentName ?: "agent"
-            val i = Intent(ctx, ActionReceiver::class.java)
-                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), origin)
-                .putExtra(EXTRA_SERVER, e.source.serverId).putExtra(EXTRA_PANE, pane.id)
-                .putExtra("keys", allow.keys).putExtra("enter", allow.pressEnter)
-                .putExtra("question", prompt.question).putExtra("label", allow.label)
-                .putExtra("agent", pane.agent)
-                .putExtra("options", alertOptionsSig(prompt.choices))
-                .putExtra("identity", alertIdentity(prompt))
-                .putExtra("origin", origin)
-            val pi = PendingIntent.getBroadcast(
-                ctx, code(e.source.serverId, pane.id, 10), i,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            NotificationCompat.Action.Builder(0, "Approve $agent", pi)
-                .setAuthenticationRequired(true)
-                .build()
-        }
         val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
             val pane = e.source.pane
             val cmd = e.prompt?.parts?.command?.trim()?.take(80) ?: e.prompt?.question ?: ""
@@ -713,7 +685,7 @@ object Notify {
             .setContentText(publicText)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
-        val builder = NotificationCompat.Builder(ctx, ATTENTION)
+        return NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("$count waiting")
             .setContentText(publicText)
@@ -725,9 +697,7 @@ object Notify {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setContentIntent(open)
-        actions.forEach { builder.addAction(it) }
-        builder.extend(NotificationCompat.WearableExtender().apply { actions.forEach { addAction(it) } })
-        return builder.build()
+            .build()
     }
 
     /** 2.2.17: drop the summary notification. */
@@ -735,14 +705,13 @@ object Notify {
         runCatching { NotificationManagerCompat.from(ctx).cancel(WAITING_NOTIFICATION_ID) }
     }
 
-    /** 2.2.17: post the summary notification (false when notifications are off). */
+    /** 2.2.17: post the read-only summary notification (false when notifications are off). */
     internal fun postWaiting(
         ctx: Context,
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
-        originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
     ): Boolean {
-        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor) ?: return false
+        val n = waitingSummary(ctx, agg, locked = locked) ?: return false
         return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
     }
 

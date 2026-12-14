@@ -1764,7 +1764,6 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock) {
             writeGate.revokeAll()
             locked = true
-            summaryOrigins.clear()
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
@@ -2404,31 +2403,7 @@ class AppViewModel internal constructor(
         refreshWaitingSummaryAndTile()
     }
 
-    /** Exact verified origin token for [e] in the waiting summary, bound to [e]'s own connection, occupant and target. */
-    internal fun waitingSummaryOrigin(e: com.billmongan.herdrdroid.questions.QuestionEntry): String? {
-        if (locked) return null
-        val target = e.target as? CardTarget ?: return null
-        val conn = e.source.connection ?: return null
-        if (target.connection !== conn || target.server != e.source.serverId || target.pane.id != e.source.pane.id ||
-            !target.pane.sameCardOccupant(e.source.pane) || !hasStableOccupant(e.source.pane) ||
-            target.client.backend != Backend.TUI || !alertSourceCurrent(target.client, e.source.serverId, conn)
-        ) return null
-        val key = e.source.serverId to e.source.pane.id
-        val existing = summaryOrigins[key]
-        if (existing != null &&
-            existing.client === target.client &&
-            existing.connection === conn &&
-            existing.pane.sameCardOccupant(e.source.pane) &&
-            alertSourceCurrent(existing.client, e.source.serverId, existing.connection)
-        ) return existing.token
-        summaryOrigins.remove(key)
-        while (summaryOrigins.size >= 256) summaryOrigins.remove(summaryOrigins.keys.first())
-        val origin = AlertOrigin(java.util.UUID.randomUUID().toString(), e.source.pane, target.client, conn)
-        summaryOrigins[key] = origin
-        return origin.token
-    }
-
-    /** 2.2.17: keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
+    /** 2.2.17: keep the quick-settings tile and the read-only waiting summary notification current across feed and lock transitions. */
     internal fun refreshWaitingSummaryAndTile() {
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
@@ -2443,7 +2418,6 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || com.billmongan.herdrdroid.store.Vaults.locked(),
-            originFor = ::waitingSummaryOrigin,
         )
     }
 
@@ -6985,7 +6959,6 @@ class AppViewModel internal constructor(
         if (approveAllPending?.target?.questionsVisit?.let { it >= 0 } == true) cancelApproveAll()
         questionsVisit++
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
-        summaryOrigins.clear()
         questionsFeed.hide()
         refreshWaitingSummaryAndTile()
         tuneFleet()
@@ -9888,13 +9861,12 @@ class AppViewModel internal constructor(
         val app = getApplication<Application>()
         if (complete) {
             val live = seen.mapTo(hashSetOf()) { it.id }
-            val tracked = (lastStatus.keys + alertJobs.keys + alertOrigins.keys + summaryOrigins.keys + terminalDismissals.keys)
+            val tracked = (lastStatus.keys + alertJobs.keys + alertOrigins.keys + terminalDismissals.keys)
             for (key in tracked) {
                 if (key.first != serverId || key.second in live) continue
                 lastStatus.remove(key)
                 alertJobs.remove(key)?.cancel()
                 alertOrigins.remove(key)
-                summaryOrigins.remove(key)
                 terminalDismissals.remove(key)
                 Notify.clear(app, serverId, key.second)
             }
@@ -9912,7 +9884,6 @@ class AppViewModel internal constructor(
             lastStatus[key] = p.status
             if (p.isProbe) {
                 alertOrigins.remove(serverId to p.id)
-                summaryOrigins.remove(serverId to p.id)
                 alertJobs.remove(key)?.cancel()
                 if (Notify.isShowing(app, serverId, p.id)) Notify.clear(app, serverId, p.id)
                 continue
@@ -10037,8 +10008,6 @@ class AppViewModel internal constructor(
         var answeredAt: Long? = null
     }
     private val alertOrigins = LinkedHashMap<Pair<String, String>, AlertOrigin>()
-    /** Separate verified origins for waiting-summary actions so watch-off polls do not drop live summary bindings. */
-    private val summaryOrigins = LinkedHashMap<Pair<String, String>, AlertOrigin>()
 
     /** A notification can answer only on the session and connection that supplied its question. */
     internal fun registerAlertOrigin(server: String, pane: Pane, client: Herdr, connection: Any?): String? {
@@ -10056,8 +10025,7 @@ class AppViewModel internal constructor(
     private fun originAccepted(a: NotifyAction, current: AlertOrigin): Boolean = current.token == a.origin
 
     private fun AlertOrigin.currentFor(a: NotifyAction): Boolean =
-        (alertOrigins[a.serverId to a.paneId] === this || summaryOrigins[a.serverId to a.paneId] === this) &&
-            alertSourceCurrent(client, a.serverId, connection)
+        alertOrigins[a.serverId to a.paneId] === this && alertSourceCurrent(client, a.serverId, connection)
 
     private data class AlertViewport(val pane: Pane, val raw: String, val occupant: String) {
         fun prompt() = HermesTelegramPrompt.forPane(detectPrompt(
@@ -10156,11 +10124,10 @@ class AppViewModel internal constructor(
             Notify.clear(app, a.serverId, a.paneId)
             return
         }
-        val key = a.serverId to a.paneId
-        val candidates = listOfNotNull(alertOrigins[key], summaryOrigins[key]).filter { it.currentFor(a) }
-        val origin = candidates.firstOrNull { originAccepted(a, it) }
+        val currentOrigin = alertOrigins[a.serverId to a.paneId]?.takeIf { it.currentFor(a) }
+        if (currentOrigin != null && !originAccepted(a, currentOrigin)) return
+        val origin = currentOrigin
         if (origin == null) {
-            if (candidates.isNotEmpty()) return
             if (Notify.isShowing(app, a.serverId, a.paneId))
                 Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer",
                     "This alert's connection or pane session could not be verified.")
