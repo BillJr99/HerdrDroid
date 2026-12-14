@@ -1024,14 +1024,21 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) }
             ?.let { notice ->
                 ErrorBanner(notice) { vm.dismissSendNotice(paneId) }
-                val saved = remember(paneId, vm.current?.id, notice) { vm.savedPaneDraft(paneId) }
-                if (saved != null) {
-                    val clipboard = LocalClipboardManager.current
-                    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(saved)) }) {
-                        Text("Copy saved draft")
-                    }
+            }
+        val saved = remember(paneId, vm.current?.id, vm.savedDraftRevision) { vm.savedPaneDraft(paneId) }
+        if (saved != null) {
+            val clipboard = LocalClipboardManager.current
+            var copied by remember(paneId, vm.current?.id, vm.savedDraftRevision) { mutableStateOf(false) }
+            Row {
+                TextButton(onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(saved))
+                    copied = true
+                }) { Text("Copy saved draft") }
+                if (copied) TextButton(onClick = { vm.clearSavedPaneDraft(paneId, saved) }) {
+                    Text("Clear saved copy")
                 }
             }
+        }
         // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
         if (pane?.isProbe != true) vm.recoveryNoteFor(paneId)?.let {
             Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))

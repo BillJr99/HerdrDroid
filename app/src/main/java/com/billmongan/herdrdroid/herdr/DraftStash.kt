@@ -21,6 +21,20 @@ internal object DraftStash {
     /** How long a draft must be unchanged before it may be stashed (one place, Bill's "about 20 s"). */
     const val STABLE_MS = 20_000L
 
+    /** One retry window. A reconnect or an edit starts the clock again, even on the first read. */
+    class Observation {
+        private var previous: String? = null
+        private var client: Any? = null
+        private var since = 0L
+
+        fun observe(text: String?, connection: Any?, now: Long = HeldSendRetry.monotonicMillis()): Long {
+            if (text == null || text != previous || connection !== client) since = now
+            previous = text
+            client = connection
+            return now - since
+        }
+    }
+
     /** Never stash a draft longer than this (the desktop's ceiling). */
     const val MAX_CHARS = 4_000
 
@@ -87,7 +101,7 @@ internal object DraftStash {
         val text = draft?.text.orEmpty()
         if (draft == null || text.isBlank() || draft.menu || !draft.bounded) return Outcome.NoDraft
         if (stableMs < STABLE_MS) return Outcome.NotStable
-        if (text.length > MAX_CHARS) return Outcome.Failed(null)
+        if (!clearableDraft(agent, draft) || text.length > MAX_CHARS) return Outcome.Failed(null)
         val name = agent.lowercase()
         if ('\n' in text && name !in PASTE_OK && name !in TYPED_NEWLINES_OK) return Outcome.Failed(null)
         val saved = port.save(text) ?: return Outcome.Failed(null)
@@ -134,7 +148,7 @@ internal object DraftStash {
         for (_round in 1..MAX_CLEAR_ROUNDS) {
             val current = port.text() ?: return false
             if (current.isEmpty()) return true
-            if (!want.startsWith(current.trimEnd())) return false
+            if ((_round == 1 && current != text) || !want.startsWith(current.trimEnd())) return false
             val keys = if (key == "ctrl+u") LINE_CLEAR_KEYS else List(text.length + CLEAR_EXTRA_KEYS) { "backspace" }
             if (!port.keys(keys)) return false
             port.pause(SETTLE_MS)
@@ -165,6 +179,7 @@ internal class HerdrDraftStashPort(
     private val paneId: String,
     private val agent: String,
     private val connection: Any,
+    private val allowed: (Pane, String) -> Boolean,
     private val save: (String) -> String?,
 ) : DraftStash.Port {
     override suspend fun keys(keys: List<String>): Boolean = try {
@@ -187,9 +202,11 @@ internal class HerdrDraftStashPort(
 
     override suspend fun text(): String? = try {
         val screen = h.readStyledViewport(paneId, connection)
-        val draft = paneDraftOf(screen, agent)?.text
+        val fresh = h.cardPane(paneId, connection)
+        val draft = paneDraftOf(screen, agent)
         when {
-            draft != null -> draft
+            fresh == null || !allowed(fresh, screen) -> null
+            draft != null -> draft.text.takeIf { draft.bounded && clearableDraft(agent, draft) }
             paneBoxEmpty(screen, agent) -> ""
             else -> null
         }

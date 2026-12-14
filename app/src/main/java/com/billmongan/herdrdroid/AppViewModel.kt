@@ -16,6 +16,9 @@ import com.billmongan.herdrdroid.herdr.KeyBind
 import com.billmongan.herdrdroid.herdr.ClaudeOffer
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.SecretTarget
+import com.billmongan.herdrdroid.herdr.DraftStash
+import com.billmongan.herdrdroid.herdr.HerdrDraftStashPort
+import com.billmongan.herdrdroid.herdr.paneDraftOf
 import com.billmongan.herdrdroid.herdr.LostEnter
 import com.billmongan.herdrdroid.herdr.Backgrounder
 import com.billmongan.herdrdroid.herdr.Occupant
@@ -5451,6 +5454,7 @@ class AppViewModel internal constructor(
         val closeKey = server to p.paneId
         val closeEpoch = writeGate.epoch(closeKey)
         fun closing() = writeGate.isClosing(closeKey) || writeGate.epoch(closeKey) != closeEpoch
+        val observation = DraftStash.Observation()
         var missing = 0
         var openCodeRead: OpenCodeSendRead? = null
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
@@ -5492,6 +5496,7 @@ class AppViewModel internal constructor(
                         val screen = if (verifyOpenCode || verifyHermes) checked?.text ?: return@run "its screen couldn't be read first"
                             else h.readStyled(p.paneId, sendReadLines(pn.agent))
                         noteInputLine(p.paneId, screen)
+                        observation.observe(paneDraftOf(screen, pn.agent)?.text, h.connectionIdentity)
                         // Checked again after the read, which can take a while (from Grok's review): a
                         // question or a usage check that began meanwhile is never typed into. Nothing
                         // suspends from here to the send, so neither can begin in between.
@@ -5543,7 +5548,7 @@ class AppViewModel internal constructor(
                     }
                 }
                 val stash = try {
-                    paneDispatch.run(server to p.paneId) { stashHeldDraft(p, server, outcome.why) }
+                    paneDispatch.run(server to p.paneId) { stashHeldDraft(p, server, outcome.why, observation) }
                 } catch (_: DeliveryUncertain) {
                     stopStashedSend(true)
                     return
@@ -5670,10 +5675,25 @@ class AppViewModel internal constructor(
         readPane(p.paneId)
     }
 
+    internal var savedDraftRevision by mutableLongStateOf(0L)
+        private set
+
+    private fun removeSavedDraft(key: String) {
+        draftStore.edit().remove(key).apply()
+        savedDraftRevision++
+    }
+
+    internal fun clearSavedPaneDraft(paneId: String, copied: String) {
+        val server = current?.id ?: return
+        if (savedPaneDraft(paneId) == copied) removeSavedDraft("stash|" + draftKey(server, paneId))
+    }
+
     internal fun savePaneDraft(server: String, paneId: String, text: String): String? = runCatching {
         val key = "stash|" + draftKey(server, paneId)
         val sealed = android.util.Base64.encodeToString(DraftSeal.seal(text.toByteArray()), android.util.Base64.NO_WRAP)
-        if (draftStore.edit().putString(key, sealed).commit()) key else null
+        if (draftStore.contains(key) || !draftStore.edit().putString(key, sealed).commit()) return null
+        savedDraftRevision++
+        key
     }.getOrNull()
 
     internal fun savedPaneDraft(paneId: String): String? {
@@ -5682,23 +5702,33 @@ class AppViewModel internal constructor(
         return runCatching { String(DraftSeal.open(android.util.Base64.decode(sealed, android.util.Base64.NO_WRAP))) }.getOrNull()
     }
 
-    /** 2.2.17 (Bill: "never type over a draft"): a draft held long enough is sent around. */
-    private suspend fun stashHeldDraft(p: PendingSend, server: String, why: String): com.billmongan.herdrdroid.herdr.DraftStash.Outcome? {
-        if (!isPaneDraftHold(why)) return null
+    internal fun stashAllowed(p: PendingSend, server: String, screen: String): Boolean {
+        if (current?.id != server || boundMoved(p.bound, p.paneId)) return false
+        val agent = pane(p.paneId)?.agent ?: return false
+        return detectPrompt(screen, false, agent) == null && !usageDialogShown(agent, screen)
+    }
+
+    /** Recheck the target after each read, including the reads before clearing and restoring. */
+    private suspend fun stashHeldDraft(
+        p: PendingSend, server: String, why: String, observation: DraftStash.Observation,
+    ): DraftStash.Outcome? {
+        if (!isPaneDraftHold(why) || current?.id != server || boundMoved(p.bound, p.paneId)) return null
         val h = herdr ?: return null
         val pn = pane(p.paneId) ?: return null
         val agent = pn.agent ?: return null
         val connection = h.connectionIdentity ?: return null
-        val screen = quietly { it.readStyledViewport(p.paneId, connection) }
-        val draft = screen?.let { com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
-        val stableMs = System.currentTimeMillis() - (typedAt[ck(p.paneId)] ?: 0L)
-        val port = com.billmongan.herdrdroid.herdr.HerdrDraftStashPort(h, p.paneId, agent, connection) { text ->
-            savePaneDraft(server, p.paneId, text)
-        }
-        return com.billmongan.herdrdroid.herdr.DraftStash.stashAround(
-            agent, draft, stableMs, port,
-            onRestored = { key -> draftStore.edit().remove(key).apply() },
-        ) {
+        fun currentTarget() = herdr === h && h.connectionIdentity === connection &&
+            pane(p.paneId)?.sameCardOccupant(pn) == true && current?.id == server &&
+            !boundMoved(p.bound, p.paneId)
+        val screen = quietly { it.readStyledViewport(p.paneId, connection) } ?: return null
+        if (!currentTarget() || !stashAllowed(p, server, screen)) return null
+        val draft = paneDraftOf(screen, agent)
+        val stableMs = observation.observe(draft?.text, connection)
+        val port = HerdrDraftStashPort(h, p.paneId, agent, connection, { fresh, viewport ->
+            currentTarget() && fresh.sameCardOccupant(pn) && stashAllowed(p, server, viewport)
+        }) { text -> savePaneDraft(server, p.paneId, text) }
+        return DraftStash.stashAround(agent, draft, stableMs, port, onRestored = ::removeSavedDraft) {
+            if (!currentTarget() || pendingSends.none { it.id == p.id && it.waiting }) throw BoundOccupantChanged()
             deliverHeld(p)
         }
     }
