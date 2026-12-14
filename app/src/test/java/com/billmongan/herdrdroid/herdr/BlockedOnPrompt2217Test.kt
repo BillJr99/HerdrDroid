@@ -198,10 +198,12 @@ class BlockedOnPrompt2217Test {
 
     @Test fun agentWithoutWakeRegexPreservesSendStatusWhenPromotedBySharedFallback() {
         val tail = "Allow running this command?\n\n❯ 1. Yes\n  2. No\n"
-        val shown = markScreenNeedsYou(listOf(pane("cursor", Status.IDLE)), mapOf("pane" to tail)).single()
-        assertEquals(Status.NEEDS_YOU, shown.status)
-        assertEquals(Status.IDLE, shown.screenNeedsYouFrom)
-        assertEquals(Status.IDLE, shown.sendStatus)
+        for (agent in listOf("cursor", "freehand", "junie")) {
+            val shown = markScreenNeedsYou(listOf(pane(agent, Status.IDLE)), mapOf("pane" to tail)).single()
+            assertEquals("$agent promoted", Status.NEEDS_YOU, shown.status)
+            assertEquals("$agent keeps screenNeedsYouFrom", Status.IDLE, shown.screenNeedsYouFrom)
+            assertEquals("$agent preserves sendStatus", Status.IDLE, shown.sendStatus)
+        }
     }
 
     @Test fun junieThreeChoicePermissionFollowedByIdleLineIsIgnored() {
