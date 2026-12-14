@@ -4785,26 +4785,24 @@ private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
     fun rightOf(row: String, width: Int) = row.drop(splitAtWidth(row, width)).trim()
     val tokens = Regex("""[0-9][0-9,.]* tokens""")
     val used = Regex("""[0-9][0-9,.]*% used""")
-    fun labelColumn(label: String): Int? {
-        val row = rows.firstOrNull { it.trim().endsWith(label) } ?: return null
-        val at = row.indexOf(label)
-        if (at < 0) return null
-        return displayColumn(row, at).takeIf { it >= 30 }
+    fun sidebarWidth(label: String, validate: (Int, Int) -> Boolean): Int? {
+        for ((idx, row) in rows.withIndex()) {
+            val trimmed = row.trimEnd()
+            if (!trimmed.endsWith(label)) continue
+            val at = trimmed.length - label.length
+            if (at > 0 && !trimmed[at - 1].isWhitespace()) continue
+            val col = displayColumn(row, at)
+            if (col < 30) continue
+            if (validate(idx, col)) return col
+        }
+        return null
     }
-    fun hasContext(width: Int): Boolean {
-        val idx = rows.indexOfFirst { it.trim().endsWith("Context") }
-        if (idx < 0) return false
-        val tail = rows.drop(idx + 1).take(3).map { rightOf(it, width) }
-        return tail.any(tokens::matches) && tail.any(used::matches)
-    }
-    fun hasMcp(width: Int): Boolean {
-        val idx = rows.indexOfFirst { it.trim().endsWith("MCP") }
-        if (idx < 0) return false
-        return rows.drop(idx + 1).take(3).any { rightOf(it, width).startsWith("• ") }
-    }
-    val width = labelColumn("Context")?.takeIf { hasContext(it) }
-        ?: labelColumn("MCP")?.takeIf { hasMcp(it) }
-        ?: return
+    val width = sidebarWidth("Context") { idx, col ->
+        val tail = rows.drop(idx + 1).take(3).map { rightOf(it, col) }
+        tail.any(tokens::matches) && tail.any(used::matches)
+    } ?: sidebarWidth("MCP") { idx, col ->
+        rows.drop(idx + 1).take(3).any { rightOf(it, col).startsWith("• ") }
+    } ?: return
     // Shared whitespace gap: no frame row may carry dialog text right up to the sidebar column.
     for (r in rows) {
         if (!r.startsWith("┃")) continue
@@ -5330,11 +5328,19 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
     // footer. Require all three: otherwise the viewport may start partway through the question.
     val panel = rows.take(footer).takeLastWhile { it.startsWith("┃") }
     val end = panel.indexOfLast { it != "┃" } + 1
-    if (end == 0 || end == panel.size) return review()
-    val divider = (end - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return review()
-    val top = (divider - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return review()
+    val multiTitle = (0 until end).firstOrNull {
+        (panel[it] == "┃  # Questions" || panel[it] == "┃  Questions") && panel.getOrNull(it + 1) == "┃"
+    } ?: -1
+    fun fullReview(fallback: String = "OpenCode has a question"): Prompt {
+        val parts = if (multiTitle >= 0 && multiTitle + 2 < end) openCodeQuestionParts(panel.subList(multiTitle + 2, end)) else null
+        return if (parts != null) Prompt(parts.heading, emptyList(), terminalReview = true, openCodeForm = true, parts = parts)
+        else review(fallback)
+    }
+    if (end == 0 || end == panel.size) return fullReview()
+    val divider = (end - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return fullReview()
+    val top = (divider - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return fullReview()
     val heading = panel.subList(top + 1, divider)
-    if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return review()
+    if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return fullReview()
     // 2.3.2 titles its form "Questions" above the question; the question tool always adds the
     // "Type your own answer" row there, last. 2.2.12 (Bill: "long question cards must show the whole
     // question"): the title marks where the question starts, so a question of several paragraphs, a
@@ -5359,7 +5365,8 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
         // Do not send digits to a textarea or accept any unrecognized continuation there.
         if (custom != null) return review(question)
         if (row.startsWith("┃     ") && choices.isNotEmpty()) continue // option description
-        val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  ")) ?: return review(question)
+        val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  "))
+            ?: return if (choices.isEmpty()) fullReview(question) else review(question)
         val (digit, shown) = option.destructured
         if (digit.toInt() != choices.size + 1) return review(question)
         val label = if (terminalOnly) shown.replace(OPENCODE_QUESTION_CHECKBOX, "") else shown
