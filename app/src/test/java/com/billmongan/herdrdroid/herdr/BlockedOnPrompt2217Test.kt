@@ -195,4 +195,17 @@ class BlockedOnPrompt2217Test {
         // A notification pass reads pane.status, so the promoted pane is the waiting one.
         assertEquals(1, marked.count { it.status == Status.NEEDS_YOU })
     }
+
+    @Test fun agentWithoutWakeRegexPreservesSendStatusWhenPromotedBySharedFallback() {
+        val tail = "Allow running this command?\n\n❯ 1. Yes\n  2. No\n"
+        val shown = markScreenNeedsYou(listOf(pane("cursor", Status.IDLE)), mapOf("pane" to tail)).single()
+        assertEquals(Status.NEEDS_YOU, shown.status)
+        assertEquals(Status.IDLE, shown.screenNeedsYouFrom)
+        assertEquals(Status.IDLE, shown.sendStatus)
+    }
+
+    @Test fun junieThreeChoicePermissionFollowedByIdleLineIsIgnored() {
+        val after = "Allow running this command?\n\n→ Allow once\n  Always allow (git status)\n  Deny\njunie>\n"
+        assertNull("3-choice permission followed by an idle line is not live", detectJuniePermission(after))
+    }
 }
