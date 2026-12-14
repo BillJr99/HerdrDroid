@@ -150,6 +150,15 @@ class BackgroundVm228Test {
             |{"result":{"tabs":[]}}
         """.trimMargin())
 
+        private fun paneListText(): String {
+            val panes = if (paneGone) "" else paneOn(remoteTerminal ?: terminal)
+            val tabs = if (paneGone) "[]" else """[{"tab_id":"tab","label":"tab"}]"""
+            return """{"result":{"panes":[$panes]}}
+            |@@herdrdroid-tabs@@ 0
+            |{"result":{"tabs":$tabs}}
+            """.trimMargin()
+        }
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             check(expectedConnection == null || expectedConnection === connection) { "write or read used a replaced connection" }
             fun exactViewportMatches(): Boolean {
@@ -195,6 +204,7 @@ class BackgroundVm228Test {
             }
             return when {
                 command.endsWith("'pane' 'get' 'p1'") && paneGone -> ExecResult(1, "", "pane not found")
+                "@@herdrdroid-tabs@@" in command -> ok(paneListText())
                 command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[${if (paneGone) "" else paneOn(remoteTerminal ?: terminal)}]}}""")
                 command.endsWith("'pane' 'get' 'p1'") && failedGets > 0 -> { failedGets--; ExecResult(1, "", "timed out") }
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":${paneOn(remoteTerminal ?: terminal)}}}""").also { afterFirstGet?.also { afterFirstGet = null }?.invoke() }
@@ -206,7 +216,7 @@ class BackgroundVm228Test {
                 }
                 command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; ok("") }
                 command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
-                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += "unchecked:" + command.substringAfter("'p1' ").replace("'", ""); ok("") }
+                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty(); ok("") }
                 else -> ok("")
             }
         }
@@ -351,7 +361,10 @@ class BackgroundVm228Test {
         drain(rounds = 10)
         assertTrue(read.isCompleted)
         val shown = checkNotNull(vm.terminalFrame("p1"))
-        afterRead = { vm.clearTerminalFrame() }
+        // 2.2.17: the terminal Ctrl+B route is the raw key route, which reads no screen before
+        // the key, so the clear lands before the press, as it does when Bill leaves Terminal
+        // (DisposableEffect) before any key can be pressed. The verified-frame gate refuses.
+        vm.clearTerminalFrame()
         vm.backgroundTerminalTask("p1", shown)
         drain()
         assertTrue(keys.isEmpty())

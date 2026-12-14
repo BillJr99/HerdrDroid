@@ -71,9 +71,22 @@ class TerminalSendUi2215Test {
             }
             else -> ExecResult(0, "", "")
         }
-
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
-            ExecResult(0, "", "")
+        val unexpectedInputs = java.util.Collections.synchronizedList(mutableListOf<String>())
+        // The chat menu's temporary-close probe sends tmp_pane.py status on stdin when the menu
+        // opens; this pane is not a registered temporary one, so the registry reads as unknown
+        // and no close item is offered. The pending send's transcript receipt read (never
+        // __workcounts__) also arrives here; its empty reply is what the send expects. Any other
+        // stdin command (including unrelated empty-stdin probes or __workcounts__) is recorded
+        // and failed so the test catches accidental extra calls.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            val isTmpStatus = (command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()
+            val isTranscriptReceipt = command.contains("\"transcript.py\"") &&
+                !command.contains("__workcounts__") &&
+                command.contains(" 'claude' '/fixture'") &&
+                input.isNotEmpty()
+            return if (isTmpStatus || isTranscriptReceipt) ExecResult(0, "", "")
+            else { unexpectedInputs += command; error("Unexpected command with stdin") }
+        }
     }
 
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
@@ -110,9 +123,22 @@ class TerminalSendUi2215Test {
         val why = rule.runOnIdle { "writes=${idle.writes} notice=${v.notice} error=${v.error} pending=${v.pendingSends.map { it.text to it.held }} queued=${v.queued.map { it.text }}" }
         assertTrue("one tap goes as a submitted send: $why", submitted() || tracked())
         assertTrue("never pasted without Enter: $why", idle.writes.none { it.contains("'send-text'") && it.contains("hello") && !it.contains("'enter'") })
+        assertTrue("no unexpected stdin command: ${idle.unexpectedInputs}", idle.unexpectedInputs.isEmpty())
         rule.runOnIdle { assertEquals("the Chat view's draft is untouched", "", v.composerDraft("p1")) }
         // The message box is empty again (the pending send's own row still names it).
         rule.onNode(hasSetTextAction() and hasText("hello")).assertDoesNotExist()
+    }
+
+    @Test fun idleFakeRejectsUnrelatedEmptyInputAndWorkcountsCommands() {
+        val idle = Idle()
+        val conn = checkNotNull(idle.connection)
+        val boardProbe = "HERDR_BIN_PATH=herdr python3 -I -B -c 'pass' probe"
+        val emptyTmpStatus = "python3 - status"
+        val workcounts = "python3 -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))' __workcounts__ '[]'"
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(boardProbe, ByteArray(0), conn) } }.isFailure)
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(emptyTmpStatus, ByteArray(0), conn) } }.isFailure)
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(workcounts, byteArrayOf(1), conn) } }.isFailure)
+        assertEquals(listOf(boardProbe, emptyTmpStatus, workcounts), idle.unexpectedInputs)
     }
 
     /**
@@ -125,7 +151,7 @@ class TerminalSendUi2215Test {
         val idle = Idle()
         val v = rule.runOnUiThread {
             AppViewModel(app).also { v ->
-                field(v, "herdr").set(v, Herdr(HerdrSsh("[IP_ADDRESS]", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
@@ -160,5 +186,6 @@ class TerminalSendUi2215Test {
         assertEquals("second Left is plain after the reset: ${idle.writes}", 2, all.size)
         assertTrue(all[0], all[0].contains("'shift+left'"))
         assertTrue(all[1], all[1].contains("'left'") && !all[1].contains("'shift+left'"))
+        assertTrue("no unexpected stdin command: ${idle.unexpectedInputs}", idle.unexpectedInputs.isEmpty())
     }
 }

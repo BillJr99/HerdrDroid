@@ -71,6 +71,8 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
     // Choosing a theme or palette rebuilds every screen; the scroll position is kept in the view
     // model so Settings stays where it was instead of jumping to the top.
     val scroll = androidx.compose.runtime.remember { androidx.compose.foundation.ScrollState(vm.settingsScroll) }
+    // 2.2.17: the hidden parser self-check opens after seven taps on the version row.
+    var versionTaps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(scroll) {
         androidx.compose.runtime.snapshotFlow { scroll.value }.collect { vm.settingsScroll = it }
     }
@@ -257,7 +259,13 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     onCheckNow = u::checkNow,
                 )
             }
-            Text("HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp)
+            Text(
+                "HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp,
+                modifier = Modifier.clickable {
+                    versionTaps++
+                    if (versionTaps >= 7) { versionTaps = 0; vm.screen = Screen.ParserSelfCheck(Screen.Settings(back)) }
+                },
+            )
         }
     }
 }
@@ -340,6 +348,7 @@ fun LinkLabel(vm: AppViewModel, extra: String) {
 /** Banners for a server screen: offline after retrying for a while, or a problem to act on. */
 @Composable
 fun ServerBanners(vm: AppViewModel) {
+    ConnHealthBanner(vm)
     if (vm.link == Link.OFFLINE) {
         ErrorBanner(
             "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: "") +
@@ -452,6 +461,7 @@ private fun Diagnostics() {
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
+    ReportProblemRow()
 }
 
 /**
