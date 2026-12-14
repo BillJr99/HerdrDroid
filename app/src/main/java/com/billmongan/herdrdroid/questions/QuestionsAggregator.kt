@@ -240,8 +240,9 @@ class QuestionsAggregator internal constructor(
             read.timedOut -> if (old.state == EntryState.READY) old.copy(readAt = now)
                 else old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
             read.prompt == null -> {
-                restored.remove(key)
-                val hadConfirmed = lastPrompt.remove(key) != null
+                val hadRestored = restored.remove(key) != null
+                val hadLast = lastPrompt.remove(key) != null
+                val hadConfirmed = hadRestored || hadLast
                 if (old.state == EntryState.READY) {
                     retiredAfterEmpty.remove(key)
                     old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
