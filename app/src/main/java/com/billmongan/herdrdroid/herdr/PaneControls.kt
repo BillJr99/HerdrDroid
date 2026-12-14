@@ -4,6 +4,19 @@ package com.billmongan.herdrdroid.herdr
 internal fun footerAgent(agent: String?): String? =
     if (agent != null && canonicalAgent(agent) == "junie") "junie" else ruleAgent(agent)
 
+private val junieFlag = Regex("""^[~/].*?\s+⚑\s+(Brave auto|Brave on|Brave off|Plan)\s+ctrl \+ b\s+⌘\s+(.+?)(?:\s+(\d+)% context used)?$""")
+private val junieGauge = Regex("""\d+% context used""")
+
+// Only the bottom footer can authorize a toggle. Junie may wrap the gauge onto the next row.
+internal fun junieFooter(screen: String): MatchResult? {
+    val rows = stripAnsi(screen).trimEnd().lines()
+    val last = rows.last().trim()
+    val footer = if (rows.size > 1 && junieGauge.matches(last)) {
+        rows[rows.lastIndex - 1].trim() + " " + last
+    } else last
+    return junieFlag.matchEntire(footer)
+}
+
 /**
  * 2.2.0 (Bill, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
  * all panes change the thinking mode (omit any menus where not supported)"): the permission mode and
@@ -93,10 +106,7 @@ object PaneControls {
 
     fun keyLabel(key: String) = when (key) { "shift+tab" -> "Shift+Tab"; else -> key }
 
-    // Only the last nonblank row can authorize a toggle. A pasted footer higher up is history.
-    private val junieFlag = Regex("""^[~/].*?\s+⚑\s+(Brave auto|Brave off|Plan)\s+ctrl \+ b\s+⌘\s+.+$""")
-    private fun junieMode(screen: String): String? = stripAnsi(screen).trimEnd().lineSequence()
-        .lastOrNull()?.trim()?.let { junieFlag.matchEntire(it)?.groupValues?.get(1) }
+    private fun junieMode(screen: String): String? = junieFooter(screen)?.groupValues?.get(1)
 
     /** The mode menu for [agent], or null when it has none. */
     fun modes(agent: String?): ModeSpec? = when (footerAgent(agent)) {
@@ -276,7 +286,7 @@ object PaneControls {
             "junie", "ctrl+b", listOf("off", "auto"),
             listOf(ModeOption("off", "Off"), ModeOption("auto", "Brave auto (approves every tool)", approvesAll = true)),
             maxPresses = 1, crossesApproveAll = true, returnByKey = false, title = "Brave",
-            reader = { when (junieMode(it)) { "Brave auto" -> "auto"; "Brave off" -> "off"; else -> null } },
+            reader = { when (junieMode(it)) { "Brave auto", "Brave on" -> "auto"; "Brave off" -> "off"; else -> null } },
         )
         "copilot" -> ModeSpec(
             "copilot", "", null,
