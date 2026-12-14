@@ -214,9 +214,8 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             more = false,
             size = vm.current?.textSize ?: 13.5f,
             family = vm.readingFont.family,
-            actions = if (external != null) ChatActions(onQuote = {}, onStop = null) else ChatActions(
+            actions = if (external != null) ChatActions(onQuote = {}) else ChatActions(
                 onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
-                onStop = { chat.interrupt() },
             ),
             state = state,
             footer = {
