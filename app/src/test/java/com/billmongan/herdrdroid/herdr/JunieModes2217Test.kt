@@ -29,6 +29,7 @@ class JunieModes2217Test {
         assertEquals("plan", plan.read(idle.replace("⚑ Brave auto", "⚑ Plan")))
         assertTrue(PaneControls.reachable(brave, "off").single { it.name == "auto" }.approvesAll)
         assertTrue(PaneControls.canSwitch(brave, "auto"))
+        assertTrue(PaneControls.ModeSwitcher(brave, "auto", "off").unchanged("auto") is PaneControls.Step.Stop)
         assertFalse(PaneControls.canSwitch(brave, brave.read("Brave auto ctrl + b")))
         assertFalse(PaneControls.canSwitch(brave, brave.read(idle + "\nnew output")))
         assertFalse(Backgrounding.supported("junie"))

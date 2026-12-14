@@ -117,6 +117,7 @@ private val OMP_CTX_GAUGE = Regex("""▶[─━╶╴╎┃.\u2026\s]*?(\d+(?:\.
 private val PI_CTX_USAGE = Regex("""(?<!CH)\b(\d+(?:\.\d+)?)%/(\d+(?:\.\d+)?[KkMm])\b""")
 private val VIBE_CTX_TOKENS = Regex("""·\s*ctx\s+[▏▎▍▌▋▊▉█░▓▒\s]*(\d+(?:\.\d+)?[KkMm]?)/(\d+(?:\.\d+)?[KkMm])\b""", RegexOption.IGNORE_CASE)
 private val VIBE_CTX_COMPACT = Regex("""·\s*ctx\s+[▏▎▍▌▋▊▉█░▓▒\s]*(\d+(?:\.\d+)?)%(?:\s|$)""", RegexOption.IGNORE_CASE)
+private val JUNIE_CTX_GAUGE = Regex("""^\s*~\s+junie\s+.*⌘.+\s+(\d+)% context used\s*$""")
 private val KIRO_CTX_GAUGE = Regex("""·\s*[◔◕◑◐○●]\s*(\d+(?:\.\d+)?)%(?:\s|$)""")
 private val OPENCODE_CTX_USAGE = Regex("""\b\d+(?:\.\d+)?[KkMm]?\s*\((\d+(?:\.\d+)?)%\)\s+ctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
 
@@ -176,6 +177,7 @@ internal fun footerContext(agent: String?, screen: String, now: Long): ContextRe
                     VIBE_CTX_COMPACT.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null }
                 }
             }
+            "junie" -> if (line == lines.last()) JUNIE_CTX_GAUGE.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null } else null
             "kiro", "kiro-cli" -> KIRO_CTX_GAUGE.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null }
             "opencode" -> OPENCODE_CTX_USAGE.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it to null }
             else -> null

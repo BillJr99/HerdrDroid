@@ -153,6 +153,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
   | pi | none (pi has no permission modes) | `/thinking <level>`; "• high" in its footer (reasoning models) | `/new`; its `/resume` picker |
   | Oh My Pi | Default, Plan; `/plan`; the Plan segment of its status row | `/effort`; "⬢ model · ◒ high" (thinking models) | `/new`; `/resume <id>` |
   | Hermes | none (`/yolo` approves everything; `/approvals` is the whole profile's) | `/reasoning <level>`; its reply | `/new`; `/resume <id>` |
+  | Junie | Shift+Tab toggles Plan. Ctrl+B toggles Brave and asks before enabling automatic approval. Unreadable modes stay unavailable. The footer shows context use when reported. | No thinking control | No background key |
   | Kiro CLI | Default, Plan; Shift+Tab; footer | `/effort`; its reply | `/chat new`; its `/chat resume` picker |
   | Mistral Vibe | Ask, Accept edits; Shift+Tab; footer | none (`/thinking` is a picker) | `/new`; its `/resume` picker |
   | OpenCode | Build, Plan; Shift+Tab; its input box | none (variants are per model, in a picker) | `/new`; its `/sessions` picker |
