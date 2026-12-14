@@ -8768,17 +8768,16 @@ class AppViewModel internal constructor(
                 return@answerCardInput true
             }
             if (live.openCodePermission && choice == null) return@answerCardInput false
-            // 2.2.17: for harnesses with no typed row, use TypedFallback text if available
-            val agentName = t.pane.agent?.lowercase() ?: ""
-            val typedText = if (choice == null) {
-                TypedFallback.freeTextPlan(agentName, live, text)
-            } else null
-            if (typedText != null) {
-                // Send the fallback text directly via CardInput.Text (not CardInput.Keys)
-                sendCheckedCardInput(h, t.server, id, live, CardInput.Text(typedText, enter = true), guard, t.connection, remembered = false)
-            } else {
-                sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            // 2.2.17 safe-answers: free text is never typed into a dialog the detector found.
+            // Unbound text on a choice prompt would go in wherever the highlight is and Enter
+            // would pick that row, so it is refused; a zero-choice prompt keeps the composer
+            // path, and a typed row is answered above by its harness's own verified sequence.
+            val freeText = if (choice == null) TypedFallback.freeTextPlan("", live, text) else null
+            if (choice == null && freeText == null) {
+                note = "Not sent. This question has options: tap one instead."
+                return@answerCardInput false
             }
+            sendCheckedCardInput(h, t.server, id, live, CardInput.Text(freeText ?: text, enter = true), guard, t.connection, remembered = false)
             true
         }
     }

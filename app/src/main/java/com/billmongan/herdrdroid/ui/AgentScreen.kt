@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.billmongan.herdrdroid.herdr.TypedFallback
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
@@ -2427,19 +2426,16 @@ internal fun PromptCard(
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
                 if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
-            } else if (offersUnboundTypedAnswer(p)) {
-                // 2.2.17: only offer unbound "Type a different answer" for harnesses with a proven
-                // raw-text-plus-Enter path (keyed on the pane's stable agent id).
-                val agentKey = agentId ?: agent
-                val hasTypedRow = p.choices.any { isTypedAnswerChoice(it.label) }
-                if (!hasTypedRow && TypedFallback.freeTextPlan(agentKey, p, "test") != null) {
-                    TextButton(
-                        onClick = onTypeAnswer,
-                        enabled = !sending,
-                        modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
-                    ) {
-                        Text("Type a different answer")
-                    }
+            } else if (offersUnboundTypedAnswer(p) && p.choices.isEmpty()) {
+                // 2.2.17 safe-answers: the unbound "Type a different answer" field only remains
+                // on a prompt with no options (the ordinary composer path). A choice prompt is
+                // answered by its options, never by free text into the dialog.
+                TextButton(
+                    onClick = onTypeAnswer,
+                    enabled = !sending,
+                    modifier = Modifier.fillMaxWidth().testTag("question-type-different"),
+                ) {
+                    Text("Type a different answer")
                 }
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
@@ -2766,12 +2762,16 @@ private fun FullMessage(text: String, size: Float, family: FontFamily, onQuote: 
 internal fun offersUnboundTypedAnswer(p: com.billmongan.herdrdroid.herdr.Prompt): Boolean =
     !p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && p.openCodeQuestionFrame == null && p.ompAsk == null && p.ompForm == null && !p.ompApproval
 
-/** The keys a question-box choice sends, as its button says them: "sends ↓ ↓ Enter", "sends Esc". */
+/**
+ * The preview under a choice: what tapping it sends, like "Send: ↓ Enter -> Yes" (2.2.17
+ * safe-answers; it read "sends ↓ Enter" before). The arrow glyphs stay; unboundTypedPreview
+ * spells them out for the prose form.
+ */
 internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Choice): String {
     if (c.keys.startsWith("grok-privacy:")) return "types /privacy in Grok and picks it there"
-    if (nav == null) return if (c.pressEnter) "sends ${c.keys} + Enter" else "sends ${c.keys}"
+    if (nav == null) return if (c.pressEnter) "Send: ${c.keys} + Enter -> ${c.label}" else "Send: ${c.keys} -> ${c.label}"
     val names = nav.map { when (it) { "up" -> "↑"; "down" -> "↓"; "left" -> "←"; "right" -> "→"; "enter" -> "Enter"; "esc" -> "Esc"; else -> it } }
-    return "sends " + names.joinToString(" ")
+    return "Send: " + names.joinToString(" ") + " -> ${c.label}"
 }
 
 /** The header pill; a tap opens what runs under the pane. */

@@ -200,13 +200,10 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
             display.take(24).trimEnd()
         AlertButton(title, choice = c)
     } + listOfNotNull(
+        // 2.2.17 safe-answers: a fallback Reply button only where free text is safe - a prompt
+        // with no options, or OpenCode's own answer row. A choice prompt's options are its buttons.
         AlertButton(if (prompt.openCodeCustom != null) "Type answer" else "Reply", reply = true).takeIf {
-            // 2.2.17: also show reply when TypedFallback provides a plan for harnesses without typed row
-            val hasTypedRow = prompt.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
-            val typedFallbackAvailable = if (agent.isNotEmpty() && !hasTypedRow) {
-                TypedFallback.freeTextPlan(agent.lowercase(), prompt, "test") != null
-            } else false
-            reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null || typedFallbackAvailable)
+            reply && (prompt.choices.isEmpty() || prompt.openCodeCustom != null)
         },
     )
     val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && !prompt.hermesExpandCommand && escChoice == null }
@@ -225,7 +222,8 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
  * gets Esc only.
  */
 internal fun notificationOffersReply(prompt: com.billmongan.herdrdroid.herdr.Prompt?): Boolean =
-    prompt?.guardedShortcutApproval != true && prompt?.claudeBackground != true && prompt?.openCodePermission != true && prompt?.museQuota != true && prompt?.hermesClarify != true
+    prompt?.choices?.isEmpty() != false && prompt?.guardedShortcutApproval != true &&
+        prompt?.claudeBackground != true && prompt?.openCodePermission != true && prompt?.museQuota != true && prompt?.hermesClarify != true
 
 /**
  * The keys an alert button sends to an OpenCode permission (2.1.2), from [now], the strict styled
