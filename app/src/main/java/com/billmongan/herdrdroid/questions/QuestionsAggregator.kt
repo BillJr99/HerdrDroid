@@ -59,6 +59,8 @@ data class QuestionEntry(
     val answeredAt: Long = 0L,
     /** Why the last answer from the view wasn't sent, or what changed in the pane; shown on the entry. */
     val note: String? = null,
+    /** Monotonic per-instance id assigned by [QuestionsAggregator]; preserved across highlight moves, bumped on a new question. */
+    val generation: Long = 0L,
 ) {
     val key: String get() = source.key
 }
@@ -77,6 +79,7 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** Per pane: the last read handed out ([beginRead]) and the newest one applied, so a slower older read never overwrites a newer one. */
     private val issued = HashMap<String, Long>()
     private val applied = HashMap<String, Long>()
+    private var nextGeneration = 0L
 
     /** A token for a read of [key] about to start; reads are applied only newest-first ([applyRead]). */
     fun beginRead(key: String): Long = ((issued[key] ?: 0L) + 1).also { issued[key] = it }
@@ -133,14 +136,14 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
             if (key in held) continue
             val old = byKey[key]
             byKey[key] = when {
-                old == null -> QuestionEntry(src, EntryState.READING, since = now)
-                !sameOccupant(old.source.pane, src.pane) -> QuestionEntry(src, EntryState.READING, since = now, note = OCCUPANT_NOTE)
+                old == null -> QuestionEntry(src, EntryState.READING, since = now, generation = ++nextGeneration)
+                !sameOccupant(old.source.pane, src.pane) -> QuestionEntry(src, EntryState.READING, since = now, note = OCCUPANT_NOTE, generation = ++nextGeneration)
                 // Its dialog closed while herdr still says it needs you: "Answered" shows its full
                 // time; once it has gone, a pane still needing you is read again as a new entry.
                 old.state == EntryState.ANSWERED -> old
                 old.source.connection !== src.connection || old.source.current != src.current ||
                     (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) ->
-                    QuestionEntry(src, EntryState.READING, since = old.since)
+                    QuestionEntry(src, EntryState.READING, since = old.since, generation = old.generation)
                 else -> old.copy(source = src)
             }
         }
@@ -180,7 +183,7 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
             read.prompt == null -> if (old.state == EntryState.READY) old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
                 else old.copy(state = EntryState.UNREAD, readAt = now, target = null)
             old.state == EntryState.READY && !sameQuestion(old.prompt, read.prompt) ->
-                QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now)
+                QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now, generation = ++nextGeneration)
             else -> old.copy(state = EntryState.READY, prompt = read.prompt, target = read.target, readAt = now,
                 note = old.note.takeUnless { old.state == EntryState.UNREAD })
         }

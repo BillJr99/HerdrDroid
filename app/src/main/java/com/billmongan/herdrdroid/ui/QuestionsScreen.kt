@@ -159,7 +159,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
             onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
             timedRemainingMs = { e -> vm.timedDefaultRemainingMs(e) },
-            onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.prompt) },
+            onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.generation) },
             onChoice = { e, p, c ->
                 val t = e.target as? AppViewModel.CardTarget
                 vm.answerChoice(e.source.pane.id, p, c, target = t, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
