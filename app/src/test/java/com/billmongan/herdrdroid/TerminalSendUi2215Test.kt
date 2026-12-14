@@ -186,5 +186,6 @@ class TerminalSendUi2215Test {
         assertEquals("second Left is plain after the reset: ${idle.writes}", 2, all.size)
         assertTrue(all[0], all[0].contains("'shift+left'"))
         assertTrue(all[1], all[1].contains("'left'") && !all[1].contains("'shift+left'"))
+        assertTrue("no unexpected stdin command: ${idle.unexpectedInputs}", idle.unexpectedInputs.isEmpty())
     }
 }
