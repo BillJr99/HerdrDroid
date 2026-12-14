@@ -270,8 +270,53 @@ class QuestionsViewVm228Test {
 
         // A new reversible question in the same pane is not permanently vetoed.
         val nextPrompt = checkNotNull(e.prompt).copy(question = "Next reversible question?")
-        val nextEntry = e.copy(prompt = nextPrompt)
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(nextPrompt, e.target))
+        val nextEntry = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
         assertNotNull("a new prompt on the same pane is eligible again", vm.timedDefaultRemainingMs(nextEntry))
+    }
+
+    @Test fun timedDefaultVetoAndAttemptSurviveHighlightMoveAndResetWhenIdenticalQuestionReturns() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        val prompt = checkNotNull(e.prompt)
+        val movedPrompt = prompt.copy(selected = if (prompt.selected == "1") "2" else "1")
+
+        // 1. Highlight-only refresh after veto must keep the veto active and suppress the tick.
+        vm.vetoTimedDefault(e.key)
+        assertNull("vetoed card hides countdown", vm.timedDefaultRemainingMs(e))
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(movedPrompt, e.target))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterMove = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertNull("highlight move must not clear Keep waiting", vm.timedDefaultRemainingMs(afterMove))
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after highlight move: sent=$sent", sent.isEmpty())
+
+        // 2. Remove and recreate the exact same question in the same pane: must get a fresh countdown.
+        vm.questionsFeed.aggregator.update(emptyList())
+        vm.questionsFeed.aggregator.prune(System.currentTimeMillis() + 60_000)
+        vm.questionsFeed.aggregator.update(listOf(e.source))
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(prompt, e.target))
+        val recreated = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertNotNull("recreated identical question must start a fresh countdown", vm.timedDefaultRemainingMs(recreated))
+
+        // 3. Fire once on the recreated instance, then move highlight: must not fire a second time.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("recreated due card answers once", sent.isEmpty())
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(movedPrompt, e.target))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("highlight move after attempt must not fire a second time: sent=$sent", sent.isEmpty())
     }
 
     @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
