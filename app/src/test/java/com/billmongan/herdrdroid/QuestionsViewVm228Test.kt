@@ -208,7 +208,7 @@ class QuestionsViewVm228Test {
         // Backdate so the entry is due, then publish the list the tick reads.
         vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
         runBlocking { vm.questionsFeed.refreshNow() }
-        vm.checkTimedDefaultsForTest()
+        vm.checkTimedDefaults()
         settle()
         assertFalse("a due recommended card is answered", sent.isEmpty())
     }
@@ -226,7 +226,7 @@ class QuestionsViewVm228Test {
         vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(changed, e.target))
         vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
         sent.clear()
-        vm.checkTimedDefaultsForTest()
+        vm.checkTimedDefaults()
         settle()
         assertTrue("a changed card is not picked by the timed default", sent.isEmpty())
     }

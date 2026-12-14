@@ -4374,7 +4374,7 @@ class AppViewModel internal constructor(
                 try {
                     refreshHermesGatewayPrompts()
                     readHermesPrompts()
-                    checkTimedDefaultsForTest()
+                    checkTimedDefaults()
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: Exception) {
@@ -9327,11 +9327,10 @@ class AppViewModel internal constructor(
      * same per-entry path a tap uses, re-checking it against the live feed first (a card that
      * changed since the list was read is skipped). Only while the app is in front.
      */
-    /** Test seam: runs one timed-default tick (production calls it from the 15 s poll). */
-    internal fun checkTimedDefaultsForTest() {
+    internal fun checkTimedDefaults() {
         if (!timedDefaultEnabled || !foreground) return
         val due = com.billmongan.herdrdroid.questions.dueDefaults(
-            questionsFeed.aggregator.inboxEntries(), System.currentTimeMillis(),
+            questionsFeed.entries, System.currentTimeMillis(),
             timedDefaultMinutes, timedDefaultEnabled, timedDefaultVetoed)
         for (e in due) {
             val prompt = e.prompt ?: continue
