@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_kiro_reader import load  # noqa: E402
@@ -167,6 +168,24 @@ class FreehandReader(unittest.TestCase):
             fcntl.flock(fh, fcntl.LOCK_EX)
             t = load(self.home.name)
             self.assertEqual(t.freehand(CWD, {})["items"][0]["text"], "live one")
+
+    def test_lock_probe_never_creates_a_missing_lock(self):
+        d = session(self.fh(), "idle", CWD, [])
+        journal = os.path.join(d, "log", "journal.jsonl")
+        lock = os.path.join(d, ".state", "session.lock")
+        os.makedirs(os.path.dirname(lock))
+        t = load(self.home.name)
+        # The file disappeared between the directory check and the read.
+        with mock.patch.object(t.os.path, "exists", return_value=True):
+            self.assertFalse(t.freehand_live(journal))
+        self.assertFalse(os.path.exists(lock))
+
+    def test_fixture_restores_both_home_overrides(self):
+        before = (os.environ["HOME"], self.fh())
+        nested = FreehandReader("test_freehand_home_override_is_honoured")
+        result = nested.run()
+        self.assertTrue(result.wasSuccessful())
+        self.assertEqual(before, (os.environ["HOME"], self.fh()))
 
     def test_session_list_gives_ref_when_kb_and_title(self):
         copy_fixture(self.fh(), "titled")
