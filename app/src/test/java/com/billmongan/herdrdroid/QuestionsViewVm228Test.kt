@@ -388,6 +388,63 @@ class QuestionsViewVm228Test {
         assertTrue("attempted card must not fire again after hide/show + tick: sent=$sent", sent.isEmpty())
     }
 
+    @Test fun timedDefaultVetoAndAttemptSurviveInconclusiveReadBetweenHideShowCycles() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        vm.vetoTimedDefault(e.key)
+        assertNull("vetoed card hides countdown", vm.timedDefaultRemainingMs(e))
+
+        // 1. Veto -> hide -> reopen with unreadable (scrolled-back) pane -> UNREAD -> hide -> reopen readable.
+        vm.questionsHidden()
+        scrolled = 5
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals(EntryState.UNREAD, vm.questionsFeed.aggregator.entry(e.key)?.state)
+        vm.questionsHidden()
+        scrolled = 0
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterUnreadable = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("vetoed question keeps generation across unreadable hide/show", e.generation, afterUnreadable.generation)
+        assertNull("Keep waiting survives unreadable read between hide/show cycles", vm.timedDefaultRemainingMs(afterUnreadable))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("vetoed card must not fire after unreadable hide/show: sent=$sent", sent.isEmpty())
+
+        // 2. New question fires once -> hide -> reopen with failed read (null) -> UNREAD -> hide -> reopen readable.
+        frame = longReversible().replace(
+            "Which documentation approach should the fictional project use?",
+            "Which release approach should the fictional project use?",
+        )
+        vm.questionsFeed.reread(e.key)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val fresh = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertTrue("changed question gets fresh generation", fresh.generation != e.generation)
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("fresh due card answers once", sent.isEmpty())
+
+        vm.questionsHidden()
+        vm.questionsFeed.aggregator.update(listOf(fresh.source))
+        vm.questionsFeed.aggregator.applyRead(fresh.source, null)
+        assertEquals(EntryState.UNREAD, vm.questionsFeed.aggregator.entry(e.key)?.state)
+        vm.questionsHidden()
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val afterFailed = checkNotNull(vm.questionsFeed.aggregator.entry(e.key))
+        assertEquals("attempted question keeps generation across failed-read hide/show", fresh.generation, afterFailed.generation)
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("attempted card must not fire again after failed-read hide/show: sent=$sent", sent.isEmpty())
+    }
+
     @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
         val e = readEntry()
         vm.takeAllRecommended(listOf(e))

@@ -323,4 +323,34 @@ class QuestionsAggregatorTest {
         assertTrue("different prompt across rebind gets a new generation", afterDifferent.generation != initialGen)
         assertEquals("different prompt across rebind starts a fresh wait", now, afterDifferent.since)
     }
+
+    @Test fun rebindThenConfirmedEmptyRetiresIdentityAndStartsFreshWaitForNextPrompt() {
+        val conn1 = Any()
+        val conn2 = Any()
+        val s1 = src("open", "p1").copy(connection = conn1)
+        val firstPrompt = prompt("First?", "Yes", "No")
+        agg.update(listOf(s1))
+        agg.applyRead(s1, QuestionRead(firstPrompt, "t1"))
+        val initial = agg.entry(s1.key)!!
+        val initialGen = initial.generation
+
+        // Rebind, then a confirmed empty read (QuestionRead(null, null)) while the pane stays listed.
+        now += 60_000
+        val s2 = s1.copy(connection = conn2)
+        agg.update(listOf(s2))
+        assertEquals(EntryState.READING, agg.entry(s1.key)?.state)
+        agg.applyRead(s2, QuestionRead(null, null))
+        val unread = agg.entry(s1.key)!!
+        assertEquals(EntryState.UNREAD, unread.state)
+        assertTrue("confirmed empty read after rebind retires the prior generation", unread.generation != initialGen)
+
+        // Later a different prompt appears on the still-listed pane: new generation and fresh wait.
+        now += 60_000
+        val secondPrompt = prompt("Second?", "Allow", "Deny")
+        agg.applyRead(s2, QuestionRead(secondPrompt, "t2"))
+        val next = agg.entry(s1.key)!!
+        assertEquals(EntryState.READY, next.state)
+        assertTrue("next prompt after confirmed empty does not reuse initial generation", next.generation != initialGen)
+        assertEquals("next prompt after confirmed empty starts a fresh wait", now, next.since)
+    }
 }
