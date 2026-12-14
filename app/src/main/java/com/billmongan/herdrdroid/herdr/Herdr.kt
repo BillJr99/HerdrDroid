@@ -3211,16 +3211,25 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
     if (below.count { it.isNotBlank() } > 3 + MAX_DRAFT_ROWS) return null
     if (agent?.lowercase() == "codex") {
         // Codex: the draft's rows are indented under it, then a blank row, then its footer block.
-        // A viewport may end with blank padding. Only ignore it when the native footer is
-        // present, so a blank in a multiline draft is not mistaken for the box's end.
+        // A viewport may end with blank padding. Find the native "← for agents" footer in the rows
+        // under the box, so trailing padding cannot pull the footer into the draft.
+        val footerAt = below.indexOfFirst { row ->
+            row.replace(ANSI_SEQ, "").trim().startsWith("← for agents")
+        }
         val content = below.dropLastWhile { it.isBlank() }
         val footerRow = rawRows.getOrNull(c + content.size)?.trim()
         val nativeFooter = footerRow?.let {
-            it.startsWith("\u001B[1m←\u001B[0m for agents") ||
-                it == "\u001B[1mtab\u001B[0m to queue message"
+            // Codex draws the footer's "tab" in bold. A plain "tab to queue message" row is
+            // draft text (the withoutFooter fixture), not the native footer.
+            it.contains("\u001B[1mtab\u001B[0m") ||
+                it.replace(ANSI_SEQ, "").trim().startsWith("← for agents")
         } == true
-        val lastBlank = (if (nativeFooter) content else below).indexOfLast { it.isBlank() }
-        val tail = below.drop(lastBlank + 1)
+        val lastBlank = when {
+            footerAt >= 0 -> below.take(footerAt).indexOfLast { it.isBlank() }
+            nativeFooter -> content.indexOfLast { it.isBlank() }
+            else -> below.indexOfLast { it.isBlank() }
+        }
+        val tail = if (footerAt >= 0) below.drop(footerAt) else below.drop(lastBlank + 1)
         if (lastBlank in 0..MAX_DRAFT_ROWS && tail.count { it.isNotBlank() } <= 3 &&
             below.take(lastBlank).all { it.isBlank() || it.startsWith("  ") }) {
             val rest = (c + 1 until c + 1 + lastBlank).toList()
