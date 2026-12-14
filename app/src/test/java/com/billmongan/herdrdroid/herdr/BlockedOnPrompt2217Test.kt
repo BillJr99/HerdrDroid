@@ -208,4 +208,11 @@ class BlockedOnPrompt2217Test {
         val after = "Allow running this command?\n\n→ Allow once\n  Always allow (git status)\n  Deny\njunie>\n"
         assertNull("3-choice permission followed by an idle line is not live", detectJuniePermission(after))
     }
+
+    @Test fun freehandAndJunieWakeRegexesAndInstalledNamesCoexistAfterBaseMerge() {
+        assertTrue("freehand" in INSTALLED_AGENT_NAMES)
+        assertTrue("junie" in INSTALLED_AGENT_NAMES)
+        assertTrue(Regex(extraScreenWakeRegex("freehand")!!).containsMatchIn("  ↑↓ move · enter select · esc cancel"))
+        assertTrue(Regex(extraScreenWakeRegex("junie")!!).containsMatchIn("  Or type your own answer…"))
+    }
 }
