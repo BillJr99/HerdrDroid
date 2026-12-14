@@ -105,6 +105,27 @@ class AutoRecoverVm2215Test {
         assertEquals(listOf("prompt:/compact"), sent)
     }
 
+    @Test fun uncertainStashIsManualOnlyAndSavedTextIsPaneScoped() = fixture("claude", empty) {
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        try {
+            DraftSeal.seal = { it.reversedArray() }
+            DraftSeal.open = { it.reversedArray() }
+            val row = AppViewModel.PendingSend(7L, "p1", "message", 0L, 0, waiting = true, serverId = "fixture")
+            val stopped = row.stashFailed(uncertain = true)
+            assertFalse(stopped.waiting)
+            assertTrue(stopped.canResend)
+            assertEquals(MAY_HAVE_SENT, stopped.held)
+            assertNotNull(vm.savePaneDraft("fixture", "p1", "saved text"))
+            assertNull(vm.savedPaneDraft("p2"))
+            assertEquals("saved text", vm.savedPaneDraft("p1"))
+            assertTrue(sent.isEmpty())
+        } finally {
+            DraftSeal.seal = seal
+            DraftSeal.open = open
+        }
+    }
+
     private fun capture(name: String) = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/$name")).readText().trimEnd()
 
     private fun fixture(agent: String, frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
