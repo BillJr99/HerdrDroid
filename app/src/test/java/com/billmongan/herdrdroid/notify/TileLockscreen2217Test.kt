@@ -96,7 +96,6 @@ class TileLockscreen2217Test {
             ?: n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString()
         assertTrue(text.contains("List files?") || text.contains("claude"))
     }
-}
 
     @Test fun aHighRiskItemGetsNoApproveAction() {
         add("p1", "Delete the tree?", "Yes, proceed", "No")
@@ -133,3 +132,4 @@ class TileLockscreen2217Test {
             intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0,
         )
     }
+}
