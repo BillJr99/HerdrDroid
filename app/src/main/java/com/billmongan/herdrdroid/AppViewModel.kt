@@ -9294,10 +9294,7 @@ class AppViewModel internal constructor(
     private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
         recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
 
-    var alertUsage by mutableStateOf(prefs.alertUsage)
-        private set
 
-    // ---- 2.2.17: timed defaults ------------------------------------------------------------
 
     var timedDefaultEnabled by mutableStateOf(prefs.timedDefaultEnabled)
         private set
