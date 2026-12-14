@@ -37,8 +37,9 @@ object PaneControls {
         /** Presses tried before the app gives up and goes back to the starting mode. */
         val maxPresses: Int,
         /**
-         * Claude only: a press may pass over bypass on its way (its cycle puts bypass, when it is
-         * there, between plan and auto). The app's menu has always cycled Claude this way.
+         * Claude can pass over bypass. Junie can select Brave directly after confirmation.
+         * Claude's cycle puts bypass, when it is
+         * there, between plan and auto. The app's menu has always cycled Claude this way.
          */
         val crossesApproveAll: Boolean = false,
         /** 2.2.2: the menu's name ("Mode", or Copilot's "Approvals"). */
@@ -79,6 +80,7 @@ object PaneControls {
 
         /** What the dialog says about how a switch is made. */
         val how: String get() = when {
+            agent == "junie" -> "The app presses ${keyLabel(key)} once and checks the footer. If the change is unclear, check the pane."
             command != null && key.isNotEmpty() -> "The app uses the agent's own command or ${keyLabel(key)}, and reads the screen until it shows the mode you picked."
             command != null -> "The app types the agent's own command and reads the screen for the change."
             else -> "The app presses ${keyLabel(key)} until the footer shows the mode you picked, and goes back to where it started if it can't get there."
@@ -125,15 +127,15 @@ object PaneControls {
             ),
             maxPresses = 4,
         )
-        // Kiro CLI 3.5.0: Shift+Tab toggles its Plan agent and back ("Use Shift+Tab to switch back to
-        // your previous agent"); the footer starts "Plan · " or "Default · ". Trust All Tools is a
-        // /tools setting the app never turns on; while it is active the menu only shows it.
         "junie" -> ModeSpec(
             "junie", "shift+tab", listOf("default", "plan"),
             listOf(ModeOption("default", "Default"), ModeOption("plan", "Plan")),
             maxPresses = 1, returnByKey = false,
             reader = { screen -> junieMode(screen)?.let { if (it == "Plan") "plan" else "default" } },
         )
+        // Kiro CLI 3.5.0: Shift+Tab toggles its Plan agent and back ("Use Shift+Tab to switch back to
+        // your previous agent"); the footer starts "Plan · " or "Default · ". Trust All Tools is a
+        // /tools setting the app never turns on; while it is active the menu only shows it.
         "kiro" -> ModeSpec(
             "kiro", "shift+tab", listOf("default", "plan"),
             listOf(ModeOption("default", "Default"), ModeOption("plan", "Plan"),
