@@ -9353,7 +9353,8 @@ class AppViewModel internal constructor(
     internal fun checkTimedDefaults() {
         if (!timedDefaultEnabled || !foreground) return
         val entries = questionsFeed.entries
-        val liveIds = (entries + questionsFeed.aggregator.all()).map { it.key to it.generation }.toSet()
+        if (entries.isEmpty() && !questionsFeed.visible) return
+        val liveIds = entries.map { it.key to it.generation }.toSet() + questionsFeed.aggregator.liveQuestionIds()
         if (timedDefaultVetoed.any { it !in liveIds }) timedDefaultVetoed = timedDefaultVetoed.intersect(liveIds)
         if (timedDefaultAttempted.any { it !in liveIds }) timedDefaultAttempted = timedDefaultAttempted.intersect(liveIds)
         val due = com.billmongan.herdrdroid.questions.dueDefaults(
