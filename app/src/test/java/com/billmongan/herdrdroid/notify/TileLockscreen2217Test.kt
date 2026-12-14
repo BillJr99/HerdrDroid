@@ -141,7 +141,9 @@ class TileLockscreen2217Test {
         assertEquals(0, n.actions.orEmpty().size)
         assertEquals(0, NotificationCompat.WearableExtender(n).actions.size)
         assertEquals(Notify.LOCKED_TEXT, n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)?.toString())
-        assertEquals(Notify.LOCKED_TEXT, n.publicVersion!!.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
+        val public = n.publicVersion!!.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString()
+        assertEquals("1 waiting", public)
+        assertFalse("the locked public text must not name the command", public.contains("List files"))
     }
 
     @Test fun pendingIntentCarriesNewTaskFlag() {

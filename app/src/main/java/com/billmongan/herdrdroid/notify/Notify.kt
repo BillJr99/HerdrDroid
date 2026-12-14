@@ -672,7 +672,7 @@ object Notify {
             return null
         }
         val entries = agg.inboxEntries()
-        val publicText = if (locked) LOCKED_TEXT else WaitingTile.tileLabel(count)
+        val publicText = WaitingTile.tileLabel(count)
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true)
