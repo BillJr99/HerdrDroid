@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,7 +63,11 @@ import com.billmongan.herdrdroid.questions.Risk
 import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.PolicyProposer
+import com.billmongan.herdrdroid.questions.policyPaneLabel
+import com.billmongan.herdrdroid.questions.proposalFor
 import com.billmongan.herdrdroid.questions.recommendedChoice
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 /*
@@ -151,6 +156,8 @@ fun QuestionsScreen(vm: AppViewModel) {
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
+            policyProposer = { sid -> vm.policyProposerFor(sid) },
+            policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -327,6 +334,10 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
+    /** hd2217-always-allow: plugin proposer for the Always allow button; stays hidden until installed. */
+    policyProposer: (String) -> PolicyProposer? = { null },
+    /** Active board card id for (serverId, paneLabel), included in proposals when present. */
+    policyCard: (String, String) -> String = { _, _ -> "" },
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -382,7 +393,7 @@ internal fun QuestionsList(
                 }
             }
             item(key = e.key) {
-                QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -394,6 +405,75 @@ internal fun QuestionsList(
             }
         }
     }
+}
+
+/**
+ * hd2217-always-allow: propose an always-allow rule for this approval.
+ * Hidden until the server probe confirms `herdrdroid.policy` is installed and enabled.
+ * The confirm dialog shows the exact pattern and redacted sample; on success the text
+ * reads "Sent to Telegram for approval". The app only proposes; it never writes policy.
+ */
+@Composable
+internal fun AlwaysAllowButton(
+    proposer: PolicyProposer?,
+    prompt: Prompt,
+    pane: com.billmongan.herdrdroid.herdr.Pane,
+    card: String = "",
+) {
+    if (proposer == null) return
+    var visible by remember(proposer) { mutableStateOf(!proposer.hidden()) }
+    LaunchedEffect(proposer) { visible = proposer.probe() }
+    if (!visible) return
+    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = policyPaneLabel(pane), card = card) ?: return
+    var confirm by remember(proposal) { mutableStateOf(false) }
+    var sending by remember(proposal) { mutableStateOf(false) }
+    var sent by remember(proposal) { mutableStateOf(false) }
+    var failed by remember(proposal) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    OutlinedButton(
+        onClick = { confirm = true },
+        enabled = !sending && !sent,
+        modifier = Modifier.testTag("always-allow-button"),
+    ) { Text("Always allow this") }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Always allow this?") },
+            text = {
+                Column {
+                    Text("Pattern: ${proposal.pattern}", fontSize = 13.sp)
+                    Spacer(Modifier.padding(vertical = 2.dp))
+                    Text("Scope: this pane", fontSize = 13.sp)
+                    Text(
+                        "Sample: ${proposal.sample}",
+                        fontSize = 13.sp,
+                        color = Palette.Muted,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (sending || sent) return@TextButton
+                    confirm = false
+                    sending = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            val r = proposer.propose(proposal)
+                            if (r.isSuccess) sent = true else failed = true
+                        } finally {
+                            sending = false
+                        }
+                    }
+                }, modifier = Modifier.testTag("always-allow-confirm")) { Text("Send proposal") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+    if (sent) Text("Sent to Telegram for approval", color = Palette.Green, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-sent"))
+    if (failed) Text("Could not send the proposal. Nothing was changed.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-failed"))
 }
 
 /** The choice a swipe sends: right (start-to-end) is the allow answer, left (end-to-start) the deny answer. */
@@ -444,6 +524,8 @@ internal fun confirmSwipeChange(
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
+    policyProposer: (String) -> PolicyProposer? = { null },
+    policyCard: (String, String) -> String = { _, _ -> "" },
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -478,11 +560,11 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
     }
 }
 
@@ -490,6 +572,8 @@ private fun QuestionEntryCard(
 private fun QuestionEntryCardContent(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
+    policyProposer: (String) -> PolicyProposer? = { null },
+    policyCard: (String, String) -> String = { _, _ -> "" },
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -563,6 +647,7 @@ private fun QuestionEntryCardContent(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
+                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
                 }
             }
         }

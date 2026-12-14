@@ -167,6 +167,8 @@ import com.billmongan.herdrdroid.herdr.WritePermit
 import com.billmongan.herdrdroid.herdr.hasStableOccupant
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sameWorkIdentity
+import com.billmongan.herdrdroid.herdr.policyPluginInstalled
+import com.billmongan.herdrdroid.herdr.policyPropose
 import com.billmongan.herdrdroid.herdr.renameSession
 import com.billmongan.herdrdroid.store.Pins
 import com.billmongan.herdrdroid.ssh.AuthRejected
@@ -238,6 +240,30 @@ class AppViewModel internal constructor(
     )
     var agentMessagingEnabled by mutableStateOf(prefs.agentMessagingEnabled)
         private set
+
+    private val policyProposers = mutableMapOf<String, Pair<Any, com.billmongan.herdrdroid.questions.PluginPolicyProposer>>()
+
+    /** hd2217-always-allow: cached plugin proposer per server+connection, or null when disconnected. */
+    fun policyProposerFor(serverId: String): com.billmongan.herdrdroid.questions.PluginPolicyProposer? {
+        val client = clientFor(serverId) ?: return null
+        val connection = client.connectionIdentity ?: return null
+        policyProposers[serverId]?.let { (conn, prop) -> if (conn === connection) return prop }
+        val prop = com.billmongan.herdrdroid.questions.PluginPolicyProposer(exec = object : com.billmongan.herdrdroid.questions.PolicyExec {
+            override suspend fun installed(): Boolean = client.policyPluginInstalled(connection)
+            override suspend fun invoke(command: String, stdin: ByteArray): String =
+                client.policyPropose(connection, stdin)
+        })
+        policyProposers[serverId] = connection to prop
+        return prop
+    }
+
+    /** Active (non-done) board card owned by [paneLabel] on [serverId], or blank when none is cached. */
+    internal fun activeCardForPane(serverId: String, paneLabel: String): String {
+        val label = paneLabel.trim().lowercase()
+        if (label.isEmpty()) return ""
+        val cards = boardStore.state.value[serverId]?.cards?.values ?: return ""
+        return cards.firstOrNull { c -> c.status != "done" && c.owner.trim().lowercase() == label }?.id.orEmpty()
+    }
 
     fun changeAgentMessaging(on: Boolean) {
         agentMessagingEnabled = on

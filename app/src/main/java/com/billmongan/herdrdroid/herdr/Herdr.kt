@@ -169,7 +169,7 @@ private const val TABS_MARK = "@@herdrdroid-tabs@@"
 data class Detected(val tuiInstalled: Boolean, val tuiRunning: Boolean, val coreInstalled: Boolean, val coreRunning: Boolean, val hcPath: String?)
 
 class Herdr internal constructor(
-    private val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
+    internal val ssh: HerdrSsh, herdrPath: String, val backend: Backend, hcPath: String?,
     internal val commands: Commands?,
 ) {
     constructor(ssh: HerdrSsh, herdrPath: String, backend: Backend = Backend.TUI, hcPath: String? = null) :
