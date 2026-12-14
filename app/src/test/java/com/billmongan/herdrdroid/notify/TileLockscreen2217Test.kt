@@ -74,7 +74,7 @@ class TileLockscreen2217Test {
     @Test fun aLowRiskItemGetsApproveAndAHIGHOneGetsNone() {
         add("p1", "List files?", "Yes, proceed", "No")
         add("p2", "Delete the tree?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg)!!
+        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
         val actions = n.actions
         assertNotNull(actions)
         // H1: only the LOW item gets a lock-screen approve; the HIGH one unlocks in the app.
@@ -85,7 +85,7 @@ class TileLockscreen2217Test {
     @Test fun theWearableExtenderHoldsTheSameActionCount() {
         add("p1", "List files?", "Yes, proceed", "No")
         add("p2", "Delete the tree?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg)!!
+        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
         val wearable = NotificationCompat.WearableExtender(n).actions
         assertEquals(n.actions.orEmpty().size, wearable.size)
     }
@@ -111,13 +111,15 @@ class TileLockscreen2217Test {
         assertEquals("approve-from-now-on items open the card, never a direct approve", 0, n.actions.orEmpty().size)
     }
 
-    @Test fun theApproveIntentCarriesItsOrigin() {
+    @Test fun theApproveIntentCarriesItsExactVerifiedOriginAndUnboundOmitsAction() {
         add("p1", "List files?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg)!!
+        val unbound = Notify.waitingSummary(app, agg)!!
+        assertEquals("unbound entries must not emit an approve action", 0, unbound.actions.orEmpty().size)
+        val n = Notify.waitingSummary(app, agg, originFor = { "tok-${it.key}" })!!
         assertEquals(1, n.actions!!.size)
         // The intent extras ride on the action's PendingIntent; read them back via the shadow.
         val shadow = Shadows.shadowOf(n.actions.single().actionIntent)
-        assertEquals(WAITING_SUMMARY_ORIGIN, shadow.savedIntent.getStringExtra("origin"))
+        assertEquals("tok-srv|p1", shadow.savedIntent.getStringExtra("origin"))
     }
 
     @Test fun zeroCountCancelsThePostedSummary() {

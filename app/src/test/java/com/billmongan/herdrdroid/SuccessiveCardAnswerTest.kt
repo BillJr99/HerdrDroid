@@ -3594,6 +3594,7 @@ class SuccessiveCardAnswerTest {
         // Reconnecting registers a new token for session B with identical prompt text; A's token and any
         // fixed marker must both send nothing, while B's exact token answers once.
         val firstPrompt = shown()
+        val choice = firstPrompt.choices.first()
         val serverId = vm.current!!.id
         val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", terminalId = "t1")
         val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
@@ -3602,11 +3603,22 @@ class SuccessiveCardAnswerTest {
         connection = Any()
         val tokB = checkNotNull(vm.registerAlertOrigin(serverId, pane, h, connection))
         assertNotEquals(tokA, tokB)
-        alert(firstPrompt, originOverride = tokA)
+        fun action(origin: String) = NotifyAction(
+            serverId, "p1", choice.keys, choice.pressEnter, firstPrompt.question,
+            label = choice.label, agent = "claude",
+            options = com.billmongan.herdrdroid.notify.alertOptionsSig(firstPrompt.choices),
+            identity = com.billmongan.herdrdroid.notify.alertIdentity(firstPrompt),
+            origin = origin,
+        )
+        assertTrue(AppBus.emit(action(tokA)))
+        shadowOf(Looper.getMainLooper()).idle()
         assertTrue("stale session A token must send nothing: sent=$sent", sent.isEmpty())
-        alert(firstPrompt, originOverride = "waiting-summary")
+        assertTrue(AppBus.emit(action("waiting-summary")))
+        shadowOf(Looper.getMainLooper()).idle()
         assertTrue("unverified shared waiting-summary marker must send nothing: sent=$sent", sent.isEmpty())
-        alert(firstPrompt, originOverride = tokB)
+        val reads = guardedVisibleReads
+        assertTrue(AppBus.emit(action(tokB)))
+        drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
         assertEquals(listOf("enter"), sent)
     }
 
@@ -3626,7 +3638,7 @@ class SuccessiveCardAnswerTest {
 
     @Test fun lockingVaultRedactsAlreadyPostedWaitingSummaryWithoutPaneCountChange() = fixture("claude", firstStep) {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(android.app.NotificationManager::class.java)
         val serverId = vm.current!!.id
         val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", terminalId = "t1")
@@ -3648,10 +3660,8 @@ class SuccessiveCardAnswerTest {
         assertNotNull("unlocked waiting summary posted", before)
         assertEquals(1, before!!.actions.orEmpty().size)
 
-        // Lock without changing panes or counts: the posted summary must be redacted immediately.
-        val lockedState = AppViewModel::class.java.getDeclaredField("locked\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
-        lockedState.value = true
-        updateWidget.invoke(vm, listOf(pane))
+        // Lock without changing panes or counts: refreshAppLock must immediately redact the posted summary.
+        vm.refreshAppLock(needsUnlock = true)
         val after = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("redacted waiting summary remains posted", after)
         assertEquals(0, after!!.actions.orEmpty().size)
@@ -3662,23 +3672,19 @@ class SuccessiveCardAnswerTest {
         )
     }
 
-    @Test fun feedReadinessAndRiskChangesRefreshPostedWaitingSummaryWithoutPaneStatusChange() = fixture("claude", firstStep) {
+    @Test fun feedReadinessAndRiskChangesRefreshPostedWaitingSummaryWithoutPaneStatusChange() = fixture("codex", command("hello")) {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(android.app.NotificationManager::class.java)
         val serverId = vm.current!!.id
-        val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", terminalId = "t1")
-        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
-        vm.registerAlertOrigin(serverId, pane, h, connection)
-        // Start with a LOW-risk question frame so refreshNow transitions READING -> READY at count 1.
-        frame = "List files?\n❯ 1. Yes, proceed\n  2. No\nEnter to select"
+        // Refreshing transitions the pane from READING to READY (count stays 1, pane status unchanged).
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
         val afterReady = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("summary posted when entry becomes READY", afterReady)
         assertEquals("READY LOW entry publishes its approve action", 1, afterReady!!.actions.orEmpty().size)
 
         // Replace with a HIGH-risk prompt at the same count and unchanged pane status: action must disappear.
-        frame = "Delete the tree?\n❯ 1. Yes, proceed\n  2. No\nEnter to select"
+        frame = command("hello").replace("echo hello", "rm -rf /tmp/sample")
         vm.questionsFeed.reread("$serverId|p1")
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
         val afterHigh = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification

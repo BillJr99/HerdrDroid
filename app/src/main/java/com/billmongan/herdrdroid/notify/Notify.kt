@@ -156,9 +156,6 @@ internal const val ALERT_COMMAND_LINES = 8
 /** How many action buttons Android shows on a notification. */
 internal const val MAX_ALERT_BUTTONS = 3
 
-/** 2.2.17: the summary notification's approve action; the view model maps it to the pane's registered origin. */
-internal const val WAITING_SUMMARY_ORIGIN = "waiting-summary"
-
 /** One button of a "needs you" alert (2.1.2): an option, Esc, or Reply. */
 internal data class AlertButton(val title: String, val choice: Choice? = null, val esc: Boolean = false, val reply: Boolean = false,
     /** 2.1.4: the merged "Type your answer" button, a reply typed through [choice]'s row. */
@@ -662,6 +659,7 @@ object Notify {
         ctx: Context,
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+        originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
     ): android.app.Notification? {
         if (!allowed(ctx)) return null
         val count = agg.openCount()
@@ -679,24 +677,25 @@ object Notify {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // H1: an approve action only for LOW-risk, non-approve-from-now-on items; HIGH items
-        // unlock first in the app (the brief), never a direct lock-screen approve.
+        // H1: an approve action only for LOW-risk, non-approve-from-now-on items with a verified origin token;
+        // unbound entries and HIGH items open the card in the app instead.
         val actions = if (locked) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapNotNull { e ->
             val prompt = e.prompt ?: return@mapNotNull null
             val allow = approvalChoices(prompt).allow ?: return@mapNotNull null
             if (riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return@mapNotNull null
             if (com.billmongan.herdrdroid.herdr.approvesFromNowOn(allow)) return@mapNotNull null
+            val origin = originFor(e)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val pane = e.source.pane
             val agent = pane.agentName ?: "agent"
             val i = Intent(ctx, ActionReceiver::class.java)
-                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), WAITING_SUMMARY_ORIGIN)
+                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), origin)
                 .putExtra(EXTRA_SERVER, e.source.serverId).putExtra(EXTRA_PANE, pane.id)
                 .putExtra("keys", allow.keys).putExtra("enter", allow.pressEnter)
                 .putExtra("question", prompt.question).putExtra("label", allow.label)
                 .putExtra("agent", pane.agent)
                 .putExtra("options", alertOptionsSig(prompt.choices))
                 .putExtra("identity", alertIdentity(prompt))
-                .putExtra("origin", WAITING_SUMMARY_ORIGIN)
+                .putExtra("origin", origin)
             val pi = PendingIntent.getBroadcast(
                 ctx, code(e.source.serverId, pane.id, 10), i,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -739,8 +738,13 @@ object Notify {
     }
 
     /** 2.2.17: post the summary notification (false when notifications are off). */
-    internal fun postWaiting(ctx: Context, agg: QuestionsAggregator): Boolean {
-        val n = waitingSummary(ctx, agg) ?: return false
+    internal fun postWaiting(
+        ctx: Context,
+        agg: QuestionsAggregator,
+        locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+        originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
+    ): Boolean {
+        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor) ?: return false
         return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
     }
 
