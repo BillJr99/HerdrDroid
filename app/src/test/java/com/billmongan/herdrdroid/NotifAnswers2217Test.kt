@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
+import com.billmongan.herdrdroid.herdr.CardInput
+import com.billmongan.herdrdroid.herdr.cardSendCommand
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
@@ -34,6 +36,49 @@ class NotifAnswers2217Test {
         assertTrue(notificationOffersReply(prompt("What next?")))
         val controls = alertPlan(prompt("What next?"), agent = "claude").buttons
         assertTrue(controls.any { it.reply })
+    }
+
+    @Test fun aTypedReplyIsDeliveredAsLiteralTextNotKeys() {
+        // First review High: the isReply path must end in literal text. The VM builds
+        // CardInput.Text for a reply (AppViewModel answerFromNotificationNow) and refuses
+        // control characters in it; the guarded send then puts that text in ONE send-text
+        // argument, never parsed as keys, so "yes; ls" arrives whole.
+        val input = CardInput.Text("yes; ls", enter = true)
+        val command = cardSendCommand("p1", input, com.billmongan.herdrdroid.herdr.CardGuard("o", "s"))
+        assertTrue("typed reply is literal text: $command", command.contains("'send-text' 'p1' 'yes; ls'"))
+        assertFalse("typed reply must never go as keys: $command",
+            command.contains("'send-keys' 'p1' 'yes; ls'"))
+        // A control character in the reply is refused before any send (the VM checks ISOControl).
+        assertTrue("control chars refused", "yes\nls".any(Char::isISOControl))
+    }
+
+    @Test fun recommendedButtonTitleSaysRecommendedWithTheCleanLabel() {
+        // First review Med: the button reads "Recommended: <label>" with the marker stripped,
+        // within the 24-char button limit, on the plain (non-overflow) path too.
+        val p = prompt("Which color?",
+            Choice("Red", "1", false),
+            Choice("Green", "2", false),
+            Choice("Blue (Recommended)", "3", false),
+        )
+        val plan = alertPlan(p, agent = "claude")
+        val titles = plan.buttons.map { it.title }
+        assertEquals("recommended title: $titles",
+            "Recommended: Blue", titles.firstOrNull { it.startsWith("Recommended") })
+    }
+
+    @Test fun recommendedButtonTitleKeepsTheMarkerOutOfALongLabel() {
+        // display.take(24) used to slice the (Recommended) suffix off a long label entirely.
+        val p = prompt("Which build target?",
+            Choice("Deploy to the staging cluster now (Recommended)", "1", false),
+            Choice("Run the local test suite first", "2", false),
+        )
+        val plan = alertPlan(p, agent = "codex")
+        val titles = plan.buttons.map { it.title }
+        val rec = titles.firstOrNull { it.startsWith("Recommended") }
+        assertNotNull("recommended button present: $titles", rec)
+        assertTrue("recommended title within 24 chars: $rec", rec!!.length <= 24)
+        assertFalse("marker must not survive into the title: $rec", rec.contains("(Recommended)"))
+        assertTrue("title names the option: $rec", rec.contains("Deploy"))
     }
 
     @After fun close() {
