@@ -8,9 +8,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.17 (card hd2217-question-free-text): tests for [TypedFallback], which offers an unbound
- * text plan only for harnesses with a proven raw-text-plus-Enter capture and never for permission
- * or structured-approval prompts.
+ * 2.2.17 (card hd2217-question-free-text; card hd2217-safe-answers): tests for [TypedFallback].
+ * Free text goes only into a prompt's own typed-answer row (answered per-harness in
+ * `AppViewModel.answerTyped`); an unbound raw-text-plus-Enter send on a choice prompt is refused
+ * for every harness. A zero-choice prompt keeps the ordinary composer path.
  */
 class TypedFallbackTest {
 
@@ -25,16 +26,17 @@ class TypedFallbackTest {
         choices = listOf(Choice("Yes", "1", pressEnter = false), Choice("No", "2", pressEnter = false)),
     )
 
-    @Test fun claudeHasTypedFallback() {
+    @Test fun claudeChoicePromptHasNoUnboundFallback() {
+        // 2.2.17 safe-answers: free text into a dialog is refused on choice prompts.
         val p = card("claude", "20-reask-1")
-        val text = TypedFallback.freeTextPlan("claude", p, "hello there")
-        assertNotNull(text)
-        assertEquals("hello there", text)
+        assertNull(TypedFallback.freeTextPlan("claude", p, "hello there"))
+        assertNull(TypedFallback.freeTextPlan("Claude Code", p, "hello"))
     }
 
-    @Test fun claudeDisplayLabelResolvesToStableId() {
-        val p = card("claude", "20-reask-1")
-        assertEquals("hello", TypedFallback.freeTextPlan("Claude Code", p, "hello"))
+    @Test fun zeroChoicePromptKeepsTheComposerPath() {
+        val p = Prompt(question = "Type your answer", choices = emptyList())
+        assertEquals("hello there", TypedFallback.freeTextPlan("claude", p, "hello there"))
+        assertEquals("hello there", TypedFallback.freeTextPlan("codex", p, "hello there"))
     }
 
     @Test fun unprovenHarnessesStayDisabledForUnboundFallback() {
@@ -55,7 +57,9 @@ class TypedFallbackTest {
     }
 
     @Test fun textWithSpacesQuotesAndNewlinesIsSentAsOneAnswer() {
-        val p = card("claude", "20-reask-1")
+        // 2.2.17 safe-answers: on a zero-choice prompt the composer path carries the text as one
+        // answer, spaces, quotes and newlines included; a choice prompt never takes it.
+        val p = Prompt(question = "Type your answer", choices = emptyList())
         val text = "Hello \"world\"\nwith newlines"
         val result = TypedFallback.freeTextPlan("claude", p, text)
         assertNotNull(result)
