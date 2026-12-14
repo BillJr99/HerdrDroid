@@ -73,7 +73,9 @@ internal class AgentExitBanner(
      * Drops every pane that is not in [keys] (one raw list read's keys, for one server), so closed
      * panes do not linger in [lastAgentPanes], [exitedAgentPanes] and [notes] forever. L1.
      */
-    fun prune(serverPrefix: String, keys: Set<String>) {
+    fun prune(serverPrefix: String, keys: Set<String>, complete: Boolean) {
+        // A partial poll (an omitted pane may still exist) must not wipe exit state.
+        if (!complete) return
         val prefix = "$serverPrefix|"
         lastAgentPanes.keys.retainAll { !it.startsWith(prefix) || it in keys }
         exitedAgentPanes.keys.retainAll { !it.startsWith(prefix) || it in keys }
@@ -81,6 +83,9 @@ internal class AgentExitBanner(
     }
 
     /** One raw list read: remember a pane's agent, or mark the pane as one whose agent is gone. */
+    /** Whether [key] still has a remembered last agent (for tests and prune checks). */
+    fun hasLastAgent(key: String): Boolean = lastAgentPanes[key] != null
+
     fun remember(key: String, p: Pane) {
         if (p.agent != null) {
             lastAgentPanes[key] = p

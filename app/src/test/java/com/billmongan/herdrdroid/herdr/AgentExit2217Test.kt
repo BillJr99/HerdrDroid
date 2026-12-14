@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -89,6 +90,29 @@ class AgentExit2217Test {
         assertEquals(listOf("--resume"), resumeLaunch("copilot", "--rm-rf")!!.args)
         assertEquals(listOf("--resume"), resumeLaunch("copilot", "x")!!.args)
         assertEquals(listOf("--resume", "--session-id=0199abcdef-1234"), resumeLaunch("junie", "0199abcdef-1234")!!.args)
+    }
+
+    // Prune gating (agy M1): only a complete inventory may drop exited-pane state.
+
+    private fun banner(): AgentExitBanner = AgentExitBanner(
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        foreground = { true },
+        acquire = { null },
+        closing = { false },
+        send = { _, _, _, _, _, _, _, _ -> Herdr.UpdateRestart.Started },
+        read = {},
+    )
+
+    @Test fun partialPollDoesNotPruneExitedState() {
+        val b = banner()
+        b.remember("srv|w1:p1", pane("copilot"))
+        b.remember("srv|w1:p1", pane(null))
+        // An omitted pane on a partial poll must keep its exited state.
+        b.prune("srv", emptySet(), complete = false)
+        assertTrue(b.hasLastAgent("srv|w1:p1"))
+        // A complete poll without the pane prunes it.
+        b.prune("srv", emptySet(), complete = true)
+        assertEquals(false, b.hasLastAgent("srv|w1:p1"))
     }
 
     @Test fun anAgentWithNoKnownResumeLaunchOffersNone() {
