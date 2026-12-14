@@ -29,7 +29,7 @@ class NotifyGroup2217Test {
     @Test fun aLaterQuestionIsANewDecisionWhenTheEarlierOneWasNotYetAnswered() {
         val now = System.currentTimeMillis()
         AlertGrouping.offer("srv|p-m1", "a", now)
-        assertTrue(AlertGrouping.offer("srv|p-m1", "b", now + 1).show)
+        assertFalse(AlertGrouping.offer("srv|p-m1", "b", now + 1).duplicate)
     }
 
     @Test fun aRepeatStillKeepsADuplicatePendingUntilSomethingIsShown() {

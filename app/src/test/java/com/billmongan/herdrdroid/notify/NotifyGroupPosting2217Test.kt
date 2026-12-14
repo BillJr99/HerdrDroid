@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -97,8 +98,7 @@ class NotifyGroupPosting2217Test {
             Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
             val n = mgr().activeNotifications.single { it.id == ("srv|$pane".hashCode()) }.notification
             assertEquals("HerdrDroid is locked", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
-            assertEquals("Passwords and tabs are locked; unlock them to see this prompt.",
-                n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertEquals(Notify.LOCKED_TEXT, n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertTrue(n.actions == null || n.actions.isEmpty())
         } finally {
             com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(null)
