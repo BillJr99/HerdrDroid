@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ScreenFixture2217Test {
     @Test fun reportRemovesIdentifiersFromBothReadsAndKeepsTheQuestion() {
-        val file = screenFixture("claude", "sampleuser@samplebox /home/sampleuser/work\nAllow this action?",
+        val file = screenFixture("claude", "sampleuser@samplebox /home/user/work\nAllow this action?",
             "sampleuser on samplebox, user@example.com\n~/private/file", listOf("sampleuser", "samplebox"), 0)
         assertEquals("claude-19700101-0000.txt", file.fileName)
         for (value in listOf("sampleuser", "samplebox", "/home/", "example.com", "private/file")) {
