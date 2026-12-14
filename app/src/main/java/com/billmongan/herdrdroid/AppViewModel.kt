@@ -2372,6 +2372,12 @@ class AppViewModel internal constructor(
         // 2.2.17: keep the quick-settings tile and the summary notification's count current.
         com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = questionsFeed.aggregator
         com.billmongan.herdrdroid.notify.WaitingTileState.count = questionsFeed.aggregator.openCount()
+        runCatching {
+            android.service.quicksettings.TileService.requestListeningState(
+                getApplication(),
+                android.content.ComponentName(getApplication(), com.billmongan.herdrdroid.notify.WaitingTile::class.java),
+            )
+        }
         com.billmongan.herdrdroid.notify.Notify.postWaiting(getApplication(), questionsFeed.aggregator)
     }
 

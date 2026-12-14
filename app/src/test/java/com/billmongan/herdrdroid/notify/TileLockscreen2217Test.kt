@@ -70,16 +70,15 @@ class TileLockscreen2217Test {
         assertFalse("public text must not name the pane", text.contains("agent"))
     }
 
-    @Test fun aLowRiskItemGetsApproveAndAHIGHOneRequiresUnlock() {
+    @Test fun aLowRiskItemGetsApproveAndAHIGHOneGetsNone() {
         add("p1", "List files?", "Yes, proceed", "No")
         add("p2", "Delete the tree?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg)!!
         val actions = n.actions
         assertNotNull(actions)
-        assertEquals(2, actions!!.size)
-        val auth = actions.map { it.isAuthenticationRequired }
-        assertTrue("one action must be lock-screen safe", auth.contains(false))
-        assertTrue("the HIGH item must require unlock", auth.contains(true))
+        // H1: only the LOW item gets a lock-screen approve; the HIGH one unlocks in the app.
+        assertEquals(1, actions!!.size)
+        assertFalse("the LOW approve needs no unlock", actions.single().isAuthenticationRequired)
     }
 
     @Test fun theWearableExtenderHoldsTheSameActionCount() {

@@ -660,6 +660,11 @@ object Notify {
         val count = agg.openCount()
         WaitingTileState.aggregator = agg
         WaitingTileState.count = count
+        if (count == 0) {
+            clearWaiting(ctx)
+            return null
+        }
+        val locked = com.billmongan.herdrdroid.store.Vaults.locked()
         val entries = agg.inboxEntries()
         val publicText = WaitingTile.tileLabel(count)
         val open = PendingIntent.getActivity(
@@ -668,10 +673,14 @@ object Notify {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val actions = entries.take(MAX_ALERT_BUTTONS).mapNotNull { e ->
+        // H1: an approve action only for LOW-risk, non-approve-from-now-on items; HIGH items
+        // unlock first in the app (the brief), never a direct lock-screen approve.
+        val actions = if (locked) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapNotNull { e ->
             val prompt = e.prompt ?: return@mapNotNull null
             val allow = approvalChoices(prompt).allow ?: return@mapNotNull null
-            val high = riskOf(prompt) == com.billmongan.herdrdroid.questions.Risk.HIGH
+            if (riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return@mapNotNull null
+            if (com.billmongan.herdrdroid.herdr.approvesFromNowOn(allow)) return@mapNotNull null
+            val high = false
             val pane = e.source.pane
             val agent = pane.agentName ?: "agent"
             val i = Intent(ctx, ActionReceiver::class.java)
@@ -682,6 +691,7 @@ object Notify {
                 .putExtra("agent", pane.agent)
                 .putExtra("options", alertOptionsSig(prompt.choices))
                 .putExtra("identity", alertIdentity(prompt))
+                .putExtra("origin", "waiting-summary")
             val pi = PendingIntent.getBroadcast(
                 ctx, code(e.source.serverId, pane.id, 10), i,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -690,7 +700,7 @@ object Notify {
                 .setAuthenticationRequired(high)
                 .build()
         }
-        val privateText = if (count == 0) "No questions waiting" else entries.joinToString("\n") { e ->
+        val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
             val pane = e.source.pane
             val cmd = e.prompt?.parts?.command?.trim()?.take(80) ?: e.prompt?.question ?: ""
             "${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
@@ -710,6 +720,8 @@ object Notify {
             .setPublicVersion(publicVersion)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setContentIntent(open)
         actions.forEach { builder.addAction(it) }
         builder.extend(NotificationCompat.WearableExtender().apply { actions.forEach { addAction(it) } })

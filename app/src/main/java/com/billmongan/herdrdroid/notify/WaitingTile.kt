@@ -32,9 +32,7 @@ class WaitingTile : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val intent = Intent(this, MainActivity::class.java)
-            .putExtra(Notify.EXTRA_QUESTIONS, true)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val intent = openQuestionsIntent(this)
         val pi = PendingIntent.getActivity(
             this, 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -45,6 +43,12 @@ class WaitingTile : TileService() {
     }
 
     companion object {
+        /** The Questions intent for a tile tap: NEW_TASK is required from a Service context (H3). */
+        internal fun openQuestionsIntent(ctx: Context): Intent =
+            Intent(ctx, MainActivity::class.java)
+                .putExtra(Notify.EXTRA_QUESTIONS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
         /** The lock-screen-safe text: no pane, command or answer. */
         internal fun tileLabel(count: Int): String = if (count == 1) "1 waiting" else "$count waiting"
     }
