@@ -701,7 +701,9 @@ object Notify {
                 ctx, code(e.source.serverId, pane.id, 10), i,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            NotificationCompat.Action.Builder(0, "Approve $agent", pi).build()
+            NotificationCompat.Action.Builder(0, "Approve $agent", pi)
+                .setAuthenticationRequired(true)
+                .build()
         }
         val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
             val pane = e.source.pane

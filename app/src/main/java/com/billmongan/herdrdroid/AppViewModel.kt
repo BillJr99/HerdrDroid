@@ -2384,7 +2384,8 @@ class AppViewModel internal constructor(
         val needs = agents.count { it.status == Status.NEEDS_YOU }
         val working = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.WORKING }
         val waiting = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.PENDING }
-        val sig = "${s.id}|$needs|$waiting|$working|$lines"
+        val openQuestions = questionsFeed.aggregator.openCount()
+        val sig = "${s.id}|$needs|$waiting|$working|$openQuestions|$lines"
         if (sig == widgetSig) return
         widgetSig = sig
         prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
@@ -2392,7 +2393,7 @@ class AppViewModel internal constructor(
         runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
         // 2.2.17: keep the quick-settings tile and the summary notification's count current.
         com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = questionsFeed.aggregator
-        com.billmongan.herdrdroid.notify.WaitingTileState.count = questionsFeed.aggregator.openCount()
+        com.billmongan.herdrdroid.notify.WaitingTileState.count = openQuestions
         runCatching {
             android.service.quicksettings.TileService.requestListeningState(
                 getApplication(),
