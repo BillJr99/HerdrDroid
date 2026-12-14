@@ -34,6 +34,29 @@ class JunieModes2217Test {
         assertNull(PaneControls.approvals("junie")?.read("quoted text ⚑ Brave auto ctrl + b   ⌘ Junie Lite"))
     }
 
+    @Test fun braveOnWithWrappedGaugeKeepsTheEnabledApprovalState() {
+        val wrapped = screen("brave-on")
+        for (name in listOf("junie", "junie-cli", "jetbrains-junie", "junie_cli")) {
+            val brave = checkNotNull(PaneControls.approvals(name))
+            assertEquals("auto", brave.read(wrapped))
+            assertEquals("auto", brave.read(wrapped.substringBefore('\n')))
+            assertEquals("default", PaneControls.modes(name)?.read(wrapped))
+            assertEquals(13.0, footerContext(name, wrapped, 42)?.percent)
+            assertEquals("Junie Lite JetBrains AI", footerModel(name, wrapped))
+        }
+    }
+
+    @Test fun wrappedGaugeMustImmediatelyFollowTheFooterAtTheBottom() {
+        val footer = screen("brave-on").substringBefore('\n')
+        val gauge = "13% context used"
+        for (text in listOf(gauge, "~ demo ⌘ Model\n$gauge", "$footer\n\n$gauge",
+                "$footer\nother output\n$gauge", "$footer\n$gauge\nother output")) {
+            assertNull(footerContext("junie", text, 42))
+            assertNull(PaneControls.approvals("junie")?.read(text))
+            assertNull(PaneControls.modes("junie")?.read(text))
+        }
+    }
+
     @Test fun planAndBraveUseSeparateKeysAndUnknownStateCannotToggle() {
         val plan = checkNotNull(PaneControls.modes("junie"))
         val brave = checkNotNull(PaneControls.approvals("junie"))
@@ -42,7 +65,7 @@ class JunieModes2217Test {
         assertEquals("ctrl+b", brave.key)
         assertEquals("auto", brave.read(idle))
         assertEquals("default", plan.read(idle))
-        // Synthetic, not captured. Only the auto footer has been observed.
+        // Synthetic, not captured. Only auto and on have been observed.
         val off = idle.replace("Brave auto", "Brave off")
         assertEquals("off", brave.read(off))
         assertEquals("plan", plan.read(idle.replace("⚑ Brave auto", "⚑ Plan")))
