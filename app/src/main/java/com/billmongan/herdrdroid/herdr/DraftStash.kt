@@ -98,9 +98,13 @@ internal object DraftStash {
             false
         }
         if (!cleared) return Outcome.Failed(saved)
+        var uncertain: DeliveryUncertain? = null
         val sent = try {
             send()
             true
+        } catch (e: DeliveryUncertain) {
+            uncertain = e
+            false
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
@@ -113,6 +117,8 @@ internal object DraftStash {
         } catch (_: Exception) {
             false
         }
+        // Restore first, then propagate uncertainty so the retry loop cannot submit twice.
+        uncertain?.let { throw it }
         return Outcome.Sent(sent, restored, saved)
     }
 

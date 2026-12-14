@@ -4037,6 +4037,11 @@ class AppViewModel internal constructor(
                            internal val bound: BoundSend? = null,
                            internal val recipient: Pane? = null,
                            internal val onDelivered: () -> Unit = {}) {
+        internal fun stashFailed(uncertain: Boolean) = copy(
+            waiting = false, undelivered = true,
+            held = if (uncertain) MAY_HAVE_SENT else "the send failed after saving the draft",
+        )
+
         val canResend: Boolean get() = undelivered && !waiting && !awaitingLink
         val removable: Boolean get() = waiting || awaitingLink || undelivered
 
@@ -5526,14 +5531,38 @@ class AppViewModel internal constructor(
             is com.billmongan.herdrdroid.herdr.HeldOutcome.TimedOut -> {
                 if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
                 // 2.2.17: a draft that has held the send for a whole window and been unchanged is stashed.
-                val stash = paneDispatch.run(server to p.paneId) { stashHeldDraft(p, server, outcome.why) }
-                if (stash is com.billmongan.herdrdroid.herdr.DraftStash.Outcome.Sent && stash.sent) {
+                fun stopStashedSend(uncertain: Boolean) {
+                    heldRounds.remove(p.id)
+                    noteRecovery(server, p.paneId, null)
+                    pendingSends = pendingSends.map { if (it.id == p.id) it.stashFailed(uncertain) else it }
+                    noteSendProblem(server, p.paneId, if (uncertain)
+                        "Delivery to $agentName is uncertain. Check the pane before sending again."
+                    else "Could not send to $agentName. Check the draft before tapping Resend.")
+                    if (p.bound?.restoreDraft == false) {
+                        if (uncertain) p.bound.onUncertain?.invoke() else p.bound.onDropped?.invoke("the send failed")
+                    }
+                }
+                val stash = try {
+                    paneDispatch.run(server to p.paneId) { stashHeldDraft(p, server, outcome.why) }
+                } catch (_: DeliveryUncertain) {
+                    stopStashedSend(true)
+                    return
+                }
+                if (stash is com.billmongan.herdrdroid.herdr.DraftStash.Outcome.Sent) {
+                    if (stash.restored) draftStore.edit().remove(stash.saved).apply()
+                    if (!stash.sent) {
+                        stopStashedSend(false)
+                        return
+                    }
                     heldRounds.remove(p.id)
                     if (stash.restored) noteRecovery(server, p.paneId, null)
                     else noteSendProblem(server, p.paneId,
-                        "Sent to $agentName around its draft, but the draft could not be typed back exactly. " +
-                            "A copy is saved (${stash.saved}); restore it in Terminal.")
+                        "Sent to $agentName, but the draft could not be restored. Tap Copy saved draft to recover it.")
                     markHeldDelivered(p, server, log)
+                    return
+                }
+                if (stash is com.billmongan.herdrdroid.herdr.DraftStash.Outcome.Failed && stash.saved != null) {
+                    stopStashedSend(false)
                     return
                 }
                 // 2.2.15: nothing was typed while it was held, so it keeps waiting (the pane's retry loop takes it
@@ -5642,6 +5671,18 @@ class AppViewModel internal constructor(
         readPane(p.paneId)
     }
 
+    internal fun savePaneDraft(server: String, paneId: String, text: String): String? = runCatching {
+        val key = "stash|" + draftKey(server, paneId)
+        val sealed = android.util.Base64.encodeToString(DraftSeal.seal(text.toByteArray()), android.util.Base64.NO_WRAP)
+        if (draftStore.edit().putString(key, sealed).commit()) key else null
+    }.getOrNull()
+
+    internal fun savedPaneDraft(paneId: String): String? {
+        val server = current?.id ?: return null
+        val sealed = draftStore.getString("stash|" + draftKey(server, paneId), null) ?: return null
+        return runCatching { String(DraftSeal.open(android.util.Base64.decode(sealed, android.util.Base64.NO_WRAP))) }.getOrNull()
+    }
+
     /** 2.2.17 (Bill: "never type over a draft"): a draft held long enough is sent around. */
     private suspend fun stashHeldDraft(p: PendingSend, server: String, why: String): com.billmongan.herdrdroid.herdr.DraftStash.Outcome? {
         if (!isPaneDraftHold(why)) return null
@@ -5653,12 +5694,7 @@ class AppViewModel internal constructor(
         val draft = screen?.let { com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
         val stableMs = System.currentTimeMillis() - (typedAt[ck(p.paneId)] ?: 0L)
         val port = com.billmongan.herdrdroid.herdr.HerdrDraftStashPort(h, p.paneId, agent, connection) { text ->
-            try {
-                val key = "stash|" + draftKey(server, p.paneId)
-                if (draftStore.edit().putString(key, text).commit()) key else null
-            } catch (_: Exception) {
-                null
-            }
+            savePaneDraft(server, p.paneId, text)
         }
         return com.billmongan.herdrdroid.herdr.DraftStash.stashAround(agent, draft, stableMs, port) {
             deliverHeld(p)
