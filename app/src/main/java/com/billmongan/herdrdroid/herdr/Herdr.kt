@@ -3940,7 +3940,8 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             return@map when {
                 picker != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
                 composerFooterSaysWorking(t, p.agent) -> p.copy(status = Status.WORKING)
-                else -> p.copy(status = Status.IDLE)
+                p.status == Status.UNKNOWN -> p.copy(status = Status.IDLE)
+                else -> p
             }
         }
         if (p.agent.equals("junie", true)) {
