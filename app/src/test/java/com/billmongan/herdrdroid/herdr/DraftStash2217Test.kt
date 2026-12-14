@@ -135,12 +135,15 @@ class DraftStash2217Test {
     @Test fun uncertainDeliveryRestoresTheDraftAndCannotRearm() = runBlocking {
         val port = FakePort("alpha beta gamma")
         val failure = DeliveryUncertain("no receipt")
+        val cleared = mutableListOf<String>()
         val result = runCatching {
-            DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port) {
+            DraftStash.stashAround("claude", ComposerDraft("alpha beta gamma", true), DraftStash.STABLE_MS, port,
+                onRestored = { cleared += it }) {
                 throw failure
             }
         }
         assertEquals("alpha beta gamma", port.text)
+        assertEquals(listOf("stash-key"), cleared)
         assertEquals("propagate to held-send uncertainty handling", failure, result.exceptionOrNull())
     }
 
