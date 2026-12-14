@@ -153,4 +153,15 @@ class TileLockscreen2217Test {
             intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0,
         )
     }
+
+    @Test fun waitingTileDeclaresActiveTileMetadata() {
+        val info = app.packageManager.getServiceInfo(
+            android.content.ComponentName(app, WaitingTile::class.java),
+            android.content.pm.PackageManager.GET_META_DATA,
+        )
+        assertTrue(
+            "WaitingTile must declare ACTIVE_TILE=true so requestListeningState takes effect",
+            info.metaData?.getBoolean("android.service.quicksettings.ACTIVE_TILE") == true,
+        )
+    }
 }
