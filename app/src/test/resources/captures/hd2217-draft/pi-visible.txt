@@ -1,0 +1,47 @@
+ 0e55155 test(clk-utils-tests): cover text_extract, activity_log and logging_utils helpers
+ clk-tests/tui-theme-launcher
+ origin   https://github.com/example/repo.git (fetch)
+ origin   https://github.com/example/repo.git (push)
+
+ Took 0.1s
+
+
+
+ read ~/work/clk_harness/tui/theme.py
+
+
+
+ read ~/work/clk_harness/_api_launcher.py
+
+
+ Now let me check the existing test files for theme/api launcher (maybe they exist already). tests/test_tui_theme.py and
+ tests/test_api_launcher.py are new. Let me check if they exist. Also check for existing tests of _format_tokens / _word_wrap /
+ _truthy elsewhere.
+
+ Let me grep.
+
+
+ $ cd /home/dev/work && ls tests/test_tui_theme.py
+ tests/test_api_launcher.py 2>&1; echo "=== grep ==="; grep -rn
+ "_format_tokens\|_word_wrap\|api_disabled_by_env\|start_api_in_background\|_truthy" tests/ clk_harness/ | grep -v
+ "tui/theme.py\|_api_launcher.py" | head -20
+
+ ... (18 earlier lines, ctrl+o to expand)
+ clk_harness/tui/app.py:640:            wrapped = _word_wrap(head, inner_w)
+ clk_harness/tui/app.py:662:            f" totals :: agents={agents} :: tokens={_format_tokens(tot)} "
+ clk_harness/tui/app.py:663:            f"(in={_format_tokens(tin)} / out={_format_tokens(tout)}) "
+ clk_harness/tui/app.py:664:            f":: peak_run={_format_tokens(peak)} :: files={files} "
+ clk_harness/tui/commands.py:50:from .theme import _format_tokens
+
+ Took 0.1s
+
+
+
+ read ~/work/tests/test_env_file.py
+
+
+── ⠼ Working ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+~/work (branch)
+↑453k ↓61k R20M CH99.2% 21.6%/1.0M (auto)                                                                  (llmproxy) model

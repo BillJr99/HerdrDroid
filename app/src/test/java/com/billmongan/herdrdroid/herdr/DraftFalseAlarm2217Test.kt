@@ -32,10 +32,20 @@ class DraftFalseAlarm2217Test {
         }
     }
 
+    @Test fun piWorkingBoxIsNotADraft() {
+        for (name in listOf("pi-visible.txt", "pi-ansi.txt")) {
+            val screen = res(name)
+            assertNull("$name: pi's working box must not be a draft", paneDraftOf(screen, "pi"))
+            assertTrue("$name: pi's working box must read empty", paneBoxEmpty(screen, "pi", display = true))
+        }
+    }
+
     @Test fun aRealTypedDraftIsStillFound() {
         val freehand = res("freehand-visible.txt").replace("› Ask anything · / commands · @ files", "› fix the build")
         assertTrue(paneDraftOf(freehand, "freehand")?.text == "fix the build")
         val omp = res("omp-visible.txt").replace("╰─ 🫨 Shake ❄ <64k", "╰─ fix the build")
         assertTrue(paneDraftOf(omp, "omp")?.text == "fix the build")
+        val pi = res("pi-ansi.txt").replace("\u001B[0m\u001B[7m \u001B[0m", "\u001B[0m fix the build\u001B[0m")
+        assertTrue(paneDraftOf(pi, "pi")?.text == "fix the build")
     }
 }
