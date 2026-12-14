@@ -3213,6 +3213,14 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val rest = (c + 1 until end).toList()
         return build(c, rest, bounded = closed && opened && !more, menu = menuIn(under) || rest.any { draftMenuEvident(rows[it]) })
     }
+    // Junie indents its single input row above a blank line and the model footer.
+    if (agent.equals("junie", true)) {
+        val c = candidates.last()
+        val tail = rows.drop(c + 1).filter { it.isNotBlank() }
+        if (rows[c].startsWith("      >   ") && rows.getOrNull(c - 1)?.isBlank() == true &&
+            rows.getOrNull(c + 1)?.isBlank() == true && tail.singleOrNull()?.trimStart()?.startsWith("~ junie ") == true)
+            return build(c, emptyList(), bounded = true, menu = false)
+    }
     // No box: the lowest prompt row, its glyph at column 0, with only a short footer under it.
     // A "  > quoted" row of the draft is not a prompt row.
     val c = candidates.lastOrNull { DRAFT_LEAD_AT_ZERO.containsMatchIn(rows[it]) } ?: return null
