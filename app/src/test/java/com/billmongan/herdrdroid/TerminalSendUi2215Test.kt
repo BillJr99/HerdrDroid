@@ -5,7 +5,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -137,5 +139,52 @@ class TerminalSendUi2215Test {
         assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(emptyTmpStatus, ByteArray(0), conn) } }.isFailure)
         assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(workcounts, byteArrayOf(1), conn) } }.isFailure)
         assertEquals(listOf(boardProbe, emptyTmpStatus, workcounts), idle.unexpectedInputs)
+    }
+
+    /**
+     * HD2217 virtual Shift through the real guarded key send: tap Shift, then Left, through the
+     * full AgentScreen. The fake wire must see exactly one guarded `shift+left` write (the
+     * occupant-checked send-keys command), and the next plain Left proves the one-shot latch
+     * cleared. No live keys: every write lands in the fake's recorded list only.
+     */
+    @Test fun shiftThenLeftSendsOneGuardedShiftLeftThenPlainLeft() {
+        val idle = Idle()
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
+                v.openPane("p1")
+            }
+        }
+        vm = v
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        // Enter full Terminal through the real overflow affordance, as oneTapOfSend does.
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        // The virtual keyboard is on the surface in full Terminal: Shift is displayed and tappable.
+        rule.onNodeWithTag("key-shift").assertIsDisplayed().performClick()
+        rule.onNodeWithText("←").performClick()
+        val deadline = System.currentTimeMillis() + 10_000
+        fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
+        while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val first = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
+        assertEquals("one guarded shifted Left went out: ${idle.writes}", 1, first.size)
+        assertTrue(first[0], first[0].contains("'shift+left'"))
+        // The tap-latch clears after that one key: the next Left is plain.
+        rule.onNodeWithText("←").performClick()
+        val deadline2 = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline2 && keyWrites().size < 2) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val all = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
+        assertEquals("second Left is plain after the reset: ${idle.writes}", 2, all.size)
+        assertTrue(all[0], all[0].contains("'shift+left'"))
+        assertTrue(all[1], all[1].contains("'left'") && !all[1].contains("'shift+left'"))
     }
 }

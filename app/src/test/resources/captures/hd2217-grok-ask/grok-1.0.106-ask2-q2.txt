@@ -1,0 +1,46 @@
+
+  ~/demo                                                                                                   33k / 256k │ [Dashboard]
+
+     Deny rule `NotebookEdit(~/scratch/**)` in /home/user/.claude/settings.json isn't enforced: Grok has no NotebookEdit tool,
+     but `Edit(~/scratch/**)` covers its edits. Fix or remove it.
+
+     Deny rule `NotebookEdit(//home/user/scratch/**)` in /home/user/.claude/settings.json isn't enforced: Grok has no
+     NotebookEdit tool, but `Edit(//home/user/scratch/**)` covers its edits. Fix or remove it.
+
+
+     ❯ Test of your question card UI only. Do not run any tools except AskQuestion. Use the AskQuestion tool once to     11:08 AM
+       ask me two questions: (1) "Which database should demo-box use?" with options SQLite, Postgres; (2) "Which port
+       should demo-box listen on?" with options 8080, 9090, multi-select false. Then wait.
+
+
+     ◆ Thought for 4.7s
+
+     Asking the two demo-box questions now, then waiting for your answers.                                               11:08 AM
+
+     ◆ Ask 2 questions
+
+
+
+
+
+
+
+
+
+
+
+
+   ◆ Waiting for answers: 2 questions…                                                                           7.8s ⇣33.1k [stop]
+
+  ┃
+  ┃  Which port should demo-box listen on?
+  ┃
+  ┃
+  ┃  1 (○) 8080  Listen on port 8080.
+  ┃  2 (○) 9090  Listen on port 9090.
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  [2/2] ↑/↓ navigate · ←/→ question · y copy                                                                    Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss  │  Ctrl+e:expand thinking

@@ -44,6 +44,6 @@ class TmpPaneTest {
         assertFalse(TmpPane.isTmpLabel("Pi-tmp1"))
         assertFalse(TmpPane.isTmpLabel("pi-tmp1\n"))
         assertFalse(TmpPane.isTmpLabel("-tmp1"))
-        assertTrue(TmpPane.isTmpLabel("opencode-private-tmp12"))
+        assertTrue(TmpPane.isTmpLabel("example-launcher-tmp12"))
     }
 }

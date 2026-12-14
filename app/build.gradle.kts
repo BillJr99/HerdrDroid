@@ -28,13 +28,16 @@ tasks.matching { it.name == "preBuild" }.configureEach {
 android {
     namespace = "com.billmongan.herdrdroid"
     compileSdk = 34
+    if (providers.gradleProperty("releaseAcceptance").isPresent) {
+        testBuildType = "release"
+    }
 
     defaultConfig {
         applicationId = "com.billmongan.herdrdroid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 135
-        versionName = "2.2.16"
+        versionCode = 136
+        versionName = "2.2.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -45,6 +48,8 @@ android {
         getByName("main").assets.srcDir(cogloadAssets)
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
+        getByName("androidTest").assets.srcDir("src/test/resources/captures")
+        getByName("androidTest").assets.srcDir("src/test/resources/release-replays")
     }
     testOptions {
         unitTests {

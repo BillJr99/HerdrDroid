@@ -16,6 +16,9 @@ tmp-panes.tsv by hand (an editor, a shell >>) after this script has read it and 
 replaces it, that hand change can be discarded by the replacement. Operating rule: do not hand-append or
 hand-edit tmp-panes.tsv while tmp_pane.py commands are running; leave row changes to the tool while panes are
 in use.
+
+Never-open agents: copilot and hermes are never opened. The pane setup file (~/.config/herdr/agent-startup.json)
+may add more names in an optional "never_open" list of strings, for panes this server keeps private.
 """
 import fcntl
 import json
@@ -40,7 +43,7 @@ MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$")
 OWNER_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")  # always used with fullmatch, so a trailing LF is refused
 CARD_RE = re.compile(r"[A-Za-z0-9._#:/-]{1,120}")  # always used with fullmatch, so a trailing LF is refused
 WORKSPACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
-NEVER_OPEN = {"copilot", "opencode-private", "hermes"}
+NEVER_OPEN = {"copilot", "hermes"}
 EXTRA_BASE = {"hermes-telegram"}
 MAX_LIVE = 6
 LOCK_WAIT = 30  # seconds; the lock is held for a few herdr calls, normally well under a second
@@ -92,6 +95,14 @@ def load_config():
         return cfg
     except (OSError, ValueError):
         raise Fail("probe", "no launcher", 3)
+
+
+def never_open(cfg):
+    """NEVER_OPEN plus the setup file's optional "never_open" list (string entries only)."""
+    extra = cfg.get("never_open")
+    if not isinstance(extra, list):
+        return set(NEVER_OPEN)
+    return NEVER_OPEN | {n for n in extra if isinstance(n, str)}
 
 
 # ---- registry ----
@@ -212,8 +223,9 @@ def op_probe(_args):
     cfg = load_config()
     tabs = live_tabs()
     agents = []
+    blocked = never_open(cfg)
     for name in cfg["agents"]:
-        if name in NEVER_OPEN:
+        if name in blocked:
             continue
         try:
             ok, out = launcher_show(name, None)
@@ -313,7 +325,7 @@ def op_open(args):
     agent, model = args.get("agent", ""), args.get("model")
     owner, card = args.get("owner", "-"), args.get("card", "-")
     cfg = load_config()
-    if agent not in cfg["agents"] or agent in NEVER_OPEN or agent in EXTRA_BASE:
+    if agent not in cfg["agents"] or agent in never_open(cfg) or agent in EXTRA_BASE:
         raise Fail("validate", f"agent {agent[:30]} is not allowed", 2)
     if model is not None and not MODEL_RE.match(model):
         raise Fail("validate", "model name has characters that are not allowed", 2)

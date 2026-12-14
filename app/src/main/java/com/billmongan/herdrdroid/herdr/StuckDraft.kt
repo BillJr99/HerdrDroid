@@ -17,7 +17,7 @@ private data class VibeComposerRegion(
     val plainRows: List<String>,
     val topRule: Int,
     val bottomRule: Int,
-    val draft: ComposerDraft,
+    val draft: ComposerDraft?,
 )
 
 private fun vibeComposerRegion(screen: String): VibeComposerRegion? {
@@ -38,9 +38,8 @@ private fun vibeComposerRegion(screen: String): VibeComposerRegion? {
     val firstText = m.groupValues[1].trim()
     val restIndices = (first + 1 until bottomRule).toList()
     val hasContinuation = restIndices.any { plainRows[it].isNotBlank() }
-    if (!hasContinuation) {
-        if (firstText.isEmpty()) return null
-        if (isVibePlaceholderRow(rawRows[first], firstText)) return null
+    if (!hasContinuation && (firstText.isEmpty() || isVibePlaceholderRow(rawRows[first], firstText))) {
+        return VibeComposerRegion(rawRows, plainRows, topRule, bottomRule, draft = null)
     }
     val lines = mutableListOf(firstText)
     for (idx in restIndices) {
@@ -75,7 +74,9 @@ private fun isVibePlaceholderRow(rawRow: String, text: String): Boolean {
 internal fun vibeComposerDraft(screen: String): ComposerDraft? = vibeComposerRegion(screen)?.draft
 
 internal fun vibePaneDraftOf(screen: String): ComposerDraft? {
-    val draft = vibeComposerDraft(screen) ?: composerDraftOf(screen, "vibe") ?: return null
+    // An empty Vibe frame is a positive read. The generic fallback can select an older prompt above it.
+    vibeComposerRegion(screen)?.let { return it.draft }
+    val draft = composerDraftOf(screen, "vibe") ?: return null
     if ('\n' !in draft.text) {
         val target = draft.text.trim()
         val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(48)
@@ -119,6 +120,8 @@ internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
         "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain)
         "agy" -> agySubagentApproval(plain) != null || agySubagentQuestion(plain) != null
         "muse" -> tail.any { MUSE_STUCK_FOOTER.matches(it) }
+        "junie" -> detectJuniePermission(plain) != null || detectJunieTrust(plain) != null ||
+            detectJunieQuestion(plain) != null
         "hermes" -> hermesLiveApprovalBox(plain) != null || hermesClassicClarify(plain) != null || hermesClarifyFrame(plain) != null ||
             plain.lines().any { HERMES_INPUT_FRAME.matches(it.trimEnd()) }
         else -> isOpenCode(agent) && (detectOpenCodeQuestion(plain, screen) != null || detectOpenCodePermission(screen, plain) != null)

@@ -81,6 +81,9 @@ object SessionControls {
         "vibe" -> Spec("vibe", "/new", picker = "/resume", herdrTracks = false)
         // Muse Code 1.4.24: /clear starts a fresh session, /resume [<id-or-name>]. Its herdr plugin sends no session id.
         "muse" -> Spec("muse", "/clear", resumeById = "/resume", idOf = { idOfFolder(it.ref) }, herdrTracks = false)
+        // Junie 26.12.1: /new starts a fresh session; /resume opens its own picker. herdr's hooks
+        // report the session in tokens.bill_session, which the pane carries as its sessionId.
+        "junie" -> Spec("junie", "/new", picker = "/resume", herdrTracks = false)
         else -> null
     }
 }
