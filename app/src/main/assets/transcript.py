@@ -1674,11 +1674,74 @@ def junie_title(sid, row):
     return junie_first_user(os.path.join(d, "transcript.md"))
 
 
-def junie_sessions(cwd):
-    """Junie's sessions for this folder, newest first, as (transcript path, updated ms, title), from
-    <home>/sessions/index.jsonl. A line that does not parse, has no sessionId, or is for another
-    projectDir is skipped."""
+def junie_project_from_argv(argv, cwd):
+    """Extract Junie's --project folder from a process argv, resolved against [cwd]."""
+    if not argv:
+        return None
+    head = [os.path.basename(a).lower() for a in argv[:2] if isinstance(a, str)]
+    if not any(h == "junie" or h.startswith("junie-") for h in head):
+        return None
+    val = None
+    for i in range(1, len(argv)):
+        arg = argv[i]
+        if not isinstance(arg, str):
+            continue
+        if arg == "--project" and i + 1 < len(argv) and isinstance(argv[i + 1], str):
+            val = argv[i + 1]
+        elif arg.startswith("--project="):
+            val = arg.split("=", 1)[1]
+    if not val or not val.strip():
+        return None
+    raw = os.path.expanduser(val.strip())
+    resolved = raw if os.path.isabs(raw) else os.path.join(cwd or "/", raw)
+    return os.path.normpath(resolved).rstrip("/") or "/"
+
+
+def _junie_proc_entries(pids=None):
+    """Return (proc_cwd, argv) pairs for running processes (or only [pids] when given)."""
     out = []
+    if pids is None:
+        try:
+            cand = [int(n) for n in os.listdir("/proc") if n.isdigit()]
+        except OSError:
+            return out
+    else:
+        cand = sorted(pids)
+    for pid in cand:
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as fh:
+                raw = fh.read()
+            if not raw or b"junie" not in raw.lower():
+                continue
+            argv = [p.decode("utf-8", "replace") for p in raw.split(b"\x00") if p]
+            pcwd = os.readlink("/proc/%d/cwd" % pid)
+            out.append((pcwd, argv))
+        except OSError:
+            continue
+    return out
+
+
+def junie_project_dirs(cwd, pids=None):
+    """Target projectDir values for a Junie pane: [cwd] plus any --project dir passed by a live
+    Junie process in that pane (or running from [cwd] when [pids] is not known)."""
+    norm = (cwd or "/").rstrip("/") or "/"
+    targets = {norm}
+    for pcwd, argv in _junie_proc_entries(pids=pids):
+        pnorm = (pcwd or "/").rstrip("/") or "/"
+        if pids is None and pnorm != norm:
+            continue
+        proj = junie_project_from_argv(argv, pnorm)
+        if proj:
+            targets.add(proj)
+    return targets
+
+
+def junie_sessions(cwd, pids=None):
+    """Junie's sessions for this folder (or its live --project lane folder), newest first, as
+    (transcript path, updated ms, title), from <home>/sessions/index.jsonl. A line that does not
+    parse, has no sessionId, or is for another projectDir is skipped."""
+    out = []
+    targets = junie_project_dirs(cwd, pids=pids)
     idx = os.path.join(junie_home(), "sessions", "index.jsonl")
     try:
         with open(idx, encoding="utf-8") as fh:
@@ -1687,7 +1750,10 @@ def junie_sessions(cwd):
                     o = json.loads(line)
                 except ValueError:
                     continue
-                if not isinstance(o, dict) or o.get("projectDir") != cwd:
+                if not isinstance(o, dict):
+                    continue
+                pdir = o.get("projectDir")
+                if not isinstance(pdir, str) or (pdir.rstrip("/") or "/") not in targets:
                     continue
                 sid = o.get("sessionId")
                 if not isinstance(sid, str) or not sid:
@@ -1957,8 +2023,9 @@ def live_session(agent, cwd, pane, hsid):
                         own = {"ref": row[0], "sid": sid, "how": "muse-runtime"}
                     break
         elif agent == "junie":
-            # Junie has no runtime record: the chat follows the newest session for the project.
-            sess = junie_sessions(cwd)
+            # Junie has no runtime record: the chat follows the newest session for the pane's folder
+            # or its live --project lane folder.
+            sess = junie_sessions(cwd, pids=pids)
             if sess:
                 path, _upd, _title = sess[0]
                 own = {"ref": path, "sid": os.path.basename(os.path.dirname(path)), "how": "junie-newest"}
