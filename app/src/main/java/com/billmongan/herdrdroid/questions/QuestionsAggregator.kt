@@ -59,6 +59,8 @@ data class QuestionEntry(
     val answeredAt: Long = 0L,
     /** Why the last answer from the view wasn't sent, or what changed in the pane; shown on the entry. */
     val note: String? = null,
+    /** Monotonic per-instance id assigned by [QuestionsAggregator]; preserved across highlight moves, bumped on a new question. */
+    val generation: Long = 0L,
 ) {
     val key: String get() = source.key
 }
@@ -71,12 +73,37 @@ data class QuestionEntry(
  */
 data class QuestionRead(val prompt: Prompt?, val target: Any?, val unreadable: String? = null, val timedOut: Boolean = false)
 
-class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMillis) {
+/** Saved question identity across a Questions-view hide/show cycle (no target or UI hold retained). */
+internal data class SavedQuestion(
+    val pane: Pane,
+    val prompt: Prompt,
+    val generation: Long,
+    val since: Long,
+)
+
+class QuestionsAggregator internal constructor(
+    private val clock: () -> Long,
+    private val nextGen: () -> Long,
+    restored: Map<String, SavedQuestion>,
+) {
+    constructor(clock: () -> Long = System::currentTimeMillis) : this(
+        clock = clock,
+        nextGen = localGenerationCounter(),
+        restored = emptyMap(),
+    )
+
     private val byKey = LinkedHashMap<String, QuestionEntry>()
     private val held = HashSet<String>()
     /** Per pane: the last read handed out ([beginRead]) and the newest one applied, so a slower older read never overwrites a newer one. */
     private val issued = HashMap<String, Long>()
     private val applied = HashMap<String, Long>()
+    /** Last confirmed prompt per pane across a rebind, so a different question gets a fresh generation and wait. */
+    private val lastPrompt = HashMap<String, Prompt>()
+    /** Pending identities carried across a feed hide/show until the pane is re-read or confirmed gone. */
+    private val restored = HashMap<String, SavedQuestion>(restored)
+    /** Keys whose confirmed question vanished on an empty read while the pane stayed listed (next question gets a fresh wait). */
+    private val retiredAfterEmpty = HashSet<String>()
+    private var updated = false
 
     /** A token for a read of [key] about to start; reads are applied only newest-first ([applyRead]). */
     fun beginRead(key: String): Long = ((issued[key] ?: 0L) + 1).also { issued[key] = it }
@@ -105,6 +132,30 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** Every entry, those the list doesn't show yet included (candidates still being read). */
     fun all(): List<QuestionEntry> = byKey.values.toList()
 
+    /** Active `(key, generation)` ids, including pending restored identities awaiting their first read. */
+    fun liveQuestionIds(): Set<Pair<String, Long>> = buildSet {
+        for (e in byKey.values) add(e.key to e.generation)
+        for ((key, saved) in restored) add(key to saved.generation)
+    }
+
+    /** Lightweight snapshot of confirmed question identities (no targets or holds) to carry across [QuestionsFeed.hide]. */
+    internal fun snapshotForRestore(): Map<String, SavedQuestion> {
+        if (!updated) return restored.toMap()
+        val out = HashMap<String, SavedQuestion>()
+        for (e in byKey.values) {
+            when {
+                e.state == EntryState.READY && e.prompt != null ->
+                    out[e.key] = SavedQuestion(e.source.pane, e.prompt, e.generation, e.since)
+                e.state == EntryState.READING || e.state == EntryState.UNREAD -> {
+                    val pending = lastPrompt[e.key]?.let { SavedQuestion(e.source.pane, it, e.generation, e.since) }
+                        ?: restored[e.key]
+                    if (pending != null) out[e.key] = pending
+                }
+            }
+        }
+        return out
+    }
+
     fun isHeld(key: String): Boolean = key in held
 
     /** Holds an entry still: no re-read, reorder or removal until [release]. */
@@ -118,26 +169,40 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** Marks [key] due for an immediate re-read on the next round without dropping its wait time. */
     fun reread(key: String) { byKey[key]?.let { byKey[key] = it.copy(readAt = 0L) } }
 
+    /** Test seam: backdate [key]'s wait, so a timed-default test can make it due. */
+    fun backdateForTest(key: String, since: Long) { byKey[key]?.let { byKey[key] = it.copy(since = since) } }
+
     /**
      * The panes needing you now. A new one is added as READING; one whose pane changed occupant
      * (another agent or session in the same pane) starts again; one no longer listed shows
      * "Answered", then goes after [ANSWERED_SHOW_MS]. Held entries are left exactly as they are.
      */
     fun update(sources: List<QuestionSource>) {
+        updated = true
         val now = clock()
         val listed = sources.associateBy { it.key }
+        restored.entries.removeAll { (key, saved) ->
+            val src = listed[key]
+            src == null || !sameOccupant(saved.pane, src.pane)
+        }
         for ((key, src) in listed) {
             if (key in held) continue
             val old = byKey[key]
             byKey[key] = when {
-                old == null -> QuestionEntry(src, EntryState.READING, since = now)
-                !sameOccupant(old.source.pane, src.pane) -> QuestionEntry(src, EntryState.READING, since = now, note = OCCUPANT_NOTE)
+                old == null -> QuestionEntry(src, EntryState.READING, since = now, generation = nextGen())
+                !sameOccupant(old.source.pane, src.pane) -> {
+                    lastPrompt.remove(key)
+                    retiredAfterEmpty.remove(key)
+                    QuestionEntry(src, EntryState.READING, since = now, note = OCCUPANT_NOTE, generation = nextGen())
+                }
                 // Its dialog closed while herdr still says it needs you: "Answered" shows its full
                 // time; once it has gone, a pane still needing you is read again as a new entry.
                 old.state == EntryState.ANSWERED -> old
                 old.source.connection !== src.connection || old.source.current != src.current ||
-                    (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) ->
-                    QuestionEntry(src, EntryState.READING, since = old.since)
+                    (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) -> {
+                    if (old.state == EntryState.READY && old.prompt != null) lastPrompt[key] = old.prompt
+                    QuestionEntry(src, EntryState.READING, since = old.since, generation = old.generation)
+                }
                 else -> old.copy(source = src)
             }
         }
@@ -174,12 +239,43 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
             // shown says it kept changing, with Open pane; either is read again after the usual wait.
             read.timedOut -> if (old.state == EntryState.READY) old.copy(readAt = now)
                 else old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
-            read.prompt == null -> if (old.state == EntryState.READY) old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
-                else old.copy(state = EntryState.UNREAD, readAt = now, target = null)
-            old.state == EntryState.READY && !sameQuestion(old.prompt, read.prompt) ->
-                QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now)
-            else -> old.copy(state = EntryState.READY, prompt = read.prompt, target = read.target, readAt = now,
-                note = old.note.takeUnless { old.state == EntryState.UNREAD })
+            read.prompt == null -> {
+                val hadRestored = restored.remove(key) != null
+                val hadLast = lastPrompt.remove(key) != null
+                val hadConfirmed = hadRestored || hadLast
+                if (old.state == EntryState.READY) {
+                    retiredAfterEmpty.remove(key)
+                    old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                } else if (hadConfirmed) {
+                    retiredAfterEmpty += key
+                    old.copy(state = EntryState.UNREAD, since = now, readAt = now, target = null, generation = nextGen())
+                } else {
+                    old.copy(state = EntryState.UNREAD, readAt = now, target = null)
+                }
+            }
+            else -> {
+                val saved = restored.remove(key)
+                val wasRetired = retiredAfterEmpty.remove(key)
+                if (!wasRetired && saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, read.prompt)) {
+                    lastPrompt[key] = read.prompt
+                    old.copy(
+                        state = EntryState.READY, since = saved.since, prompt = read.prompt, target = read.target,
+                        readAt = now, generation = saved.generation,
+                        note = old.note.takeUnless { old.state == EntryState.UNREAD },
+                    )
+                } else {
+                    val previousPrompt = if (old.state == EntryState.READY) old.prompt else lastPrompt[key]
+                    lastPrompt[key] = read.prompt
+                    if (wasRetired || (previousPrompt != null && !sameQuestion(previousPrompt, read.prompt))) {
+                        QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now, generation = nextGen())
+                    } else {
+                        old.copy(
+                            state = EntryState.READY, prompt = read.prompt, target = read.target, readAt = now,
+                            note = old.note.takeUnless { old.state == EntryState.UNREAD },
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -193,11 +289,14 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** Removes "Answered" entries shown long enough; true when any went. */
     fun prune(now: Long = clock()): Boolean {
         val old = byKey.values.filter { it.state == EntryState.ANSWERED && it.key !in held && now - it.answeredAt >= ANSWERED_SHOW_MS }
-        old.forEach { byKey.remove(it.key) }
+        old.forEach { byKey.remove(it.key); lastPrompt.remove(it.key); restored.remove(it.key); retiredAfterEmpty.remove(it.key) }
         return old.isNotEmpty()
     }
 
     private fun settle(key: String, now: Long) {
+        restored.remove(key)
+        lastPrompt.remove(key)
+        retiredAfterEmpty.remove(key)
         val old = byKey[key] ?: return
         if (old.state == EntryState.ANSWERED) return
         // Never read as a question (still reading, or unreadable): nothing to show as answered.
@@ -206,6 +305,11 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     }
 
     companion object {
+        private fun localGenerationCounter(): () -> Long {
+            var n = 0L
+            return { ++n }
+        }
+
         /** How long an answered entry stays, saying so, before it goes. */
         const val ANSWERED_SHOW_MS = 1_500L
         /** What an entry says once another agent or session took its pane. */
