@@ -258,12 +258,12 @@ class AgentUpdates2215Test {
         val approval = setOf("codex", "vibe")
         val restart = setOf("claude", "grok")
         val terminalOnly = setOf("omp", "pi", "hermes")
-        val unsupported = setOf("agy", "copilot", "junie", "kiro", "muse", "opencode")
+        val unsupported = setOf("agy", "copilot", "freehand", "junie", "kiro", "muse", "opencode")
 
         val allBuckets = listOf(approval, restart, terminalOnly, unsupported)
-        assertEquals(13, AgentVersions.programs.size)
+        assertEquals(14, AgentVersions.programs.size)
         assertEquals(AgentVersions.programs.keys, allBuckets.flatten().toSet())
-        assertEquals(13, allBuckets.sumOf { it.size })
+        assertEquals(14, allBuckets.sumOf { it.size })
         assertEquals(approval + restart, AgentUpdates.followed)
 
         // Captured approval dialogs: codex and vibe only.
@@ -334,6 +334,8 @@ class AgentUpdates2215Test {
                 }
             }
         }
+        // Freehand has no update parser of its own, so a generic update line is not a notice for it either.
+        assertNull("freehand must ignore a generic update notice", AgentUpdates.notice("freehand", screenWith("Update available: v9.9.9")))
     }
 
     @Test fun oldNoticesScrolledAboveStatusAreaAreIgnoredForEveryNoticeHarness() {

@@ -167,6 +167,8 @@ import com.billmongan.herdrdroid.herdr.WritePermit
 import com.billmongan.herdrdroid.herdr.hasStableOccupant
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sameWorkIdentity
+import com.billmongan.herdrdroid.herdr.policyPluginInstalled
+import com.billmongan.herdrdroid.herdr.policyPropose
 import com.billmongan.herdrdroid.herdr.renameSession
 import com.billmongan.herdrdroid.store.Pins
 import com.billmongan.herdrdroid.ssh.AuthRejected
@@ -238,6 +240,30 @@ class AppViewModel internal constructor(
     )
     var agentMessagingEnabled by mutableStateOf(prefs.agentMessagingEnabled)
         private set
+
+    private val policyProposers = mutableMapOf<String, Pair<Any, com.billmongan.herdrdroid.questions.PluginPolicyProposer>>()
+
+    /** hd2217-always-allow: cached plugin proposer per server+connection, or null when disconnected. */
+    fun policyProposerFor(serverId: String): com.billmongan.herdrdroid.questions.PluginPolicyProposer? {
+        val client = clientFor(serverId) ?: return null
+        val connection = client.connectionIdentity ?: return null
+        policyProposers[serverId]?.let { (conn, prop) -> if (conn === connection) return prop }
+        val prop = com.billmongan.herdrdroid.questions.PluginPolicyProposer(exec = object : com.billmongan.herdrdroid.questions.PolicyExec {
+            override suspend fun installed(): Boolean = client.policyPluginInstalled(connection)
+            override suspend fun invoke(command: String, stdin: ByteArray): String =
+                client.policyPropose(connection, stdin)
+        })
+        policyProposers[serverId] = connection to prop
+        return prop
+    }
+
+    /** Active (non-done) board card owned by [paneLabel] on [serverId], or blank when none is cached. */
+    internal fun activeCardForPane(serverId: String, paneLabel: String): String {
+        val label = paneLabel.trim().lowercase()
+        if (label.isEmpty()) return ""
+        val cards = boardStore.state.value[serverId]?.cards?.values ?: return ""
+        return cards.firstOrNull { c -> c.status != "done" && c.owner.trim().lowercase() == label }?.id.orEmpty()
+    }
 
     fun changeAgentMessaging(on: Boolean) {
         agentMessagingEnabled = on
@@ -549,6 +575,24 @@ class AppViewModel internal constructor(
     }
     var queuedCount by mutableStateOf(0)
         private set
+
+    /**
+     * 2.2.17: when each pane last changed (status or screen), for the drawer's last-activity
+     * line. Client-side per server session; the first poll of a pane only takes its baseline,
+     * so nothing shows until a change has been seen. [lastActivityVersion] moves when a stamp
+     * does, so the drawer re-reads the labels.
+     */
+    private val lastActivity = com.billmongan.herdrdroid.herdr.LastActivityTracker { System.currentTimeMillis() }
+    var lastActivityVersion by mutableStateOf(0)
+        private set
+
+    private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>, complete: Boolean = true) {
+        if (lastActivity.observeAll(serverId, list, hashes, complete)) lastActivityVersion++
+    }
+
+    /** "active 4m ago" / "idle 2h ago" for a drawer row, or null while its last change is unknown. */
+    fun lastActivityText(serverId: String, pane: Pane, nowMs: Long = System.currentTimeMillis(), shownStatus: Status = pane.status): String? =
+        com.billmongan.herdrdroid.herdr.lastActivityText(shownStatus, lastActivity.at(serverId, pane.id), nowMs)
 
     var panes by mutableStateOf<List<Pane>>(emptyList())
         internal set
@@ -2119,7 +2163,9 @@ class AppViewModel internal constructor(
         panesComplete = complete
         rawWorkPanes = fresh
         maintainChats(before, fresh)
-        applyWorkStatus()
+        // A partial poll (the parser dropped a pane) must not forget stamps for panes it
+        // did not read, the same completeness the notice path uses.
+        applyWorkStatus(complete = complete)
         return fresh
     }
 
@@ -5875,7 +5921,7 @@ class AppViewModel internal constructor(
             else com.billmongan.herdrdroid.herdr.inputLineOf(raw, agent, menuWrite = true)?.let {
                 it.isEmpty() || live.status in setOf(Status.IDLE, Status.DONE, Status.WORKING)
             } == true
-        val working = com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw)
+        val working = com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw, agent)
         val parsed = if (agent == "pi" && live.status == Status.WORKING) activePiQuestion(text, version)
             else detectPrompt(
                 if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw) else raw,
@@ -7950,7 +7996,7 @@ class AppViewModel internal constructor(
             if (submit || singleAnswer != null) {
                 if (after == null && newReceipt(styled)) {
                     if (live.status == Status.NEEDS_YOU) {
-                        val status = if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw)) Status.WORKING else Status.IDLE
+                        val status = if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(raw, live.agent)) Status.WORKING else Status.IDLE
                         val frame = TerminalFrame(this, live, styled, null, System.currentTimeMillis())
                         val watch = TerminalAnswerWatch(frame, null, null, null).also {
                             it.status = status
@@ -9488,6 +9534,7 @@ class AppViewModel internal constructor(
             credentials = { s -> credentialsFor(s, savedPassword(s)) },
             keystoreKey = SshKeyVault::provider,
             onSeen = { st ->
+                noteLastActivity(st.server.id, st.panes, emptyMap(), complete = st.complete)
                 trackDone(st.server.id, st.panes)
                 discoverBoard(st.server.id)
                 noticeChanges(st.server.id, st.server.label, st.panes, complete = st.complete) { fleet?.herdr(st.server.id) }
@@ -11406,8 +11453,16 @@ class AppViewModel internal constructor(
     private var rawWorkPanes = emptyList<Pane>()
     private var workSweep = 0L
 
-    private fun applyWorkStatus() {
+    // Only a complete inventory poll passes complete = true; secondary refreshes (work counts,
+    // quota command edits) reuse rawWorkPanes and must not prune timestamps from a partial poll.
+    @JvmOverloads
+    private fun applyWorkStatus(complete: Boolean = false) {
         panes = withBusy(rawWorkPanes, busyCounts)
+        // 2.2.17: stamp pane changes here, where the shown list settles; screen hashes come
+        // from the screens the app has read for this server.
+        current?.let { s ->
+            noteLastActivity(s.id, panes, workScreens.mapValues { com.billmongan.herdrdroid.herdr.sha256Hex(it.value.toByteArray()) }, complete = complete)
+        }
         invalidateUnboundCarry()
         dropExpiredHermesResumes()
         current?.let {

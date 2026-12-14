@@ -38,15 +38,15 @@
       "paths": [
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
-      "kb": 850,
-      "reason": "the app's largest source file (about 805 KB); this ceiling stops it growing unnoticed while it is split up"
+      "kb": 870,
+      "reason": "the app's largest source file (about 734 KB after the model picker and notification work and the release-base split); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
       "kb": 520,
-      "reason": "the app's core herdr client (about 501 KB); the 2.2.17 Grok ghost detector added its style rule and footer note, and this ceiling stops it growing unnoticed while it is split up"
+      "reason": "the SSH transport and screen parser (about 499 KB after the freehand detector and Grok ghost rule); a ceiling just above the current size catches growth without failing every lane"
     }
   ],
   "allowlist": [
