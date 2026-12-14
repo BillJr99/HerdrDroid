@@ -71,4 +71,9 @@ class OpenCodeQuestion2217Test {
         assertEquals(listOf("Retry", "Increase timeout"), p.choices.map(Choice::label))
         assertEquals(listOf("1", "2"), p.choices.map(Choice::keys))
     }
+
+    @Test fun staleOpenCodeCaptureFromReleaseBaseProducesNoQuestion() {
+        val stale = res("/captures/hd2217-stale/opencode-a.txt")
+        assertNull("stale OpenCode screen must not trigger a question card", detectOpenCodeQuestion(stale, stale))
+    }
 }
