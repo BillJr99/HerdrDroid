@@ -3060,6 +3060,8 @@ internal fun withoutClaudeChromeUnderDialog(text: String): String {
 
 /** One of Agy's running tasks under its box ("  ● [08:05:16] ! sleep 120 running"). */
 private val AGY_TASK_ROW = Regex("""^\s*● \[\d{1,2}:\d{2}(:\d{2})?\] """)
+/** Agy's "  ↓ 1 more" overflow row under the task list. */
+private val AGY_TASK_MORE = Regex("""^\s*↓\s*\d+\s+more\s*$""")
 private val DRAFT_FRAMED = Regex("""^[\s ]*([│┃|]).*\1[\s ]*$""")
 private val DRAFT_FRAME_EDGE = Regex("""^[\s ]*[│┃|]""")
 private val DRAFT_BOTTOM_EDGE = Regex("""^[\s ]*[╰└]""")
@@ -3185,8 +3187,10 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val closes = (c + 1 until minOf(rows.size, c + 1 + MAX_DRAFT_ROWS)).filter { i -> span(i)?.let { sameSpan(it, open) } == true }
         // 2.2.8: Agy draws its running tasks ("  ● [08:05:16] ! sleep 120 running") between two rules
         // under its box: the box ends at the first rule then, not the last (captured live, 1.5.17).
+        // 2.2.17 (hd2217-agy-tasks-draft): the list ends with a "  ↓ 1 more" overflow row, which is
+        // chrome too; without it the box was read to the last rule and the tasks became a draft.
         val agyTasks = agent?.lowercase() == "agy" && closes.size >= 2 && footer(closes.last()) != null &&
-            (closes.first() + 1 until closes.last()).all { rows[it].isBlank() || span(it) != null || AGY_TASK_ROW.containsMatchIn(rows[it]) }
+            (closes.first() + 1 until closes.last()).all { rows[it].isBlank() || span(it) != null || AGY_TASK_ROW.containsMatchIn(rows[it]) || AGY_TASK_MORE.containsMatchIn(rows[it]) }
         val close = (if (agyTasks) closes.first() else closes.lastOrNull { footer(it) != null }) ?: continue
         val under = if (agyTasks) rows.drop(close + 1) else footer(close) ?: continue
         val rest = (c + 1 until close).toList()
@@ -4812,6 +4816,56 @@ private fun openCodeComposerMode(rows: List<String>): Int {
     } ?: -1
 }
 
+/**
+ * Strips the validated right sidebar column from a dialog frame's rows in place. A dialog hides
+ * the composer, so [openCodeChatColumn] cannot find its edge; instead the column comes from the
+ * sidebar's own validated label ("Context" with tokens/% used under it, or "MCP" with a bullet
+ * under it), and stripping proceeds only when every frame row has a whitespace gap before that
+ * column, so dialog text is never cut.
+ */
+private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
+    fun splitAtWidth(row: String, width: Int): Int {
+        var column = 0
+        var i = 0
+        while (i < row.length && column < width) {
+            val codePoint = row.codePointAt(i)
+            column = advanceDisplayColumn(column, codePoint)
+            i += Character.charCount(codePoint)
+        }
+        return i
+    }
+    fun rightOf(row: String, width: Int) = row.drop(splitAtWidth(row, width)).trim()
+    val tokens = Regex("""[0-9][0-9,.]* tokens""")
+    val used = Regex("""[0-9][0-9,.]*% used""")
+    fun sidebarWidth(label: String, validate: (Int, Int) -> Boolean): Int? {
+        for ((idx, row) in rows.withIndex()) {
+            val trimmed = row.trimEnd()
+            if (!trimmed.endsWith(label)) continue
+            val at = trimmed.length - label.length
+            if (at > 0 && !trimmed[at - 1].isWhitespace()) continue
+            val col = displayColumn(row, at)
+            if (col < 30) continue
+            if (validate(idx, col)) return col
+        }
+        return null
+    }
+    val width = sidebarWidth("Context") { idx, col ->
+        val tail = rows.drop(idx + 1).take(3).map { rightOf(it, col) }
+        tail.any(tokens::matches) && tail.any(used::matches)
+    } ?: sidebarWidth("MCP") { idx, col ->
+        rows.drop(idx + 1).take(3).any { rightOf(it, col).startsWith("• ") }
+    } ?: return
+    // Shared whitespace gap: no frame row may carry dialog text right up to the sidebar column.
+    for (r in rows) {
+        if (!r.trimStart().startsWith("┃")) continue
+        val at = splitAtWidth(r, width)
+        if (at >= r.length) continue
+        if (r[at] == ' ' || r[at - 1] == ' ') continue
+        return
+    }
+    for (i in rows.indices) rows[i] = rows[i].take(splitAtWidth(rows[i], width)).trimEnd()
+}
+
 /** Strip the right column only from a session frame whose composer and sidebar both identify it. */
 internal fun openCodeChatColumn(screen: String): String {
     val rows = stripAnsi(screen).lines()
@@ -5144,7 +5198,11 @@ private fun openCodeQuestionRows(rows: List<String>): List<String> {
 
 private fun openCodeFrame(text: String): OpenCodeFrame? {
     val lines = text.lines()
-    val raw = openCodeQuestionRows(lines.takeLast(80))
+    // A dialog shown beside OpenCode's sidebar hides the composer, so [openCodeChatColumn] does
+    // not strip it. Strip the sidebar on raw rows before removing the frame inset so transcript
+    // rows above the dialog and framed dialog rows share the same terminal column coordinates.
+    val raw = openCodeQuestionRows(lines.takeLast(80)).toMutableList()
+    stripOpenCodeDialogSidebar(raw)
     var last = raw.indexOfLast { it.trim() != "┃" }
     if (last < 0) return null
     val inset = raw[last].indexOf('┃')
@@ -5321,11 +5379,19 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
     // footer. Require all three: otherwise the viewport may start partway through the question.
     val panel = rows.take(footer).takeLastWhile { it.startsWith("┃") }
     val end = panel.indexOfLast { it != "┃" } + 1
-    if (end == 0 || end == panel.size) return review()
-    val divider = (end - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return review()
-    val top = (divider - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return review()
+    val multiTitle = (0 until end).firstOrNull {
+        (panel[it] == "┃  # Questions" || panel[it] == "┃  Questions") && panel.getOrNull(it + 1) == "┃"
+    } ?: -1
+    fun fullReview(fallback: String = "OpenCode has a question"): Prompt {
+        val parts = if (multiTitle >= 0 && multiTitle + 2 < end) openCodeQuestionParts(panel.subList(multiTitle + 2, end)) else null
+        return if (parts != null) Prompt(parts.heading ?: fallback, emptyList(), terminalReview = true, openCodeForm = true, parts = parts)
+        else review(fallback)
+    }
+    if (end == 0 || end == panel.size) return fullReview()
+    val divider = (end - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return fullReview()
+    val top = (divider - 1 downTo 0).firstOrNull { panel[it] == "┃" } ?: return fullReview()
     val heading = panel.subList(top + 1, divider)
-    if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return review()
+    if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return fullReview()
     // 2.3.2 titles its form "Questions" above the question; the question tool always adds the
     // "Type your own answer" row there, last. 2.2.12 (Bill: "long question cards must show the whole
     // question"): the title marks where the question starts, so a question of several paragraphs, a
@@ -5350,7 +5416,8 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
         // Do not send digits to a textarea or accept any unrecognized continuation there.
         if (custom != null) return review(question)
         if (row.startsWith("┃     ") && choices.isNotEmpty()) continue // option description
-        val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  ")) ?: return review(question)
+        val option = OPENCODE_QUESTION_OPTION.matchEntire(row.removePrefix("┃  "))
+            ?: return if (choices.isEmpty()) fullReview(question) else review(question)
         val (digit, shown) = option.destructured
         if (digit.toInt() != choices.size + 1) return review(question)
         val label = if (terminalOnly) shown.replace(OPENCODE_QUESTION_CHECKBOX, "") else shown

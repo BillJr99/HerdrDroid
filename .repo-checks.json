@@ -46,7 +46,7 @@
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
       "kb": 520,
-      "reason": "the SSH transport and screen parser (about 502 KB after the freehand detector, Grok ghost rule, and blocked-on-prompt work); a ceiling just above the current size catches growth without failing every lane"
+      "reason": "the SSH transport and screen parser (about 502 KB after the freehand detector, Grok ghost rule, OpenCode sidebar stripping, and blocked-on-prompt work); a ceiling just above the current size catches growth without failing every lane"
     }
   ],
   "allowlist": [
