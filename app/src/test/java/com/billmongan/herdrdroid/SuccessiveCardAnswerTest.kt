@@ -3596,7 +3596,7 @@ class SuccessiveCardAnswerTest {
         val firstPrompt = shown()
         val choice = firstPrompt.choices.first()
         val serverId = vm.current!!.id
-        val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", terminalId = "t1")
+        val pane = checkNotNull(vm.pane("p1"))
         val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
         val tokA = checkNotNull(vm.registerAlertOrigin(serverId, pane, h, connection))
         // Reconnect on the same server and pane -> session B gets a fresh origin token with identical text.
@@ -3676,6 +3676,7 @@ class SuccessiveCardAnswerTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        vm.screen = Screen.Questions
         val serverId = vm.current!!.id
         // Refreshing transitions the pane from READING to READY (count stays 1, pane status unchanged).
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
