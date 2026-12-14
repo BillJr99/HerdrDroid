@@ -599,10 +599,11 @@ internal suspend fun Herdr.tmpProbe(connection: Any, script: ByteArray): TmpProb
  * probe. The result preserves unknown vs empty: a nonzero exit or a malformed reply is null
  * (unknown registry); only a clean `{"ok":true,"tmp":[...]}` gives a list, possibly empty.
  */
-internal suspend fun Herdr.tmpStatus(connection: Any, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
-    checkNotNull(connectionIdentity)
+internal suspend fun Herdr.tmpStatus(connection: Any?, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
+    val actualConnection = connection ?: connectionIdentity
+    checkNotNull(actualConnection)
     val command = "HERDR_BIN_PATH=$herdr $PY -I -B - status" + (label?.let { " --label ${shq(it)}" } ?: "")
-    val result = commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 15, connection)
+    val result = commands?.input(command, script, actualConnection) ?: transport.execInputNow(command, script, 15, actualConnection)
     return if (result.exit != 0) null else parseTmpStatus(result.out)
 }
 
@@ -668,7 +669,7 @@ internal suspend fun Herdr.tmpClose(
  * Every call is a fresh read over [connection]: the guarded route never acts on a snapshot taken
  * earlier, so a label registered or removed since then cannot be misread.
  */
-internal suspend fun Herdr.tmpEntries(connection: Any, script: ByteArray): List<TmpPaneEntry>? =
+internal suspend fun Herdr.tmpEntries(connection: Any?, script: ByteArray): List<TmpPaneEntry>? =
     tmpStatus(connection, script)
 
 /**
@@ -683,6 +684,7 @@ internal suspend fun Herdr.closeTmp(
     script: ByteArray,
     entries: List<TmpPaneEntry>,
 ): TmpCloseResult {
+    checkNotNull(connectionIdentity)
     val outcome = tmpClose(entries, label, tabId, connection, script)
     if (outcome != TmpCloseResult.CLOSED && outcome != TmpCloseResult.ALREADY_CLOSED) {
         throw TmpCloseAmbiguous(Exception("close outcome $outcome"))

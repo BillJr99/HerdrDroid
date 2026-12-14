@@ -80,6 +80,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         if (opening) vm.current?.id?.let { vm.refreshTmpProbe(it) }
     }
     var closing by remember { mutableStateOf<AppViewModel.Session?>(null) }
+    var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var renaming by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var relaying by remember { mutableStateOf<AppViewModel.Session?>(null) }
     @Suppress("UNUSED_VARIABLE") val pins = vm.pinVersion
@@ -147,7 +148,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
-                        s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                        vm, s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
                         quota = vm.quotaFor(s.server.id, s.pane, s.current),
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
@@ -155,6 +156,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
+                        onCloseTmp = { closingTmp = s },
                     )
                 }
             }
@@ -270,6 +272,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     if (creating) NewSessionDialog(vm) { creating = false }
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
+    closingTmp?.let { s -> CloseSessionDialog(s, temporary = true, onDismiss = { closingTmp = null }) { closingTmp = null; vm.closeTmpSession(s.server.id, s.pane) } }
     renaming?.let { s -> RenameDialog(s, onDismiss = { renaming = null }) { name -> renaming = null; vm.renameSession(s.server.id, s.pane, name) } }
 }
 
@@ -313,8 +316,18 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit) {
+// Keeps both release-base lastActivity and guarded tmp-pane close (vm + onCloseTmp).
+private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
+    // The temporary close is offered only after a fresh pinned status match on this row's exact
+    // label and tab id; anything less (unknown registry, unregistered pair) offers nothing.
+    var tmpOffered by remember(s.pane.id) { mutableStateOf(false) }
+    LaunchedEffect(menu, s.pane.id) {
+        tmpOffered = false
+        if (menu && onCloseTmp != null) {
+            tmpOffered = vm.refreshTmpClose(s.server.id, s.pane)
+        }
+    }
     val paneName = sessionName(s.pane)
     val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
     val pink = paneAttention(s.status, chatDraft, s.blocked) == PaneAttention.PENDING
@@ -368,6 +381,13 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, q
             // herdr-core can't rename, so the item is only there where it works.
             if (onRename != null) DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
             DropdownMenuItem(text = { Text(if (s.pinned) "Unpin" else "Pin to the top") }, onClick = { menu = false; onPin() })
+            if (tmpOffered && onCloseTmp != null) {
+                DropdownMenuItem(
+                    text = { Text("Close temporary pane…", color = Palette.OrangeInk) },
+                    modifier = Modifier.testTag("drawer-close-tmp-${s.pane.id}"),
+                    onClick = { menu = false; onCloseTmp() },
+                )
+            }
             DropdownMenuItem(text = { Text("Close session…", color = Palette.OrangeInk) }, onClick = { menu = false; onClose() })
         }
     }
@@ -375,7 +395,7 @@ private fun SessionRow(s: AppViewModel.Session, open: Boolean, model: String?, q
 
 /** Closing ends the agent in that tab. Its folder is never touched. Busy sessions ask twice. */
 @Composable
-internal fun CloseSessionDialog(s: AppViewModel.Session, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun CloseSessionDialog(s: AppViewModel.Session, temporary: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var step by remember { mutableStateOf(0) }
     val busy = s.status == Status.WORKING || s.status == Status.NEEDS_YOU
     AlertDialog(
@@ -383,8 +403,13 @@ internal fun CloseSessionDialog(s: AppViewModel.Session, onDismiss: () -> Unit, 
         title = { Text(if (step == 0) "Close \"${s.pane.tabLabel.ifBlank { s.pane.agentName }}\" on ${s.server.label}?" else "It is ${if (s.status == Status.WORKING) "still working" else "waiting on you"}. Close it anyway?") },
         text = {
             Text(
-                if (step == 0) "This ends the ${s.pane.agentName} session in that tab. Files in ${s.pane.cwd.ifBlank { "its folder" }} are not touched."
-                else "Whatever it is doing now stops, and its unsaved work in the conversation is gone. The folder is still not touched.",
+                if (step == 0) {
+                    if (temporary) {
+                        "This ends its agent. Its folder is not touched and its row in the temporary panes list is removed."
+                    } else {
+                        "This ends the ${s.pane.agentName} session in that tab. Files in ${s.pane.cwd.ifBlank { "its folder" }} are not touched."
+                    }
+                } else "Whatever it is doing now stops, and its unsaved work in the conversation is gone. The folder is still not touched.",
             )
         },
         confirmButton = {

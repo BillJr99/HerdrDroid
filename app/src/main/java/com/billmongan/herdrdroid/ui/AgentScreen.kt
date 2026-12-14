@@ -187,6 +187,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.usageViewShown(paneId, false) } }
     var menu by remember { mutableStateOf(false) }
+    var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
@@ -835,6 +836,35 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
+                // S2: a fresh pinned status match decides whether the temporary close is offered
+                // here; the guarded route re-checks the registry again before its write.
+                var registeredTmp by remember { mutableStateOf<TmpCloseOffer?>(null) }
+                val offerServerId = vm.current?.id
+                val offerPane = pane
+                val offerOccupant = offerPane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
+                LaunchedEffect(menu, offerServerId, offerPane?.id, offerPane?.tabId, offerPane?.tabLabel, offerOccupant) {
+                    // A verified offer is stored with the exact identity it was verified for.
+                    // Any change of server, pane, tab, label, or occupant keys a fresh read, and
+                    // the render below only honors an offer that still matches the session up.
+                    registeredTmp = null
+                    val serverId = offerServerId
+                    val target = offerPane
+                    if (menu && serverId != null && target != null &&
+                        com.billmongan.herdrdroid.herdr.Occupant.of(target) == offerOccupant &&
+                        vm.refreshTmpClose(serverId, target)
+                    ) {
+                        registeredTmp = TmpCloseOffer(
+                            serverId = serverId,
+                            paneId = target.id,
+                            tabId = target.tabId,
+                            tabLabel = target.tabLabel,
+                            occupant = com.billmongan.herdrdroid.herdr.Occupant.of(target),
+                        )
+                    }
+                }
+                // Only an offer verified for the session currently on screen is shown or clickable;
+                // a stale offer from a previous server or pane never renders for the new one.
+                val offerNow = registeredTmp?.takeIf { it.matches(offerServerId, offerPane) }
                 val menuItems = chatMenuItems(ChatMenuState(
                     live = live, fullTerminal = fullTerminal, hasPane = pane != null, hasAgent = pane?.agent != null,
                     canFind = structured && vm.transcriptItems.isNotEmpty(),
@@ -845,6 +875,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                    registeredTmp = offerNow,
                     noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
@@ -861,6 +892,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
                         ChatMenuKeys.WARNINGS -> vm.openPaneWarnings(paneId)
                         ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
+                        ChatMenuKeys.TMP_CLOSE -> {
+                            // Reuse the captured verified session, and only while it still matches
+                            // the session on screen: a click on a stale offer captures nothing.
+                            val verified = offerNow
+                            val server = vm.current
+                            val target = pane
+                            if (verified != null && server != null && target != null && verified.matches(server.id, target)) {
+                                closingTmp = AppViewModel.Session(server, target, status, pinned = false, current = true)
+                            }
+                        }
                         else -> if (item.key.startsWith(ChatMenuKeys.MODE_PREFIX)) choosingMode = item.key.removePrefix(ChatMenuKeys.MODE_PREFIX)
                     }
                 }
@@ -1312,6 +1353,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
         // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
         // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
+        closingTmp?.let { captured ->
+            // S2: the temporary confirmation, reused from the drawer, for the exact session
+            // captured at the menu tap. Navigation or a reused pane id cannot retarget it: the
+            // guarded route re-checks the registry and occupant for this server, pane, and tab.
+            CloseSessionDialog(captured, temporary = true, onDismiss = { closingTmp = null }) {
+                closingTmp = null
+                vm.closeTmpSession(captured.server.id, captured.pane)
+            }
+        }
+
         if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
             onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
 

@@ -10318,6 +10318,24 @@ class AppViewModel internal constructor(
     /** The temporary-pane close: the guarded route only, never the generic one. */
     fun closeTmpSession(serverId: String, pane: Pane) = closeTabFlow(serverId, pane, guarded = true)
 
+    /**
+     * The registry snapshot the drawer menu checks before offering the temporary close: a fresh
+     * pinned `tmp_pane.py status` read for [serverId], matched on both label and tab id. Null
+     * (unknown registry) offers nothing; an unregistered pair offers nothing either.
+     */
+    suspend fun refreshTmpClose(serverId: String, pane: Pane): Boolean {
+        val h = clientFor(serverId) ?: return false
+        val connection = h.connectionIdentity ?: return false
+        val entries = try {
+            h.tmpEntries(connection, tmpScriptBytes())
+        } catch (e: com.billmongan.herdrdroid.ssh.ConnectionChanged) {
+            // The link was replaced between the identity read and the call: read again unpinned, so
+            // the refreshed identity is used instead of reporting the registry unknown.
+            h.tmpEntries(null, tmpScriptBytes())
+        } ?: return false
+        return com.billmongan.herdrdroid.herdr.TmpPane.canCloseTmpPane(entries, pane.tabLabel, pane.tabId)
+    }
+
     fun openTmpPane(
         serverId: String, agent: String, model: String? = null, owner: String = "-", card: String = "-", workspace: String? = null,
     ) {
@@ -10342,7 +10360,6 @@ class AppViewModel internal constructor(
 
     internal fun tmpProbeFor(serverId: String): TmpProbeResult? =
         if (tmpProbeServerId == serverId) tmpProbeResult else null
-
     private fun closeTabFlow(serverId: String, pane: Pane, guarded: Boolean) {
         // Pinned at the confirm tap: this client, its connection, and the tab's panes refuse new
         // sends from now on (2.0.1 finding 2).

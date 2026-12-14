@@ -330,8 +330,7 @@ class Herdr internal constructor(
         // 2.2.5: the pane list's own exit status comes back after the marker. Before, the line's
         // status was the tab list's (always 0), so a failed pane list reached the parser as empty
         // text and its error was lost.
-        val both = run(cmd("pane", "list") + "; s=\$?; echo \"$TABS_MARK \$s\"; " + cmd("tab", "list") + " 2>/dev/null || true")
-        return parseTuiPaneList(both)
+        return parseTuiPaneList(run(paneTabListCommand()))
     }
 
     private suspend fun panesRead(): PaneSnapshot {
@@ -1612,11 +1611,11 @@ class Herdr internal constructor(
         runWrite(cmd("tab", "close", tabId), expectedConnection = connection)
     }
 
-    /** The live panes over [connection] only. */
+    private fun paneTabListCommand(): String =
+        cmd("pane", "list") + "; s=\$?; echo \"$TABS_MARK \$s\"; " + cmd("tab", "list") + " 2>/dev/null || true"
+
     internal suspend fun panesOn(connection: Any): List<Pane> =
-        if (core) corePanes(runNow(hcCmd("ls", "--json"), 5, connection))
-        else JSONObject(runNow(cmd("pane", "list"), 10, connection)).getJSONObject("result").getJSONArray("panes")
-            .let { a -> (0 until a.length()).map { tuiPane(a.getJSONObject(it)) } }
+        if (core) corePanes(runNow(hcCmd("ls", "--json"), 5, connection)) else parseTuiPaneList(runNow(paneTabListCommand(), 10, connection)).panes
 
     suspend fun closeTab(tabId: String) {
         if (core) {
