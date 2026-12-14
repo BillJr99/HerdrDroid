@@ -4765,10 +4765,11 @@ private fun openCodeComposerMode(rows: List<String>): Int {
 }
 
 /**
- * Strips the validated right sidebar column from a dialog frame's rows in place: the composer's
- * mode row and its "╹▀▀▀" bottom edge give the chat column width, and "Context"/tokens usage or
- * an "MCP" list in the column to its right proves it is the sidebar. A dialog hides the composer,
- * so [openCodeChatColumn] cannot find that edge; this works from the frame's own rows instead.
+ * Strips the validated right sidebar column from a dialog frame's rows in place. A dialog hides
+ * the composer, so [openCodeChatColumn] cannot find its edge; instead the column comes from the
+ * sidebar's own validated label ("Context" with tokens/% used under it, or "MCP" with a bullet
+ * under it), and stripping proceeds only when every frame row has a whitespace gap before that
+ * column, so dialog text is never cut.
  */
 private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
     fun splitAtWidth(row: String, width: Int): Int {
@@ -4781,34 +4782,37 @@ private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
         }
         return i
     }
-    val edge = rows.firstOrNull { it.trimStart().startsWith("╹▀") }
-    // Without the composer edge, fall back to the widest row's trailing sidebar text column:
-    // every content row shares a long gap; the sidebar begins where that gap ends.
-    val width = if (edge != null) {
-        val end = edge.lastIndexOf('▀') + 1
-        displayColumn(edge, end).takeIf { it >= 30 && edge.substring(end).isBlank() }
-    } else null
-    if (width == null) {
-        // No composer edge (a dialog): take the column shared by every content row's trailing gap.
-        val contents = rows.mapNotNull { r ->
-            if (!r.startsWith("┃")) null else r.removePrefix("┃").removePrefix("  ").trimEnd().takeIf { it.isNotBlank() }
-        }
-        if (contents.size < 2) return
-        val gapEnd = contents.map { it.length }.min()
-        if (gapEnd < 30) return
-        for (i in rows.indices) {
-            val r = rows[i]
-            if (r.startsWith("┃") && r.length > gapEnd) rows[i] = r.substring(0, gapEnd).trimEnd()
-        }
+    fun rightOf(row: String, width: Int) = row.drop(splitAtWidth(row, width)).trim()
+    val tokens = Regex("""[0-9][0-9,.]* tokens""")
+    val used = Regex("""[0-9][0-9,.]*% used""")
+    fun labelColumn(label: String): Int? {
+        val row = rows.firstOrNull { it.trim().endsWith(label) } ?: return null
+        val at = row.indexOf(label)
+        if (at < 0) return null
+        return displayColumn(row, at).takeIf { it >= 30 }
+    }
+    fun hasContext(width: Int): Boolean {
+        val idx = rows.indexOfFirst { it.trim().endsWith("Context") }
+        if (idx < 0) return false
+        val tail = rows.drop(idx + 1).take(3).map { rightOf(it, width) }
+        return tail.any(tokens::matches) && tail.any(used::matches)
+    }
+    fun hasMcp(width: Int): Boolean {
+        val idx = rows.indexOfFirst { it.trim().endsWith("MCP") }
+        if (idx < 0) return false
+        return rows.drop(idx + 1).take(3).any { rightOf(it, width).startsWith("• ") }
+    }
+    val width = labelColumn("Context")?.takeIf { hasContext(it) }
+        ?: labelColumn("MCP")?.takeIf { hasMcp(it) }
+        ?: return
+    // Shared whitespace gap: no frame row may carry dialog text right up to the sidebar column.
+    for (r in rows) {
+        if (!r.startsWith("┃")) continue
+        val at = splitAtWidth(r, width)
+        if (at >= r.length) continue
+        if (r[at] == ' ' || r[at - 1] == ' ') continue
         return
     }
-    val sidebar = rows.map { it.drop(splitAtWidth(it, width)).trim() }
-    val context = sidebar.indexOf("Context")
-    val hasContext = context >= 0 && sidebar.drop(context + 1).take(3).any { Regex("""[0-9][0-9,.]* tokens""").matches(it) } &&
-        sidebar.drop(context + 1).take(3).any { Regex("""[0-9][0-9,.]*% used""").matches(it) }
-    val mcp = sidebar.indexOf("MCP")
-    val hasMcp = mcp >= 0 && sidebar.drop(mcp + 1).take(3).any { it.startsWith("• ") }
-    if (!hasContext && !hasMcp) return
     for (i in rows.indices) rows[i] = rows[i].take(splitAtWidth(rows[i], width)).trimEnd()
 }
 
