@@ -422,9 +422,32 @@ captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | D
 captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2216/claude/passage2-single-question-capture-1207	CARD	CIE100 handout, Passage 2: its last sentence matches the pub	Keep it, marked unverified | Cut it | Type something else	
+captures/hd2217-freehand/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-freehand/fixture-trust	CARD	Either way, commands run with your permissions: Freehand has	Yes, I trust this folder · its AGENTS.md and project skills are loaded | No · its AGENTS.md and project skills are left out	
+captures/hd2217-freehand/fixture-undo	CARD	Undo these changes?	No, keep them | Yes, restore these files	
+captures/hd2217-freehand/fixture-working	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217/agy/tasks-under-composer	NONE			an agy task list under the empty composer, not a question: the composer read is pinned in AgyTasksDraft2217Test, and this generic card path shows no question
 captures/hd2217/claude/tabbar-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type something else	
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-on-type-row	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-typed	CARD	Pick a colour?	Red | Blue | Type something.	
+captures/hd2217/opencode/40-two-questions-answered	NONE			not a live question on this screen (answered transcript block, no live footer)
+captures/hd2217/opencode/40-two-questions-live	REVIEW	The gate is failing with `PRECHECK FAIL 0df30b7f50fe`		
+captures/hd2217-junie/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-question-single	CARD	Which color do you prefer?	Red (recommended) | Green | Blue | Or type your own answer…	
+captures/hd2217-junie/fixture-task-result	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-trust	CARD	Do you trust the contents of this project?	Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted	
+captures/hd2217-junie/fixture-working-sending	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-working-thinking	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-working-tool	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-codex-update/dir-picker	NONE			a Codex resume-directory picker, not a Claude dialog: the Codex parser reads it in CodexUpdate2217Test, and this generic card path shows no question
+captures/hd2217-stale/claude-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/claude-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/codex-a	REVIEW	Pick a size?		
+captures/hd2217-stale/codex-b	REVIEW	Pick a size?		
+captures/hd2217-stale/opencode-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/opencode-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/reworded-hint	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15

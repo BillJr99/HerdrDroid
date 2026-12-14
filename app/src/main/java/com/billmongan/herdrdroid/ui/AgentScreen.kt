@@ -187,6 +187,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.usageViewShown(paneId, false) } }
     var menu by remember { mutableStateOf(false) }
+    var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
@@ -201,6 +202,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
+    var claudeViewMenuOwner by remember(vm.current?.id, paneId) { mutableStateOf<com.billmongan.herdrdroid.herdr.Pane?>(null) }
     /** Find in chat: what to look for, and which match is showing. */
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
@@ -465,6 +467,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // for a dialog really on screen.
             // 2.2.15: the opening preview no longer holds it (up to 15 s): a card read from the preview is not
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
+            if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
+                val snapshot = normalMessage
+                com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
+                    if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                }
+                return
+            }
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
                 preview = openingPreview != null)
@@ -757,6 +766,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             pane?.let { vm.warningFor(it) }?.let {
                 PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
             }
+            if ("${vm.current?.id}|$paneId" in vm.stalePanes) StaleBadge(Modifier.padding(start = 6.dp).testTag("pane-title-stale"))
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
@@ -807,6 +817,63 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 statusLine = if (vm.link == Link.CONNECTED) null else ({ LinkLabel(vm, "") }),
             )
+            // 2.2.17: which Claude Code view input goes to (main or a named helper), and a menu to switch.
+            if (pane?.agent == "claude") {
+                // Derive the chip's labels and owner from a single verified read so labels from one
+                // session can never be paired with another session's occupant (refuses unowned previews).
+                val viewSource: Pair<String, com.billmongan.herdrdroid.herdr.Pane>? = when {
+                    terminalFrame != null -> terminalFrame.text to terminalFrame.live
+                    openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
+                    else -> null
+                }
+                val viewText = viewSource?.first.orEmpty()
+                val viewOwner = viewSource?.second
+                val views = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeViews(viewText) }
+                val active = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeActiveView(viewText) }
+                val menuOwner = claudeViewMenuOwner
+                val menuValid = menuOwner != null &&
+                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, pane) &&
+                    viewOwner != null &&
+                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, viewOwner)
+                LaunchedEffect(menuValid) {
+                    if (!menuValid && claudeViewMenuOwner != null) claudeViewMenuOwner = null
+                }
+                if (views.isNotEmpty() && active != null && viewOwner != null) {
+                    Box {
+                        TextButton(
+                            onClick = {
+                                if (viewOwner != null && com.billmongan.herdrdroid.herdr.sameOccupant(viewOwner, pane)) {
+                                    claudeViewMenuOwner = viewOwner
+                                }
+                            },
+                            modifier = Modifier.testTag("claude-view-chip"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                "Input: $active",
+                                color = if (active == "main") Palette.Ink else Palette.OrangeInk,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        DropdownMenu(expanded = menuValid, onDismissRequest = { claudeViewMenuOwner = null }) {
+                            views.sortedBy { it.row }.forEach { view ->
+                                DropdownMenuItem(
+                                    text = { Text((if (view.selected) "✓ " else "") + view.label) },
+                                    onClick = {
+                                        val pinned = claudeViewMenuOwner
+                                        claudeViewMenuOwner = null
+                                        // Through the fresh-read switch route: occupant pinned to the shown
+                                        // read owner at menu open, keys recomputed by label, draft or vanished list refuses.
+                                        if (pinned != null && com.billmongan.herdrdroid.herdr.sameOccupant(pinned, pane)) {
+                                            vm.sendClaudeViewSwitch(paneId, terminalFrame, view.label, occupant = pinned)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
@@ -827,6 +894,35 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
+                // S2: a fresh pinned status match decides whether the temporary close is offered
+                // here; the guarded route re-checks the registry again before its write.
+                var registeredTmp by remember { mutableStateOf<TmpCloseOffer?>(null) }
+                val offerServerId = vm.current?.id
+                val offerPane = pane
+                val offerOccupant = offerPane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) }
+                LaunchedEffect(menu, offerServerId, offerPane?.id, offerPane?.tabId, offerPane?.tabLabel, offerOccupant) {
+                    // A verified offer is stored with the exact identity it was verified for.
+                    // Any change of server, pane, tab, label, or occupant keys a fresh read, and
+                    // the render below only honors an offer that still matches the session up.
+                    registeredTmp = null
+                    val serverId = offerServerId
+                    val target = offerPane
+                    if (menu && serverId != null && target != null &&
+                        com.billmongan.herdrdroid.herdr.Occupant.of(target) == offerOccupant &&
+                        vm.refreshTmpClose(serverId, target)
+                    ) {
+                        registeredTmp = TmpCloseOffer(
+                            serverId = serverId,
+                            paneId = target.id,
+                            tabId = target.tabId,
+                            tabLabel = target.tabLabel,
+                            occupant = com.billmongan.herdrdroid.herdr.Occupant.of(target),
+                        )
+                    }
+                }
+                // Only an offer verified for the session currently on screen is shown or clickable;
+                // a stale offer from a previous server or pane never renders for the new one.
+                val offerNow = registeredTmp?.takeIf { it.matches(offerServerId, offerPane) }
                 val menuItems = chatMenuItems(ChatMenuState(
                     live = live, fullTerminal = fullTerminal, hasPane = pane != null, hasAgent = pane?.agent != null,
                     canFind = structured && vm.transcriptItems.isNotEmpty(),
@@ -837,6 +933,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                    registeredTmp = offerNow,
                     noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
@@ -853,6 +950,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
                         ChatMenuKeys.WARNINGS -> vm.openPaneWarnings(paneId)
                         ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
+                        ChatMenuKeys.TMP_CLOSE -> {
+                            // Reuse the captured verified session, and only while it still matches
+                            // the session on screen: a click on a stale offer captures nothing.
+                            val verified = offerNow
+                            val server = vm.current
+                            val target = pane
+                            if (verified != null && server != null && target != null && verified.matches(server.id, target)) {
+                                closingTmp = AppViewModel.Session(server, target, status, pinned = false, current = true)
+                            }
+                        }
                         else -> if (item.key.startsWith(ChatMenuKeys.MODE_PREFIX)) choosingMode = item.key.removePrefix(ChatMenuKeys.MODE_PREFIX)
                     }
                 }
@@ -1264,6 +1371,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 commands = SlashCommands.forAgent(pane?.agent),
                 // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
                 compact = true,
+                sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
@@ -1303,6 +1411,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
         // 2.2.12 crash fix: dialogs live in their own composables so AgentScreen stays small enough for the
         // phone's dex verifier (tools/dex-register-check.sh); 2.2.12's single method needed 261 registers.
+        closingTmp?.let { captured ->
+            // S2: the temporary confirmation, reused from the drawer, for the exact session
+            // captured at the menu tap. Navigation or a reused pane id cannot retarget it: the
+            // guarded route re-checks the registry and occupant for this server, pane, and tab.
+            CloseSessionDialog(captured, temporary = true, onDismiss = { closingTmp = null }) {
+                closingTmp = null
+                vm.closeTmpSession(captured.server.id, captured.pane)
+            }
+        }
+
         if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
             onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
 
@@ -1981,6 +2099,17 @@ private fun QuestionBacktrackRow(
         ) { Text("Previous question", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
+
+/** 2.2.17: composer send button label when a typed "! command" routes through [runTypedBangCommand]. */
+internal fun composerBangSendLabel(
+    fullTerminal: Boolean,
+    typingAnswer: Boolean,
+    questionCard: Prompt?,
+    agent: String?,
+    message: String,
+): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
+    com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
+) "Run as command" else null
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

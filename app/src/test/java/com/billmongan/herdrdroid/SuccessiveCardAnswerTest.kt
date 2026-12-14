@@ -4147,6 +4147,8 @@ class SuccessiveCardAnswerTest {
             return when {
                 // Terminal revalidation lists the live panes when a public ID now has a different occupant.
                 command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
+                command.contains("'pane' 'list'") && command.contains("@@herdrdroid-tabs@@") ->
+                    ok("""{"result":{"panes":[$pane]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[]}}""")
                 command.endsWith("'pane' 'get' 'p1'") -> {
                     if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
                         slowSendGets--; kotlinx.coroutines.delay(delayGetMs)
