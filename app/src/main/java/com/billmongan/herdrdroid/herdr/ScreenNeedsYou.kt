@@ -11,6 +11,8 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
+    // Freehand 0.1.5's picker footer; herdr reports the pane unknown, so its screen is read.
+    "freehand" -> """(?m)^\s*↑↓ move · enter select · esc cancel\s*$"""
     // Junie 26.12.1's permission dialog; its hooks never report blocked, so the screen is read.
     "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Do you trust the contents of this project\?|Or reject with a reason|Or type your own answer…)"""
     else -> null
@@ -67,6 +69,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             "Run this shell command?" in text && hasPiDirectoryFooter(lower) &&
                 detectPrompt(screen, blocked = false, agent = agent) != null
         }
+        "freehand" -> "a question is open".takeIf { detectFreehandPicker(stripAnsi(screen)) != null }
         else -> null
     }
 }

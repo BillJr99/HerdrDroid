@@ -103,7 +103,7 @@ internal object AgentUpdates {
         // Junie 26.12.1: no update offer is known, but a restart resumes by the session id herdr
         // reports in tokens.bill_session, through the host launcher (`junie --resume`).
         Spec(
-            "junie", "junie", "junie",
+            "junie", null, "junie",
             resumeLast = listOf("--resume"),
             resumeById = { listOf("--resume", "--session-id=$it") },
             approve = Regex("""^$"""),
