@@ -27,6 +27,13 @@ class NewAgentsTest {
         assert("vibe" !in HERDR_KINDS)
     }
 
+    /** 2.2.17 review H1: herdr 0.9.5 rejects --kind freehand and --kind junie, so both start as
+     *  plain commands, the way Vibe does. */
+    @Test fun freehandAndJunieAreNotHerdrKinds() {
+        assert("freehand" !in HERDR_KINDS)
+        assert("junie" !in HERDR_KINDS)
+    }
+
     @Test fun vibeIsKnownByItsTitle() {
         assertEquals("vibe", titleAgent("Vibe"))
         assertEquals("vibe", titleAgent("vibe - fixing tests"))

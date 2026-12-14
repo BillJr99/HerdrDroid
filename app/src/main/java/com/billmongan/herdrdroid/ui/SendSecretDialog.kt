@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -53,10 +54,16 @@ const val SEND_SECRET_ITEM = "Send a secret…"
 /** 2.2.7 Send a secret, wired to the view model: the open pane is the default target. */
 @Composable
 fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
+    // 2.2.17 (Bill, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
+    // the dialog belongs to the pane and server it was opened on; a different pane or server starts a fresh dialog.
+    val serverId = vm.current?.id
+    androidx.compose.runtime.key(serverId, paneId) {
     // 2.2.13: the list is read again while the dialog is open, so Hermes's conversations appear once they load.
     var targets by remember { mutableStateOf(vm.secretTargets()) }
     var hermesNote by remember { mutableStateOf(vm.secretHermesNote()) }
-    val initial = remember { targets.firstOrNull { it.serverId == vm.current?.id && it.paneId == paneId } ?: targets.firstOrNull() }
+    // 2.2.17: only the open pane is preselected. When it is not listed yet (a reconnect in progress), nothing is,
+    // never another server's or agent's first pane; it is pinned once it appears, or the user picks one.
+    val initial = remember { secretOpenTarget(targets, serverId, paneId) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_500)
@@ -72,8 +79,14 @@ fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
         onSendText = { t, label, bytes -> vm.sendSecret(t, label, bytes) },
         onSendFile = { t, label, uri -> vm.sendSecretFile(t, label, uri) },
         onDismiss = onDismiss,
+        openPane = { secretOpenTarget(it, serverId, paneId) },
     )
+    }
 }
+
+/** 2.2.17: the target for the pane the dialog was opened on ([paneId] on [serverId]), or null; never another pane. */
+internal fun secretOpenTarget(targets: List<SecretTarget>, serverId: String?, paneId: String): SecretTarget? =
+    if (serverId == null) null else targets.firstOrNull { it.serverId == serverId && it.paneId == paneId && it.hermesId == null }
 
 /**
  * 2.2.7 Send a secret: a masked text box (no suggestions, no autocorrect, no autofill) or a
@@ -93,6 +106,11 @@ fun SendSecretDialog(
     busy: Boolean = false,
     /** 2.2.13: why "Hermes (Telegram)" is not an Agent choice, shown under the drop-downs; null when it is or needs no note. */
     hermesNote: String? = null,
+    /**
+     * 2.2.17: the open pane's target in a listing, when the dialog was opened from a pane. Then nothing is chosen for
+     * the user but that pane: until it is listed (or the user picks a destination), Save stays off.
+     */
+    openPane: ((List<SecretTarget>) -> SecretTarget?)? = null,
 ) {
     var asFile by remember { mutableStateOf(false) }
     var secret by remember { mutableStateOf("") }
@@ -105,9 +123,14 @@ fun SendSecretDialog(
     var agentChoice by remember { mutableStateOf(initial?.agentLabel) }
     var chosen by remember { mutableStateOf(initial) }
     val picks = secretPicks(targets, agentChoice, chosen)
-    val target = picks.target
-    // The first listing with nothing chosen yet pins its first destination, once.
-    LaunchedEffect(picks.target) { if (chosen == null && picks.target != null) chosen = picks.target }
+    // 2.2.17: opened from a pane, nothing but that pane (or the user's own pick) is ever the destination.
+    val target = picks.target.takeIf { chosen != null || openPane == null }
+    // The first listing with nothing chosen yet pins its destination, once: the open pane when opened from one.
+    LaunchedEffect(targets, picks.target) {
+        if (chosen != null) return@LaunchedEffect
+        val pin = if (openPane != null) openPane(targets) else picks.target
+        if (pin != null) { chosen = pin; agentChoice = pin.agentLabel }
+    }
     var choosingAgent by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
     var noPicker by remember { mutableStateOf(false) }
@@ -126,6 +149,28 @@ fun SendSecretDialog(
         }
     }
     val close = { secret = ""; onDismiss() }
+    // 2.2.17 (Bill, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
+    // bar that does not take touches outside it, so the chat or terminal behind scrolls; Show brings the dialog back
+    // with everything entered kept. The screen stays FLAG_SECURE while hidden; the bar shows nothing entered.
+    var hidden by remember { mutableStateOf(false) }
+    if (hidden) {
+        androidx.compose.ui.window.Popup(
+            alignment = androidx.compose.ui.Alignment.BottomCenter,
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+        ) {
+            androidx.compose.material3.Surface(
+                tonalElevation = 6.dp, shadowElevation = 6.dp, shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.semantics { contentDescription = "Send a secret, hidden" },
+            ) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text(SECRET_HIDDEN_TEXT, fontSize = 13.sp)
+                    TextButton(onClick = { hidden = false }) { Text("Show") }
+                    TextButton(onClick = close) { Text("Cancel") }
+                }
+            }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = close,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -140,7 +185,7 @@ fun SendSecretDialog(
                 onDispose { view.importantForAutofill = before }
             }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path goes into the message box (or, for Hermes, is sent as a reply).",
+                Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path is sent, as one message to the pane (or, for Hermes (Telegram), as a reply).",
                     color = Palette.Muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !asFile, onClick = { asFile = false }, label = { Text("Text") })
@@ -206,6 +251,7 @@ fun SendSecretDialog(
                         Text(secretSessionLine(t), modifier = Modifier.fillMaxWidth())
                     }
                 }
+                if (openPane != null && chosen == null && picks.agents.isNotEmpty()) Text(SECRET_OPEN_PANE_WAIT_TEXT, color = Palette.Muted, fontSize = 13.sp)
                 if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 hermesNote?.let { Text(it, color = Palette.Muted, fontSize = 13.sp) }
@@ -224,7 +270,12 @@ fun SendSecretDialog(
                 },
             ) { Text(if (busy) SECRET_BUSY_BUTTON else "Save on server") }
         },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { hidden = true }) { Text("Hide to scroll") }
+                TextButton(onClick = close) { Text("Cancel") }
+            }
+        },
     )
 }
 
@@ -238,6 +289,12 @@ internal fun secretSessionMenuEnabled(picks: SecretPicks): Boolean =
 
 /** 2.2.13: shown when no agent session is open anywhere, so there is nowhere to send the path. */
 const val NO_SECRET_DESTINATION_TEXT = "No agent session is open to send the path to."
+
+/** 2.2.17: the bar shown while the dialog is hidden so the screen behind can scroll. */
+const val SECRET_HIDDEN_TEXT = "Send a secret is hidden; what you entered is kept."
+
+/** 2.2.17: opened from a pane that is not listed yet (a reconnect): it is never swapped for another pane. */
+const val SECRET_OPEN_PANE_WAIT_TEXT = "This pane is not listed yet (it may be reconnecting). Wait for it, or choose a destination above."
 
 /** 2.2.13: shown when the destination the user chose went away or changed (it is never swapped for another). */
 const val SECRET_DESTINATION_LOST_TEXT = "The session you chose is no longer available, or it reconnected. Choose it again; nothing was saved."

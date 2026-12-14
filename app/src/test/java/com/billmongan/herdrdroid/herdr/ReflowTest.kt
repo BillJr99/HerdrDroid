@@ -258,8 +258,9 @@ class ReflowTest {
         assertTrue(segs.none { it is Seg.You })
         assertTrue(segs.none { it is Seg.Code && it.lines.any { l -> "Complete teaching brief" in l } })
         assertTrue(segs.any { it is Seg.Para && it.text.startsWith("Acknowledged.") })
-        val footer = segs.last() as Seg.Footer
-        assertEquals("Plan a feature, then build it step by step", footer.lines.first())
+        // The example prompt is a hint on plain reads too (core backend), so the footer hides
+        // it the same way it hides "Ask anything…": an empty box shows no hint text.
+        assertTrue((segs.last() as Seg.Footer).lines.none { "Plan a feature" in it })
         // An empty Hermes box with its plain hint: no message and no hint text.
         val empty = screen.replace("❯ Plan a feature, then build it step by step", "❯ Ask anything, or type / for commands…")
         val e = Reflow.parse(empty, agent = "hermes")

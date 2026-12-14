@@ -130,7 +130,12 @@ class SendSecret227Test {
     // was open (lanes hd227s2-s17, also with every guard and element varied), so these tests open the
     // menu and drive the send through the view model the dialog calls; the dialog itself is tried on the phone.
 
-    @Test fun theMenuOffersSendASecretAndTheOpenPaneGetsOnlyThePathAtTheCaret() {
+    /**
+     * 2.2.17 (Bill, 2026-12-08: a secret went out once as Hermes's "User attached file" message and its path was
+     * also left in the input line as a draft): one delivery is exactly one sent message holding only the path, and
+     * the message box keeps only what was typed in it.
+     */
+    @Test fun theMenuOffersSendASecretAndTheOpenPaneIsSentThePathOnceWithNoDraft() {
         DiagLog.clear()
         val pc = Computer()
         val vm = setUp(pc)
@@ -146,22 +151,23 @@ class SendSecret227Test {
                 assertEquals(listOf("p1", "p2"), targets.map { it.paneId })
                 vm.sendSecret(target(vm, "p1"), "oauth", secret.toByteArray())
             }
-            rule.waitUntil(5_000) { vm.composerDraft("p1").contains("/home/u/.herdrdroid/secrets/") }
+            rule.waitUntil(5_000) { pc.writes.any { ".herdrdroid/secrets" in it } }
             rule.runOnIdle {
-                val draft = vm.composerDraft("p1")
-                assertTrue(draft, draft.startsWith("read this: /home/u/.herdrdroid/secrets/") && draft.trimEnd().endsWith("-oauth.txt"))
-                assertFalse(draft.contains(secret))
+                val sent = pc.writes.filter { ".herdrdroid/secrets" in it }
+                assertEquals("exactly one message: $sent", 1, sent.size)
+                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' '/home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
+                assertFalse(sent[0].contains(secret))
+                assertEquals("the message box keeps only what was typed", "read this:", vm.composerDraft("p1"))
+                assertEquals("", vm.composerDraft("p2"))
                 val writes = pc.inputs.filter { ".herdrdroid/secrets" in it.first }
                 assertEquals(1, writes.size)
                 assertArrayEquals(secret.toByteArray(), writes[0].second)
                 assertFalse("never in the command", writes[0].first.contains(secret))
                 assertTrue("not through the attach inbox", pc.inputs.none { ".herdrdroid/inbox" in it.first })
-                assertTrue("nothing typed into a pane", pc.writes.isEmpty())
                 assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Saved on Fixture as /home/u/.herdrdroid/secrets/"))
-                assertTrue(vm.notice.orEmpty().endsWith("only the path goes in the chat."))
+                assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains(" and sent to ") && vm.notice.orEmpty().endsWith("Only the path went in the message."))
                 assertFalse(DiagLog.text().contains(secret))
                 assertFalse(DiagLog.text().contains(".herdrdroid/secrets"))
-                assertNull(vm.secretInsert)
             }
             rule.onAllNodes(holdsText(secret), useUnmergedTree = true).assertCountEquals(0)
         } finally {
@@ -169,23 +175,20 @@ class SendSecret227Test {
         }
     }
 
-    @Test fun anotherPaneGetsThePathInItsDraftWithOpenPane() {
+    @Test fun anotherPaneOnTheOpenServerIsSentThePathWithNoDraft() {
         val pc = Computer()
         val vm = setUp(pc)
         try {
             rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
             rule.runOnUiThread { vm.sendSecret(target(vm, "p2"), null, secret.toByteArray()) }
-            try { rule.waitUntil(5_000) { vm.secretElsewhere != null } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-                throw AssertionError("no draft save; link=${vm.link} notice=${vm.notice} panes=${vm.panes.map { it.id }}", e)
-            }
+            rule.waitUntil(5_000) { pc.writes.any { ".herdrdroid/secrets" in it } }
             rule.runOnIdle {
-                assertTrue(vm.composerDraft("p2").startsWith("/home/u/.herdrdroid/secrets/"))
+                val sent = pc.writes.filter { ".herdrdroid/secrets" in it }
+                assertEquals(1, sent.size)
+                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p2' '/home/u/.herdrdroid/secrets/"))
+                assertEquals("", vm.composerDraft("p2"))
                 assertFalse("the open pane's box is untouched", vm.composerDraft("p1").contains(".herdrdroid"))
-                assertEquals("p2", vm.secretElsewhere!!.paneId)
-                assertTrue(vm.secretElsewhere!!.text.contains("Codex"))
-                assertTrue(pc.writes.isEmpty())
             }
-            rule.onNodeWithText("Open pane").assertExists()
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }

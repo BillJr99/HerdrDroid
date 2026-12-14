@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.runBangCommand
+import com.billmongan.herdrdroid.questions.runTypedBangCommand
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -140,6 +141,20 @@ class BangSend2215VmTest {
         }
     }
 
+    @Test fun typedBangCommandRoutesThroughSubmitBangCommandAndRefusesHelperView() {
+        val helperScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
+        fixture("claude", helperScreen) {
+            assertFalse(runTyped("! ls"))
+            assertTrue("helper view must not write: ${writes()}", writes().isEmpty())
+            assertTrue("expected helper-view notice, got ${vm.notice}", vm.notice.orEmpty().contains("helper's view"))
+        }
+        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
+        fixture("claude", mainScreen) {
+            assertTrue(runTyped("! ls"))
+            assertTrue(writes().single().contains("'pane' 'run' 'p1' '! ls'"))
+        }
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
@@ -185,6 +200,17 @@ class BangSend2215VmTest {
             vm.runBangCommand(card) { result = it }
             repeat(50) { if (result == null) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) } }
             return checkNotNull(result) { "no result" }
+        }
+
+        fun runTyped(text: String): Boolean {
+            var sent = false
+            runTypedBangCommand(vm, pane, text) { sent = true }
+            repeat(50) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (sent || vm.notice != null) return sent
+                Thread.sleep(20)
+            }
+            return sent
         }
 
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")

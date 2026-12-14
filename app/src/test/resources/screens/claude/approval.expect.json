@@ -1,0 +1,7 @@
+{
+  "agent": "claude",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": ["Yes", "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "No"]
+}

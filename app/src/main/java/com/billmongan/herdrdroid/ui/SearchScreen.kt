@@ -160,7 +160,7 @@ private fun HitView(vm: AppViewModel, hit: SearchHit, onBack: () -> Unit) {
                     rows = remember(list) { rowsOf(list) }, working = false, workingLabel = "", agentName = name,
                     itemTimes = times,
                     pending = emptyList(), more = more, size = vm.current?.textSize ?: 12.5f, family = vm.readingFont.family,
-                    actions = ChatActions(onQuote = {}, onStop = null, onForward = null),
+                    actions = ChatActions(onQuote = {}, onForward = null),
                     header = {}, footer = {}, state = rememberLazyListState(), modifier = Modifier.fillMaxSize(),
                 )
             }
