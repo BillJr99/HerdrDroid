@@ -3596,6 +3596,20 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("enter"), sent)
     }
 
+    @Test fun updateWidgetRefreshesWaitingTileWhenOnlyQuestionsCountChanges() = fixture("claude", firstStep) {
+        val m = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
+        val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work")
+        val src = com.billmongan.herdrdroid.questions.QuestionSource(
+            "watched", "Watched", false,
+            Pane("p2", "tab2", "w1", "claude", Status.NEEDS_YOU, "", "/work"),
+        )
+        m.invoke(vm, listOf(pane))
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        vm.questionsFeed.aggregator.update(listOf(src))
+        m.invoke(vm, listOf(pane))
+        assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+    }
+
     @Test fun answeredNotificationRefreshesASecondQuestionWithoutAStatusChange() = fixture("claude", firstStep) {
         watchAnsweredSuccessor(secondStep)
     }

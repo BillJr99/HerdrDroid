@@ -79,7 +79,7 @@ class TileLockscreen2217Test {
         assertNotNull(actions)
         // H1: only the LOW item gets a lock-screen approve; the HIGH one unlocks in the app.
         assertEquals(1, actions!!.size)
-        assertFalse("the LOW approve needs no unlock", actions.single().isAuthenticationRequired)
+        assertTrue("the LOW approve requires authentication", actions.single().isAuthenticationRequired)
     }
 
     @Test fun theWearableExtenderHoldsTheSameActionCount() {
