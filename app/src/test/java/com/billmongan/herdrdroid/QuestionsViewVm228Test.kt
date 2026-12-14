@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -200,18 +201,31 @@ class QuestionsViewVm228Test {
      * since the snapshot was taken. Against an implementation that answers the snapshot entry
      * directly, the changed-card send below goes through and `sent` is non-empty.
      */
+    @Test fun timedDefaultAnswersADueRecommendedCard() = fixture("claude", longRecommended()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        // Backdate so the entry is due, then publish the list the tick reads.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        vm.checkTimedDefaultsForTest()
+        settle()
+        assertFalse("a due recommended card is answered", sent.isEmpty())
+    }
+
     @Test fun timedDefaultSkipsAChangedCard() = fixture("claude", longRecommended()) {
         val e = readEntry()
         vm.changeTimedDefaultEnabled(true)
         vm.changeTimedDefaultMinutes(1)
-        // Backdate the entry so it is due, then change the card before the tick runs.
-        vm.questionsFeed.aggregator.update(listOf(e.source.copy()))
-        sent.clear()
-        frame = longRecommended().replace("Approve both (Recommended)", "Approve both + cache copy (Recommended)")
-        vm.questionsFeed.reread(e.key)
+        // Backdate and publish, so the list the tick reads holds a due card.
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
         runBlocking { vm.questionsFeed.refreshNow() }
-        val changed = vm.questionsFeed.entries.single()
-        assertTrue("the card changed", e.prompt != changed.prompt)
+        // Change the live card without publishing: the snapshot still shows the old prompt.
+        val prompt = checkNotNull(e.prompt)
+        val changed = prompt.copy(question = prompt.question + " (changed)")
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(changed, e.target))
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        sent.clear()
         vm.checkTimedDefaultsForTest()
         settle()
         assertTrue("a changed card is not picked by the timed default", sent.isEmpty())

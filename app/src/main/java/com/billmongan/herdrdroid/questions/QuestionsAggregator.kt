@@ -118,6 +118,9 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** Marks [key] due for an immediate re-read on the next round without dropping its wait time. */
     fun reread(key: String) { byKey[key]?.let { byKey[key] = it.copy(readAt = 0L) } }
 
+    /** Test seam: backdate [key]'s wait, so a timed-default test can make it due. */
+    fun backdateForTest(key: String, since: Long) { byKey[key]?.let { byKey[key] = it.copy(since = since) } }
+
     /**
      * The panes needing you now. A new one is added as READING; one whose pane changed occupant
      * (another agent or session in the same pane) starts again; one no longer listed shows
