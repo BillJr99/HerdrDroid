@@ -88,7 +88,7 @@ class QuestionsAggregator internal constructor(
 ) {
     constructor(clock: () -> Long = System::currentTimeMillis) : this(
         clock = clock,
-        nextGen = run { var n = 0L; { ++n } },
+        nextGen = localGenerationCounter(),
         restored = emptyMap(),
     )
 
@@ -292,6 +292,11 @@ class QuestionsAggregator internal constructor(
     }
 
     companion object {
+        private fun localGenerationCounter(): () -> Long {
+            var n = 0L
+            return { ++n }
+        }
+
         /** How long an answered entry stays, saying so, before it goes. */
         const val ANSWERED_SHOW_MS = 1_500L
         /** What an entry says once another agent or session took its pane. */
