@@ -134,6 +134,17 @@ class ClaudeMultiSelectVm2217Test {
         assertNull(vm.error)
     }
 
+    @Test fun downArrowOnFullMultiSelectIsDelivered() = fixture(screen("q2-full")) {
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1"); vm.readTerminalPane("p1") }
+        val frame = checkNotNull(vm.terminalFrame("p1"))
+        vm.sendTerminalKeys("p1", frame, "down")
+        settle()
+        assertTrue("down arrow on non-clipped multi-select was refused: $sent", sent.isNotEmpty())
+        assertEquals("down", sent.last())
+        assertNull(vm.error)
+    }
+
     @Test fun downArrowStillDeliveredAfterTallAskScan() = fixture(screen("q2-clipped")) {
         vm.openPane("p1")
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }

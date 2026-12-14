@@ -94,10 +94,17 @@ class ClaudeMultiSelect2217Test {
             "",
             "Enter to select · ↑/↓ to navigate · Esc to cancel",
         )
-        assertNull(
-            "a visibly focused Next stays on the live answerable path, never a review",
-            claudeClippedCheckboxCard(frame),
+        val parsed = checkNotNull(detectPrompt(frame.joinToString("\n"), blocked = true, agent = "claude"))
+        assertFalse(
+            "a clipped multi-select with focused Next must be an answerable card, not a terminal review",
+            parsed.terminalReview,
         )
+        assertTrue(parsed.multi)
+        assertEquals(CLAUDE_CHECKBOX_ACTION, parsed.selected)
+        val action = checkNotNull(parsed.claudeCheckboxAction)
+        assertEquals("Next", action.label)
+        assertEquals(listOf("enter"), menuKeys(parsed, action))
+        assertEquals(listOf("up", "space"), menuKeys(parsed, parsed.choices[1]))
         val rowFocused = frame.mapIndexed { i, row ->
             when (i) {
                 3 -> "  Next"
@@ -105,7 +112,9 @@ class ClaudeMultiSelect2217Test {
                 else -> row
             }
         }
-        assertNotNull("row focus keeps the clipped-checkbox review", claudeClippedCheckboxCard(rowFocused))
+        val rowCard = checkNotNull(claudeClippedCheckboxCard(rowFocused))
+        assertFalse("row focus keeps the clipped-checkbox card answerable", rowCard.terminalReview)
+        assertEquals("1", rowCard.selected)
     }
 
     @Test fun checkboxAndActionKeysMatchTheFocus() {
