@@ -263,6 +263,8 @@ class ClaudeViewSwitch2217UiTest {
                 }
             }
             rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
+            // L1: verify the dropdown actually opened in null-frame chat before swapping occupants.
+            rule.onNodeWithText("main").assertIsDisplayed()
             // Inventory and transport both switch to session B (term-2) before the user taps main.
             h.terminalId = "term-2"
             h.state("panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "term-2")))
@@ -277,6 +279,38 @@ class ClaudeViewSwitch2217UiTest {
             h.vm.sendClaudeViewSwitch("p1", null, "main")
             h.drain()
             assertTrue("null shown without pinned occupant must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+        } finally {
+            rule.runOnUiThread { h.close() }
+        }
+    }
+
+    @Test fun chipLabelsAndOwnerComeFromOneReadWhenPaneTextLagsBehindTerminalFrame() {
+        val sub = screen("subagent-view.txt")
+        val screenA = sub.replace("general-purpose", "helper-a")
+        val screenB = sub.replace("general-purpose", "helper-b")
+        val h = Harness(screenB)
+        try {
+            // Inventory and terminalFrame have already advanced to session B (term-2, helper-b),
+            // while chat paneText still shows session A (helper-a) with shared "main".
+            val targetA = h.vm.cardTarget("p1")
+            h.terminalId = "term-2"
+            h.state("panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "term-2")))
+            h.readFrame()
+            h.state("paneTextPane", "p1")
+            h.state("paneText", screenA)
+            h.state("paneTextTarget", targetA)
+            h.state("foreground", false)
+            rule.setContent {
+                HerdrTheme(dark = false) {
+                    AgentScreen(h.vm, "p1", readScreen = {})
+                }
+            }
+            // Labels must come from the same read as the owner (session B's terminalFrame), never A's stale paneText.
+            assertTrue(
+                "stale session A chip must not render with session B as owner",
+                rule.onAllNodesWithText("Input: helper-a").fetchSemanticsNodes().isEmpty(),
+            )
+            rule.onNodeWithText("Input: helper-b").assertIsDisplayed()
         } finally {
             rule.runOnUiThread { h.close() }
         }
