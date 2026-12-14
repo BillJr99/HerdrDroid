@@ -12,7 +12,15 @@ class NotifyGroup2217Test {
         assertTrue(shown.first().show)
         assertEquals(1, shown.first().pending)
         assertFalse(shown.drop(1).any { it.show })
-        assertEquals(5, shown.last().pending)
+        // A repeat of the prompt already showing is one pending prompt, not a new group member.
+        assertEquals(1, shown.last().pending)
+    }
+
+    @Test fun answeringTheOnlyCopyLeavesNothing() {
+        AlertGrouping.offer("dup|p", "q1", 0)
+        AlertGrouping.offer("dup|p", "q1", 1_000L)
+        AlertGrouping.answered("dup|p", "q1")
+        assertEquals(0, AlertGrouping.pending("dup|p"))
     }
 
     @Test fun differentPanesAreLimitedOnTheirOwn() {
