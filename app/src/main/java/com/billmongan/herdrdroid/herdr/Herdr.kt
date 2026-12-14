@@ -1242,31 +1242,33 @@ class Herdr internal constructor(
         data class Failed(val message: String) : UpdateRestart
     }
 
-    /**
-     * 2.2.15: the documented resume launch of [run]'s harness, typed into [pane] only when a fresh read shows the
-     * same terminal at its shell prompt, and only while the occupant and screen are byte for byte what that read saw
-     * (the same check as a sign-in command). herdr starts the kinds it knows (`herdr agent start ... -- <resume
-     * arguments>`, which itself refuses a pane that is not at its shell prompt and returns once the agent is ready);
-     * Vibe, which herdr does not start, gets its launch typed with `pane run`. The launch is fixed text from
-     * [AgentUpdates] plus a session id of letters, digits and dashes: nothing read from the screen is typed otherwise.
-     * [DeliveryUncertain] when the check passed and the launch may have gone.
-     */
+    /** 2.2.15: the documented resume launch of [run]'s harness, sent at its shell prompt under the usual checks. */
     internal suspend fun submitUpdateRestart(pane: Pane, run: UpdateRun, connection: Any, allowed: () -> Boolean): UpdateRestart {
+        val spec = run.spec
+        return submitResumeLaunch(pane, run.harness, run.terminalId, spec.herdrKind, spec.executable, spec.resumeArgs(run.sessionId), connection, allowed)
+    }
+
+    /**
+     * 2.2.17: an agent that quit out of [pane]. Sends the fixed launch [kind]/[executable] and [args] through the
+     * same guarded shell-prompt check as an update restart; nothing typed is free text.
+     */
+    internal suspend fun submitResumeLaunch(
+        pane: Pane, expectAgent: String?, expectedTerminal: String?, kind: String?, executable: String, args: List<String>,
+        connection: Any, allowed: () -> Boolean,
+    ): UpdateRestart {
         if (core || !allowed()) return UpdateRestart.NotSent
         val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return UpdateRestart.NotSent
-        if (occupant == null || run.terminalId != null && live.terminalId != run.terminalId || !allowed()) return UpdateRestart.NotSent
+        if (occupant == null || expectedTerminal != null && live.terminalId != expectedTerminal || !allowed()) return UpdateRestart.NotSent
         val liveAgent = ruleAgent(live.agent)
-        if (liveAgent != null && liveAgent != run.harness) return UpdateRestart.NotSent
+        if (liveAgent != null && expectAgent != null && liveAgent != expectAgent) return UpdateRestart.NotSent
         val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
         val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return UpdateRestart.NotSent
         if (occupant != afterOccupant || after.terminalId != live.terminalId || !allowed()) return UpdateRestart.NotSent
         if (!AgentUpdates.atShellPrompt(viewport)) return UpdateRestart.NotSent
-        val spec = run.spec
-        val args = spec.resumeArgs(run.sessionId)
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true)
-        val launch = spec.herdrKind?.let { kind ->
-            cmd("agent", "start", pane.tabLabel.ifBlank { kind }, "--kind", kind, "--pane", pane.id, "--timeout", "90000", "--", *args.toTypedArray())
-        } ?: cmd("pane", "run", pane.id, (listOf(spec.executable) + args).joinToString(" "))
+        val launch = kind?.let { k ->
+            cmd("agent", "start", pane.tabLabel.ifBlank { k }, "--kind", k, "--pane", pane.id, "--timeout", "90000", "--", *args.toTypedArray())
+        } ?: cmd("pane", "run", pane.id, (listOf(executable) + args).joinToString(" "))
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $launch", connection, WritePermit(allowed), timeoutSeconds = 120)
         if (result.exit == 0) return UpdateRestart.Started
         val passed = result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }
