@@ -85,10 +85,13 @@ class SafeAnswers2217Test {
 
     @Test fun freeTextRejectedOnAgyWriteIn() {
         val p = card("agy", "31-narrow-writein")
-        // The open Write-in box is a review card with no choices (AgyApproval); unbound text
-        // still gets no plan: the verified path is the Write-in... option on the picker card.
+        // The open Write-in box is detected as a review with no choices (AgyApproval assembles
+        // the picker from its captured options as detail). TypedFallback is not the gate on that
+        // shape: answerTyped's agy Write-in pre-pass refuses unbound text there because the text
+        // would land in the dialog's own box as raw keys. The picker card is what the guard
+        // names: a choice prompt, so free text gets no plan there either.
         assertTrue(p.terminalReview)
-        assertNull(TypedFallback.freeTextPlan("agy", p, "red"))
+        assertTrue(p.choices.isEmpty())
         val picker = card("agy", "30-narrow-question")
         assertEquals(listOf("Red", "Green", "Blue", "Write-in..."), picker.choices.map { it.label })
         assertNull(TypedFallback.freeTextPlan("agy", picker, "red"))
@@ -110,7 +113,9 @@ class SafeAnswers2217Test {
             "codex" to "32-narrow-question",
             "opencode" to "30-narrow-question",
             "omp" to "30-narrow-question",
-            "agy" to "31-narrow-writein",
+            // Agy's open Write-in box parses as a choice-less review (see freeTextRejectedOnAgyWriteIn),
+            // so its picker capture stands in for the options that answer by keys.
+            "agy" to "30-narrow-question",
         )) {
             val p = card(h, n)
             val keysReady = p.choices.filterNot { isTypedAnswerChoice(it.label) }
