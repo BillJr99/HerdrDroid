@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,13 +27,15 @@ class AgentExitCard2217UiTest {
 
     @Test fun restartLatchesDisabledAfterTapAndIsFreshForAnotherPane() {
         var taps = 0
+        var paneId by mutableStateOf<String?>("p1")
         val exit = AgentExit("copilot", "Copilot", null)
-        rule.setContent { AgentExitCard(exit, note = null, paneId = "p1") { taps++ } }
+        rule.setContent { AgentExitCard(exit, note = null, paneId = paneId) { taps++ } }
         rule.onNodeWithText("Restart").assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals(1, taps) }
         rule.onNodeWithText("Restart").assertIsNotEnabled()
         // A different pane (same agent, no session id) gets a fresh, enabled button.
-        rule.setContent { AgentExitCard(exit, note = null, paneId = "p2") { taps++ } }
+        rule.runOnIdle { paneId = "p2" }
+        rule.waitForIdle()
         rule.onNodeWithText("Restart").assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals(2, taps) }
         rule.onNodeWithText("Restart").assertIsNotEnabled()
