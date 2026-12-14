@@ -316,6 +316,7 @@ internal fun sessionName(p: Pane): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+// Keeps both release-base lastActivity and guarded tmp-pane close (vm + onCloseTmp).
 private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     // The temporary close is offered only after a fresh pinned status match on this row's exact
