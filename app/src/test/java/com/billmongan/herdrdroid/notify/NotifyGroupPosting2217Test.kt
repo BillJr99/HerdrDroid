@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,8 @@ class NotifyGroupPosting2217Test {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Notify.channels(app)
     }
+
+    @After fun resetVault() { com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(null) }
 
     @Test fun aRepeatOfTheShownPromptKeepsTheActionableNotification() {
         Notify.needsYou(app, "srv", "Fixture", "p-repeat", "pi", "Continue?", choices)
@@ -80,5 +83,14 @@ class NotifyGroupPosting2217Test {
             .putExtra(Notify.EXTRA_SERVER, "srv").putExtra(Notify.EXTRA_PANE, pane).putExtra("identity", identity)
         ActionReceiver().onReceive(app, intent)
         assertEquals(0, AlertGrouping.pending("srv|$pane"))
+    }
+
+    @Test fun lockedBurstsStillCollapseIntoTheGroup() {
+        val pane = "p-locked"
+        com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(true)
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "First?", choices)
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Second?", choices)
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Third?", choices)
+        assertEquals("pi: 3 prompts waiting · Fixture", title(pane))
     }
 }

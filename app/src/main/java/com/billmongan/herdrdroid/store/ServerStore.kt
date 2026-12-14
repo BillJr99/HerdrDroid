@@ -480,6 +480,11 @@ object Vaults {
 
     @Volatile private var checkedAt = 0L
     @Volatile private var lastLocked = false
+    /** Test-only override for [locked]; null in production. */
+    @Volatile internal var lockedOverride: Boolean? = null
+        private set
+
+    internal fun setLockedOverrideForTest(value: Boolean?) { lockedOverride = value }
     /** The new password key was invalidated for good (1.3.2): saved passwords must be typed again. */
     @Volatile var invalidated = false
         private set
@@ -490,6 +495,7 @@ object Vaults {
      * ([invalidated] says so instead). Fails closed on anything unexpected. Kept for 15 seconds.
      */
     fun locked(): Boolean {
+        lockedOverride?.let { return it }
         if (!has(PW_NEW)) return false
         val now = System.currentTimeMillis()
         if (now - checkedAt < 15_000) return lastLocked
