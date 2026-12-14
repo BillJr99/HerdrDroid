@@ -15,8 +15,8 @@ import org.junit.Test
  * choices, no fallback region, not a picker the user opened from the agent's own input) is shown
  * NEEDS_YOU, keeping herdr's status in [Pane.screenNeedsYouFrom] so sends are unchanged.
  *
- * One case per existing capture fixture, plus the freehand and junie fixtures copied from
- * outputs/hd2217/{freehand,junie}. A fixture that only shows ordinary output, a slash menu, a model
+ * One case per existing capture fixture, plus the Freehand and Junie fixtures. A fixture that only
+ * shows ordinary output, a slash menu, a model
  * picker the user opened, or a placeholder stays exactly as herdr called it.
  */
 class BlockedOnPrompt2217Test {
