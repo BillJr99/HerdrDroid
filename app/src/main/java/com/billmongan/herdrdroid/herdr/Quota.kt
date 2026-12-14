@@ -611,6 +611,9 @@ fun footerModel(agent: String?, screen: String): String? {
             ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·"""))
         // Freehand 0.1.5: "  llmproxy/flagship__free · high   ? for shortcuts".
         "freehand" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|low|medium|high|xhigh|max))\s+\?\s+for shortcuts"""))
+        // Junie 26.12.1: "~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used".
+        // The chip is the text after the ⌘ glyph, without the context gauge.
+        "junie" -> lastMatch(Regex("""⌘\s+(.+?)(?:\s+\d+% context used)?\s*$"""))
         else -> null
     }
     return found?.takeIf { it.length in 2..48 }
@@ -718,6 +721,19 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
         return out(at)
     }
     return raw
+}
+
+/**
+ * A pane at or over its usage hold shows this badge: "Held until <short reset>" when its tightest
+ * limit carries a readable reset time, "Held" when it does not, and null when there is no reading or
+ * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
+ * the coordinator's pane list shows the badge here.
+ */
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
+    val tightest = reading?.tightest ?: return null
+    if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
+    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
+    return reset?.let { "Held until $it" } ?: "Held"
 }
 
 /** What changed between two readings of one limit, for alerts: a line it crossed, a reset, or nothing. */

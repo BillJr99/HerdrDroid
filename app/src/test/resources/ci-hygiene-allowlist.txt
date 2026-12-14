@@ -183,3 +183,5 @@ em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi |
 em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 2 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
 em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 3 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
 em-dash | app/src/test/resources/captures/hd2215-submit/hermes/tree-typed.ansi | 4 | 1 | Byte-exact Hermes 2.2.15 probe capture; the em dash is the CLI's own rendered status text
+em-dash | app/src/test/resources/captures/hd2217-junie/fixture-task-result.txt | 23 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2217-junie/fixture-task-result.txt | 24 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests

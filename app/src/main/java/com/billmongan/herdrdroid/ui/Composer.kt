@@ -140,6 +140,12 @@ object SlashCommands {
             "/undo" to "Undo the last change", "/copy" to "Copy the last reply", "/export" to "Export the session",
             "/mcp" to "MCP servers", "/skills" to "Skills", "/help" to "All commands", "/quit" to "Quit",
         )
+        // Junie 26.12.1: its slash menu shows "/", "@", "!" and "?" modes. Only /new, /resume,
+        // /model and /help are verified; the rest are synthetic until a capture confirms them.
+        "junie" -> listOf(
+            "/new" to "Start a new session", "/resume" to "Resume a session",
+            "/model" to "Choose the model", "/help" to "All commands",
+        )
         else -> emptyList()
     }.map { SlashCommand(it.first, it.second) }
 }

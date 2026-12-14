@@ -39,6 +39,8 @@ internal val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
         "Ask anything · / commands · @ files",
         "Write to the model; it reads this before its next step",
     ),
+    // Junie 26.12.1: the idle and working composer placeholders (fixture-idle, fixture-working-*).
+    "junie" to setOf("What can I do?", "Type your prompt..."),
 )
 
 /**

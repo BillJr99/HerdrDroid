@@ -89,6 +89,9 @@ object SessionControls {
         "muse" -> Spec("muse", "/clear", resumeById = "/resume", idOf = { idOfFolder(it.ref) }, herdrTracks = false)
         // Freehand 0.1.5: /new, /resume (picker or id). herdr drops its session reports.
         "freehand" -> Spec("freehand", "/new", picker = "/resume", resumeById = "/resume", idOf = { idOfFreehandSession(it.ref) }, herdrTracks = false)
+        // Junie 26.12.1: /new starts a fresh session; /resume opens its own picker. herdr's hooks
+        // report the session in tokens.bill_session, which the pane carries as its sessionId.
+        "junie" -> Spec("junie", "/new", picker = "/resume", herdrTracks = false)
         else -> null
     }
 }

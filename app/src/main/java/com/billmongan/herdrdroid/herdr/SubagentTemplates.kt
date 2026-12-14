@@ -14,6 +14,7 @@ object SubagentTemplates {
         "grok" to "Run this task in one fresh subagent using the task tool.",
         "muse" to "Run this task in one fresh subagent.",
         "freehand" to "Run this task in one fresh subagent.",
+        "junie" to "Run this task in one fresh subagent.",
         "vibe" to "Run this task in one fresh subagent using your task tool.",
         "omp" to "Run this task with one call of your task tool (one fresh subagent).",
     )

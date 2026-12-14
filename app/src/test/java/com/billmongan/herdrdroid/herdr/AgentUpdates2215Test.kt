@@ -244,7 +244,7 @@ class AgentUpdates2215Test {
         assertEquals("vibe --continue", run.restartCommand)
     }
 
-    // ---- 12-harness AgentVersions policy matrix (captured offers vs synthetic notices) ----
+    // ---- 13-harness AgentVersions policy matrix (captured offers vs synthetic notices) ----
 
     private val syntheticNoticeRows = mapOf(
         "claude" to "  ? for shortcuts                         Update installed · restart to apply",
@@ -258,12 +258,12 @@ class AgentUpdates2215Test {
         val approval = setOf("codex", "vibe")
         val restart = setOf("claude", "grok")
         val terminalOnly = setOf("omp", "pi", "hermes")
-        val unsupported = setOf("agy", "copilot", "kiro", "muse", "opencode", "freehand")
+        val unsupported = setOf("agy", "copilot", "freehand", "junie", "kiro", "muse", "opencode")
 
         val allBuckets = listOf(approval, restart, terminalOnly, unsupported)
-        assertEquals(13, AgentVersions.programs.size)
+        assertEquals(14, AgentVersions.programs.size)
         assertEquals(AgentVersions.programs.keys, allBuckets.flatten().toSet())
-        assertEquals(13, allBuckets.sumOf { it.size })
+        assertEquals(14, allBuckets.sumOf { it.size })
         assertEquals(approval + restart, AgentUpdates.followed)
 
         // Captured approval dialogs: codex and vibe only.
@@ -301,7 +301,15 @@ class AgentUpdates2215Test {
 
         // Explicitly unsupported harnesses: safe non-action across offers and synthetic notices.
         for (h in unsupported) {
-            assertNull("$h must have no update spec", AgentUpdates.spec(h))
+            // Junie keeps a restart-only spec (its approve never matches, so there is no offer);
+            // every other unsupported harness has no spec at all.
+            val spec = AgentUpdates.spec(h)
+            if (h == "junie") {
+                // Junie is the one exception: a restart-only spec whose approve never matches.
+                assertTrue("$h keeps its restart-only spec", spec != null && spec.approve.pattern == "^$" && spec.quietSuccess)
+            } else {
+                assertNull("$h must have no spec", spec)
+            }
             assertFalse("$h must not be followed", h in AgentUpdates.followed)
             assertNull("$h must ignore captured Codex offer", AgentUpdates.offer(h, codexCard))
             assertNull("$h must ignore captured Vibe offer", AgentUpdates.offer(h, vibeCard))

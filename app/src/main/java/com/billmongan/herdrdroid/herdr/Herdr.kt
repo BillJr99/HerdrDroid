@@ -52,6 +52,11 @@ data class Pane(
     val quotaReading: PaneQuotaReading? = null,
     /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
     val updatePrompt: Boolean = false,
+    /**
+     * 2.2.17: herdr says working but the screen has not changed for 10 minutes ([StaleStatus]).
+     * Display only: [status] stays herdr's own, so sends and waits use it unchanged.
+     */
+    val stale: Boolean = false,
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")
@@ -77,6 +82,7 @@ data class Pane(
             "vibe" -> "Vibe"
             "muse" -> "Muse"
             "freehand" -> "Freehand"
+            "junie" -> "Junie"
             else -> agent.replaceFirstChar { it.uppercase() }
         }
 
@@ -398,34 +404,40 @@ class Herdr internal constructor(
     private fun tuiPane(p: JSONObject, tabLabel: String = panes0Cache.firstOrNull {
         it.id == p.optString("pane_id") && it.tabId == p.optString("tab_id") &&
             it.terminalId != null && it.terminalId == p.optString("terminal_id")
-    }?.tabLabel.orEmpty()): Pane = Pane(
-                id = p.getString("pane_id"),
-                tabId = p.optString("tab_id"),
-                workspaceId = p.optString("workspace_id"),
-                agent = p.optString("agent").takeIf { !p.isNull("agent") && it.isNotBlank() }?.let(::canonicalAgent)
-                    ?: titleAgent(p.optString("terminal_title_stripped"))
-                    ?: agentFromTabLabel(tabLabel),
-                tabLabel = tabLabel,
-                status = when (p.optString("agent_status")) {
-                    "blocked" -> Status.NEEDS_YOU
-                    "working" -> Status.WORKING
-                    "done" -> Status.DONE
-                    "idle" -> Status.IDLE
-                    else -> Status.UNKNOWN
-                },
-                title = p.optString("terminal_title_stripped"),
-                cwd = p.optString("foreground_cwd", p.optString("cwd")),
-                sessionId = p.optJSONObject("agent_session")?.let { session ->
-                    val agent = p.optString("agent")
-                    session.optString("value").takeIf {
-                        session.optString("kind") == "id" && agent.isNotBlank() &&
-                            session.optString("agent") == agent && it.isNotBlank() && !session.isNull("value")
-                    }
-                },
-                focused = p.optBoolean("focused", false),
-                scrollOffset = p.optJSONObject("scroll")?.takeIf { it.has("offset_from_bottom") }?.optInt("offset_from_bottom"),
-                terminalId = p.opt("terminal_id")?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() },
-            )
+    }?.tabLabel.orEmpty()): Pane {
+        val agent = p.optString("agent").takeIf { !p.isNull("agent") && it.isNotBlank() }?.let(::canonicalAgent)
+            ?: titleAgent(p.optString("terminal_title_stripped"))
+            ?: agentFromTabLabel(tabLabel)
+        return Pane(
+            id = p.getString("pane_id"),
+            tabId = p.optString("tab_id"),
+            workspaceId = p.optString("workspace_id"),
+            agent = agent,
+            tabLabel = tabLabel,
+            status = when (p.optString("agent_status")) {
+                "blocked" -> Status.NEEDS_YOU
+                "working" -> Status.WORKING
+                "done" -> Status.DONE
+                "idle" -> Status.IDLE
+                else -> Status.UNKNOWN
+            },
+            title = p.optString("terminal_title_stripped"),
+            cwd = p.optString("foreground_cwd", p.optString("cwd")),
+            sessionId = p.optJSONObject("agent_session")?.let { session ->
+                val reported = p.optString("agent")
+                session.optString("value").takeIf {
+                    session.optString("kind") == "id" && reported.isNotBlank() &&
+                        session.optString("agent") == reported && it.isNotBlank() && !session.isNull("value")
+                }
+            // Junie 26.12.1: herdr's hooks report the session in tokens.bill_session, not agent_session.
+            } ?: "junie".takeIf { agent == "junie" }?.let {
+                p.optJSONObject("tokens")?.optString("bill_session")?.takeIf { it.isNotBlank() }
+            },
+            focused = p.optBoolean("focused", false),
+            scrollOffset = p.optJSONObject("scroll")?.takeIf { it.has("offset_from_bottom") }?.optInt("offset_from_bottom"),
+            terminalId = p.opt("terminal_id")?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() },
+        )
+    }
 
     internal fun relayPort(script: ByteArray): PromptRelayPort = object : PromptRelayPort {
         override val owner get() = this@Herdr
@@ -2940,8 +2952,16 @@ internal fun composerFooterSaysWorking(screen: String, agent: String? = null): B
     if (screenAgent(plain) == "freehand" || agent.equals("freehand", true)) {
         return plain.lines().takeLast(14).any { INTERRUPT_CHIP.containsMatchIn(it) }
     }
+    // Junie 26.12.1 draws its working row above the input box: "⠴ Thinking... esc to stop" or
+    // "⠴ Sending 1 prompt esc to stop" (fixture-working-*). "Type your prompt..." alone is not working.
+    if (screenAgent(screen) == "junie" || agent.equals("junie", true)) return junieWorking(screen)
     return false
 }
+
+/** Junie's own working row: a braille spinner, then text, then "esc to stop" (fixture-working-*). */
+internal val JUNIE_WORKING = Regex("""^\s*[⠀-⣿]\s+.+esc to stop\s*$""")
+
+internal fun junieWorking(screen: String): Boolean = stripAnsi(screen).lines().any { JUNIE_WORKING.containsMatchIn(it) }
 
 /**
  * What is typed in an agent's input box, all of its lines (2.1.0, Bill: "when a draft is in the pane
@@ -3422,7 +3442,7 @@ private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
 
-private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something(?:\.| else)?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*)$""", RegexOption.IGNORE_CASE)
+private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip \(send a reply instead\)|type something(?:\.| else)?|write-in\.\.\.|other\b.*|something else.*|none of the above\b.*|chat about this|type your own.*|type your answer(?:\.\.\.|…)|enter (a |your )?custom.*|or reject with a reason|or type your own answer…)$""", RegexOption.IGNORE_CASE)
 // A checkbox before it ("[ ] Type something.", 1.4.9 from Grok's review) is not part of the words.
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
@@ -3868,6 +3888,9 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // Freehand 0.1.5: herdr reports unknown, so its screen decides working, idle or a picker.
         (it.agent.equals("freehand", true) && !it.isProbe && it.status != Status.NEEDS_YOU) ||
+        // Junie 26.12.1: herdr reports working/idle, but its approval dialog is invisible to the
+        // hooks, so the screen is read for a dialog and for a pane herdr calls unknown.
+        (it.agent.equals("junie", true) && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
         // 2.2.15: the Hermes Telegram pane has no agent herdr knows; its prompt blocks are read from its screen.
@@ -3907,6 +3930,27 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
                 composerFooterSaysWorking(t, p.agent) -> p.copy(status = Status.WORKING)
                 else -> p.copy(status = Status.IDLE)
             }
+        }
+        if (p.agent.equals("junie", true)) {
+            val t = tail ?: return@map p
+            val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
+                detectJunieQuestion(stripAnsi(t)) != null
+            if (junieDialog) {
+                // A dialog is a live read: clear the stuck-working miss count here too, not only
+                // inside junieStuckWorking (which this branch returns before reaching).
+                junieNoteDialog(p.id)
+                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission or trust dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
+                return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+            }
+            // Herdr status is primary; the screen decides only when herdr does not know the pane, and
+            // when a cancelled or chat-type turn leaves herdr at working with no Junie working row.
+            if (p.status == Status.UNKNOWN) {
+                return@map p.copy(status = if (junieWorking(t)) Status.WORKING else Status.IDLE)
+            }
+            if (p.status == Status.WORKING && junieStuckWorking(p, t)) {
+                return@map p.copy(status = Status.IDLE)
+            }
+            return@map p
         }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
@@ -5824,6 +5868,11 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     // 2.2.15: Grok's ask dialog is the screen's bottom (its own bottom row last), so a working row above it
     // ("◆ Waiting for answers ...") does not hide it.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
+    // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
+    // ("Do you trust the contents of this project?"), read whole from their rows.
+    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
@@ -7050,6 +7099,7 @@ private fun canonicalKind(n: String): String = when (n) {
     "vibe-rs", "mistral-vibe", "vibe-acp" -> "vibe"
     "muse-code", "meta-muse", "muse-cli" -> "muse"
     "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
+    "junie-cli", "jetbrains-junie", "junie_cli" -> "junie"
     else -> n
 }
 
@@ -7094,20 +7144,23 @@ val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "g
 fun titleAgent(title: String): String? =
     if (Regex("""^vibe(\b|$)""", RegexOption.IGNORE_CASE).containsMatchIn(title.trim())) "vibe" else null
 
-/** The agent a tab label names when herdr reports none: Vibe's and Freehand's own label rules. */
+/** The agent a tab label names when herdr reports none: Vibe's, Freehand's and Junie's own label rules. */
 internal fun agentFromTabLabel(tabLabel: String): String? {
     val label = tabLabel.trim()
     if (Regex("""^vibe(?:-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "vibe"
     if (Regex("""^freehand(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "freehand"
+    if (Regex("""^junie(?:-tmp\d+|-\d+)?$""", RegexOption.IGNORE_CASE).matches(label)) return "junie"
     return null
 }
 
-/** Freehand's own banner or footer, used only when herdr reports no agent and the tab label and title give nothing. */
+/** Freehand's or Junie's own banner or footer, used only when herdr reports no agent and the tab label and title give nothing. */
 internal fun screenAgent(screen: String): String? {
     val plain = stripAnsi(screen)
     if (Regex("""^\s*Freehand\s+v\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "freehand"
+    if (Regex("""^\s*Junie\s+v\.\d""", RegexOption.IGNORE_CASE).containsMatchIn(plain)) return "junie"
     val lines = plain.lines().map { it.trim() }
     if (lines.any { it.endsWith("? for shortcuts") } && lines.any { it.contains("Ask anything · / commands · @ files") }) return "freehand"
+    if (lines.any { it.startsWith("~ junie") } && lines.any { it.contains("Junie") }) return "junie"
     return null
 }
 
@@ -7156,10 +7209,10 @@ internal fun detectFreehandPicker(text: String): Prompt? {
 }
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
-private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand")
+private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand", "junie")
 
 /** The agent programs the New session sheet offers, in the order they are checked. */
-internal val INSTALLED_AGENT_NAMES = listOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "vibe", "muse", "freehand")
+internal val INSTALLED_AGENT_NAMES = listOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "vibe", "muse", "freehand", "junie")
 
 /**
  * herdr-core's terminal list (`hc ls --json`) as panes. Each terminal is its own tab; there are no

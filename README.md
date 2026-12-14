@@ -79,6 +79,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 
 - **Servers.** You add each computer yourself: a name, its address, its SSH port, your username, and the command that runs herdr there (for example `herdr` or `~/.local/bin/herdr`). The app works with the herdr terminal app and with herdr-core (the Herdr App); it uses whichever is running and asks once if both are.
 - **All agents at a glance.** Every herdr pane is a card with its agent and folder, its status (Needs you, Working, Done, Idle), the model it runs, its usage, and the last line it printed. A pane waiting on you has an orange border and sorts to the top. A drawer lists every agent on every saved server, grouped by status, so you can jump between them. Under the sessions, the same scrolling list has the servers, then **Usage**, **Search chats**, **Servers…**, **Settings**, **Board** and **Questions** (with its badge counting the panes waiting for you); the title, **New session** and the session search stay at the top. A pane's card and its row in the drawer also show its warning count and its quota reading when there are any (see [Usage, files and work](#usage-files-and-work)).
+- **A working pane that stops moving (2.2.17).** When herdr says a pane on the open server is working but its screen has not changed for 10 minutes, the pane's card, its drawer row and its chat header show an orange **stale** badge. The badge is display only: herdr's own Working status is unchanged, and any new output or a status change clears it. Spinner glyphs, elapsed timers and token rates are left out of the comparison, so a pane whose agent is merely ticking its spinner is not called stale.
 - **Starting and closing sessions.** **New session** starts an agent in a folder you choose on the computer; **Close session** ends one.
 
 ### Talking to an agent
@@ -489,6 +490,7 @@ herdr reports which agent runs in each pane. HerdrDroid supports these; the Usag
 | OpenCode | yes | yes | no (none to read) | from its footer |
 | Hermes | yes, plus a chat screen through its gateway | yes | `/usage` | from its footer |
 | Muse Code (Meta) | yes | yes, including its command approval with each option's own key ("y", "p", Esc); a command with several stages asks once per stage | `muse usage --json` (window and weekly allowance; nothing typed into the pane) | from its footer, with its effort |
+| Junie (JetBrains) | no (its session files are not published) | yes, including its permission dialog | no (none to read) | from its footer |
 
 ### Question cards
 
@@ -508,7 +510,8 @@ Every question and approval card the supported agents can show is in the screen 
 | OpenCode | 8 | 2 | 6 |
 | Hermes | 7 | 0 | 7 |
 | Muse Code | 7 | 3 | 4 |
-| **Total** | **122** | **38** | **84** |
+| Junie | 3 | 3 | 0 |
+| **Total** | **125** | **41** | **84** |
 
 "Captured live" screens were read from an agent's own pane; the others were built from the exact text in the agent's own program or modelled on the agent's style, with demo content, and have not yet been seen live.
 
@@ -663,6 +666,8 @@ Edit the server, choose **SSH over WebSocket**, and fill in the address (it star
 ## Usage limits
 
 Usage limits have no Settings section because there are no settings to configure: readings always show on each agent's card and the **Usage** screen, with no model call. The app reads limits automatically where it can do so without typing into a pane: CLI reports (Oh My Pi and Muse Code) and a visible footer (Mistral Vibe). Readings are shared across panes of the same agent on a server. Agents that require typing a command into a pane do not get automatic checks (the app never submits a command or starts a session to check usage); for those agents, a reading comes from their own usage command when you run it.
+
+**Held badge.** A pane at or over its hold (95% used by default; per-pane holds live on the server) shows a **Held until <reset time>** badge in the session drawer, beside its agent in the servers list, and in the per-agent Usage list. When the reading carries no reset time, the badge says only **Held**. This is the same rule the coordinator marks `(held)` with, so a held pane is badged here too.
 
 **Usage alerts.** Settings › **Usage alerts** › **Tell me when a limit passes 80% or 95%, or resets** (on by default) raises an alert when a reading crosses one of those marks or a limit resets. It is checked each time the app reads an agent's usage, on this server and the others it watches.
 

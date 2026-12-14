@@ -16,6 +16,7 @@ object AgentVersions {
         "kiro" to "kiro-cli", "vibe" to "vibe", "opencode" to "opencode", "pi" to "pi", "omp" to "omp", "hermes" to "hermes",
         "muse" to "muse",
         "freehand" to "freehand",
+        "junie" to "junie",
     )
 
     /** One shell script that prints "@@ver <agent> <first line of --version>" for every program found. */
