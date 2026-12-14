@@ -129,4 +129,11 @@ class Freehand2217Test {
         assertEquals("freehand", core.agent)
         assertEquals("Freehand", core.agentName)
     }
+
+    @Test fun freehandAndJunieCoexistAfterBaseMerge() {
+        assertEquals("freehand", agentFromTabLabel("freehand-tmp1"))
+        assertEquals("junie", agentFromTabLabel("junie-tmp1"))
+        assertTrue("freehand" in AgentVersions.programs && "junie" in AgentVersions.programs)
+        assertTrue("freehand" in INSTALLED_AGENT_NAMES && "junie" in INSTALLED_AGENT_NAMES)
+    }
 }
