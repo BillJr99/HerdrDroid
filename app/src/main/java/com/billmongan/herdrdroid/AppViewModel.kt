@@ -5997,6 +5997,43 @@ class AppViewModel internal constructor(
         }
 
     /**
+     * 2.2.17 round 3: switch the Claude Code input view. The keys are never computed from the
+     * displayed screen alone: a fresh read is forced, pinned to the shown frame's occupant
+     * ([reverifiedTerminalFrame] with a non-null frame), and the keys are recomputed on that
+     * read by target label with an empty composer required. Any drift refuses with no write.
+     */
+    internal fun sendClaudeViewSwitch(
+        paneId: String,
+        shown: TerminalFrame?,
+        targetLabel: String,
+        occupant: Pane? = shown?.live,
+    ) {
+        if (occupant == null || refuseUnconfirmedSend(paneId, pureKey = true)) return
+        val refusal = "Couldn't switch view: the screen changed; try again."
+        val liveNow = pane(paneId)
+        if (liveNow == null || !com.billmongan.herdrdroid.herdr.sameOccupant(occupant, liveNow)) {
+            error = refusal
+            return
+        }
+        viewModelScope.launch {
+            val fresh = reverifiedTerminalFrame(paneId, shown, typing = false) ?: run { error = refusal; return@launch }
+            if (!com.billmongan.herdrdroid.herdr.sameOccupant(occupant, fresh.live)) {
+                error = refusal
+                return@launch
+            }
+            if (detectPrompt(fresh.text, blocked = false, fresh.live.agent, versionOf(paneId))?.forCard() != null) {
+                error = refusal
+                return@launch
+            }
+            val keys = com.billmongan.herdrdroid.herdr.claudeViewSwitchKeys(fresh.text, targetLabel)
+                ?: run { error = refusal; return@launch }
+            dispatchTerminalInput(paneId, fresh, {}, {}) { h, live, connection, current ->
+                h.sendTerminalKeys(live, keys, connection, current)
+            }
+        }
+    }
+
+    /**
      * 2.2.15 (Bill, 2026-12-04: "I can't hit down arrow with any effect"): the key buttons of a card the app shows
      * for reading (its arrows, Space, Enter and digits under the dialog's rows) are terminal keys. Before, they went
      * the card-answer way, which takes no keys for such a card, so they did nothing (Hermes) or were refused (the

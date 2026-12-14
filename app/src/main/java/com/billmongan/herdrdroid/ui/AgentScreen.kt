@@ -202,6 +202,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
+    var claudeViewMenuOwner by remember(vm.current?.id, paneId) { mutableStateOf<com.billmongan.herdrdroid.herdr.Pane?>(null) }
     /** Find in chat: what to look for, and which match is showing. */
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
@@ -816,6 +817,63 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 statusLine = if (vm.link == Link.CONNECTED) null else ({ LinkLabel(vm, "") }),
             )
+            // 2.2.17: which Claude Code view input goes to (main or a named helper), and a menu to switch.
+            if (pane?.agent == "claude") {
+                // Derive the chip's labels and owner from a single verified read so labels from one
+                // session can never be paired with another session's occupant (refuses unowned previews).
+                val viewSource: Pair<String, com.billmongan.herdrdroid.herdr.Pane>? = when {
+                    terminalFrame != null -> terminalFrame.text to terminalFrame.live
+                    openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
+                    else -> null
+                }
+                val viewText = viewSource?.first.orEmpty()
+                val viewOwner = viewSource?.second
+                val views = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeViews(viewText) }
+                val active = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeActiveView(viewText) }
+                val menuOwner = claudeViewMenuOwner
+                val menuValid = menuOwner != null &&
+                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, pane) &&
+                    viewOwner != null &&
+                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, viewOwner)
+                LaunchedEffect(menuValid) {
+                    if (!menuValid && claudeViewMenuOwner != null) claudeViewMenuOwner = null
+                }
+                if (views.isNotEmpty() && active != null && viewOwner != null) {
+                    Box {
+                        TextButton(
+                            onClick = {
+                                if (viewOwner != null && com.billmongan.herdrdroid.herdr.sameOccupant(viewOwner, pane)) {
+                                    claudeViewMenuOwner = viewOwner
+                                }
+                            },
+                            modifier = Modifier.testTag("claude-view-chip"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                "Input: $active",
+                                color = if (active == "main") Palette.Ink else Palette.OrangeInk,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        DropdownMenu(expanded = menuValid, onDismissRequest = { claudeViewMenuOwner = null }) {
+                            views.sortedBy { it.row }.forEach { view ->
+                                DropdownMenuItem(
+                                    text = { Text((if (view.selected) "✓ " else "") + view.label) },
+                                    onClick = {
+                                        val pinned = claudeViewMenuOwner
+                                        claudeViewMenuOwner = null
+                                        // Through the fresh-read switch route: occupant pinned to the shown
+                                        // read owner at menu open, keys recomputed by label, draft or vanished list refuses.
+                                        if (pinned != null && com.billmongan.herdrdroid.herdr.sameOccupant(pinned, pane)) {
+                                            vm.sendClaudeViewSwitch(paneId, terminalFrame, view.label, occupant = pinned)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
