@@ -95,6 +95,40 @@ class FreehandReader(unittest.TestCase):
         # The next read from the cursor has nothing new.
         self.assertEqual(t.freehand(CWD, r["cur"])["items"], [])
 
+    def test_output_stays_in_the_session_output_directory(self):
+        d = session(self.fh(), "example", CWD, [])
+        journal = os.path.join(d, "log", "journal.jsonl")
+        t = load(self.home.name)
+        inside = os.path.join(d, "log", "outputs", "one.txt")
+        outside = os.path.join(d, "other.txt")
+        write_text(inside, "$ command\nresult")
+        write_text(outside, "unrelated fixture")
+        os.symlink(outside, inside + ".link")
+        for name in (inside, "log/outputs/one.txt"):
+            self.assertEqual(t.freehand_output(journal, {"output": name}), "result")
+        for name in (outside, "log/outputs/../../other.txt", inside + ".link"):
+            with self.subTest(name=name):
+                self.assertEqual(t.freehand_output(journal, {"output": name}), "")
+
+    def test_output_read_is_bounded(self):
+        d = session(self.fh(), "example", CWD, [])
+        journal = os.path.join(d, "log", "journal.jsonl")
+        t = load(self.home.name)
+        inside = os.path.join(d, "log", "outputs", "large.txt")
+        write_text(inside, "x" * (t.OUT_CHARS * 4))
+        self.assertLessEqual(len(t.freehand_output(journal, {"output": inside})), t.OUT_CHARS + 512)
+
+    def test_reset_never_pairs_a_result_with_the_previous_session(self):
+        d = session(self.fh(), "old", CWD, [ev(1, "tool_call", tool="shell", args={})])
+        t = load(self.home.name)
+        cur = t.freehand(CWD, {})["cur"]
+        self.assertTrue(cur["ftool"])
+        os.utime(os.path.join(d, "log", "journal.jsonl"), (1, 1))
+        session(self.fh(), "new", CWD, [ev(2, "tool_result")])
+        new = t.freehand(CWD, cur)
+        self.assertTrue(new["reset"])
+        self.assertIsNone(new["items"][0]["ref"])
+
     def test_context_only_user_events_are_not_shown(self):
         session(self.fh(), "s1", CWD, [
             ev(1, "user", text="<context>project notes</context>", context_only=True),
