@@ -131,9 +131,11 @@ class TerminalSendUi2215Test {
         val idle = Idle()
         val conn = checkNotNull(idle.connection)
         val boardProbe = "HERDR_BIN_PATH=herdr python3 -I -B -c 'pass' probe"
+        val emptyTmpStatus = "python3 - status"
         val workcounts = "python3 -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))' __workcounts__ '[]'"
         assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(boardProbe, ByteArray(0), conn) } }.isFailure)
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(emptyTmpStatus, ByteArray(0), conn) } }.isFailure)
         assertTrue(runCatching { kotlinx.coroutines.runBlocking { idle.input(workcounts, byteArrayOf(1), conn) } }.isFailure)
-        assertEquals(listOf(boardProbe, workcounts), idle.unexpectedInputs)
+        assertEquals(listOf(boardProbe, emptyTmpStatus, workcounts), idle.unexpectedInputs)
     }
 }
