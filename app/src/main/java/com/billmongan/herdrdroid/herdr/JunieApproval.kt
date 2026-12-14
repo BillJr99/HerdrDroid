@@ -12,7 +12,7 @@ package com.billmongan.herdrdroid.herdr
 
 private val JUNIE_PERMISSION_QUESTION = Regex("""^\s*(Allow (?:running this command|viewing files)\?)\s*$""")
 private val JUNIE_PERMISSION_ROW = Regex("""^\s*(→|>)\s+(.+?)\s*$""")
-private val JUNIE_PERMISSION_LABELS = listOf("Allow once", "Always allow", "Deny")
+private val JUNIE_PERMISSION_LABELS = listOf("Allow once", "Allow for session", "Always allow", "Deny")
 private const val JUNIE_REJECT_LABEL = "Or reject with a reason"
 
 private val JUNIE_TRUST_QUESTION = Regex("""^\s*(Do you trust the contents of this project\?)\s*$""")

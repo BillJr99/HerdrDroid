@@ -439,6 +439,7 @@ captures/hd2217/opencode/40-two-questions-answered	NONE			not a live question on
 captures/hd2217/opencode/40-two-questions-live	REVIEW	The gate is failing with `PRECHECK FAIL 0df30b7f50fe`		
 captures/hd2217-junie/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-permission-session	CARD	Allow running this command?	Allow once | Allow for session | Deny | Or reject with a reason	
 captures/hd2217-junie/fixture-question-single	CARD	Which color do you prefer?	Red (recommended) | Green | Blue | Or type your own answer…	
 captures/hd2217-junie/fixture-task-result	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-junie/fixture-trust	CARD	Do you trust the contents of this project?	Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted	
