@@ -10,13 +10,16 @@ class OpenCodeQuestion2217Test {
 
     @Test fun twoQuestionFrameWithSidebarYieldsBothQuestionsAndOptions() {
         val p = detectOpenCodeQuestion(resource("40-two-questions-live.txt"), resource("40-two-questions-live.txt"))
-        assertNotNull("a two-question dialog beside a sidebar must be detected", p)
+        assertNotNull("a live question dialog beside a sidebar must be detected", p)
         p!!
-        val text = (p.question + " " + (p.parts?.blocks?.joinToString(" ") { it.text } ?: "")).replace(Regex("\\s+"), " ")
-        assertTrue("first question text must survive whole: $text", text.contains("The gate is failing with `PRECHECK FAIL"))
-        assertTrue("second question text must survive whole: $text", text.contains("Should the precheck be run with a longer timeout to allow it to complete successfully?"))
-        assertTrue("first answer must survive: $text", text.contains("Retry"))
-        assertTrue("second answer must survive: $text", text.contains("Increase timeout"))
+        assertNotNull("a live card, not a review-only card", p.openCodeQuestionFrame)
+        assertEquals(
+            "The gate is failing with `PRECHECK FAIL 0df30b7f50fe` — the precheck script is timing out. " +
+                "What is the correct behavior when a precheck times out? Should it fail, pass, or retry?",
+            p.question.replace(Regex("\\s+"), " ").trim(),
+        )
+        assertEquals(listOf("Retry", "Increase timeout"), p.choices.map(Choice::label))
+        assertEquals(listOf("1", "2"), p.choices.map(Choice::keys))
     }
 
     @Test fun twoQuestionFrameWithoutSidebarStillWorks() {
@@ -25,8 +28,7 @@ class OpenCodeQuestion2217Test {
             .replace("88,269 tokens", "").replace("69% used", "")
         val p = detectOpenCodeQuestion(noSidebar, noSidebar)
         assertNotNull("the same dialog without a sidebar must still be detected", p)
-        val text = (p!!.question + " " + (p.parts?.blocks?.joinToString(" ") { it.text } ?: "")).replace(Regex("\\s+"), " ")
-        assertTrue("first question text must survive whole: $text", text.contains("The gate is failing with `PRECHECK FAIL"))
-        assertTrue("second answer must survive: $text", text.contains("Increase timeout"))
+        assertEquals(listOf("Retry", "Increase timeout"), p!!.choices.map(Choice::label))
+        assertTrue(p.question.contains("The gate is failing with `PRECHECK FAIL"))
     }
 }

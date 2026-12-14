@@ -425,3 +425,5 @@ captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type someth
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-on-type-row	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-typed	CARD	Pick a colour?	Red | Blue | Type something.	
+captures/hd2217/opencode/40-two-questions-answered	NONE			not a live question on this screen (answered transcript block, no live footer)
+captures/hd2217/opencode/40-two-questions-live	CARD	The gate is failing with `PRECHECK FAIL 0df30b7f50fe`	Retry | Increase timeout	
