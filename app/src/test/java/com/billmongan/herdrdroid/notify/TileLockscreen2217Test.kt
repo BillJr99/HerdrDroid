@@ -135,11 +135,11 @@ class TileLockscreen2217Test {
     }
 
     @Test
-    @Config(shadows = [LockedVaultShadow::class])
     fun aLockedVaultRedactsTheSummaryAndDropsItsActions() {
         add("p1", "List files?", "Yes, proceed", "No")
-        val n = Notify.waitingSummary(app, agg)!!
+        val n = Notify.waitingSummary(app, agg, locked = true)!!
         assertEquals(0, n.actions.orEmpty().size)
+        assertEquals(0, NotificationCompat.WearableExtender(n).actions.size)
         assertEquals(Notify.LOCKED_TEXT, n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)?.toString())
         assertEquals(Notify.LOCKED_TEXT, n.publicVersion!!.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
     }

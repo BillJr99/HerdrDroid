@@ -658,7 +658,11 @@ object Notify {
     }
 
     /** 2.2.17: the single summary notification for the Questions inbox. */
-    internal fun waitingSummary(ctx: Context, agg: QuestionsAggregator): android.app.Notification? {
+    internal fun waitingSummary(
+        ctx: Context,
+        agg: QuestionsAggregator,
+        locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+    ): android.app.Notification? {
         if (!allowed(ctx)) return null
         val count = agg.openCount()
         WaitingTileState.aggregator = agg
@@ -667,9 +671,8 @@ object Notify {
             clearWaiting(ctx)
             return null
         }
-        val locked = com.billmongan.herdrdroid.store.Vaults.locked()
         val entries = agg.inboxEntries()
-        val publicText = WaitingTile.tileLabel(count)
+        val publicText = if (locked) LOCKED_TEXT else WaitingTile.tileLabel(count)
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true)
