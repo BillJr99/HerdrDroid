@@ -13,6 +13,8 @@ object SubagentTemplates {
         "codex" to "Run this task in one new subagent using your multi-agent tools (spawn one, wait for it).",
         "grok" to "Run this task in one fresh subagent using the task tool.",
         "muse" to "Run this task in one fresh subagent.",
+        "freehand" to "Run this task in one fresh subagent.",
+        "junie" to "Run this task in one fresh subagent.",
         "vibe" to "Run this task in one fresh subagent using your task tool.",
         "omp" to "Run this task with one call of your task tool (one fresh subagent).",
     )
@@ -57,8 +59,7 @@ object SubagentTemplates {
     /** An 8-character id that does not occur in [message]. [draw] is replaceable for tests. */
     fun token(message: String, draw: () -> String = ::randomToken): String {
         var t = draw()
-        var tries = 0
-        while (t in message && tries++ < 50) t = draw()
+        while (t in message) t = draw()
         return t
     }
 

@@ -93,6 +93,13 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
     /** How many questions are still open (an entry showing "Answered" doesn't count). */
     fun openCount(): Int = byKey.values.count { shown(it) && it.state != EntryState.ANSWERED }
 
+    /**
+     * The approvals inbox: every READY question on every server, oldest waiting first. The Questions
+     * screen shows all visible rows in this same oldest-first order via [inboxOrdered]; `entries()`
+     * still groups them by server for the per-server views.
+     */
+    fun inboxEntries(): List<QuestionEntry> = inboxOrdered(byKey.values.filter { shown(it) && it.state == EntryState.READY })
+
     fun entry(key: String): QuestionEntry? = byKey[key]
 
     /** Every entry, those the list doesn't show yet included (candidates still being read). */
@@ -218,3 +225,11 @@ class QuestionsAggregator(private val clock: () -> Long = System::currentTimeMil
             a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys }
     }
 }
+
+/**
+ * Orders visible inbox rows oldest-waiting first across all servers, keeping non-READY status rows
+ * in their chronological position with deterministic tie-breaking.
+ */
+internal fun inboxOrdered(entries: List<QuestionEntry>): List<QuestionEntry> = entries.sortedWith(
+    compareBy<QuestionEntry>({ it.since }, { it.source.serverLabel.lowercase() }, { it.source.serverId }, { it.source.pane.id }),
+)

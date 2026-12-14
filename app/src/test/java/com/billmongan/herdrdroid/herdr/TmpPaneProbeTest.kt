@@ -113,7 +113,6 @@ class TmpPaneProbeTest {
                 TmpAgent("copilot", true, null),
                 TmpAgent("hermes-telegram", null, null),
                 TmpAgent("hermes", null, null),
-                TmpAgent("opencode-private", null, null),
                 TmpAgent("omp", null, null),
             ),
             "w2",

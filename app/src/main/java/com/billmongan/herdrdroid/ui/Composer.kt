@@ -131,6 +131,21 @@ object SlashCommands {
             "/plan" to "Plan mode", "/permissions" to "Permissions", "/rewind" to "Rewind to an earlier turn", "/fork" to "Fork this session",
             "/goal" to "Set a goal for the session", "/tasks" to "Background tasks and terminals", "/help" to "All commands",
         )
+        // From Freehand 0.1.5's TUI source (2026-12-10).
+        "freehand" -> listOf(
+            "/model" to "Choose the model", "/effort" to "Reasoning effort", "/thinking" to "Thinking level",
+            "/new" to "Start a new session", "/clear" to "Clear the conversation", "/resume" to "Resume a session",
+            "/fork" to "Fork this session", "/rename" to "Rename this session", "/usage" to "Show usage",
+            "/status" to "Show session status", "/context" to "Show context use", "/diff" to "Show changes",
+            "/undo" to "Undo the last change", "/copy" to "Copy the last reply", "/export" to "Export the session",
+            "/mcp" to "MCP servers", "/skills" to "Skills", "/help" to "All commands", "/quit" to "Quit",
+        )
+        // Junie 26.12.1: its slash menu shows "/", "@", "!" and "?" modes. Only /new, /resume,
+        // /model and /help are verified; the rest are synthetic until a capture confirms them.
+        "junie" -> listOf(
+            "/new" to "Start a new session", "/resume" to "Resume a session",
+            "/model" to "Choose the model", "/help" to "All commands",
+        )
         else -> emptyList()
     }.map { SlashCommand(it.first, it.second) }
 }
@@ -162,6 +177,8 @@ fun ChatComposer(
      */
     compact: Boolean = false,
     menuItems: List<Pair<String, () -> Unit>> = emptyList(),
+    /** 2.2.17: explicit send button label (e.g., "Run as command" for a typed "! " shell command). */
+    sendLabel: String? = null,
 ) {
     // The box keeps its caret; text set from outside puts the caret at its end.
     var held by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
@@ -199,7 +216,7 @@ fun ChatComposer(
 
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
-        val label = if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        val label = sendLabel ?: if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
         // The split surface shows for every working draft that carries Stop or a steer+queue
         // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
         // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
@@ -251,6 +268,20 @@ fun ChatComposer(
                         onClick = { sendOptions = false; onStop() })
                 }
             }
+        } else if (!stopMode && sendLabel != null) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (canSend) Palette.Blue else Palette.Gray,
+                contentColor = if (canSend) Palette.OnBlue else Palette.Muted,
+            ) {
+                Box(
+                    Modifier.height(40.dp).clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = sendLabel, onClick = onSend).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(sendLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+            }
         } else FilledIconButton(
             onClick = { if (stopMode) onStop?.invoke() else onSend() },
             enabled = stopMode || canSend,
@@ -283,7 +314,10 @@ fun ChatComposer(
             placeholder = { Text(placeholder, color = Palette.Muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             textStyle = TextStyle(fontFamily = Fonts.Sans, fontSize = 16.sp, color = Palette.Ink, lineHeight = 22.sp),
             maxLines = lines,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onSend = { if (canSend) onSend() }),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent,

@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.SubagentTemplates
+import com.billmongan.herdrdroid.herdr.UsageOverlay
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -48,7 +50,7 @@ class SendAsSubagent2217UiTest {
         override val connection: Any? = Any()
         val writes = mutableListOf<String>()
         private val agentJson = if (agent == null) "null" else "\"$agent\""
-        private val statusJson = if (paneStatus == Status.NEEDS_YOU) "needs_you" else "idle"
+        private val statusJson = if (paneStatus == Status.NEEDS_YOU) "blocked" else "idle"
         private val p = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab-p1","agent":$agentJson,"agent_status":"$statusJson","cwd":"/fixture","terminal_id":"t-p1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$p]}}
             |@@herdrdroid-tabs@@
@@ -122,6 +124,8 @@ class SendAsSubagent2217UiTest {
     @Test fun opencodeTabHasIt() = itemOn("opencode")
     @Test fun agyTabHasIt() = itemOn("agy")
     @Test fun kiroTabHasIt() = itemOn("kiro")
+    @Test fun hermesTabHasIt() = itemOn("hermes")
+    @Test fun copilotTabHasIt() = itemOn("copilot")
 
     @Test fun aTypedMessageGoesOutWrappedThroughTheNormalSendAndTheBoxClears() {
         val pc = Computer("claude")
@@ -197,6 +201,8 @@ class SendAsSubagent2217UiTest {
             }
             rule.onNodeWithText("⋯").performClick()
             rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
             rule.runOnIdle {
                 assertTrue(pc.writes.isEmpty())
                 assertEquals("Check build status", vm.composerDraft("p1"))
@@ -231,8 +237,8 @@ class SendAsSubagent2217UiTest {
             rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
             rule.runOnIdle {
                 assertTrue("Background drawer must block terminal paste from Send as subagent", pc.writes.isEmpty())
-                rule.onNodeWithText("Terminal note").assertExists()
             }
+            rule.onNode(hasSetTextAction()).assertTextEquals("Terminal note")
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
@@ -249,6 +255,8 @@ class SendAsSubagent2217UiTest {
                 vmState<String?>(vm, "paneReadProblem").value = null
                 vmState<String>(vm, "paneText").value = askScreen
                 vmState<AppViewModel.CardTarget?>(vm, "paneTextTarget").value = vm.cardTarget("p1")
+                val card = vm.questionCardFor("p1", vm.cardParse("p1", askScreen), "Claude", askScreen)
+                assertNotNull("the fixture must be a confirmed write-in", vm.composerClaudeWriteIn(card, preview = false))
             }
             rule.onNode(hasSetTextAction()).performTextInput("Audit the parser")
             rule.onNodeWithText("⋯").performClick()
@@ -431,6 +439,77 @@ class SendAsSubagent2217UiTest {
                 vm.removableSendsFor("p1").forEach { vm.dismissPending(it.id) }
                 assertEquals("", vm.composerDraft("p1"))
             }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun usagePanelBlocksSubagentAndHoldsExactDraft() {
+        val pc = Computer("grok")
+        val vm = setUp(pc)
+        try {
+            // The synthetic grok usage dialog (GrokUsageDialog214Test's fixture), opened in this pane:
+            // openUsage is set exactly as the pane-read pipeline sets it, at the current visit, for the
+            // pane's own agent and client, so AgentScreen's usageBlocksInput is genuinely true.
+            val dialog = checkNotNull(javaClass.getResource("/screens/grok/reconstructed-1.0.92/usage-dialog.txt")).readText()
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNode(hasSetTextAction()).performTextInput("Check the usage")
+            // The pane-read pipeline is what marks this overlay live: hold the link up through it
+            // and keep the entered text in the box, so the overlay binds to this exact pane/visit.
+            rule.runOnUiThread { relink(vm) }
+            rule.runOnUiThread {
+                val chatVisit = AppViewModel::class.java.getDeclaredField("chatVisit").apply { isAccessible = true }.get(vm)
+                val visit = chatVisit.javaClass.getDeclaredField("revision").apply { isAccessible = true }.getLong(chatVisit)
+                val client = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+                vmState<String>(vm, "paneTextPane").value = "p1"
+                vmState<String?>(vm, "paneReadProblem").value = null
+                vmState<String>(vm, "paneText").value = dialog
+                vmState<AppViewModel.OpenUsage?>(vm, "openUsage").value =
+                    AppViewModel.OpenUsage("sub-fixture", "p1", visit, client, "grok", UsageOverlay("occ", dialog))
+                assertNotNull("fixture must be a live usage overlay", vm.usageOverlayFor("p1"))
+            }
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnIdle { relink(vm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            rule.runOnIdle {
+                assertTrue("usage panel must emit no terminal writes: ${pc.writes}", pc.writes.isEmpty())
+                assertEquals("Check the usage", vm.composerDraft("p1"))
+                assertTrue(vm.notice.orEmpty().contains("Close the open panel"))
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun cleanTerminalSendsWrappedOnceAndClearsLocalInput() {
+        val pc = Computer("claude")
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.runOnUiThread {
+                vmState<String>(vm, "paneTextPane").value = "p1"
+                vmState<String?>(vm, "paneReadProblem").value = null
+                vmState<String>(vm, "paneText").value = "❯ \n"
+            }
+            // Full Terminal through the real idle-pane overflow entry (TerminalSendUi2215Test:92-93):
+            // "More" then "Terminal view" flips fullTerminal, so the composer is the terminal draft
+            // and Send as subagent routes terminalView=true. Keep the link up.
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Terminal view").performClick()
+            rule.runOnUiThread { relink(vm) }
+            rule.onNode(hasSetTextAction()).performTextInput("Terminal task")
+            rule.onNodeWithText("⋯").performClick()
+            rule.runOnUiThread { relink(vm) }
+            rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
+            waitFor { pc.writes.any { "'agent' 'prompt' 'p1'" in it || "send-text" in it } }
+            rule.runOnIdle {
+                val sent = pc.writes.filter { "'agent' 'prompt' 'p1'" in it || "send-text" in it }
+                assertEquals("exactly one wrapped send goes out: ${pc.writes}", 1, sent.size)
+                assertTrue(sent[0], sent[0].contains("TASK BEGINS (id "))
+                assertTrue(sent[0], sent[0].contains("Terminal task"))
+                assertTrue(sent[0], sent[0].contains(SubagentTemplates.REPLY_LINE))
+            }
+            rule.onNodeWithText("Terminal task").assertDoesNotExist()
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }

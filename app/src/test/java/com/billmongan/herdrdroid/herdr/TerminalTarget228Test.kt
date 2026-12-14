@@ -32,6 +32,14 @@ class TerminalTarget228Test {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             assertSame(connection, expectedConnection)
+            if ("@@herdrdroid-tabs@@" in command) {
+                lists++
+                val tabs = panes.map { it.tabId }.distinct().joinToString(",") { "{\"tab_id\":\"$it\",\"label\":\"tab\"}" }
+                return ExecResult(0, """{"result":{"panes":[${panes.joinToString { json(it) }}]}}
+                |@@herdrdroid-tabs@@ 0
+                |{"result":{"tabs":[$tabs]}}
+                """.trimMargin(), "")
+            }
             if (command.endsWith("'pane' 'list'")) {
                 lists++
                 return ExecResult(0, """{"result":{"panes":[${panes.joinToString { json(it) }}]}}""", "")

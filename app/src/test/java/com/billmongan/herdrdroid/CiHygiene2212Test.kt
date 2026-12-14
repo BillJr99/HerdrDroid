@@ -61,9 +61,6 @@ class CiHygiene2212Test {
         private val RULE_IDS: Set<String> = RULES.map { it.id }.toSet()
         private val ALLOWLISTABLE_RULES: Set<String> = setOf("em-dash")
         private const val ALLOWED_FIXTURE_PREFIX = "app/src/test/"
-        private const val TMP_LAUNCHER_PATH = "app/src/main/assets/tmp_pane.py"
-        private const val RESERVED_LAUNCHER_DECLARATION =
-            "NEVER_OPEN = {\"copilot\", \"opencode-private\", \"hermes\"}"
 
         private val SCAN_TARGETS = listOf("app", "README.md", "docs", "herdr-plugin")
 
@@ -227,10 +224,6 @@ class CiHygiene2212Test {
                     val lineNo = idx + 1
                     for (rule in RULES) {
                         val matchCount = rule.pattern.findAll(lineText).count()
-                        // The launcher must name reserved agents to refuse opening them.
-                        if (rule.id == "host-names" && matchCount == 1 &&
-                            rel == TMP_LAUNCHER_PATH && lineText == RESERVED_LAUNCHER_DECLARATION
-                        ) continue
                         if (matchCount > 0) {
                             val key = Triple(rule.id, rel, lineNo)
                             val expected = expectedCounts[key]
@@ -324,34 +317,6 @@ class CiHygiene2212Test {
             val problems = scanDirectory(tempRoot, allow)
             assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'docs' contains zero eligible text files" in it })
             assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'herdr-plugin' contains zero eligible text files" in it })
-        } finally {
-            tempRoot.deleteRecursively()
-        }
-    }
-
-    @Test fun reservedAgentExceptionRequiresExactLauncherDeclarationAndPath() {
-        val tempRoot = Files.createTempDirectory("ci-hygiene-launcher").toFile()
-        try {
-            val declaration = "NEVER_OPEN = {\"copilot\", \"opencode-private\", \"hermes\"}"
-            val launcher = File(tempRoot, "app/src/main/assets/tmp_pane.py").apply { parentFile.mkdirs() }
-            launcher.writeText("$declaration\n")
-            File(tempRoot, "README.md").writeText("clean readme\n")
-            File(tempRoot, "docs/sample.md").apply { parentFile.mkdirs() }.writeText("clean docs\n")
-            File(tempRoot, "herdr-plugin/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
-            val allow = File(tempRoot, ALLOWLIST_FILE).apply {
-                parentFile.mkdirs()
-                writeText("# empty allowlist\n")
-            }
-            assertEquals(emptyList<String>(), scanDirectory(tempRoot, allow))
-
-            launcher.appendText("$declaration # unrelated mini" + "pc\n")
-            launcher.appendText(declaration.replace("NEVER_OPEN", "OTHER_LIST") + "\n")
-            File(tempRoot, "docs/sample.md").writeText("$declaration\n")
-            val violations = scanDirectory(tempRoot, allow)
-            assertEquals(violations.joinToString("\n"), 3, violations.size)
-            assertTrue(violations.any { it.startsWith("[host-names] app/src/main/assets/tmp_pane.py:2:") })
-            assertTrue(violations.any { it.startsWith("[host-names] app/src/main/assets/tmp_pane.py:3:") })
-            assertTrue(violations.any { it.startsWith("[host-names] docs/sample.md:1:") })
         } finally {
             tempRoot.deleteRecursively()
         }

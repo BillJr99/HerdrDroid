@@ -171,6 +171,16 @@ class TmpSendVm2217Test {
         assertEquals(1, wire.paneListCount)
         assertEquals(1, wire.writeCount)
 
+        val written = wire.writes.single()
+        val herdr = field(v, "herdr").get(v) as Herdr
+        val expectedDigest = com.billmongan.herdrdroid.herdr.cardOccupantDigest(
+            org.json.JSONObject(wire.panesJson).getJSONObject("result").getJSONArray("panes").getJSONObject(0),
+        )
+        val expectedGuardPrefix = herdr.occupantCheckCommand("w2:p102", expectedDigest) +
+            " && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && "
+        assertTrue("write must embed exact prompt text: $written", written.contains("please run the audit"))
+        assertTrue("write must begin with live occupant guard + marker: $written", written.startsWith(expectedGuardPrefix))
+
         val persisted = store.load()
         assertEquals(
             setOf("srv-prev" to "w1:t1", server.id to "w2:t102"),
@@ -178,6 +188,32 @@ class TmpSendVm2217Test {
         )
         assertNotNull(v.tmpOfferRegistry.cardFor(TmpTabKey(server.id, "w2:t102")))
         assertNotNull(v.tmpOfferRegistry.cardFor(TmpTabKey("srv-prev", "w1:t1")))
+    }
+
+    @Test fun sendToNewTmpPaneConflictingCachedOccupantRefusesWithZeroWrites() = runBlocking {
+        val wire = FakeWire()
+        val v = vmWith(wire)
+        // Seed a conflicting cached occupant for w2:p102 (different terminalId): boundMoved must still refuse.
+        state(
+            v,
+            "panes",
+            listOf(
+                Pane("p1", "w2:t1", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi", terminalId = "t1"),
+                Pane("w2:p102", "w2:t102", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp2", terminalId = "t-OTHER"),
+            ),
+        )
+        val req = TmpSendRequest(
+            serverId = server.id, originPaneId = "p1", text = "please run the audit",
+            agent = "pi", owner = "bill", card = "hd2217",
+        )
+
+        val outcome = v.sendToNewTmpPane(req)
+        assertTrue("expected StaleTarget, got $outcome", outcome is TmpSendOutcome.StaleTarget)
+        assertEquals(1, wire.openCount)
+        assertEquals(1, wire.paneListCount)
+        assertEquals(0, wire.writeCount)
+        assertEquals("please run the audit", v.composerDraft("p1"))
+        assertNull(v.tmpOfferRegistry.cardFor(TmpTabKey(server.id, "w2:t102")))
     }
 
     @Test fun sendToNewTmpPaneFoundRefusesWithoutReadWriteDraftClearOrRegistration() = runBlocking {

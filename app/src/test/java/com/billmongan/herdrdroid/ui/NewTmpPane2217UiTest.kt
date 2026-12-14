@@ -356,6 +356,36 @@ class NewTmpPane2217UiTest {
         assertEquals(0, wire.openCommands().size)
     }
 
+    @Test fun sendModeReconcileWithCachedTargetRequiresExplicitNavigationAndNeverSends() {
+        val wire = TmpWire(probeReply(mixedAgents))
+        wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
+        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"-","live":true}]}"""
+        wire.statusReplies.addAll(listOf(
+            ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
+            ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
+            ExecResult(0, found, ""),
+        ))
+        val v = vmWith(wire, listOf(tmpPane("w2:p102", "w2:t102")))
+        val selections = mutableListOf<TmpSendSelection>()
+        val sendMode = mutableStateOf(false)
+        setContentSeedThenSend(v, selections, sendMode) { NewTmpPaneDialog(v, server.id, server.label) {} }
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
+        rule.onNodeWithTag("tmp-create").assertIsEnabled().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Unknown }
+        rule.runOnUiThread { sendMode.value = true }
+        rule.waitForIdle()
+        rule.onNodeWithTag("tmp-reconcile").assertIsDisplayed().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Found }
+        rule.waitForIdle()
+        assertTrue(selections.isEmpty())
+        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed().performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
+        rule.waitForIdle()
+        assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })
+        assertTrue(selections.isEmpty())
+        assertEquals(1, wire.openCommands().size)
+    }
+
     /**
      * One setContent per test (AndroidComposeUiTest forbids a second): a create-mode sheet
      * seeds the unresolved state, then a fresh keyed send sheet mounts over it with no latch.
@@ -489,11 +519,12 @@ class NewTmpPane2217UiTest {
         val v = vmWith(wire, listOf(tmpPane("w2:p102", "w2:t102")))
         var dismissed = 0
         rule.setContent { NewTmpPaneDialog(v, server.id, server.label) { dismissed += 1 } }
-        rule.waitForIdle()
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithTag("tmp-create").assertIsDisplayed()
         rule.onNodeWithTag("tmp-send-button").assertDoesNotExist()
         rule.onNodeWithTag("tmp-send-preview").assertDoesNotExist()
-        rule.onNodeWithTag("tmp-create").performClick()
+        rule.onNodeWithTag("tmp-create").assertIsEnabled().performClick()
+        waitCondition { wire.openCommands().size == 1 && v.tmpOpenStateFor(server.id) == TmpOpenState.Idle }
         rule.waitForIdle()
         assertEquals(1, wire.openCommands().size)
         assertEquals("w2:p102", rule.runOnIdle { (v.screen as? Screen.Agent)?.paneId })
