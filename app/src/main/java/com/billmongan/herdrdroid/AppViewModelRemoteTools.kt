@@ -824,7 +824,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
             quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) || blocksNormalSend(fresh, viewport)) return true
-            if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport)) return true
+            if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
             if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) return true
@@ -1068,7 +1068,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
                 blocksNormalSend(fresh, viewport)) return true
             // 2.2.1 (Grok's review): background work no longer holds a Claude here, so a turn the
             // screen shows running ("esc to interrupt" under the box) is held, as the relay holds it.
-            if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport)) return true
+            if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
             if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) return true
