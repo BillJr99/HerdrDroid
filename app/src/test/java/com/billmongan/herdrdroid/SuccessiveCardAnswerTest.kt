@@ -3640,10 +3640,10 @@ class SuccessiveCardAnswerTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        vm.screen = Screen.Questions
         val serverId = vm.current!!.id
-        val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", terminalId = "t1")
-        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
-        vm.registerAlertOrigin(serverId, pane, h, connection)
+        val pane = checkNotNull(vm.pane("p1"))
+        val target = checkNotNull(vm.questionsCardTarget("p1"))
         val src = com.billmongan.herdrdroid.questions.QuestionSource(serverId, "Server", true, pane, connection = connection)
         val lowPrompt = com.billmongan.herdrdroid.herdr.Prompt(
             "List files?",
@@ -3653,7 +3653,7 @@ class SuccessiveCardAnswerTest {
             ),
         )
         vm.questionsFeed.aggregator.update(listOf(src))
-        vm.questionsFeed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(lowPrompt, Any()))
+        vm.questionsFeed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(lowPrompt, target))
         val updateWidget = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
         updateWidget.invoke(vm, listOf(pane))
         val before = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
@@ -3691,6 +3691,87 @@ class SuccessiveCardAnswerTest {
         val afterHigh = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("summary stays posted for HIGH question", afterHigh)
         assertEquals("HIGH replacement drops the approve action", 0, afterHigh!!.actions.orEmpty().size)
+    }
+
+    @Test fun heldEntryFromOldConnectionCannotAcquireNewConnectionsOriginToken() = fixture("codex", command("hello")) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        vm.screen = Screen.Questions
+        val serverId = vm.current!!.id
+        val pane = checkNotNull(vm.pane("p1"))
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = checkNotNull(vm.questionsFeed.aggregator.entry("$serverId|p1"))
+        // Hold the READY entry from connection A, then reconnect on connection B with identical pane metadata.
+        vm.questionsFeed.aggregator.hold(entry.key)
+        swapConnection()
+        assertNotNull(vm.registerAlertOrigin(serverId, pane, h, connection))
+        val rebuilt = com.billmongan.herdrdroid.notify.Notify.waitingSummary(
+            app, vm.questionsFeed.aggregator, locked = false, originFor = vm::waitingSummaryOrigin,
+        )!!
+        assertEquals(
+            "held entry from connection A must not acquire connection B's token",
+            0, rebuilt.actions.orEmpty().size,
+        )
+    }
+
+    @Test fun waitingSummaryActionSurvivesUnchangedPollWithWatchingOff() = fixture("codex", command("hello")) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        vm.screen = Screen.Questions
+        val serverId = vm.current!!.id
+        val pane = checkNotNull(vm.pane("p1"))
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        val watchingState = AppViewModel::class.java.getDeclaredField("watching\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Boolean>
+        watchingState.value = false
+
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        val posted = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
+        assertNotNull("actionable summary posted", posted)
+        val actionIntent = shadowOf(posted!!.actions!!.single().actionIntent).savedIntent
+        val postedOrigin = checkNotNull(actionIntent.getStringExtra("origin"))
+
+        // Unchanged pane poll with watching off must not invalidate the posted summary's origin.
+        vm.noticeChanges(serverId, "Fixture", listOf(pane), complete = true) { h }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val reads = guardedVisibleReads
+        assertTrue(AppBus.emit(NotifyAction(
+            serverId, "p1",
+            actionIntent.getStringExtra("keys")!!,
+            actionIntent.getBooleanExtra("enter", true),
+            actionIntent.getStringExtra("question")!!,
+            label = actionIntent.getStringExtra("label")!!,
+            agent = actionIntent.getStringExtra("agent"),
+            options = actionIntent.getStringExtra("options")!!,
+            identity = actionIntent.getStringExtra("identity")!!,
+            origin = postedOrigin,
+        )))
+        drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun questionsHiddenClearsPostedSummaryAndTileCountWithUnchangedWidgetSig() = fixture("codex", command("hello")) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val updateWidget = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
+        val idlePane = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
+        // Widget records zero open questions before the feed publishes.
+        updateWidget.invoke(vm, listOf(idlePane))
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+
+        vm.screen = Screen.Questions
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertNotNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
+
+        // Hiding Questions resets the aggregator and must immediately cancel the posted summary and zero the tile.
+        vm.questionsHidden()
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertSame(vm.questionsFeed.aggregator, com.billmongan.herdrdroid.notify.WaitingTileState.aggregator)
+        assertNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
     }
 
     @Test fun answeredNotificationRefreshesASecondQuestionWithoutAStatusChange() = fixture("claude", firstStep) {
