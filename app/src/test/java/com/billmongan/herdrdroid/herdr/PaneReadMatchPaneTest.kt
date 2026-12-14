@@ -31,7 +31,7 @@ class PaneReadMatchPaneTest {
     @Test fun `matches by agent name`() {
         // The label is different, so the session name does not match; the agent name does.
         val p = pane("w2:p4", label = "work")
-        assertEquals(PaneMatch.None, matchPane(listOf(p), "Claude"))
+        assertEquals(PaneMatch.Found(p), matchPane(listOf(p), "Claude"))
     }
 
     @Test fun `an id hit wins over a label hit`() {
