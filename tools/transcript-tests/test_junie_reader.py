@@ -187,6 +187,37 @@ class JunieReader(unittest.TestCase):
             self.assertEqual([s["title"] for s in t.list_sessions("junie", OTHER)],
                              ["Explicit title", "older task", "first user fallback"])
 
+    def test_idle_launcher_remembers_last_project(self):
+        with tempfile.TemporaryDirectory() as home:
+            copy_fixture(home)
+            os.environ["JUNIE_HOME"] = os.path.join(home, "home", ".junie")
+            launcher_cwd = "/home/user/agents/junie"
+
+            # First invocation observes a live --project run in launcher_cwd.
+            t = load(home)
+            t._junie_proc_entries = lambda cwd, pids=None: [(launcher_cwd, ["junie", "--project", PROJECT])]
+            self.assertEqual(t.junie(launcher_cwd, {})["title"], "Explicit title")
+
+            # Next invocation starts fresh with no live junie process (idle pane).
+            t2 = load(home)
+            t2.pane_procs = lambda pane: ([], set())
+            self.assertEqual([s[2] for s in t2.junie_sessions(launcher_cwd)],
+                             ["Explicit title", "older task", "first user fallback"])
+            self.assertEqual(t2.junie(launcher_cwd, {})["title"], "Explicit title")
+            self.assertEqual([s["title"] for s in t2.list_sessions("junie", launcher_cwd)],
+                             ["Explicit title", "older task", "first user fallback"])
+            self.assertEqual(t2.live_session("junie", launcher_cwd, "pane", "")["sid"], "session-2")
+            self.assertEqual(t2.junie_sessions("/home/user/unrelated"), [])
+
+            # A live junie without --project clears any remembered --project for that cwd.
+            t3 = load(home)
+            t3._junie_proc_entries = lambda cwd, pids=None: [(OTHER, ["junie", "--project", PROJECT])]
+            self.assertEqual(t3.junie(OTHER, {})["title"], "Explicit title")
+            t3._junie_proc_entries = lambda cwd, pids=None: [(OTHER, ["junie"])]
+            self.assertIn("other project prompt", [i.get("text") for i in t3.junie(OTHER, {})["items"]])
+            t4 = load(home)
+            self.assertIn("other project prompt", [i.get("text") for i in t4.junie(OTHER, {})["items"]])
+
 
 if __name__ == "__main__":
     unittest.main()
