@@ -6696,10 +6696,15 @@ class AppViewModel internal constructor(
         paneId: String,
         shown: TerminalFrame?,
         targetLabel: String,
-        occupant: Pane? = shown?.live ?: pane(paneId),
+        occupant: Pane? = shown?.live,
     ) {
         if (occupant == null || refuseUnconfirmedSend(paneId, pureKey = true)) return
         val refusal = "Couldn't switch view: the screen changed; try again."
+        val liveNow = pane(paneId)
+        if (liveNow == null || !com.billmongan.herdrdroid.herdr.sameOccupant(occupant, liveNow)) {
+            error = refusal
+            return
+        }
         viewModelScope.launch {
             val fresh = reverifiedTerminalFrame(paneId, shown, typing = false) ?: run { error = refusal; return@launch }
             if (!com.billmongan.herdrdroid.herdr.sameOccupant(occupant, fresh.live)) {

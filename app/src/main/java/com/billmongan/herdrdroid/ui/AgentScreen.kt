@@ -199,7 +199,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
-    var claudeViewMenu by remember { mutableStateOf(false) }
+    var claudeViewMenuOwner by remember(vm.current?.id, paneId) { mutableStateOf<Pane?>(null) }
     /** Find in chat: what to look for, and which match is showing. */
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
@@ -809,10 +809,22 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (pane?.agent == "claude") {
                 val views = remember(screenText) { com.billmongan.herdrdroid.herdr.claudeViews(screenText) }
                 val active = remember(screenText) { com.billmongan.herdrdroid.herdr.claudeActiveView(screenText) }
+                val viewOwner = terminalFrame?.live ?: shownTarget?.pane
+                val menuOwner = claudeViewMenuOwner
+                val menuValid = menuOwner != null &&
+                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, pane) &&
+                    (viewOwner == null || com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, viewOwner))
+                LaunchedEffect(menuValid) {
+                    if (!menuValid && claudeViewMenuOwner != null) claudeViewMenuOwner = null
+                }
                 if (views.isNotEmpty() && active != null) {
                     Box {
                         TextButton(
-                            onClick = { claudeViewMenu = true },
+                            onClick = {
+                                if (viewOwner != null && com.billmongan.herdrdroid.herdr.sameOccupant(viewOwner, pane)) {
+                                    claudeViewMenuOwner = viewOwner
+                                }
+                            },
                             modifier = Modifier.testTag("claude-view-chip"),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
@@ -822,15 +834,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 fontSize = 12.sp,
                             )
                         }
-                        DropdownMenu(expanded = claudeViewMenu, onDismissRequest = { claudeViewMenu = false }) {
+                        DropdownMenu(expanded = menuValid, onDismissRequest = { claudeViewMenuOwner = null }) {
                             views.sortedBy { it.row }.forEach { view ->
                                 DropdownMenuItem(
                                     text = { Text((if (view.selected) "✓ " else "") + view.label) },
                                     onClick = {
-                                        claudeViewMenu = false
+                                        val pinned = claudeViewMenuOwner
+                                        claudeViewMenuOwner = null
                                         // Through the fresh-read switch route: occupant pinned to the shown
-                                        // frame, keys recomputed by label, draft or vanished list refuses.
-                                        vm.sendClaudeViewSwitch(paneId, terminalFrame, view.label)
+                                        // read owner at menu open, keys recomputed by label, draft or vanished list refuses.
+                                        if (pinned != null && com.billmongan.herdrdroid.herdr.sameOccupant(pinned, pane)) {
+                                            vm.sendClaudeViewSwitch(paneId, terminalFrame, view.label, occupant = pinned)
+                                        }
                                     },
                                 )
                             }
