@@ -201,7 +201,7 @@ class QuestionsViewVm228Test {
      * since the snapshot was taken. Against an implementation that answers the snapshot entry
      * directly, the changed-card send below goes through and `sent` is non-empty.
      */
-    @Test fun timedDefaultAnswersADueRecommendedCard() = fixture("claude", longRecommended()) {
+    @Test fun timedDefaultAnswersADueRecommendedCard() = fixture("claude", longReversible()) {
         val e = readEntry()
         vm.changeTimedDefaultEnabled(true)
         vm.changeTimedDefaultMinutes(1)
@@ -213,7 +213,7 @@ class QuestionsViewVm228Test {
         assertFalse("a due recommended card is answered", sent.isEmpty())
     }
 
-    @Test fun timedDefaultSkipsAChangedCard() = fixture("claude", longRecommended()) {
+    @Test fun timedDefaultSkipsAChangedCard() = fixture("claude", longReversible()) {
         val e = readEntry()
         vm.changeTimedDefaultEnabled(true)
         vm.changeTimedDefaultMinutes(1)
@@ -330,6 +330,10 @@ class QuestionsViewVm228Test {
 
     private fun longRecommended(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt"
+    )).readText()
+
+    private fun longReversible(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-2.1.332-single-long-question/screen.txt"
     )).readText()
 
     private fun grokCapture(name: String): String = checkNotNull(javaClass.getResource("/captures/grok-4.7-2213/$name")).readText()
