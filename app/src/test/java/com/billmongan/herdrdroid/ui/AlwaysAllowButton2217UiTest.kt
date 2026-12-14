@@ -89,4 +89,29 @@ class AlwaysAllowButton2217UiTest {
         rule.onNodeWithTag("always-allow-sent").assertIsDisplayed()
         rule.onNodeWithTag("always-allow-button").assertIsNotEnabled()
     }
+
+    @Test fun switchingToANewProposalResetsLatchedSentState() {
+        val currentPrompt = androidx.compose.runtime.mutableStateOf(prompt)
+        val proposer = object : PolicyProposer {
+            override suspend fun propose(p: PolicyProposal): Result<Unit> = Result.success(Unit)
+        }
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                AlwaysAllowButton(proposer, currentPrompt.value, pane, card = "sample-card")
+            }
+        }
+        rule.onNodeWithTag("always-allow-button").performClick()
+        rule.onNodeWithTag("always-allow-confirm").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("always-allow-button").assertIsNotEnabled()
+
+        rule.runOnIdle {
+            currentPrompt.value = prompt.copy(
+                parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git diff --stat"))),
+                approvalIdentity = "git diff --stat",
+            )
+        }
+        rule.onNodeWithTag("always-allow-sent").assertDoesNotExist()
+        rule.onNodeWithTag("always-allow-button").assertIsEnabled()
+    }
 }
